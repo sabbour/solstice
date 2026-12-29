@@ -4,6 +4,7 @@
 #include "PerformanceSettings.h"
 #include "Preset.h"
 #include "PresetFolder.h"
+#include "StandaloneClock.h"
 #include "Win.h"
 #include "components/IconButton.h"
 #include "components/Knob.h"
@@ -22,6 +23,7 @@
 #include <fstream>
 #include <functional>
 #include <iterator>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <string>
@@ -64,6 +66,12 @@ public:
     }
     solstice::synth::PerformanceConfig performanceConfig() const override { return performance; }
     solstice::synth::PerformanceActivity performanceActivity() const override { return activity; }
+    bool standaloneClockAvailable() const override { return clockAvailable; }
+    editor::CommitResult setStandaloneTempo(double value) override
+    {
+        tempos.push_back(value);
+        return {};
+    }
     editor::CommitResult pianoGesture(
         const ui::PianoGestureAction& action) override
     {
@@ -104,7 +112,19 @@ public:
     bool ready { false };
     solstice::synth::TuningSettings tuningValue;
     bool native { false };
+    bool clockAvailable { false };
+    std::vector<double> tempos;
 };
+
+juce::Button* clockButton(juce::Component& root)
+{
+    if (root.getComponentID() == "global.tempo.next")
+        return dynamic_cast<juce::Button*>(&root);
+    for (auto* child : root.getChildren())
+        if (auto* button = clockButton(*child))
+            return button;
+    return nullptr;
+}
 
 // Runs the Windows message loop for 100 ms, so the 30 Hz feedback timer ticks.
 void pumpMessages()
@@ -147,6 +167,102 @@ void pumpDestinationMessages(
     });
 }
 } // namespace
+
+TEST_CASE("standalone clock clamps, steps and recursively averages timed taps")
+{
+    editor::StandaloneClock clock;
+    CHECK(clock.tempo() == 120.0);
+    clock.setTempo(10.0);
+    CHECK(clock.tempo() == 30.0);
+    clock.step(-1);
+    CHECK(clock.tempo() == 30.0);
+    clock.setTempo(300.0);
+    CHECK(clock.tempo() == 240.0);
+    clock.step(1);
+    CHECK(clock.tempo() == 240.0);
+    clock.step(-1);
+    CHECK(clock.tempo() == 239.0);
+    clock.setTempo(std::numeric_limits<double>::quiet_NaN());
+    CHECK(clock.tempo() == 239.0);
+
+    clock.setTempo(120.0);
+    clock.tap(100.0);
+    CHECK(clock.tempo() == 120.0);
+    clock.tap(100.0);
+    CHECK(clock.tempo() == 120.0);
+    editor::StandaloneClock sequence;
+    sequence.tap(100.0);
+    CHECK(sequence.tempo() == 120.0);
+    sequence.tap(600.0);
+    CHECK(sequence.tempo() == 120.0);
+    sequence.tap(1350.0);
+    CHECK(sequence.displayedTempo() == 106);
+    CHECK(sequence.tempo() == doctest::Approx(106.6666667F));
+    sequence.tap(1750.0);
+    CHECK(sequence.displayedTempo() == 117);
+    sequence.tap(2750.0);
+    CHECK(sequence.displayedTempo() == 103);
+    CHECK(sequence.tempo() == doctest::Approx(103.125F));
+    sequence.tap(3250.0);
+    CHECK(sequence.displayedTempo() == 107);
+    CHECK(sequence.tempo() == doctest::Approx(107.34375F));
+
+    sequence.setTempo(90.5);
+    sequence.tap(8250.0);
+    CHECK(sequence.tempo() == 90.5);
+    sequence.tap(13250.0);
+    CHECK(sequence.tempo() == 90.5);
+    sequence.tap(13750.0);
+    CHECK(sequence.tempo() == 120.0);
+    sequence.tap(13750.0);
+    CHECK(sequence.tempo() == 120.0);
+
+    editor::StandaloneClock boundary;
+    boundary.tap(0.0);
+    boundary.tap(4999.0);
+    CHECK(boundary.tempo() == 30.0);
+    boundary.tap(9999.0);
+    CHECK(boundary.tempo() == 30.0);
+    boundary.tap(10499.0);
+    CHECK(boundary.tempo() == 120.0);
+}
+
+TEST_CASE("the standalone clock emits no preset edit and is unavailable in the plug-in")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    RecordingEngine engine;
+    engine.clockAvailable = true;
+    editor::EditorController controller(engine, {});
+    editor::EditorView view;
+    controller.attach(view);
+    const auto bytes = *controller.session().document()->bytes();
+    const auto revision = controller.session().revision();
+    CHECK(view.global().model().clockAvailable);
+    CHECK(view.global().model().tempoBpm == 120.0);
+    auto* button = clockButton(view.global());
+    REQUIRE(button != nullptr);
+    button->onClick();
+    CHECK(view.global().model().tempoBpm == 121.0);
+    REQUIRE(engine.tempos.size() == 1);
+    CHECK(engine.tempos.back() == 121.0);
+    CHECK(engine.commits.empty());
+    CHECK(controller.session().revision() == revision);
+    CHECK(*controller.session().document()->bytes() == bytes);
+    engine.clockAvailable = false;
+    controller.refresh();
+    CHECK_FALSE(view.global().model().clockAvailable);
+    button->onClick();
+    CHECK(engine.tempos.size() == 1);
+    controller.detach();
+
+    editor::EditorPlatform platform;
+    platform.profile = ui::ShellProfile::Plugin;
+    engine.clockAvailable = true;
+    editor::EditorController plugin(engine, platform);
+    plugin.attach(view);
+    CHECK_FALSE(view.global().model().clockAvailable);
+    plugin.detach();
+}
 
 TEST_CASE("controller owns shared session history state and wiring")
 {

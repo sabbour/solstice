@@ -196,7 +196,8 @@ juce::Component& region(juce::Component& root, const juce::String& name, const j
     return root;
 }
 
-juce::MouseEvent mouseEvent(juce::Component& component, juce::Point<float> position)
+juce::MouseEvent mouseEvent(juce::Component& component, juce::Point<float> position,
+                            std::optional<juce::Point<float>> down = std::nullopt)
 {
     const auto now = juce::Time::getCurrentTime();
     return { juce::Desktop::getInstance().getMainMouseSource(),
@@ -210,7 +211,7 @@ juce::MouseEvent mouseEvent(juce::Component& component, juce::Point<float> posit
              &component,
              &component,
              now,
-             position,
+             down.value_or(position),
              now,
              1,
              false };
@@ -477,7 +478,7 @@ TEST_CASE("GLOBAL voice mode, octave, and portamento send their schema events")
         CHECK_FALSE(pressable(previous));
         CHECK_FALSE(pressable(next));
 
-        // The preset format has no clock or tempo field, so these controls are unavailable and send nothing.
+        // The default model has no standalone clock, so these controls are unavailable and send nothing.
         for (const auto* id : { "global.clock.external", "global.clock.internal", "global.tempo.previous",
                                 "global.tempo.next", "global.tap" })
         {
@@ -594,7 +595,7 @@ TEST_CASE("C-global: an unavailable GLOBAL control gives the reason and the next
     auto& global = fixture.global;
     auto& events = fixture.events;
 
-    // CLOCK, TEMPO, and TAP have no preset field. They take the keyboard focus for help and refuse each input.
+    // The default model has no standalone clock. The controls take keyboard focus for help and refuse input.
     for (const auto* id : { "global.clock.external", "global.clock.internal", "global.tempo.previous", "global.tempo",
                             "global.tempo.next", "global.tap" })
     {
@@ -604,7 +605,7 @@ TEST_CASE("C-global: an unavailable GLOBAL control gives the reason and the next
         REQUIRE(help.has_value());
         const auto* notice = findNotice(*help, ui::HelpNoticeKind::Unsupported);
         REQUIRE(notice != nullptr);
-        CHECK(notice->reason.contains("no clock or tempo setting"));
+        CHECK(notice->reason.contains("Standalone clock editing"));
         CHECK(control.getDescription().contains(notice->reason));
         CHECK_FALSE(pressable(control));
         if (auto* button = dynamic_cast<juce::Button*>(&control))
@@ -676,6 +677,50 @@ TEST_CASE("C-global: an unavailable GLOBAL control gives the reason and the next
         CHECK(arrow.getDescription().contains("The preset is play-only."));
     }
     CHECK(events.empty());
+}
+
+TEST_CASE("GLOBAL standalone clock emits typed actions and displays truncated BPM")
+{
+    juce::ScopedJuceInitialiser_GUI initialiser;
+    Fixture fixture(1.0);
+    auto& global = fixture.global;
+    std::vector<ui::GlobalClockEvent> events;
+    global.setClockCallback([&](const ui::GlobalClockEvent& event) { events.push_back(event); });
+    global.setModel({ {}, true, true, 106.75 });
+
+    CHECK(byId(global, "global.tempo").getDescription().startsWith("106 BPM\n"));
+    CHECK(pressable(byId(global, "global.tempo.previous")));
+    CHECK(pressable(byId(global, "global.tempo.next")));
+    CHECK(pressable(byId(global, "global.tap")));
+    CHECK_FALSE(pressable(byId(global, "global.clock.external")));
+    CHECK(byId<juce::Button>(global, "global.clock.internal").getToggleState());
+    byId<juce::Button>(global, "global.tempo.previous").onClick();
+    byId<juce::Button>(global, "global.tempo.next").onClick();
+    byId<juce::Button>(global, "global.tap").onClick();
+    REQUIRE(events.size() == 3);
+    CHECK(events[0].action == ui::GlobalClockAction::PreviousTempo);
+    CHECK(events[1].action == ui::GlobalClockAction::NextTempo);
+    CHECK(events[2].action == ui::GlobalClockAction::Tap);
+    CHECK(fixture.events.empty());
+
+    auto& field = byId(global, "global.tempo");
+    field.mouseDown(mouseEvent(field, { 10.0F, 20.0F }));
+    field.mouseDrag(mouseEvent(field, { 10.0F, 16.0F }, juce::Point<float> { 10.0F, 20.0F }));
+    REQUIRE(events.size() == 4);
+    CHECK(events.back().action == ui::GlobalClockAction::SetTempo);
+    CHECK(events.back().tempo > 106.75);
+
+    global.setModel({ {}, true, true, 30.0 });
+    CHECK_FALSE(pressable(byId(global, "global.tempo.previous")));
+    byId<juce::Button>(global, "global.tempo.previous").onClick();
+    CHECK(events.size() == 4);
+    global.setModel({ {}, true, true, 240.0 });
+    CHECK_FALSE(pressable(byId(global, "global.tempo.next")));
+    byId<juce::Button>(global, "global.tempo.next").onClick();
+    CHECK(events.size() == 4);
+    global.setModel({ {}, true, false, 120.0 });
+    byId<juce::Button>(global, "global.tap").onClick();
+    CHECK(events.size() == 4);
 }
 
 TEST_CASE("C-global: reading the help and the accessible description of GLOBAL sends no action")

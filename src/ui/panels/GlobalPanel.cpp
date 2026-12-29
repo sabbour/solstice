@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <utility>
 #include <vector>
 
@@ -318,8 +319,8 @@ public:
 /**
  * The value text between two arrows, for example 120 BPM or 0 Oct. The title
  * is the label. The description is the shown value and then the help text.
- * The text takes the pointer, so a hover shows its help, but a click does
- * nothing.
+ * The text takes the pointer, so a hover shows its help. The tempo field can
+ * also send a drag value.
  */
 class ValueText final : public juce::Component, public SettableHelpTarget
 {
@@ -347,6 +348,24 @@ public:
 
     const juce::String& value() const noexcept { return value_; }
 
+    void setDragValue(double value, std::function<void(double)> callback)
+    {
+        dragValue_ = value;
+        dragCallback_ = std::move(callback);
+    }
+
+    void mouseDown(const juce::MouseEvent&) override
+    {
+        if (dragCallback_)
+            dragStart_ = dragValue_;
+    }
+
+    void mouseDrag(const juce::MouseEvent& event) override
+    {
+        if (dragCallback_ && event.mods.isLeftButtonDown())
+            dragCallback_(dragStart_ - event.getDistanceFromDragStartY() / static_cast<double>(tokens::space::xs));
+    }
+
     void paint(juce::Graphics& graphics) override
     {
         drawText(graphics, value_, getLocalBounds(), tokens::type::controlValue,
@@ -362,6 +381,9 @@ public:
 private:
     juce::String value_;
     bool enabled_ { true };
+    double dragValue_ { 0.0 };
+    double dragStart_ { 0.0 };
+    std::function<void(double)> dragCallback_;
 };
 
 /** Centres a toggle box with no label in its frame. The toggle keeps its label as the accessible name. */
@@ -401,11 +423,16 @@ public:
     }
 };
 
-// The reason of CLOCK, TEMPO, and TAP. The preset format has no clock or tempo field.
+// Standalone editing is unavailable when another engine owns the clock.
 HelpNotice noClockNotice()
 {
     return { HelpNoticeKind::Unsupported,
-             "The preset file has no clock or tempo setting, so Solstice cannot change this control.", {} };
+             "Standalone clock editing is unavailable for this engine.", "Select the Solstice engine in standalone." };
+}
+
+HelpNotice externalClockNotice()
+{
+    return { HelpNoticeKind::Unsupported, "EXTERNAL is unavailable in standalone.", "Use INTERNAL." };
 }
 
 HelpNotice polyNotice()
@@ -504,27 +531,18 @@ GlobalPanel::GlobalPanel() : parts_(std::make_unique<Parts>())
         parts.clock.addAndMakeVisible(*segment);
     }
     parts.internal.setToggleState(true, juce::dontSendNotification);
-    attachHelp(parts.external, catalogHelp("global.clock", std::nullopt, { noClockNotice() }));
-    attachHelp(parts.internal, catalogHelp("global.clock", std::nullopt, { noClockNotice() }));
 
     parts.tempo.setRegion("Tempo", "Right");
     parts.tempo.caption("TEMPO", rect(geometry::tempoCaption), juce::Justification::centred);
-    // The tempo text is the Equator2 default. It is not a stored value, so the help gives no value.
-    const auto tempoHelp = catalogHelp("global.tempo", std::nullopt, { noClockNotice() });
-    parts.tempoValue.show("120 BPM", false, tempoHelp);
-    for (auto* arrow : { &parts.tempoPrevious, &parts.tempoNext })
-    {
-        arrow->setAvailable(false);
-        attachHelp(*arrow, tempoHelp);
-    }
+    parts.tempoPrevious.onClick = [this] { sendClock(GlobalClockAction::PreviousTempo); };
+    parts.tempoNext.onClick = [this] { sendClock(GlobalClockAction::NextTempo); };
     parts.tempoField.addAndMakeVisible(parts.tempoPrevious);
     parts.tempoField.addAndMakeVisible(parts.tempoValue);
     parts.tempoField.addAndMakeVisible(parts.tempoNext);
     parts.tap.setComponentID("global.tap");
     parts.tap.getProperties().set(controlKey, "Button");
     parts.tap.setCompact(true);
-    parts.tap.setAvailable(false);
-    attachHelp(parts.tap, catalogHelp("global.tap", std::nullopt, { noClockNotice() }));
+    parts.tap.onClick = [this] { sendClock(GlobalClockAction::Tap); };
     parts.tempo.addAndMakeVisible(parts.tempoField);
     parts.tempo.addAndMakeVisible(parts.tap);
 
@@ -595,6 +613,11 @@ void GlobalPanel::setControlCallback(ControlEventCallback callback)
     controlCallback_ = std::move(callback);
 }
 
+void GlobalPanel::setClockCallback(std::function<void(const GlobalClockEvent&)> callback)
+{
+    clockCallback_ = std::move(callback);
+}
+
 void GlobalPanel::setCloseCallback(std::function<void()> callback)
 {
     closeCallback_ = std::move(callback);
@@ -627,6 +650,14 @@ void GlobalPanel::send(const ControlEvent& event) const
         controlCallback_(event);
 }
 
+void GlobalPanel::sendClock(GlobalClockAction action, double tempo) const
+{
+    if (clockCallback_ && model_.clockAvailable
+        && (action != GlobalClockAction::PreviousTempo || model_.tempoBpm > 30.0)
+        && (action != GlobalClockAction::NextTempo || model_.tempoBpm < 240.0))
+        clockCallback_({ action, tempo });
+}
+
 void GlobalPanel::stepOctave(int delta) const
 {
     const auto& spec = catalogSpec(octaveField);
@@ -645,6 +676,24 @@ void GlobalPanel::update()
     auto& parts = *parts_;
     const auto& values = model_.values;
     const auto enabled = model_.enabled;
+    const auto clock = model_.clockAvailable;
+    const auto tempo = std::isfinite(model_.tempoBpm) ? std::clamp(model_.tempoBpm, 30.0, 240.0) : 120.0;
+    const auto tempoText = juce::String(static_cast<int>(tempo)) + " BPM";
+    const std::vector<HelpNotice> clockNotices = clock ? std::vector<HelpNotice> {} : std::vector { noClockNotice() };
+    attachHelp(parts.external, catalogHelp("global.clock", std::nullopt,
+                                           { clock ? externalClockNotice() : noClockNotice() }));
+    attachHelp(parts.internal, catalogHelp("global.clock", std::nullopt, clockNotices));
+    parts.internal.setAvailable(clock);
+    const auto tempoHelp = catalogHelp("global.tempo", tempoText, clockNotices);
+    parts.tempoValue.show(tempoText, clock, tempoHelp);
+    parts.tempoValue.setDragValue(tempo, clock ? std::function<void(double)> {
+        [this](double value) { sendClock(GlobalClockAction::SetTempo, value); } } : std::function<void(double)> {});
+    parts.tempoPrevious.setAvailable(clock && tempo > 30.0);
+    parts.tempoNext.setAvailable(clock && tempo < 240.0);
+    attachHelp(parts.tempoPrevious, tempoHelp);
+    attachHelp(parts.tempoNext, tempoHelp);
+    parts.tap.setAvailable(clock);
+    attachHelp(parts.tap, catalogHelp("global.tap", std::nullopt, clockNotices));
 
     const auto& octaveSpec = catalogSpec(octaveField);
     const auto octave = fieldValue(values, octaveSpec);
