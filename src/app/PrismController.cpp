@@ -1752,8 +1752,13 @@ void PrismController::openCandidate()
     // A new factory candidate replaces the current PRISM candidate and keeps its pins.
     std::uint64_t attachment = 0;
     if (editorCandidate_ != 0 && editor_.owns && editor_.owns(editorCandidate_) && editor_.update) {
-        if (editor_.update(editorCandidate_, match_.candidateDocument, candidateMarks()))
-            attachment = editorCandidate_;
+        if (!editor_.update(editorCandidate_, match_.candidateDocument, candidateMarks())) {
+            model_.state = ui::PrismImportState::Failed;
+            model_.error = "Save or discard your candidate edits before replacing it.";
+            publish();
+            return;
+        }
+        attachment = editorCandidate_;
     } else {
         attachment = editor_.open(match_.candidateDocument);
         if (attachment != 0 && editor_.mark)
@@ -1937,14 +1942,19 @@ PrismController::PairStart PrismController::pairSnapshot() const
 
 bool PrismController::pairCurrent() const
 {
-    if (clips_.size() != 2 || pairStart_.preset.document == nullptr)
+    return pairCurrent(pairStart_);
+}
+
+bool PrismController::pairCurrent(const PairStart& start) const
+{
+    if (clips_.size() != 2 || start.preset.document == nullptr)
         return false;
     const auto now = pairSnapshot();
-    if (now.sourceId != pairStart_.sourceId || now.preset.generation != pairStart_.preset.generation)
+    if (now.sourceId != start.sourceId || now.preset.generation != start.preset.generation)
         return false;
     for (std::size_t index = 0; index < now.clips.size(); ++index) {
         const auto& a = now.clips[index];
-        const auto& b = pairStart_.clips[index];
+        const auto& b = start.clips[index];
         if (a.revision != b.revision || a.start != b.start || a.end != b.end || a.stem != b.stem)
             return false;
     }
@@ -1955,7 +1965,6 @@ void PrismController::startPairMatch()
 {
     if (!canMatchBoth())
         return;
-    leavePair();
     // The pair searches Cut and R, so each clip needs a tail after its last note.
     for (std::size_t index = 0; index < clips_.size(); ++index) {
         double lastEnd = 0.0;
@@ -1976,8 +1985,9 @@ void PrismController::startPairMatch()
         return;
     stopAudition();
     // The slot of the selected clip keeps its own result while the pair result shows.
-    stash();
-    pairStart_ = start;
+    if (!pairShown_)
+        stash();
+    runningPairStart_ = start;
     const auto revision = pairRevision_->fetch_add(1) + 1;
     auto shared = pairRevision_;
     const auto renderer = renderer_;
@@ -2079,6 +2089,7 @@ void PrismController::showPair(PrismPairMatchResult result, std::shared_ptr<cons
 {
     stopAudition();
     pair_ = std::move(result);
+    pairStart_ = runningPairStart_;
     pairShown_ = true;
     const auto launch = pairStart_.launch;
     match_ = {};
@@ -2325,7 +2336,7 @@ void PrismController::drain()
     // An edit of the editor preset makes the running match stale. The worker sees it at its next safe point.
     if (activeKind_ == JobKind::Match && presetSource_ && presetSource_().generation != matchStart_.generation)
         matchRevision_->fetch_add(1);
-    if (activeKind_ == JobKind::Pair && !pairCurrent())
+    if (activeKind_ == JobKind::Pair && !pairCurrent(runningPairStart_))
         pairRevision_->fetch_add(1);
     if (pairShown_ && !pairCurrent()) {
         leavePair();
@@ -2599,12 +2610,13 @@ void PrismController::applyOutcome(Outcome outcome)
         // A late change can come after the worker made its last check, so the message thread checks the pair again.
         if (outcome.cancelled) {
             outcome.ready = false;
-        } else if (outcome.stale || (outcome.ready && !pairCurrent())) {
+        } else if (outcome.stale || (outcome.ready && !pairCurrent(runningPairStart_))) {
             outcome.ready = false;
             outcome.stale = true;
         } else if (outcome.ready) {
             showPair(std::move(outcome.pair), std::move(outcome.referenceAudio), std::move(outcome.candidateAudio));
         }
+        runningPairStart_ = {};
     }
     if (kind == JobKind::Analyze) {
         touchClip();
@@ -2888,6 +2900,7 @@ void PrismController::clearSourceWork()
     model_.clipEnd = 0;
     pairShown_ = false;
     pairStart_ = {};
+    runningPairStart_ = {};
     pair_ = {};
     pairRevision_->fetch_add(1);
     clips_.clear();

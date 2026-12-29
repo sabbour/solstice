@@ -4,6 +4,7 @@
 #include "PrismJointMatch.h"
 #include "PrismMatch.h"
 #include "RuntimePreset.h"
+#include "Win.h"
 
 #include <doctest/doctest.h>
 
@@ -13,6 +14,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
@@ -1722,21 +1724,80 @@ TEST_CASE("PRISM factory model verifies its bundled file offline")
     const auto labels = folder / "factory-match-labels.json";
     const std::string hash =
         "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881";
+    const std::string labelBytes = "{\"model_version\":\"test-v1\",\"model_sha256\":\"" + hash
+        + "\",\"model_size\":1,\"controls\":[\"Filter 1 Cutoff\",\"Filter 2 Cutoff\"]}";
+    const auto labelHash = solstice::win::sha256Bytes(labelBytes).sha256;
+    std::string lowerHash = labelHash;
+    std::transform(lowerHash.begin(), lowerHash.end(), lowerHash.begin(),
+                   [](unsigned char value) { return static_cast<char>(std::tolower(value)); });
     std::ofstream(manifest) << "{\"schemaVersion\":1,\"id\":\"prism-factory-match\","
         "\"version\":\"test-v1\",\"fileName\":\"model.onnx\","
         "\"delivery\":\"bundled\","
-        "\"sha256\":\"" << hash << "\",\"sizeBytes\":1,\"labels\":\"factory-match-labels.json\"}";
-    std::ofstream(labels) << "{\"model_version\":\"test-v1\",\"model_sha256\":\""
-        << hash << "\",\"model_size\":1}";
+        "\"sha256\":\"" << hash << "\",\"sizeBytes\":1,\"labels\":\"factory-match-labels.json\","
+        "\"labels_sha256\":\"" << lowerHash << "\"}";
+    std::ofstream(labels) << labelBytes;
     const auto bundled = folder / "model.onnx";
     std::ofstream(bundled, std::ios::binary) << "x";
     const auto model = app::ensurePrismJointModel(manifest);
     CHECK(model.error.empty());
     CHECK(model.onnx == bundled);
     CHECK(model.labels == labels);
+    auto swapped = labelBytes;
+    const auto first = swapped.find("Filter 1");
+    const auto second = swapped.find("Filter 2");
+    std::swap(swapped[first + 7], swapped[second + 7]);
+    REQUIRE(swapped.size() == labelBytes.size());
+    std::ofstream(labels, std::ios::trunc) << swapped;
+    const auto tampered = app::ensurePrismJointModel(manifest);
+    CHECK(tampered.error.find("labels checksum") != std::string::npos);
+    std::ofstream(labels, std::ios::trunc) << labelBytes;
     std::ofstream(bundled, std::ios::binary | std::ios::trunc) << "y";
     const auto corrupt = app::ensurePrismJointModel(manifest);
     CHECK(corrupt.error.find("checksum") != std::string::npos);
+}
+
+TEST_CASE("PRISM resolves opaque factory asset IDs from local headers")
+{
+    const auto folder = std::filesystem::current_path()
+        / ("prism-model-assets-" + std::to_string(
+              std::chrono::steady_clock::now().time_since_epoch().count()));
+    REQUIRE(std::filesystem::create_directories(folder / "Wavetables"));
+    REQUIRE(std::filesystem::create_directories(folder / "Samples" / "granular"));
+    struct Cleanup {
+        std::filesystem::path path;
+        ~Cleanup() { std::error_code error; std::filesystem::remove_all(path, error); }
+    } cleanup { folder };
+    const std::string raw = "1234567890abcdef1234567890ABCDEF";
+    const std::string header = std::string("ROLI", 4) + std::string(4, '\0') + raw;
+    const auto digest = [](const std::string& value) {
+        auto hash = solstice::win::sha256Bytes(value).sha256;
+        std::transform(hash.begin(), hash.end(), hash.begin(),
+                       [](unsigned char character) { return static_cast<char>(std::tolower(character)); });
+        return hash;
+    };
+    std::ofstream(folder / "Wavetables" / "one.equatorwavetable", std::ios::binary) << header;
+    std::ofstream(folder / "Samples" / "one.roliinstrument", std::ios::binary) << header;
+    std::ofstream(folder / "Samples" / "granular" / "ignored.roliinstrument", std::ios::binary) << header;
+    CHECK(app::resolvePrismFactoryAsset(folder, "wavetable", digest(raw)) == raw);
+    const auto sampler = raw.substr(0, 8) + "-" + raw.substr(8, 4) + "-" + raw.substr(12, 4) + "-"
+        + raw.substr(16, 4) + "-" + raw.substr(20);
+    CHECK(app::resolvePrismFactoryAsset(folder, "sampler", digest(sampler)) == sampler);
+    CHECK_FALSE(app::resolvePrismFactoryAsset(folder, "wavetable", digest("missing")));
+}
+
+TEST_CASE("PRISM bundled model accepts finite and masked categorical outputs")
+{
+    const auto manifest = std::filesystem::path(SOLSTICE_SOURCE_DIR) / "tools" / "prism" / "factory-match-model.json";
+    const auto model = app::ensurePrismJointModel(manifest);
+    REQUIRE(model.error.empty());
+    const auto reference = app::renderPrismNotes(*proofDocument(0.25, 0.01),
+        { { { 0.10, 0.80, 60, 261.6256, 0.95F } }, 0, 48000, 57600 }, {});
+    REQUIRE(reference.ok());
+    const auto result = app::probePrismJointModel(model, reference);
+    REQUIRE(result.has_value());
+    CHECK_FALSE(result->features.empty());
+    CHECK(std::all_of(result->classLogits.begin(), result->classLogits.end(),
+                      [](float value) { return std::isfinite(value); }));
 }
 
 TEST_CASE("PRISM local matcher model renders a complete proposal")

@@ -44,6 +44,57 @@ constexpr std::size_t kMaximumLabelsBytes = 2 * 1024 * 1024;
 std::string text(const juce::var& value);
 std::string lower(std::string value);
 
+bool hashText(const std::string& value)
+{
+    return value.size() == 64 && std::all_of(value.begin(), value.end(), [](const char character) {
+        return (character >= '0' && character <= '9') || (character >= 'a' && character <= 'f');
+    });
+}
+
+std::string assetIdentity(const std::filesystem::path& path, const std::string& kind)
+{
+    std::ifstream stream(path, std::ios::binary);
+    std::array<char, 40> header {};
+    if (!stream.read(header.data(), static_cast<std::streamsize>(header.size()))
+        || std::string_view(header.data(), 4) != "ROLI")
+        return {};
+    const auto id = std::string(header.data() + 8, 32);
+    if (!std::all_of(id.begin(), id.end(), [](const char value) {
+            return (value >= '0' && value <= '9') || (value >= 'a' && value <= 'f')
+                || (value >= 'A' && value <= 'F');
+        }))
+        return {};
+    if (kind == "sampler")
+        return id.substr(0, 8) + "-" + id.substr(8, 4) + "-" + id.substr(12, 4) + "-"
+            + id.substr(16, 4) + "-" + id.substr(20);
+    return id;
+}
+
+std::unordered_map<std::string, std::string> factoryAssetIds(const std::filesystem::path& root,
+                                                             const std::string& kind)
+{
+    std::unordered_map<std::string, std::string> result;
+    const auto folder = root / (kind == "wavetable" ? "Wavetables" : "Samples");
+    const auto extension = kind == "wavetable" ? ".equatorwavetable" : ".roliinstrument";
+    std::error_code error;
+    for (std::filesystem::recursive_directory_iterator iterator(
+             folder, std::filesystem::directory_options::skip_permission_denied, error), end;
+         iterator != end && !error; iterator.increment(error)) {
+        std::error_code fileError;
+        if (!iterator->is_regular_file(fileError) || fileError || iterator->path().extension() != extension
+            || (kind == "sampler" && std::any_of(iterator->path().begin(), iterator->path().end(),
+                [](const auto& part) { return lower(part.u8string()) == "granular"; })))
+            continue;
+        const auto id = assetIdentity(iterator->path(), kind);
+        if (id.empty())
+            continue;
+        const auto digest = win::sha256Bytes(id);
+        if (digest.status.ok)
+            result.try_emplace(lower(digest.sha256), id);
+    }
+    return result;
+}
+
 bool stopped(const std::function<bool()>& callback)
 {
     return callback && callback();
@@ -399,13 +450,10 @@ PrismJointModel ensurePrismJointModel(
         return { {}, {}, "The PRISM match model manifest is invalid." };
     const auto version = text(json["version"]);
     const auto hash = text(json["sha256"]);
+    const auto labelHash = text(json["labels_sha256"]);
     const auto size = static_cast<std::uint64_t>(
         static_cast<juce::int64>(json["sizeBytes"]));
-    if (version.empty() || hash.size() != 64 || size == 0
-        || ! std::all_of(hash.begin(), hash.end(), [](const char value) {
-            return (value >= '0' && value <= '9')
-                || (value >= 'a' && value <= 'f');
-        }))
+    if (version.empty() || !hashText(hash) || !hashText(labelHash) || size == 0)
         return { {}, {}, "The PRISM match model pin is invalid." };
     const auto labels = manifest.parent_path() / text(json["labels"]);
     const auto model = manifest.parent_path() / text(json["fileName"]);
@@ -417,6 +465,9 @@ PrismJointModel ensurePrismJointModel(
     const auto labelBytes = readBytes(labels);
     if (! labelBytes)
         return { {}, {}, "The PRISM match model labels are unreadable." };
+    const auto labelDigest = win::sha256Bytes(*labelBytes);
+    if (!labelDigest.status.ok || lower(labelDigest.sha256) != labelHash)
+        return { {}, {}, "The PRISM match model labels checksum does not match its pin." };
     const auto labelJson = juce::JSON::parse(
         juce::String::fromUTF8(labelBytes->data(), static_cast<int>(labelBytes->size())));
     if (text(labelJson["model_sha256"]) != hash
@@ -648,9 +699,11 @@ std::optional<ModelLabels> parseLabels(const std::filesystem::path& path)
         if (! property.value.isInt())
             return std::nullopt;
         const auto index = static_cast<int>(property.value);
+        const auto key = property.name.toString().toStdString();
         if (index < 0
-            || ! labels.assets.emplace(
-                index, property.name.toString().toStdString()).second)
+            || (key != "keep" && ((!startsWith(key, "wavetable:") && !startsWith(key, "sampler:"))
+                || !hashText(key.substr(key.find(':') + 1)))))
+            || ! labels.assets.emplace(index, key).second)
             return std::nullopt;
     }
     const auto keep = labels.assets.find(0);
@@ -917,7 +970,7 @@ void copyTensor(const Ort::Value& tensor, std::vector<float>& output,
     output.assign(values, values + static_cast<std::size_t>(count));
     if (! std::all_of(
             output.begin(), output.end(),
-            [](const float value) {
+            [masked](const float value) {
                 return std::isfinite(value)
                     || (masked && value == -std::numeric_limits<float>::infinity());
             }))
@@ -1306,11 +1359,17 @@ std::shared_ptr<const preset::PresetDocument> applyPrediction(
                 : prediction.assetLogits.front();
             if (! choices.empty() && keep >= choices.front().first)
                 return document;
+            const auto root = win::knownFolder(win::KnownFolder::PublicDocuments);
+            const auto assets = root.status.ok && !choices.empty()
+                ? factoryAssetIds(root.path / "ROLI" / "Equator2" / "Factory Library", "wavetable")
+                : std::unordered_map<std::string, std::string> {};
             for (const auto& choice : choices) {
-                const auto identifier = choice.second.substr(10);
+                const auto asset = assets.find(choice.second.substr(10));
+                if (asset == assets.end())
+                    continue;
                 const auto planned = preset::planWavetableChoice(
                     *document, static_cast<std::size_t>(slot),
-                    identifier, std::nullopt);
+                    asset->second, std::nullopt);
                 const auto next = applyPlan(document, planned);
                 if (next) {
                     document = next;
@@ -1518,6 +1577,17 @@ PrismFieldMatchResult fieldResult(const PrismPairMatchResult& pair)
 
 } // namespace
 
+std::optional<std::string> resolvePrismFactoryAsset(const std::filesystem::path& root,
+                                                   const std::string& kind,
+                                                   const std::string& digest)
+{
+    if ((kind != "wavetable" && kind != "sampler") || !hashText(digest))
+        return std::nullopt;
+    const auto assets = factoryAssetIds(root, kind);
+    const auto found = assets.find(digest);
+    return found == assets.end() ? std::nullopt : std::optional<std::string>(found->second);
+}
+
 std::optional<std::map<std::string, std::filesystem::path>>
 indexPrismFactoryPresets(
     const std::vector<std::filesystem::path>& paths,
@@ -1567,7 +1637,7 @@ std::optional<PrismJointModelProbeResult> probePrismJointModel(
             OrtArenaAllocator, OrtMemTypeDefault);
         const auto extracted = features;
         const auto predicted = predictClass(
-            session, memory, *labels, std::move(features), 0, true, {});
+            session, memory, *labels, std::move(features), 0, false, {});
         if (! predicted
             || predicted->classLogits.size()
                 != static_cast<std::size_t>(labels->classes))

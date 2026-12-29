@@ -44,13 +44,20 @@ probePrismJointModel(
     const std::filesystem::path& cacheRoot);
 
 /**
- * Loads the bundled factory model and verifies its size and hash on every
+ * Loads the bundled factory model and verifies its size, hash, and exact labels hash on every
  * call. The worker owns the manifest during the call. Errors are returned in
  * PrismJointModel::error and never select another matcher.
  */
 [[nodiscard]] PrismJointModel ensurePrismJointModel(
     const std::filesystem::path& manifest,
     const std::function<bool()>& cancelled = {});
+
+/**
+ * Resolves an opaque model asset digest from local factory headers without exposing identities in model metadata.
+ * Any worker can call it; root is borrowed during the scan. A missing or invalid asset returns no value.
+ */
+[[nodiscard]] std::optional<std::string> resolvePrismFactoryAsset(
+    const std::filesystem::path& root, const std::string& kind, const std::string& digest);
 
 /**
  * Indexes readable factory files by SHA-256 without using their names.

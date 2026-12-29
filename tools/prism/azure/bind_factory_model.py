@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
+import re
 
 import numpy as np
 
@@ -14,6 +15,13 @@ def digest(path):
 
 def opaque(identity):
     return hashlib.sha256(identity.encode()).hexdigest()
+
+
+def runtime_assets(labels):
+    if any(key != "keep" and not re.fullmatch(r"(wavetable|sampler):[0-9a-f]{64}", key)
+           for key in labels):
+        raise ValueError("runtime asset keys must use opaque identities")
+    return dict(labels)
 
 
 def shards(folder):
@@ -140,12 +148,7 @@ def bind(source, sanitized, map_path, labels_path, model, output,
     labels["presets"] = {
         key: {"sha256": row["sha256"]} for key, row in classes.items()
     }
-    labels["assets"] = {
-        key if key == "keep" else key.split(":", 1)[0] + ":" + next(
-            identity.split(":", 1)[1] for identity in assets
-            if opaque(identity.split(":", 1)[1]) == key.split(":", 1)[1]
-        ): value for key, value in labels["assets"].items()
-    }
+    labels["assets"] = runtime_assets(labels["assets"])
     labels["model_version"] = "factory-v2-valid-cosine-epoch-27"
     labels["model_sha256"] = digest(model)
     labels["model_size"] = Path(model).stat().st_size
