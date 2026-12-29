@@ -193,7 +193,19 @@ class CombineTests(unittest.TestCase):
                 "manifest.json", "contracts/scratch-model.json", "contracts/2.0.11.document.json",
                 "contracts/2.0.11.field-values.json", "000000.npz", "000000.json.gz", "completion/000000.json")))
             with self.assertRaisesRegex(ValueError, "missing shards"):
-                combine.finalize(value, target, "data", "fresh")
+                from threading import Barrier
+                verify = combine.verify_remote
+                concurrent_arrays = Barrier(2, timeout=5)
+
+                def verify_in_parallel(client, container, name, expected, info):
+                    if name.endswith(".npz"):
+                        concurrent_arrays.wait()
+                    self.assertNotIn("fresh/transfer.json", target.objects)
+                    verify(client, container, name, expected, info)
+
+                with patch.object(combine, "verify_remote", side_effect=verify_in_parallel) as checked:
+                    combine.finalize(value, target, "data", "fresh", workers=2)
+                self.assertEqual(checked.call_count, 10)
             cloud = []
             for patch_id in range(4, 8):
                 for plan in range(3):
