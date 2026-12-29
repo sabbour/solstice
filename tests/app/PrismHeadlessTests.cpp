@@ -520,7 +520,44 @@ TEST_CASE("Headless PRISM deadline saves nothing without a valid scored snapshot
     CHECK(json(loading)["status"].toString() == "deadline_exceeded");
 }
 
-TEST_CASE("Headless PRISM preserves later render errors and keeps a scored snapshot when possible")
+TEST_CASE("Headless PRISM reports final render totals for equal-score cancelled candidates")
+{
+    HeadlessDirectory directory;
+    const auto input = directory.path / "input.wav";
+    wav(input);
+    app::PrismCache cache(directory.path / "cache");
+    app::PrismLaunchArguments command;
+    command.action = "match";
+    command.input = input;
+    command.end = 8;
+    command.stem = "other";
+    command.matchDeadlineSeconds = 1;
+    auto services = matcher();
+    auto now = std::chrono::steady_clock::time_point {};
+    services.match.field = [&](const auto& request, const auto&, const auto&, const auto&,
+                               const std::function<bool()>& stop, const auto& progress) {
+        auto initial = snapshot(request.document, 0.5);
+        initial.renders = 3;
+        progress(initial);
+        now += std::chrono::seconds(1);
+        CHECK(stop());
+        app::PrismFieldMatchResult final;
+        final.status = app::PrismFieldMatchStatus::Cancelled;
+        final.candidateDocument = request.document;
+        final.before = initial.before;
+        final.after = initial.after;
+        final.renders = 9;
+        return std::optional<app::PrismFieldMatchResult>(final);
+    };
+    const auto result = app::runPrismHeadless(command, cache, services, {}, [&] { return now; });
+    REQUIRE(result.code == 3);
+    const auto report = json(result);
+    CHECK(report["status"].toString() == "deadline_exceeded");
+    CHECK(report["score"] == 99.5);
+    CHECK(report["renders"] == 9);
+}
+
+TEST_CASE("Headless PRISM keeps a completed match when time crosses after its last stop check")
 {
     HeadlessDirectory directory;
     const auto input = directory.path / "input.wav";
@@ -536,9 +573,52 @@ TEST_CASE("Headless PRISM preserves later render errors and keeps a scored snaps
     auto services = matcher();
     auto now = std::chrono::steady_clock::time_point {};
     services.match.field = [&](const auto& request, const auto&, const auto&, const auto&,
-                               const auto&, const auto& progress) {
+                               const std::function<bool()>& stop, const auto& progress) {
+        CHECK_FALSE(stop());
+        auto initial = snapshot(request.document, 0.5);
+        initial.renders = 3;
+        progress(initial);
+        now += std::chrono::seconds(1);
+        app::PrismFieldMatchResult final;
+        final.status = app::PrismFieldMatchStatus::Improved;
+        final.candidateDocument = request.document;
+        final.before = initial.before;
+        final.after = initial.after;
+        final.renders = 9;
+        return std::optional<app::PrismFieldMatchResult>(final);
+    };
+    const auto result = app::runPrismHeadless(command, cache, services, {}, [&] { return now; });
+    REQUIRE(result.code == 0);
+    const auto report = json(result);
+    CHECK(static_cast<bool>(report["ok"]));
+    CHECK(report["status"].toString() == "improved");
+    CHECK_FALSE(static_cast<bool>(report["refinementIncomplete"]));
+    CHECK(report["renders"] == 9);
+    CHECK(std::filesystem::is_regular_file(command.candidate));
+}
+
+TEST_CASE("Headless PRISM preserves later render errors and keeps a scored snapshot when possible")
+{
+    HeadlessDirectory directory;
+    const auto input = directory.path / "input.wav";
+    wav(input);
+    app::PrismCache cache(directory.path / "cache");
+    app::PrismLaunchArguments command;
+    command.action = "match";
+    command.input = input;
+    command.end = 8;
+    command.stem = "other";
+    command.matchDeadlineSeconds = 1;
+    command.candidate = directory.path / "candidate.equatorpreset";
+    auto services = matcher();
+    auto now = std::chrono::steady_clock::time_point {};
+    bool observe = false;
+    services.match.field = [&](const auto& request, const auto&, const auto&, const auto&,
+                               const std::function<bool()>& stop, const auto& progress) {
         progress(snapshot(request.document, 0.5));
         now += std::chrono::seconds(1);
+        if (observe)
+            CHECK(stop());
         app::PrismFieldMatchResult failed;
         failed.status = app::PrismFieldMatchStatus::RenderFailed;
         failed.error = "The later render failed.";
@@ -555,6 +635,13 @@ TEST_CASE("Headless PRISM preserves later render errors and keeps a scored snaps
     CHECK(report["candidate"].toString() == juce::String(command.candidate.wstring().c_str()));
     CHECK(solstice::preset::parse(bytes(command.candidate)).valid());
     command.candidate = directory.path / "second.equatorpreset";
+    observe = true;
+    const auto observed = app::runPrismHeadless(command, cache, services, {}, [&] { return now; });
+    CHECK(observed.code == 1);
+    CHECK(json(observed)["status"].toString() == "render_failed");
+    CHECK(json(observed)["error"].toString() == "The later render failed.");
+    CHECK(std::filesystem::is_regular_file(command.candidate));
+    command.candidate = directory.path / "third.equatorpreset";
     services.match.field = [](const auto&, const auto&, const auto&, const auto&, const auto&, const auto&) {
         app::PrismFieldMatchResult failed;
         failed.status = app::PrismFieldMatchStatus::InvalidInput;

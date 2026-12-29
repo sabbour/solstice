@@ -507,22 +507,25 @@ PrismHeadlessResult runPrismHeadless(
         return failure(object, "match", statusName(match->status), match->error);
     }
     const bool external = cancelledNow(cancelled);
-    const bool interrupted = external || deadline() || (match && match->status == PrismFieldMatchStatus::Cancelled);
+    // A clock read after the matcher returns cannot interrupt a completed match.
+    const bool interrupted = external || deadlineHit || (match && match->status == PrismFieldMatchStatus::Cancelled);
     if (interrupted && latest) {
         auto fallback = fromSnapshot(*latest);
+        if (match && match->renders != 0)
+            fallback.renders = match->renders;
         fallback.status = PrismFieldMatchStatus::Cancelled;
         fallback.refinementIncomplete = true;
         match = std::move(fallback);
     }
     if (interrupted && (!match || !scored(match->candidateDocument, match->after)))
-        return stopped(deadline() && !external);
+        return stopped(deadlineHit && !external);
     if (!match)
         return failure(object, "match", "model_unavailable", scratch ? "PRISM cannot create a usable From scratch candidate."
                                                                    : "PRISM cannot find a usable factory candidate.");
     if (match->status == PrismFieldMatchStatus::Improved && !scored(match->candidateDocument, match->after))
         return failure(object, "match", "invalid_input", "The PRISM matcher returned no valid candidate score.");
     set(object, "stage", "match");
-    const bool timedOut = interrupted && deadline() && !external;
+    const bool timedOut = interrupted && deadlineHit && !external;
     set(object, "status", text(timedOut ? "deadline_exceeded" : statusName(interrupted ? PrismFieldMatchStatus::Cancelled : match->status)));
     set(object, "beforeScore", match->before.score);
     set(object, "score", match->after.score);
