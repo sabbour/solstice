@@ -5652,7 +5652,7 @@ PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate
         {
             auto config = source.config;
             config.holdAfterEnvelope = ! granularActive && unroutedBus;
-            config.noiseSeedSalt = static_cast<std::uint32_t> (i) * 0x9E3779B9U;
+            config.noiseSeedSalt ^= static_cast<std::uint32_t> (i) * 0x9E3779B9U;
             config.mpeSlideRelative = preset.mpeSlideRelative;
             config.mpePitchBendRange = preset.mpePitchBendRange;
             config.mpe.curves = preset.mpeCurves;
