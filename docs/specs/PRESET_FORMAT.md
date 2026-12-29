@@ -329,6 +329,16 @@ An effect occupies two places in the file. The `EFFECT_CHAIN` block holds 12 sel
 
 A `PARAM` record is a one-line, self-closing tag with an `id` and a `value`, except for [template placeholders](#template-records-without-a-value). The effect records use one-based slot numbers: `Effect N Type`, `Effect N Enabled`, and `Effect N <setting>`. Thus a loaded slot adds `Effect N …` records that `init MPE` does not have. The `Effect N Type` value tells which effect is active. Some settings can stay in an empty slot, so the presence of a setting record does not tell the active type.
 
+### Standalone effect chain format
+
+The `.equatoreffectchain` file is separate from the `EFFECT_CHAIN` block in a full preset. The [reference evidence](https://github.com/sabbour/solstice/issues/708#issuecomment-8175102250) describes 13 installed chain files. All 13 are UTF-8 XML with a declaration, CRLF line endings, and no BOM. Equator2 2.5.1 Save writes this root and all twelve slots. The 2.5.2 VST3 identifies the same extension and root.
+
+The root is `EQUATOR_EFFECT_CHAIN_PRESET`. It has `version`, `uuid`, and `routingKind`. The installed files use version `2.0.7` and routing values `0` and `1`. Its twelve direct children are `EFFECT_SLOT0` through `EFFECT_SLOT11`, in that order. Each slot has `category`, `categoryId`, and `enabled`. Some populated slots also have `uuid`. A populated slot can have `PARAM` children, even when `enabled="0"`. The parameters have `id`, `pKind`, `pSubIndex`, and `value`. The IDs do not include a slot number. An empty slot has `category="Empty"`, `categoryId="0"`, `enabled="0"`, and no children.
+
+The standalone codec parses these records and keeps the original UTF-8 bytes. It accepts an optional XML declaration and BOM. It preserves unknown attributes and elements in supported locations and emits a valid no-op input byte for byte. It rejects broken XML, invalid UTF-8, missing fields, duplicate attributes or parameter identities, and missing, repeated, or out-of-order slots. It checks numeric tokens without assigning meaning to unknown versions, routing choices, or effect categories. An explicit empty slot is different from a missing slot. Equator2 applies category `0` without parameter children and replaces a populated target slot with that empty slot. The codec leaves full presets unchanged.
+
+The [chain design](../design/phase-708-chain-codec.md) defines the remaining reference proof. The installed files contain no chain-level bypass, feedback amount, lane gains, or modulation routes. The version of a new 2.5.1 export, the feedback routing values, and the treatment of target-only data remain open. The codec makes no claim about these fields.
+
 `MODMATRIX` holds the modulation routes as ordered `CONNECTION` elements. Each connection has the attributes `source`, `dest`, and `weight`. The source and destination IDs are colon-delimited text. In the `2.0.11` survey, each connection contains a `CURVE_STATE` with two `NODE` records (`x`, `y`, `coef`), or a self-closing empty curve.
 
 `Source N Type` selects Wavetable (`0`), Sampler (`1`), Noise (`2`), or Granular (`3`). Each type has its own `Source N …` `PARAM` records at the top level. Which of these records a preset has can differ from one preset to the next.

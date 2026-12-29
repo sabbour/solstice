@@ -284,7 +284,7 @@ The top panel puts chain settings along the top, lane inputs on the left, slots 
 
 The Bitcrusher knobs form three staggered rows on the right. Other types show their own controls in the same slot panel. [Field values](FIELD_VALUES.md#effects) gives the effect type order. The [routing table](FIELD_VALUES.md#routing) gives the chain choices, including the two feedback modes.
 
-The chain `Load...` selector and save icon are disabled. [#708](https://github.com/sabbour/solstice/issues/708) tracks chain preset files. A saved chain must restore the slot types and settings in another editable preset. Cancellation or an invalid file must leave the preset unchanged. The file format and reference behavior need evidence before implementation.
+The chain `Load...` selector and save icon stay disabled. [#708](https://github.com/sabbour/solstice/issues/708) tracks chain preset files. A saved chain must restore the slot types and settings in another editable preset. Cancellation or an invalid file must leave the preset unchanged. The [standalone chain format](PRESET_FORMAT.md#standalone-effect-chain-format) records the structure and lossless codec. It does not enable these controls. The reference still needs to show which target-only settings Load preserves.
 
 The selected effect has separate disabled load and save controls. [#710](https://github.com/sabbour/solstice/issues/710) tracks effect preset files. A saved effect must restore its type and settings in another editable slot. Cancellation or an invalid file must leave the preset unchanged. The file format and reference behavior need evidence before implementation.
 
