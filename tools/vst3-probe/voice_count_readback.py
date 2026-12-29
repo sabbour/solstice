@@ -1,18 +1,22 @@
 #!/usr/bin/env python3
 """Record VST3 Voice Count readback for explicitly supplied integer candidates.
 
-Run from the worktree root:
-    python tools/vst3-probe/voice_count_readback.py --probe PATH --output NEW_DIR 2 16
+Replace WORKTREE with its absolute path:
+    python "WORKTREE/tools/vst3-probe/voice_count_readback.py" --probe PATH --output NEW_DIR 2 16
 
-NEW_DIR must be a new directory inside this worktree. The script writes copied
-init presets, state dumps, logs, and a JSON report there. VST3 state readback
-does not establish Equator2 menu choices or Equator2 preset save behavior.
+NEW_DIR must be a new directory outside the repository and all Git worktrees.
+The script writes copied init presets, state dumps, logs, and a JSON report there.
+VST3 state readback does not establish Equator2 menu choices or Equator2 preset save behavior.
 Run the plugin in a disposable Windows profile after checking its file access.
+
+Run focused tests from any directory:
+    python "WORKTREE/tools/vst3-probe/test_voice_count_readback.py"
 """
 
 import argparse
 import hashlib
 import json
+import os
 import re
 import subprocess
 from decimal import Decimal, InvalidOperation
@@ -22,9 +26,12 @@ from effect_readback import ROOT, SOURCES, loaded_preset, make_preset
 
 
 def new_output(path):
-    path = path.resolve()
-    if not path.is_relative_to(ROOT.resolve()) or path == ROOT.resolve():
-        raise ValueError("Output must be a new directory inside this worktree.")
+    paths = (Path(os.path.abspath(path)), path.resolve())
+    if any((parent / ".git").exists() for candidate in paths for parent in (candidate, *candidate.parents)):
+        raise ValueError("Output must be a new directory outside the repository and Git worktrees.")
+    if path.exists() or path.is_symlink():
+        raise FileExistsError(f"Output already exists: {path}")
+    path = paths[1]
     path.mkdir()
     return path
 
@@ -86,7 +93,7 @@ def run_probe(probe, work, candidates):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--probe", type=Path, required=True, help="Path to solstice-vst3-probe.exe")
-    parser.add_argument("--output", type=Path, required=True, help="New directory inside this worktree")
+    parser.add_argument("--output", type=Path, required=True, help="New directory outside the repository and Git worktrees")
     parser.add_argument("candidates", type=int, nargs="+", help="Candidate integer counts")
     args = parser.parse_args()
     if len(set(args.candidates)) != len(args.candidates):
