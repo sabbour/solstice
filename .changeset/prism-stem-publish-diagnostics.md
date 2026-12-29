@@ -2,4 +2,4 @@
 "solstice": patch
 ---
 
-Report the failed filesystem operation and path when PRISM cannot save a separated stem.
+Keep PRISM stem writes after a short filesystem write. Report the failed operation and path when a stem still cannot save.

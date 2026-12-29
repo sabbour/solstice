@@ -1,4 +1,5 @@
 #include "Win.h"
+#include "FileWrite.h"
 
 #include <Windows.h>
 #include <bcrypt.h>
@@ -48,6 +49,14 @@ WinResult tempFileFailure(std::string_view operation, const std::filesystem::pat
     return result;
 }
 
+DWORD writeFileChunk(HANDLE file, const void* bytes, DWORD length, DWORD& written)
+{
+    if (WriteFile(file, bytes, length, &written, nullptr))
+        return ERROR_SUCCESS;
+    const auto error = GetLastError();
+    return error == ERROR_SUCCESS ? ERROR_WRITE_FAULT : error;
+}
+
 PathResult newTempPath(const std::filesystem::path& target)
 {
     GUID guid {};
@@ -86,11 +95,11 @@ PathResult writeHandleToTemp(const std::filesystem::path& target, HANDLE source,
             break;
         }
 
-        DWORD written = 0;
-        const BOOL succeeded = WriteFile(output, buffer.data(), read, &written, nullptr);
-        if (!succeeded || written != read) {
-            const auto error = succeeded ? ERROR_WRITE_FAULT : GetLastError();
-            status = resultFromError(error == 0 ? ERROR_WRITE_FAULT : error);
+        const auto error = detail::writeFileChunks(read, [&](std::size_t offset, DWORD length, DWORD& written) {
+            return writeFileChunk(output, buffer.data() + offset, length, written);
+        });
+        if (error != ERROR_SUCCESS) {
+            status = resultFromError(error);
             break;
         }
         total += read;
@@ -451,22 +460,12 @@ PathResult writeTempFile(const std::filesystem::path& target,
     if (file == INVALID_HANDLE_VALUE)
         return { tempFileFailure("CreateFileW", pathResult.path, GetLastError()), {} };
 
-    DWORD total = 0;
     WinResult status { true, 0, {} };
-    while (total < bytes.size()) {
-        // One loop handles short writes and never advances beyond the caller's byte vector.
-        DWORD written = 0;
-        const DWORD length = static_cast<DWORD>(std::min<std::size_t>(
-            bytes.size() - total, std::numeric_limits<DWORD>::max()));
-        const BOOL succeeded = WriteFile(file, bytes.data() + total, length, &written, nullptr);
-        if (!succeeded || written != length) {
-            // A successful short write does not set GetLastError.
-            const auto error = succeeded ? ERROR_WRITE_FAULT : GetLastError();
-            status = tempFileFailure("WriteFile", pathResult.path, error == 0 ? ERROR_WRITE_FAULT : error);
-            break;
-        }
-        total += written;
-    }
+    const auto error = detail::writeFileChunks(bytes.size(), [&](std::size_t offset, DWORD length, DWORD& written) {
+        return writeFileChunk(file, bytes.data() + offset, length, written);
+    });
+    if (error != ERROR_SUCCESS)
+        status = tempFileFailure("WriteFile", pathResult.path, error);
     // Flush before close so publish sees the complete file-backed bytes.
     if (status.ok && !FlushFileBuffers(file))
         status = tempFileFailure("FlushFileBuffers", pathResult.path, GetLastError());
