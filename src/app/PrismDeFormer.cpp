@@ -152,7 +152,7 @@ std::filesystem::path activeRuntime(const std::filesystem::path& folder, const R
     return std::filesystem::is_regular_file(runtime / "python" / "python.exe", error) ? runtime : std::filesystem::path();
 }
 
-PrismSeparationResult installFailure(PrismModelInstallResult result)
+PrismSeparationResult installFailure(PrismModelInstallResult result, const PrismModelPin& pin)
 {
     switch (result.status) {
     case PrismModelInstallStatus::Cancelled:
@@ -163,7 +163,7 @@ PrismSeparationResult installFailure(PrismModelInstallResult result)
         return failure(PrismSeparationStatus::InvalidManifest, "The DeFormer runtime manifest is invalid.");
     case PrismModelInstallStatus::Unavailable:
         return failure(PrismSeparationStatus::ModelUnavailable,
-                       "DeFormer cannot download. " + result.error);
+                       "DeFormer needs " + pin.fileName + ". " + result.error);
     default:
         return failure(PrismSeparationStatus::IoError, result.error);
     }
@@ -287,18 +287,18 @@ PrismSeparationResult ensurePrismDeFormerRuntime(
     for (const auto& pin : archives) {
         auto installed = fetch(pin);
         if (installed.status != PrismModelInstallStatus::Ready)
-            return installFailure(std::move(installed));
+            return installFailure(std::move(installed), pin);
         archivePaths.push_back(installed.path);
     }
     std::vector<std::pair<std::string, std::filesystem::path>> sources;
     for (const auto& [relative, pin] : pins->sources) {
         auto installed = fetch(pin);
         if (installed.status != PrismModelInstallStatus::Ready)
-            return installFailure(std::move(installed));
+            return installFailure(std::move(installed), pin);
         sources.emplace_back(relative, installed.path);
     }
     if (auto installed = fetch(pins->checkpoint); installed.status != PrismModelInstallStatus::Ready)
-        return installFailure(std::move(installed));
+        return installFailure(std::move(installed), pins->checkpoint);
     if (progress)
         progress(-1.0, "Installing DeFormer");
 
