@@ -108,7 +108,13 @@ Release builds stamp the standalone executable with `Stable`, `Dev`, or `Local`,
 
 The publisher signs and verifies the app, helpers, VST3 binary, and installer before it reads the remote release. The checksums use the final signed ZIP and installer bytes.
 
-The first Dev release stays a draft while the publisher uploads the assets. Later releases keep the current installer and upload a new commit-qualified installer and checksum beside it. A retry reuses exact matching staged assets. After verification, the publisher moves the old installer and checksum to permanent backup names, restores the canonical names, updates the tag, and writes the final release record once. The old asset IDs and bytes remain available.
+The first Dev release stays a draft until all five assets, the tag, and the release record agree.
+The publisher stages the installer, ZIP, source archive, and both checksums under commit-qualified names without replacing canonical assets.
+It verifies each staged asset by its GitHub ID, size, and SHA-256 digest. A retry reuses exact matching staged assets.
+The publisher stores the prior asset IDs, tag, and release record in a temporary journal asset for recovery.
+It renames previous assets to permanent backup names and restores the canonical names before it moves the tag and writes one final record.
+If a mutation fails, the publisher reads GitHub and Git again. It finishes a verified publication or restores the prior assets, tag, and record.
+The previous asset IDs and bytes remain available. The publisher removes the journal after it verifies the result.
 
 ## Prerelease versions
 

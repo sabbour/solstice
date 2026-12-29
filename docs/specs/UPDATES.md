@@ -28,7 +28,10 @@ The Solstice VST3 does not check for updates. Leave the optional VST3 task off t
 
 Release publication signs the app, both helpers, the VST3 binary, and the installer. The publisher verifies each signature before upload. It calculates the release checksums from the final signed files.
 
-Dev uploads a commit-qualified installer and checksum beside the current assets. A retry reuses matching staged bytes. The publisher then keeps the old installer and checksum under backup names, restores the canonical names, and writes one final release record.
+Dev stages the installer, ZIP, source archive, and both checksums under commit-qualified names.
+A retry reuses matching staged assets. The publisher keeps the previous assets under backup names and restores all five canonical names.
+It verifies each asset by ID, size, and SHA-256 digest. It writes the final release record after the tag and assets agree.
+If publication fails, it restores the previous assets, tag, and record or finishes the new release.
 
 ## Acceptance
 

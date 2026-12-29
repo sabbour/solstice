@@ -13,7 +13,9 @@ param(
     [string] $SourceDirectory,
 
     [Parameter(Mandatory)]
-    [string] $OutputDirectory
+    [string] $OutputDirectory,
+
+    [switch] $SkipStamp
 )
 
 $ErrorActionPreference = 'Stop'
@@ -26,6 +28,7 @@ if ($LASTEXITCODE -ne 0 -or $commit -cnotmatch '^[0-9a-f]{40}$') {
 }
 
 $assertStamp = Join-Path $SourceDirectory 'tools\release\assert-build-stamp.ps1'
+if (-not $SkipStamp) {
 & $assertStamp `
     -Executable $Executable `
     -Channel $Channel `
@@ -59,8 +62,11 @@ try {
 if (-not $unsignedRejected) {
     throw 'The signature check accepted an unsigned executable.'
 }
+}
 
 . (Join-Path $SourceDirectory 'tools\release\dev-release.ps1')
+& (Join-Path $SourceDirectory 'tests\release\DevPublication.ps1') `
+    -SourceDirectory $SourceDirectory -OutputDirectory (Join-Path $OutputDirectory 'publication')
 New-Item -ItemType Directory -Path $OutputDirectory -Force | Out-Null
 $installerPath = Join-Path $OutputDirectory 'Solstice-dev-windows-x64-setup.exe'
 [IO.File]::WriteAllText($installerPath, 'mock installer bytes')
@@ -221,12 +227,13 @@ try {
     foreach ($artifactName in @(
         'Solstice-dev-windows-x64.zip'
         'Solstice-dev-windows-x64.zip.sha256'
-        'Solstice-dev-windows-x64-setup.exe.sha256'
         'Solstice-dev-source.zip'
     )) {
         Set-Content -LiteralPath (Join-Path $OutputDirectory $artifactName) `
             -Value 'fixture'
     }
+    Set-Content -LiteralPath (Join-Path $OutputDirectory 'Solstice-dev-windows-x64-setup.exe.sha256') `
+        -Value $stagedChecksumContent -Encoding ascii
     $env:MOCK_GIT_COMMIT = $commit
     $ghLog = Join-Path $OutputDirectory 'gh.log'
     $gitLog = Join-Path $OutputDirectory 'git.log'
