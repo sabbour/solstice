@@ -2040,8 +2040,12 @@ TEST_CASE("PRISM runs the real Factory and From scratch matchers on one permitte
     const auto clipHash = hash(clip);
     REQUIRE_FALSE(clipHash.empty());
     std::map<std::filesystem::path, std::string> libraryHashes;
-    for (const auto& path : library)
-        libraryHashes[path] = hash(path);
+    for (const auto& path : library) {
+        auto digest = hash(path);
+        INFO(path.u8string());
+        REQUIRE_FALSE(digest.empty());
+        libraryHashes[path] = std::move(digest);
+    }
 
     TestDirectory directory;
     MatchFlow flow;
@@ -2173,9 +2177,15 @@ TEST_CASE("PRISM runs the real Factory and From scratch matchers on one permitte
     CHECK(scratch.startingDocument != factory.startingDocument);
 
     CHECK(*flow.live->bytes() == flow.liveBytes);
-    CHECK(hash(clip) == clipHash);
-    for (const auto& [path, bytes] : libraryHashes)
-        CHECK(hash(path) == bytes);
+    const auto clipAfter = hash(clip);
+    REQUIRE_FALSE(clipAfter.empty());
+    CHECK(clipAfter == clipHash);
+    for (const auto& entry : libraryHashes) {
+        const auto after = hash(entry.first);
+        INFO(entry.first.u8string());
+        REQUIRE_FALSE(after.empty());
+        CHECK(after == entry.second);
+    }
 }
 
 TEST_CASE("PRISM publishes native match snapshots and keeps the best candidate after cancellation")
