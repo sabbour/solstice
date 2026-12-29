@@ -145,12 +145,10 @@ public:
 
     void prepare (const double sampleRate)
     {
-        adapter.reset();
-        processor.reset();
-        processor = std::make_unique<synth::PresetProcessor> (
-            runtime, sampleRate);
-        adapter = std::make_unique<synth::PresetProcessorAdapter> (
-            *processor);
+        auto next = std::make_unique<synth::PresetProcessor> (runtime, sampleRate);
+        auto nextAdapter = std::make_unique<synth::PresetProcessorAdapter> (*next);
+        adapter = std::move (nextAdapter);
+        processor = std::move (next);
     }
 
     void processBlock (
@@ -360,9 +358,9 @@ public:
                     nullptr, std::memory_order_acq_rel))
         {
             std::unique_ptr<ReadyCandidate> envelope (adopted);
+            envelope->candidate->prepare (sampleRate);
             auto retired = std::move (active);
             active = std::move (envelope->candidate);
-            active->prepare (sampleRate);
             activePointer.store (active.get(), std::memory_order_release);
             setAccepted (active->bytes);
             return true;
@@ -372,9 +370,9 @@ public:
                     nullptr, std::memory_order_acq_rel))
         {
             std::unique_ptr<ReadyCandidate> envelope (ready);
+            envelope->candidate->prepare (sampleRate);
             auto retired = std::move (active);
             active = std::move (envelope->candidate);
-            active->prepare (sampleRate);
             activePointer.store (active.get(), std::memory_order_release);
             setAccepted (active->bytes);
             return true;
