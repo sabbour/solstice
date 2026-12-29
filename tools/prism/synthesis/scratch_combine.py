@@ -101,17 +101,24 @@ def get(client, container, name):
 
 
 def publish(client, container, name, data):
-    from azure.core.exceptions import ResourceExistsError
+    from azure.core.exceptions import ResourceExistsError, ServiceRequestError, ServiceResponseError
     target = blob(client, container, name)
-    try:
-        target.upload_blob(data, overwrite=False, metadata={"sha256": digest(data)},
-                           content_settings=__import__("azure.storage.blob", fromlist=["ContentSettings"]).ContentSettings(
-                               content_md5=base64.b64decode(md5(data))))
-    except ResourceExistsError:
-        props = target.get_blob_properties()
-        if (props.size != len(data) or props.content_settings.content_md5 != base64.b64decode(md5(data)) or
-                props.metadata.get("sha256") not in (None, digest(data))):
-            raise ValueError("immutable target conflicts: " + name)
+    for attempt in range(4):
+        try:
+            target.upload_blob(data, overwrite=False, metadata={"sha256": digest(data)},
+                               content_settings=__import__("azure.storage.blob", fromlist=["ContentSettings"]).ContentSettings(
+                                   content_md5=base64.b64decode(md5(data))))
+            break
+        except ResourceExistsError:
+            props = target.get_blob_properties()
+            if (props.size != len(data) or props.content_settings.content_md5 != base64.b64decode(md5(data)) or
+                    props.metadata.get("sha256") not in (None, digest(data))):
+                raise ValueError("immutable target conflicts: " + name)
+            break
+        except (ServiceRequestError, ServiceResponseError):
+            if attempt == 3:
+                raise
+            time.sleep(2 ** attempt)
     props = target.get_blob_properties()
     if props.size != len(data) or props.content_settings.content_md5 != base64.b64decode(md5(data)):
         raise ValueError("remote target hash differs: " + name)
@@ -234,12 +241,13 @@ def main():
             return prefix, shard(source, target, args.source_container, args.source_prefix,
                                  args.target_container, args.target_prefix, prefix, contract)
         with ThreadPoolExecutor(max_workers=args.workers) as pool:
-            for prefix, item in pool.map(process, available):
-                previous = value["shards"].get(prefix)
-                if previous and previous != item:
-                    raise ValueError("cloud shard changed: " + prefix)
-                value["shards"][prefix] = item
-                save_state(args.state, value)
+            for offset in range(0, len(available), args.workers):
+                for prefix, item in pool.map(process, available[offset:offset + args.workers]):
+                    previous = value["shards"].get(prefix)
+                    if previous and previous != item:
+                        raise ValueError("cloud shard changed: " + prefix)
+                    value["shards"][prefix] = item
+                    save_state(args.state, value)
         if not args.watch or len(value["shards"]) == TOTAL:
             break
         time.sleep(60)
