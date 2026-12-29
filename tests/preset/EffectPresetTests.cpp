@@ -159,6 +159,57 @@ TEST_CASE("single-effect codec rejects literal U+FFFE and U+FFFF in opaque conte
     }
 }
 
+TEST_CASE("single-effect codec compares XML-normalized parameter identities")
+{
+    const auto text = fixture();
+    for (const auto& spelling : {"A\tB", "A\nB", "A\rB", "A\r\nB", "A&#32;B", "A&#x20;B"})
+    {
+        auto duplicate = replace(text, "synthetic-drive", spelling);
+        duplicate = replace(duplicate, "synthetic-mix", "A B");
+        const auto rejected = solstice::preset::parseEffectPreset(duplicate);
+        REQUIRE_FALSE(rejected.valid());
+        REQUIRE(rejected.diagnostics.size() == 1);
+        CHECK(rejected.diagnostics.front().code == "duplicate-param");
+        CHECK(rejected.diagnostics.front().offset == duplicate.find("A B"));
+
+        auto reverse = replace(text, "synthetic-drive", "A B");
+        reverse = replace(reverse, "synthetic-mix", spelling);
+        rejects(reverse, "duplicate-param");
+    }
+    auto duplicate = replace(text, "synthetic-drive", "A&#9;B");
+    duplicate = replace(duplicate, "synthetic-mix", "A&#x9;B");
+    rejects(duplicate, "duplicate-param");
+}
+
+TEST_CASE("single-effect codec preserves literal and referenced whitespace distinctions and bytes")
+{
+    const auto text = fixture();
+    for (const auto& spelling : {"A\tB", "A\nB", "A\rB", "A\r\nB"})
+    {
+        const auto normalized = replace(text, "synthetic-drive", spelling);
+        const auto parsed = solstice::preset::parseEffectPreset(normalized);
+        REQUIRE(parsed.valid());
+        CHECK(parsed.effect->parameters[0].id == "A B");
+        CHECK(solstice::preset::emitEffectPreset(*parsed.effect) == normalized);
+    }
+
+    auto distinct = replace(text, "synthetic-drive", "A\tB");
+    distinct = replace(distinct, "synthetic-mix", "A&#9;B");
+    const auto parsed = solstice::preset::parseEffectPreset(distinct);
+    REQUIRE(parsed.valid());
+    REQUIRE(parsed.effect->parameters.size() == 2);
+    CHECK(parsed.effect->parameters[0].id == "A B");
+    CHECK(parsed.effect->parameters[1].id == "A\tB");
+    CHECK(solstice::preset::emitEffectPreset(*parsed.effect) == distinct);
+
+    auto multiple = replace(text, "synthetic-drive", "A\t\tB");
+    multiple = replace(multiple, "synthetic-mix", "A B");
+    const auto separate = solstice::preset::parseEffectPreset(multiple);
+    REQUIRE(separate.valid());
+    CHECK(separate.effect->parameters[0].id == "A  B");
+    CHECK(solstice::preset::emitEffectPreset(*separate.effect) == multiple);
+}
+
 TEST_CASE("single-effect codec rejects wrong roots and invalid structure")
 {
     rejects(replace(fixture(), "EQUATOR_EFFECT_PRESET", "EQUATOR_PRESET"), "invalid-root");
