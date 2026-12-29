@@ -285,6 +285,9 @@ class BlobStore:
         self.cache = OrderedDict()
         self.capacity = capacity
 
+    def owns(self, prefix):
+        return prefix in self.transfer["shards"]
+
     def get(self, path):
         prefix = path.name.split(".")[0]
         if prefix in self.cache:

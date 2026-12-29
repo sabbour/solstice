@@ -195,6 +195,10 @@ class Feature:
     def __init__(self, path, index, store=None):
         self.path, self.index, self.store = path, index, store
 
+    @staticmethod
+    def streamed(store, prefix):
+        return store is not None and (not hasattr(store, "owns") or store.owns(prefix))
+
     @classmethod
     def remember(cls, path, features):
         if path in cls.cache:
@@ -339,7 +343,8 @@ def rows(dataset, contract, store=None):
                 "completion": shard["completion_sha256"], "files": shard.get("native", shard.get("source")),
                 "start": shard["start"], "end": shard["end"],
                 "probe_sha256": record["probe_sha256"]}
-        if store is None and not all((dataset / (prefix + ".npz")).is_file() for prefix in binding["shards"]):
+        if not all((dataset / (prefix + ".npz")).is_file() or Feature.streamed(store, prefix)
+                   for prefix in binding["shards"]):
             raise ValueError("scratch transfer requires --stream or local FP16 shards")
     else:
         binding = validated_shards(dataset, manifest, contract)
@@ -361,7 +366,7 @@ def rows(dataset, contract, store=None):
                 row.pop("plans", None)
         if packaged and len(labels) != metadata["shards"][prefix]["rows"]:
             raise ValueError("scratch transfer row count differs: " + prefix)
-        if packaged and store:
+        if packaged and Feature.streamed(store, prefix):
             for index, row in enumerate(labels):
                 row = transfer.decode_row(row, contract)
                 labels[index] = row
