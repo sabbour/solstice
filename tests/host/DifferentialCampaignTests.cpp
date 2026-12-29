@@ -407,6 +407,80 @@ TEST_CASE("differential batch continues after a case failure or blocker")
     CHECK(static_cast<int> (counts->getProperty ("blocked")) == 1);
 }
 
+TEST_CASE("source close keeps empty mismatches and genuine silence distinct")
+{
+    using namespace differential;
+    const std::vector<std::string> ids {
+        "silent-candidate", "silent-reference", "both-silent", "strict-pass",
+        "close-pass", "outside-close", "empty-determinism", "audible-pass"};
+    std::vector<DifferentialCase> manifest;
+    for (const auto& id : ids)
+        manifest.push_back ({id, CaseFamily::Sources, CaseSource::Wavetable,
+                             CaseEffect::None, MidiFixture::Velocity, {"Field"}});
+    manifest.back().controlCaseId = "strict-pass";
+    const auto batch = executeBatch (manifest, [&] (const DifferentialCase& item)
+    {
+        auto result = replayResult (-12.0, -12.0, 1, {});
+        if (item.id == anchorCase().id || item.id == "strict-pass")
+            return result;
+        auto& measurement = *result.measurement;
+        if (item.id == "silent-candidate" || item.id == "both-silent")
+            measurement.solstice = {Features {}, Features {}};
+        if (item.id == "silent-reference" || item.id == "both-silent")
+            measurement.equator2 = {Features {}, Features {}};
+        if (item.id == "close-pass")
+            measurement.solstice = {replayFeature (-8.0, 3), replayFeature (-8.0, 4)};
+        if (item.id == "outside-close")
+            measurement.solstice = {replayFeature (-7.9, 3), replayFeature (-7.9, 4)};
+        if (item.id == "empty-determinism")
+            measurement.exactSolsticeRepeats = false;
+        if (item.id == "audible-pass")
+        {
+            measurement.equator2 = {replayFeature (-6.0, 1), replayFeature (-6.0, 2)};
+            measurement.solstice = {replayFeature (-6.0, 3), replayFeature (-6.0, 4)};
+        }
+        return result;
+    });
+
+    REQUIRE(batch.cases.size() == ids.size());
+    const auto check = [&] (std::size_t index, CaseStatus status, const char* strict,
+                            bool close, std::size_t failedMetrics) -> const CaseResult&
+    {
+        const auto& result = batch.cases[index].result;
+        CHECK(result.status == status);
+        const auto* details = result.evidence.getDynamicObject();
+        REQUIRE(details != nullptr);
+        const auto* evidence = details->getProperty ("sourceClose").getDynamicObject();
+        REQUIRE(evidence != nullptr);
+        CHECK(static_cast<bool> (evidence->getProperty ("pass")) == close);
+        CHECK(evidence->getProperty ("strictStatus").toString() == strict);
+        const auto* metrics = evidence->getProperty ("metrics").getArray();
+        REQUIRE(metrics != nullptr);
+        CHECK(static_cast<std::size_t> (metrics->size()) == failedMetrics);
+        return result;
+    };
+    const auto& silentCandidate = check (0, CaseStatus::Mismatch, "mismatch", false, 0);
+    CHECK(silentCandidate.firstFailureStage == "silence");
+    CHECK(silentCandidate.firstFailure == "Solstice is silent and Equator2 is audible.");
+    const auto& silentReference = check (1, CaseStatus::Mismatch, "mismatch", false, 0);
+    CHECK(silentReference.firstFailureStage == "silence");
+    CHECK(silentReference.firstFailure == "Equator2 is silent and Solstice is audible.");
+    const auto& silence = check (2, CaseStatus::SilencePass, "silence-pass", true, 0);
+    CHECK(silence.firstFailureStage.empty());
+    CHECK(silence.firstFailure.empty());
+    check (3, CaseStatus::MetricPass, "metric-pass", true, 0);
+    const auto& close = check (4, CaseStatus::MetricPass, "mismatch", true, 1);
+    CHECK(close.firstFailureStage.empty());
+    CHECK(close.firstFailure.empty());
+    const auto& outside = check (5, CaseStatus::Mismatch, "mismatch", false, 1);
+    CHECK(outside.firstFailureStage == "metric");
+    CHECK(outside.firstFailure == "outputRmsDb");
+    const auto& nonDeterministic = check (6, CaseStatus::Mismatch, "mismatch", false, 0);
+    CHECK(nonDeterministic.firstFailureStage == "determinism");
+    CHECK(nonDeterministic.firstFailure == "Solstice repeats are not sample-equal.");
+    check (7, CaseStatus::AudiblePass, "metric-pass", true, 0);
+}
+
 TEST_CASE("source matrix judgement inputs replay the same C++ batch after restart")
 {
     using namespace differential;

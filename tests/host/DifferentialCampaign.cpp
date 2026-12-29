@@ -1343,6 +1343,8 @@ bool sourceCloseMetric (const MetricResult& metric)
 
 bool sourceCloseJudgement (const Judgement& judgement)
 {
+    if (judgement.status == CaseStatus::Mismatch && judgement.metrics.empty())
+        return false;
     return judgement.status != CaseStatus::Blocked
         && std::all_of (
             judgement.metrics.begin(), judgement.metrics.end(), sourceCloseMetric);
