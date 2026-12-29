@@ -36,7 +36,7 @@ std::filesystem::path nativePath(const std::filesystem::path& path, bool force =
     if (error || (!force && absolute.native().size() < MAX_PATH))
         return path;
     const auto normalized = absolute.lexically_normal();
-    const auto& root = normalized.root_name().native();
+    const auto root = normalized.root_name().native();
     if (root.size() >= 2 && root[0] == L'\\' && root[1] == L'\\')
         return L"\\\\?\\UNC\\" + normalized.native().substr(2);
     if (root.size() == 2 && root[1] == L':')
