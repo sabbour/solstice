@@ -25,6 +25,104 @@ function Resolve-ReleasePath {
     return [IO.Path]::GetFullPath($Path)
 }
 
+function Resolve-ExistingReleasePath {
+    param([string] $Path, [int] $Links = 0)
+
+    if ($Links -gt 32) {
+        throw "Too many links in release path: $Path"
+    }
+    $Path = [IO.Path]::GetFullPath($Path)
+    $parent = [IO.Path]::GetDirectoryName($Path)
+    if ($parent -and $parent -ine $Path) {
+        $parent = Resolve-ExistingReleasePath -Path $parent -Links $Links
+        $Path = Join-Path $parent ([IO.Path]::GetFileName($Path))
+    }
+    if (Test-Path -LiteralPath $Path) {
+        $item = Get-Item -LiteralPath $Path -Force
+        $target = $item.PSObject.Properties['Target']
+        if ($target -and $target.Value) {
+            $targetPath = @($target.Value)[0]
+            if (-not [IO.Path]::IsPathRooted($targetPath)) {
+                $targetPath = Join-Path $parent $targetPath
+            }
+            return Resolve-ExistingReleasePath -Path $targetPath -Links ($Links + 1)
+        }
+    }
+    return $Path
+}
+
+function Assert-ReleaseOutputDirectory {
+    param(
+        [Parameter(Mandatory)]
+        [string] $RepositoryRoot,
+
+        [Parameter(Mandatory)]
+        [string] $OutputDirectory
+    )
+
+    $root = (Resolve-Path -LiteralPath $RepositoryRoot).Path
+    $output = Resolve-ReleasePath -RepositoryRoot $root -Path $OutputDirectory
+    $roots = @($root, (Resolve-ExistingReleasePath -Path $root))
+    $outputs = @($output, (Resolve-ExistingReleasePath -Path $output))
+    foreach ($candidate in $outputs) {
+        $driveRoot = [IO.Path]::GetPathRoot($candidate)
+        if ($candidate.TrimEnd([char[]] '\/') -ieq $driveRoot.TrimEnd([char[]] '\/')) {
+            throw "The release output directory cannot be the checkout, an ancestor, or a filesystem root: $output"
+        }
+        foreach ($checkout in $roots) {
+            $current = $checkout
+            while ($current) {
+                if ($candidate.TrimEnd([char[]] '\/') -ieq $current.TrimEnd([char[]] '\/')) {
+                    throw "The release output directory cannot be the checkout, an ancestor, or a filesystem root: $output"
+                }
+                $parent = [IO.Path]::GetDirectoryName($current)
+                $current = if ($parent -and $parent -ine $current) { $parent } else { $null }
+            }
+        }
+    }
+    if ((Test-Path -LiteralPath $output) `
+            -and -not (Test-Path -LiteralPath $output -PathType Container)) {
+        throw "The release output path is not a directory: $output"
+    }
+}
+
+function Publish-ReleaseArtifacts {
+    param(
+        [Parameter(Mandatory)]
+        [string] $StageDirectory,
+
+        [Parameter(Mandatory)]
+        [string] $OutputDirectory,
+
+        [Parameter(Mandatory)]
+        [string[]] $Names
+    )
+
+    foreach ($name in $Names) {
+        if ([IO.Path]::GetFileName($name) -cne $name) {
+            throw "Invalid release artifact name: $name"
+        }
+        $source = Join-Path $StageDirectory $name
+        $destination = Join-Path $OutputDirectory $name
+        if (-not (Test-Path -LiteralPath $source -PathType Leaf)) {
+            throw "The staged release artifact was not found: $source"
+        }
+        if ((Test-Path -LiteralPath $destination) `
+                -and -not (Test-Path -LiteralPath $destination -PathType Leaf)) {
+            throw "The release artifact destination is not a file: $destination"
+        }
+    }
+    foreach ($name in $Names) {
+        $source = Join-Path $StageDirectory $name
+        $destination = Join-Path $OutputDirectory $name
+        if (Test-Path -LiteralPath $destination) {
+            [IO.File]::Replace($source, $destination, [NullString]::Value)
+        } else {
+            [IO.File]::Move($source, $destination)
+        }
+    }
+}
+
 function Get-Sha256File {
     param([Parameter(Mandatory)][string] $Path)
 
@@ -303,6 +401,7 @@ function Publish-DevRelease {
     $RepositoryRoot = (Resolve-Path -LiteralPath $RepositoryRoot).Path
     $OutputDirectory = Resolve-ReleasePath -RepositoryRoot $RepositoryRoot `
         -Path $OutputDirectory
+    Assert-ReleaseOutputDirectory -RepositoryRoot $RepositoryRoot -OutputDirectory $OutputDirectory
     $remoteRefs = @(& git -C $RepositoryRoot ls-remote origin `
         refs/heads/main refs/tags/dev)
     if ($LASTEXITCODE -ne 0) {

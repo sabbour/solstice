@@ -33,6 +33,7 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 $RepositoryRoot = (Resolve-Path -LiteralPath $RepositoryRoot).Path
 $BuildDirectory = Resolve-ReleasePath -RepositoryRoot $RepositoryRoot -Path $BuildDirectory
 $OutputDirectory = Resolve-ReleasePath -RepositoryRoot $RepositoryRoot -Path $OutputDirectory
+Assert-ReleaseOutputDirectory -RepositoryRoot $RepositoryRoot -OutputDirectory $OutputDirectory
 $version = & (Join-Path $PSScriptRoot 'validate.ps1') `
     -ReleaseTag $ReleaseTag `
     -RepositoryRoot $RepositoryRoot `
@@ -48,10 +49,11 @@ $package = Get-Content -Raw -LiteralPath (Join-Path $RepositoryRoot 'package.jso
 $nativeVersion = [string] $package.version
 
 $BuildDirectory = (Resolve-Path -LiteralPath $BuildDirectory).Path
-if (Test-Path -LiteralPath $OutputDirectory) {
-    Remove-Item -LiteralPath $OutputDirectory -Recurse -Force
-}
+New-Item -ItemType Directory -Path $OutputDirectory -Force | Out-Null
+$finalOutputDirectory = $OutputDirectory
+$OutputDirectory = Join-Path $finalOutputDirectory ('.solstice-package-' + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $OutputDirectory | Out-Null
+try {
 
 # Prefer src\app so build-tree test or staging copies do not trigger a duplicate match.
 $appSearchRoot = Join-Path $BuildDirectory 'src\app'
@@ -568,11 +570,13 @@ $releaseNotesPath = Join-Path $OutputDirectory `
     "Solstice-$version-release-notes.md"
 Set-Content -LiteralPath $releaseNotesPath -Value $releaseNotes -Encoding utf8
 
-try {
-    Remove-Item -LiteralPath $stagePath -Recurse -Force
-} catch {
-    Write-Warning "Windows could not remove the binary staging folder '$stagePath': $($_.Exception.Message)"
+$artifactNames = @($binaryArchiveName, (Split-Path -Leaf $checksumPath), $sourceArchiveName)
+if ($installerName) {
+    $artifactNames += @($installerName, (Split-Path -Leaf $installerChecksumPath))
 }
+$artifactNames += (Split-Path -Leaf $releaseNotesPath)
+Publish-ReleaseArtifacts -StageDirectory $OutputDirectory `
+    -OutputDirectory $finalOutputDirectory -Names $artifactNames
 
 Write-Output $binaryArchiveName
 Write-Output (Split-Path -Leaf $checksumPath)
@@ -581,3 +585,10 @@ if ($installerName) {
     Write-Output (Split-Path -Leaf $installerChecksumPath)
 }
 Write-Output $sourceArchiveName
+} finally {
+    try {
+        Remove-Item -LiteralPath $OutputDirectory -Recurse -Force
+    } catch {
+        Write-Warning "Windows could not remove the release staging folder '$OutputDirectory': $($_.Exception.Message)"
+    }
+}
