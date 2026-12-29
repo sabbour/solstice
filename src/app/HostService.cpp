@@ -253,6 +253,11 @@ HostService::HostService(
       reload_(std::make_unique<host::PresetReload>()),
       liveAudio_(std::make_unique<host::LiveAudio>())
 {
+    const auto lifetime = std::weak_ptr<int>(lifetime_);
+    liveAudio_->setDelayStorageCallback([this, lifetime](const std::size_t slot) {
+        if (! lifetime.expired())
+            delayStorageStatus(slot);
+    });
 }
 
 HostService::~HostService()
@@ -586,7 +591,7 @@ void HostService::publishCompiledEngine(
         audioEngineError_.clear();
         finishPresetTransition();
         nativeErrorShown_ = false;
-        showStatus(ui::HostState::Ready, "Solstice Ready");
+        showNativeReady();
         return;
     }
 
@@ -642,7 +647,7 @@ void HostService::completeEngineSwap()
         if (adoptedEngine == AudioEngine::Solstice)
         {
             nativeErrorShown_ = false;
-            showStatus(ui::HostState::Ready, "Solstice Ready");
+            showNativeReady();
         }
     }
     else
@@ -2183,6 +2188,35 @@ void HostService::showNativeEngineError(std::string detail)
     if (log_ != nullptr)
         log_->write("native_engine", {{ "outcome", "error" }, { "error", detail }});
     showStatus(ui::HostState::Error, "Solstice Error", juce::String::fromUTF8(detail.c_str()), true);
+}
+
+void HostService::showNativeReady()
+{
+    if (delayLimitedSlot_ == 0)
+    {
+        showStatus(ui::HostState::Ready, "Solstice Ready");
+        return;
+    }
+    const auto detail = delayLimitedSlot_ <= 12
+        ? "Effect " + std::to_string(delayLimitedSlot_)
+            + " is disabled at this sample rate because it exceeds the delay storage limit."
+        : "A performance delay is disabled at this sample rate because it exceeds the delay storage limit.";
+    showStatus(ui::HostState::Ready, "Solstice: Delay limit", detail);
+}
+
+void HostService::delayStorageStatus(const std::size_t slot)
+{
+    if (delayLimitedSlot_ == slot)
+        return;
+    delayLimitedSlot_ = slot;
+    if (activeAudioEngine_ == AudioEngine::Solstice
+        && audioEnginePhase_ == AudioEnginePhase::Ready && ! nativeErrorShown_)
+        showNativeReady();
+}
+
+void HostService::delayStorageStatusForTesting(const std::size_t slot)
+{
+    delayStorageStatus(slot);
 }
 
 void HostService::showStatus(

@@ -501,6 +501,8 @@ public:
                                 const host::PresetReloadAction& action);
     /** Runs one published-engine adoption check in a test. */
     void engineSwapStepForTesting();
+    /** Message thread. Delivers one live delay-storage status in a test. */
+    void delayStorageStatusForTesting(std::size_t slot);
     /** Returns the bundle owned by the accepted ROLI session. */
     [[nodiscard]] const std::filesystem::path&
         acceptedPluginBundleForTesting() const noexcept;
@@ -584,6 +586,8 @@ private:
                      const HostPresetContext& context);
     void showError(std::string detail);
     void showNativeEngineError(std::string detail);
+    void showNativeReady();
+    void delayStorageStatus(std::size_t slot);
     void showStatus(ui::HostState state, juce::String text, juce::String detail = {}, bool presetBlocked = false);
 
     juce::ApplicationProperties& settings_;
@@ -645,6 +649,7 @@ private:
     bool preserveAudioOnLoadError_ = false;
     // True while the status shows a Solstice engine error. The next adopted Solstice engine shows Ready again.
     bool nativeErrorShown_ = false;
+    std::size_t delayLimitedSlot_ = 0;
     // The file name, without the extension, of the preset of the latest Solstice engine request.
     std::string nativePresetName_;
     bool presetTransitionActive_ = false;
