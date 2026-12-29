@@ -106,6 +106,29 @@ void prepare(ui::AppShell& shell)
     shell.setNavigationVisible(true);
     shell.setSize(1200, 800);
 }
+
+bool publishFakeStem(app::PrismCache& cache, const std::filesystem::path& path, std::string_view bytes,
+                     app::PrismSeparationResult& result)
+{
+    const auto written = cache.publish(path, bytes);
+    if (written.state == app::PrismCacheWrite::Published || written.state == app::PrismCacheWrite::Existing) {
+        result.stems.push_back(written.path);
+        return true;
+    }
+    result.status = app::PrismSeparationStatus::IoError;
+    result.error = written.error;
+    result.stems.clear();
+    return false;
+}
+
+std::filesystem::path requirePublished(app::PrismCache& cache, const std::filesystem::path& path,
+                                       std::string_view bytes)
+{
+    const auto written = cache.publish(path, bytes);
+    INFO(written.error);
+    REQUIRE((written.state == app::PrismCacheWrite::Published || written.state == app::PrismCacheWrite::Existing));
+    return written.path;
+}
 } // namespace
 
 TEST_CASE("PRISM imports a dropped WAV and reopens it from the cache after a restart")
@@ -854,12 +877,11 @@ struct FakeSeparator
                 result.status = app::PrismSeparationStatus::Ready;
                 const auto folder = std::filesystem::path("sources") / std::string(sourceId) / "clips"
                     / (std::to_string(clip.startFrame) + "-" + std::to_string(clip.endFrame));
-                result.stems.resize(app::prismStemNames.size());
-                for (std::size_t index = 0; index < result.stems.size(); ++index)
+                for (std::size_t index = 0; index < app::prismStemNames.size(); ++index)
                 {
                     const auto name = juce::String(std::string(app::prismStemNames[index])).toLowerCase().toStdString();
-                    const auto written = cache.publish(folder / (name + ".wav"), name);
-                    result.stems[index] = written.path;
+                    if (!publishFakeStem(cache, folder / (name + ".wav"), name, result))
+                        break;
                 }
             }
             running = false;
@@ -920,6 +942,22 @@ struct FakeAnalyzer
         return inputs.size();
     }
 };
+
+TEST_CASE("PRISM fake separators reject failed cache writes instead of reporting Ready")
+{
+    TestDirectory directory;
+    app::PrismCache cache(directory.path() / "cache");
+    const auto clips = cache.root() / "sources" / std::string(64, 'a') / "clips";
+    std::filesystem::create_directories(clips);
+    std::ofstream(clips / "0-1200") << "file";
+    FakeSeparator separator;
+    const auto result = separator.separator()(cache, std::string(64, 'a'), { 0, 1200 }, [] { return false; }, {});
+    INFO(result.error);
+    CHECK(result.status == app::PrismSeparationStatus::IoError);
+    CHECK(result.stems.empty());
+    CHECK(result.error.find("create_directories failed (native ") != std::string::npos);
+    CHECK(result.error.find((clips / "0-1200").u8string()) != std::string::npos);
+}
 
 // Imports the 0.1 s test WAV through the panel and waits until its waveform shows.
 void importSource(app::PrismController& prism, const std::filesystem::path& source)
@@ -1507,11 +1545,11 @@ struct MatchFlow
             result.status = app::PrismSeparationStatus::Ready;
             const auto folder = std::filesystem::path("sources") / std::string(sourceId) / "clips"
                 / (std::to_string(clip.startFrame) + "-" + std::to_string(clip.endFrame));
-            result.stems.resize(app::prismStemNames.size());
-            for (std::size_t index = 0; index < result.stems.size(); ++index)
+            for (std::size_t index = 0; index < app::prismStemNames.size(); ++index)
             {
                 const auto name = juce::String(std::string(app::prismStemNames[index])).toLowerCase().toStdString();
-                result.stems[index] = cache.publish(folder / (name + ".wav"), stem).path;
+                if (!publishFakeStem(cache, folder / (name + ".wav"), stem, result))
+                    break;
             }
             return result;
         };
@@ -1623,8 +1661,11 @@ void waitForMatch(app::PrismController& prism, const std::chrono::seconds deadli
 {
     const auto& model = prism.panel().model();
     waitFor(prism, [&model] {
-        return model.state != ui::PrismImportState::Importing && model.match.state != ui::PrismMatchState::None;
+        return model.error.isNotEmpty()
+            || (model.state != ui::PrismImportState::Importing && model.match.state != ui::PrismMatchState::None);
     }, deadlineLength);
+    INFO(model.error);
+    REQUIRE(model.error.isEmpty());
 }
 
 bool sameAudio(const app::PrismRenderAudio& left, const app::PrismRenderAudio& right)
@@ -2707,10 +2748,10 @@ struct TwoClipFlow : MatchFlow
             const auto folder = std::filesystem::path("sources") / std::string(sourceId) / "clips"
                 / (std::to_string(clip.startFrame) + "-" + std::to_string(clip.endFrame));
             const auto& bytes = clip.startFrame == 0 ? stem : secondStem;
-            result.stems.resize(app::prismStemNames.size());
-            for (std::size_t index = 0; index < result.stems.size(); ++index) {
+            for (std::size_t index = 0; index < app::prismStemNames.size(); ++index) {
                 const auto name = juce::String(std::string(app::prismStemNames[index])).toLowerCase().toStdString();
-                result.stems[index] = cache.publish(folder / (name + ".wav"), bytes).path;
+                if (!publishFakeStem(cache, folder / (name + ".wav"), bytes, result))
+                    break;
             }
             return result;
         };
@@ -3216,13 +3257,21 @@ std::array<std::vector<float>, 6> choiceStems()
     return stems;
 }
 
-std::vector<std::filesystem::path> writeChoiceStems(app::PrismCache& cache, const std::filesystem::path& folder)
+std::vector<std::filesystem::path> writeChoiceStems(app::PrismCache& cache, const std::filesystem::path& folder,
+                                                     app::PrismSeparationResult* failure = nullptr)
 {
     const auto stems = choiceStems();
     std::vector<std::filesystem::path> paths = std::vector<std::filesystem::path>(6);
     for (std::size_t index = 0; index < stems.size(); ++index) {
         const auto name = juce::String(std::string(app::prismStemNames[index])).toLowerCase().toStdString();
         const auto written = cache.publish(folder / (name + ".wav"), wavText(stems[index]));
+        if (failure && written.state != app::PrismCacheWrite::Published
+            && written.state != app::PrismCacheWrite::Existing) {
+            failure->status = app::PrismSeparationStatus::IoError;
+            failure->error = written.error;
+            return {};
+        }
+        INFO(written.error);
         REQUIRE((written.state == app::PrismCacheWrite::Published || written.state == app::PrismCacheWrite::Existing));
         paths[index] = written.path;
     }
@@ -3295,7 +3344,8 @@ TEST_CASE("PRISM chooses a stem after separation, lets a chip replace it, and ke
         result.status = app::PrismSeparationStatus::Ready;
         // A second mark of the same clip finds the published stems, like a separation cache hit.
         result.stems = writeChoiceStems(cache, std::filesystem::path("sources") / std::string(sourceId) / "clips"
-                                                   / (std::to_string(clip.startFrame) + "-" + std::to_string(clip.endFrame)));
+                                                   / (std::to_string(clip.startFrame) + "-" + std::to_string(clip.endFrame)),
+                                        &result);
         return result;
     };
     // The mix analyzer of the chooser. It finds a stable A4, or nothing when weak is set.
@@ -3491,7 +3541,7 @@ TEST_CASE("PRISM measures each stereo channel, so an antiphase target pitch keep
         const auto text = index == 5 ? stereoWavText(target, inverted)
             : index == 4             ? stereoWavText(weaker, weaker)
                                      : stereoWavText(silence, silence);
-        stems[index] = cache.publish(std::filesystem::path("stereo") / (name + ".wav"), text).path;
+        stems[index] = requirePublished(cache, std::filesystem::path("stereo") / (name + ".wav"), text);
     }
 
     const auto choice = app::choosePrismStem(stems, kStableA4);
@@ -3524,7 +3574,7 @@ TEST_CASE("PRISM chooses a quiet synth over a loud kick that the mix analysis he
     for (std::size_t index = 0; index < stems.size(); ++index) {
         const auto name = juce::String(std::string(app::prismStemNames[index])).toLowerCase().toStdString();
         const auto& samples = index == 0 ? kick : index == 2 ? synth : silence;
-        stems[index] = cache.publish(std::filesystem::path("kick") / (name + ".wav"), wavText(samples)).path;
+        stems[index] = requirePublished(cache, std::filesystem::path("kick") / (name + ".wav"), wavText(samples));
     }
     const std::vector<app::PrismNote> pitches { { 0.0, 0.5, 32, 51.91, 0.4F },
                                                 { 0.0, 0.5, 57, 220.0, 0.6F },
@@ -3874,7 +3924,9 @@ std::string stemWav(
 struct StopAfterStems
 {
     std::atomic<bool> published { false };
+    std::atomic<bool> done { false };
     std::atomic<int> calls { 0 };
+    std::string error;
 
     app::PrismSeparator separator()
     {
@@ -3887,7 +3939,9 @@ struct StopAfterStems
                 [&clip](std::size_t stem) {
                     return stemWav(stem, static_cast<std::size_t>(clip.endFrame - clip.startFrame));
                 });
+            error = output.error;
             published = output.status == app::PrismSeparationOutputStatus::Ready;
+            done = true;
             while (!cancelled())
                 std::this_thread::sleep_for(std::chrono::milliseconds(2));
             return app::PrismSeparationResult { app::PrismSeparationStatus::Cancelled, {}, {}, {} };
@@ -3931,7 +3985,9 @@ TEST_CASE("PRISM retries an interrupted separation from the cached stems without
 
     StopAfterStems first;
     const auto sourceId = interruptSeparation(cacheRoot, source, first.separator(),
-                                              [&first] { return first.published.load(); });
+                                              [&first] { return first.done.load(); });
+    INFO(first.error);
+    REQUIRE(first.published.load());
     CHECK(first.calls == 1);
     const auto records = jobRecords(cacheRoot);
     REQUIRE(records.size() == 1);
@@ -4257,7 +4313,8 @@ struct FakeDeFormer
             const auto folder = std::filesystem::path("sources") / std::string(sourceId) / "clips"
                 / (std::to_string(clip.startFrame) + "-" + std::to_string(clip.endFrame) + "-deformer");
             for (const auto id : app::prismDeFormerStemIds)
-                result.stems.push_back(cache.publish(folder / (std::string(id) + ".wav"), std::string(id)).path);
+                if (!publishFakeStem(cache, folder / (std::string(id) + ".wav"), id, result))
+                    break;
             return result;
         };
     }
@@ -4637,7 +4694,8 @@ TEST_CASE("PRISM plays the selected stem of a separated clip at its place in the
         for (const auto name : app::prismStemNames)
         {
             const auto id = juce::String(std::string(name)).toLowerCase().toStdString();
-            result.stems.push_back(cache.publish(folder / (id + ".wav"), stemBytes).path);
+            if (!publishFakeStem(cache, folder / (id + ".wav"), stemBytes, result))
+                break;
         }
         return result;
     };

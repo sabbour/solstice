@@ -40,12 +40,20 @@ WinResult failedMessage(DWORD error, std::string message)
     return resultFromError(error);
 }
 
+WinResult tempFileFailure(std::string_view operation, const std::filesystem::path& path, DWORD error)
+{
+    auto result = resultFromError(error);
+    result.message = std::string(operation) + " failed (Windows " + std::to_string(error) + "): "
+        + result.message + " Path (" + std::to_string(path.native().size()) + "): " + path.u8string();
+    return result;
+}
+
 PathResult newTempPath(const std::filesystem::path& target)
 {
     GUID guid {};
     const HRESULT hr = CoCreateGuid(&guid);
     if (FAILED(hr))
-        return { failedMessage(static_cast<DWORD>(hr), "The system did not create a temporary name."), {} };
+        return { tempFileFailure("CoCreateGuid", target, static_cast<DWORD>(hr)), {} };
 
     std::wstringstream stream;
     stream << std::hex << guid.Data1 << L'-' << guid.Data2 << L'-' << guid.Data3;
@@ -439,7 +447,7 @@ PathResult writeTempFile(const std::filesystem::path& target,
     const HANDLE file = CreateFileW(pathResult.path.c_str(), GENERIC_WRITE, kNoCreateShare,
                                     nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (file == INVALID_HANDLE_VALUE)
-        return { resultFromError(GetLastError()), {} };
+        return { tempFileFailure("CreateFileW", pathResult.path, GetLastError()), {} };
 
     DWORD total = 0;
     WinResult status { true, 0, {} };
@@ -449,16 +457,17 @@ PathResult writeTempFile(const std::filesystem::path& target,
         const DWORD length = static_cast<DWORD>(std::min<std::size_t>(
             bytes.size() - total, std::numeric_limits<DWORD>::max()));
         if (!WriteFile(file, bytes.data() + total, length, &written, nullptr) || written != length) {
-            status = resultFromError(GetLastError());
+            const auto error = GetLastError();
+            status = tempFileFailure("WriteFile", pathResult.path, error == 0 ? ERROR_WRITE_FAULT : error);
             break;
         }
         total += written;
     }
     // Flush before close so publish sees the complete file-backed bytes.
     if (status.ok && !FlushFileBuffers(file))
-        status = resultFromError(GetLastError());
+        status = tempFileFailure("FlushFileBuffers", pathResult.path, GetLastError());
     if (!CloseHandle(file) && status.ok)
-        status = resultFromError(GetLastError());
+        status = tempFileFailure("CloseHandle", pathResult.path, GetLastError());
 
     if (!status.ok) {
         DeleteFileW(pathResult.path.c_str());
