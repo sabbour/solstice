@@ -294,6 +294,12 @@ const std::vector<WorkspaceState>& workspaceStates()
           [](WorkspaceFixture& fixture) { fixture.send(ui::ToggleExpansion { ui::WorkspaceExpansion::Lfos }); } },
         { "multi-mod",
           [](WorkspaceFixture& fixture) { fixture.send(ui::SelectModulator { { ui::ModulatorKind::Lfo, 5 } }); } },
+        { "multi-mod-expanded",
+          [](WorkspaceFixture& fixture)
+          {
+              fixture.send(ui::SelectModulator { { ui::ModulatorKind::Lfo, 5 } });
+              fixture.send(ui::ToggleExpansion { ui::WorkspaceExpansion::Lfos });
+          } },
     };
     return states;
 }

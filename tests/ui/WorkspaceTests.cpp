@@ -1116,6 +1116,7 @@ const std::vector<ContractCase>& contractCases()
         { "envelope-expanded", replace(firstRow, {}, "Expanded envelopes"), secondRowTabs, true },
         { "lfo-expanded", replace(firstRow, {}, "Expanded LFO"), secondRowTabs, false, true },
         { "multi-mod", replace(normal, "Normal LFO", "Normal Multi-mod") },
+        { "multi-mod-expanded", replace(firstRow, {}, "Expanded Multi-mod"), secondRowTabs, false, true },
     };
     return cases;
 }
@@ -1124,14 +1125,7 @@ const std::vector<ContractCase>& contractCases()
 TEST_CASE("The live lower workspace matches the layout contract in each workspace state")
 {
     juce::ScopedJuceInitialiser_GUI initialiser;
-    auto cases = contractCases();
-    // An expanded Multi-mod uses the expanded LFO tabs and the Multi-mod controls.
-    auto expandedMultiMod = cases[9];
-    expandedMultiMod.fixture = "multi-mod";
-    expandedMultiMod.states.erase("Expanded LFO");
-    expandedMultiMod.states.insert("Expanded Multi-mod");
-    cases.push_back(expandedMultiMod);
-
+    const auto& cases = contractCases();
     for (std::size_t index = 0; index < cases.size(); ++index)
     {
         const auto& contractCase = cases[index];
@@ -1144,8 +1138,6 @@ TEST_CASE("The live lower workspace matches the layout contract in each workspac
             view.matrixCurve = 0;
             fixture->workspace().setView(view);
         }
-        if (index + 1 == cases.size())
-            fixture->send(ui::ToggleExpansion { ui::WorkspaceExpansion::Lfos });
 
         std::vector<Entry> actual;
         collect(fixture->workspace(), {}, actual);
