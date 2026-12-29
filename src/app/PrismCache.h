@@ -89,7 +89,7 @@ public:
      * InvalidId and nothing changes. A missing folder gives Missing.
      */
     [[nodiscard]] PrismCacheRemove removeSource(std::string_view sourceId) const;
-    /** Code on any thread can read the owned root path. */
+    /** Code on any thread can read the owned root path. Long roots use the Windows extended form. */
     [[nodiscard]] const std::filesystem::path& root() const noexcept;
 
 private:

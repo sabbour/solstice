@@ -29,7 +29,7 @@ constexpr DWORD kNoCreateShare = 0;
 std::filesystem::path nativePath(const std::filesystem::path& path)
 {
     const auto& name = path.native();
-    if (name.rfind(L"\\\\?\\", 0) == 0 || name.rfind(L"\\\\.\\", 0) == 0)
+    if (name.empty() || name.rfind(L"\\\\?\\", 0) == 0 || name.rfind(L"\\\\.\\", 0) == 0)
         return path;
     std::error_code error;
     const auto absolute = path.is_absolute() ? path : std::filesystem::absolute(path, error);
@@ -252,7 +252,8 @@ HashResult hashHandle(HANDLE file)
 HashResult sha256File(const std::filesystem::path& path)
 {
     // Broad read sharing lets inspection coexist with normal readers and writers.
-    const HANDLE file = CreateFileW(path.c_str(), GENERIC_READ,
+    const auto native = nativePath(path);
+    const HANDLE file = CreateFileW(native.c_str(), GENERIC_READ,
                                     FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                                     nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (file == INVALID_HANDLE_VALUE)
@@ -265,7 +266,8 @@ HashResult sha256File(const std::filesystem::path& path)
 HeldReadFile::HeldReadFile(const std::filesystem::path& path)
 {
     // Read sharing only: Windows refuses a write, rename, or delete handle while this handle is open.
-    const HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+    const auto native = nativePath(path);
+    const HANDLE file = CreateFileW(native.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
                                     FILE_ATTRIBUTE_NORMAL, nullptr);
     if (file == INVALID_HANDLE_VALUE) {
         status_ = resultFromError(GetLastError());
@@ -508,7 +510,8 @@ PathResult writeTempFile(const std::filesystem::path& target,
 PathResult copyFileToTemp(const std::filesystem::path& source,
                           const std::filesystem::path& target)
 {
-    const HANDLE input = CreateFileW(source.c_str(), GENERIC_READ,
+    const auto native = nativePath(source);
+    const HANDLE input = CreateFileW(native.c_str(), GENERIC_READ,
                                      FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                                      nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (input == INVALID_HANDLE_VALUE)
