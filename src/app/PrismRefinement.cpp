@@ -500,6 +500,28 @@ PrismRefinementResult runPrismRefinement(
         result.controls.push_back(item.coordinate.id);
         search.controls.push_back(item.coordinate);
     }
+    if (! request.initialAudio.empty()) {
+        if (request.initialAudio.size() != request.clips.size())
+            return fail(PrismRefinementStatus::InvalidInput, "The PRISM refinement baseline clips are invalid.");
+        for (std::size_t index = 0; index < requests.size(); ++index) {
+            const auto& audio = request.initialAudio[index];
+            if (! audio.ok() || ! finite(audio) || audio.sampleRate != kRate || audio.channels != 2
+                || audio.frames != requests[index].frames)
+                return fail(PrismRefinementStatus::InvalidInput, "A PRISM refinement baseline render is invalid.");
+            const auto score = scorePrismFullClip(request.clips[index].clip.reference,
+                align(request.clips[index].clip.reference, referenceEnvelopes[index], audio));
+            if (! score.valid)
+                return fail(PrismRefinementStatus::InvalidInput, "A PRISM refinement baseline score is invalid.");
+            result.initial.clipIds.push_back(request.clips[index].id);
+            result.initial.requests.push_back(requests[index]);
+            result.initial.audio.push_back(audio);
+            result.initial.scores.push_back(score);
+            search.initialLosses.push_back(score.loss);
+        }
+        result.initial.document = request.document;
+        result.initial.combined = combined(result.initial.scores);
+        result.best = result.initial;
+    }
     std::string problem;
     bool renderCancelled = false;
     const auto objective = [&](const std::vector<double>& values) {

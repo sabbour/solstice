@@ -272,6 +272,7 @@ struct ScoredDocument
     PrismAudioScore mean;
     std::vector<PrismFieldChange> changes;
     std::vector<std::string> searchFields;
+    std::vector<PrismRenderAudio> audio;
 };
 
 class Search
@@ -310,6 +311,7 @@ public:
         result.changes = changes;
         result.searchFields = searchFields;
         result.clips.clear();
+        result.audio.clear();
         for (const auto& clip : clips_) {
             const auto audio = renderer_(*document, clip.render, cancelled_);
             ++renders;
@@ -330,6 +332,8 @@ public:
                     PrismFieldMatchStatus::RenderFailed,
                     "The PRISM candidate score is invalid.");
             result.clips.push_back(score);
+            if (native_)
+                result.audio.push_back(audio);
         }
         result.mean = meanScore(result.clips);
         return true;
@@ -624,6 +628,7 @@ PrismPairMatchResult runPrismProposalMatch(
         refinement.pinned = request.pinned;
         refinement.generations = request.refinementGenerations;
         refinement.population = 8;
+        refinement.initialAudio = selected->audio;
         for (std::size_t index = 0; index < clips.size(); ++index)
             refinement.clips.push_back({std::to_string(index), request.clips[index]});
         const auto snapshot = [&](const PrismRefinementResult& native) {

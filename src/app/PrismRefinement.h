@@ -31,6 +31,8 @@ struct PrismRefinementRequest
     std::size_t generations = 150;
     std::size_t population = 0;
     std::uint64_t seed = 0;
+    /** Optional exact stereo renders of document for the clips, in order. They replace the baseline render. */
+    std::vector<PrismRenderAudio> initialAudio;
 };
 
 /** A complete scored document and its exact, unaligned stereo renders and replay requests. */
@@ -84,7 +86,8 @@ struct PrismRefinementResult
  * and callbacks remain caller-owned. current is optional; when present it must stay true.
  * Cancelled or stale work retains complete snapshots. An invalid candidate, render, or
  * score stops the search and reports the cause. progress receives each complete improvement
- * synchronously; it must return promptly and not call back into the search. No UI is called.
+ * synchronously; it must return promptly and not call back into the search. Invalid supplied
+ * baseline audio returns InvalidInput. No UI is called.
  */
 [[nodiscard]] PrismRefinementResult runPrismRefinement(
     const PrismRefinementRequest& request,
