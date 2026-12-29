@@ -201,6 +201,7 @@ Copy-Item -LiteralPath (Join-Path $RepositoryRoot 'tools\prism\deformer-runtime.
     -Destination (Join-Path $prismStagePath 'deformer-runtime.json')
 Copy-Item -LiteralPath (Join-Path $RepositoryRoot 'tools\prism\deformer_worker.py') `
     -Destination (Join-Path $prismStagePath 'deformer_worker.py')
+& (Join-Path $PSScriptRoot 'verify-prism-factory-model.ps1') -Directory $prismStagePath
 
 $sourcePathResolver = Join-Path $PSScriptRoot 'resolve-source-path.ps1'
 $juceSourcePath = & $sourcePathResolver `

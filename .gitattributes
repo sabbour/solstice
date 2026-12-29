@@ -1,2 +1,3 @@
 *.equatorpreset -text
+tools/prism/factory-match-labels.json text eol=lf
 tools/prism/azure/run.ps1 text eol=lf
