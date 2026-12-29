@@ -317,7 +317,7 @@ One lower workspace stays under `SYNTH`, `ROUTING`, and `EFFECTS`. It keeps the 
 | Math controls | Operation selector, `Source 1`, `Source 2`, `Scale Factor` | Choose the operation, such as `Add`. Turn the three knobs to set the two inputs and the output scale. |
 | Random controls | `RANDOM 1`, `RANDOM 2`, `RANDOM 3`, `RANDOM 4`, `FLIP FLOP` | Each source has a source dot and a polarity selector. The choices are `Bipolar` and `Unipolar`. |
 
-The expression curve load and save icons are disabled. [#711](https://github.com/sabbour/solstice/issues/711) tracks separate curve files. A saved curve must restore its points and bends in another editable curve. Cancellation or an invalid file must leave the preset unchanged. The file format and reference behavior need evidence before implementation.
+The expression curve load and save icons stay disabled. [#711](https://github.com/sabbour/solstice/issues/711) tracks separate curve files. A saved curve must restore its points and bends in another editable curve. Cancellation or an invalid file must leave the preset unchanged. The [curve file format](PRESET_FORMAT.md#expression-curve-files) records the proven root and selected-slot behavior. The UI stays disabled until reference save and reload establish the remaining behavior.
 
 The fader layout replaces the five macro knobs with vertical faders. Each fader shows its value above the control. The X/Y pad stays in the same control group.
 
