@@ -382,7 +382,17 @@ def stream_store(dataset, output, contract):
                                credential=ManagedIdentityCredential(client_id=os.environ["AZURE_CLIENT_ID"]))
     output = Path(output).resolve()
     return transfer.BlobStore(client, "data", os.environ["PRISM_DATASET"], metadata,
-                              output.parent / (".scratch-shards-" + output.name))
+                              output.parent / (".scratch-shards-" + output.name), temporary=True)
+
+
+@contextmanager
+def streaming(dataset, output, contract, enabled):
+    store = stream_store(dataset, output, contract) if enabled else None
+    try:
+        yield store
+    finally:
+        if store is not None and hasattr(store, "close"):
+            store.close()
 
 
 def merge_training(dataset, pulse, target, contract, bases=(), store=None):
@@ -567,8 +577,8 @@ def run_training(dataset, pulse, output, contract, args):
     if not args.resume or destination != output:
         model.known_output(destination)
     prior = model.digest(output / "checkpoint.pt") if args.resume else None
-    store = stream_store(dataset, output, contract) if args.stream else None
-    with training_view(dataset, pulse, output, contract, args.base, store) as view:
+    with streaming(dataset, output, contract, args.stream) as store, \
+         training_view(dataset, pulse, output, contract, args.base, store) as view:
         examples = view
         trained = model.train(examples, contract, output, args.epochs, args.batch_size,
                               args.learning_rate, args.seed, args.device, args.resume, examples.binding)
@@ -624,19 +634,19 @@ def main():
         import scratch_model
         contract = scratch_model.vocabulary(args.vocabulary or scratch_model.VOCABULARY)
         if args.supplement:
-            store = stream_store(args.dataset, args.output, contract) if args.stream else None
-            with training_view(args.dataset, args.supplement, args.output, contract, args.base, store) as examples:
+            with streaming(args.dataset, args.output, contract, args.stream) as store, \
+                 training_view(args.dataset, args.supplement, args.output, contract, args.base, store) as examples:
                 trained = scratch_model.model_setup(contract).to(args.device)
                 checkpoint = args.checkpoint or args.output / "checkpoint.pt"
                 trained.load_state_dict(scratch_model.load_checkpoint(checkpoint, contract)["model"])
                 print(json.dumps(evaluate_waveforms(examples, contract, trained, args.batch_size, args.device)))
         else:
-            store = stream_store(args.dataset, args.output, contract) if args.stream else None
-            examples = scratch_model.rows(args.dataset, contract, store)
-            trained = scratch_model.model_setup(contract).to(args.device)
-            checkpoint = args.checkpoint or args.output / "checkpoint.pt"
-            trained.load_state_dict(scratch_model.load_checkpoint(checkpoint, contract)["model"])
-            print(json.dumps(evaluate_waveforms(examples, contract, trained, args.batch_size, args.device)))
+            with streaming(args.dataset, args.output, contract, args.stream) as store:
+                examples = scratch_model.rows(args.dataset, contract, store)
+                trained = scratch_model.model_setup(contract).to(args.device)
+                checkpoint = args.checkpoint or args.output / "checkpoint.pt"
+                trained.load_state_dict(scratch_model.load_checkpoint(checkpoint, contract)["model"])
+                print(json.dumps(evaluate_waveforms(examples, contract, trained, args.batch_size, args.device)))
         return
     if args.action == "train":
         if not args.supplement or not args.output:
