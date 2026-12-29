@@ -278,9 +278,9 @@ TEST_CASE("PRISM cache publishes and reads production-shaped long LocalAppData p
     CHECK(cache.removeSource(sourceId) == app::PrismCacheRemove::Removed);
     CHECK_FALSE(cache.read(marker).found);
     REQUIRE(std::filesystem::exists(solstice::win::extendedPath(sentinelMarker, true)));
-    std::ifstream kept(solstice::win::extendedPath(sentinelMarker, true));
+    std::ifstream sentinelStream(solstice::win::extendedPath(sentinelMarker, true));
     std::string value;
-    kept >> value;
+    sentinelStream >> value;
     CHECK(value == "keep");
 }
 
