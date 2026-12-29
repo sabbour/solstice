@@ -1699,27 +1699,6 @@ bool sameAudio(const app::PrismRenderAudio& left, const app::PrismRenderAudio& r
         && std::memcmp(left.samples.data(), right.samples.data(), left.samples.size() * sizeof(float)) == 0;
 }
 
-class LocalMatchDirectory final
-{
-public:
-    LocalMatchDirectory()
-        : path_(std::filesystem::current_path()
-                / ("prism-match-" + juce::Uuid().toString().toStdString()))
-    {
-        REQUIRE(std::filesystem::create_directory(path_));
-    }
-
-    ~LocalMatchDirectory()
-    {
-        std::error_code error;
-        std::filesystem::remove_all(path_, error);
-    }
-
-    [[nodiscard]] const std::filesystem::path& path() const noexcept { return path_; }
-
-private:
-    std::filesystem::path path_;
-};
 } // namespace
 
 // The match flows replay a render from their cache when the document bytes and the request are the same.
@@ -1825,7 +1804,7 @@ TEST_CASE("PRISM scratch wavetable position and filter drive change native audio
 TEST_CASE("PRISM reports a missing match model without running another matcher")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
-    LocalMatchDirectory directory;
+    TestDirectory directory;
     const auto source = directory.path() / "lead.wav";
     writeWav(source, MatchFlow::frames);
     MatchFlow flow;
@@ -1862,7 +1841,7 @@ TEST_CASE("PRISM reports a missing match model without running another matcher")
 TEST_CASE("PRISM shows a successful match with no improvement")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
-    LocalMatchDirectory directory;
+    TestDirectory directory;
     const auto source = directory.path() / "lead.wav";
     writeWav(source, MatchFlow::frames);
     MatchFlow flow;
@@ -3214,7 +3193,7 @@ void markBothClips(app::PrismController& prism)
 TEST_CASE("PRISM reports a missing pair model without running another matcher")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
-    LocalMatchDirectory directory;
+    TestDirectory directory;
     const auto source = directory.path() / "lead.wav";
     writeWav(source, 144000);
     PairFlow flow;
