@@ -4,9 +4,33 @@
 
 #include <filesystem>
 #include <optional>
+#include <string>
+#include <cstdint>
+#include <vector>
 
 namespace solstice::app
 {
+/** A value-owned headless command. parseLaunchArguments sets errors without throwing. */
+struct PrismLaunchArguments
+{
+    std::string action { "separate" };
+    std::string separator { "htdemucs" };
+    std::string stem;
+    std::string sourceId;
+    std::string error;
+    std::vector<std::string> pins;
+    std::filesystem::path input;
+    std::filesystem::path preset;
+    std::filesystem::path factoryRoot;
+    std::filesystem::path cacheRoot;
+    std::filesystem::path output;
+    std::filesystem::path candidate;
+    std::uint64_t start = 0;
+    std::uint64_t end = 0;
+    bool offline = false;
+    bool help = false;
+};
+
 /**
  * The meaning of the Solstice command line.
  *
@@ -20,6 +44,7 @@ struct LaunchArguments
 {
     bool utility { false };
     std::optional<std::filesystem::path> preset;
+    std::optional<PrismLaunchArguments> prism;
 };
 
 /**

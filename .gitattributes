@@ -1,3 +1,5 @@
 *.equatorpreset -text
 tools/prism/factory-match-labels.json text eol=lf
+tools/prism/scratch-match-model.json text eol=lf
+tools/prism/scratch-match-manifest.json text eol=lf
 tools/prism/azure/run.ps1 text eol=lf

@@ -110,6 +110,14 @@ foreach ($requirement in $installerRequirements) {
     if (-not $installerScript.Contains($requirement)) {
         throw "The installer does not include a required rule: $requirement"
     }
+    $scratchNames = @('scratch-match-model.json', 'scratch-match-manifest.json', 'scratch-model.onnx')
+    if (Test-Path -LiteralPath (Join-Path $RepositoryRoot 'tools\prism\scratch-match-model.json') -PathType Leaf) {
+        foreach ($name in $scratchNames) {
+            if (-not $installerScript.Contains("Source: `"{#StageDir}\prism\$name`"; DestDir: `"{app}\prism`"")) {
+                throw "The installer does not include the bundled PRISM From scratch file: $name"
+            }
+        }
+    }
 }
 
 $pluginSourceRoot = Join-Path $BuildDirectory 'src\plugin'
@@ -130,6 +138,12 @@ $binaryArchivePath = Join-Path $OutputDirectory `
     "Solstice-$version-windows-x64.zip"
 $archive = [IO.Compression.ZipFile]::OpenRead($binaryArchivePath)
 try {
+    foreach ($name in $scratchNames) {
+        $present = $null -ne $archive.GetEntry("prism/$name")
+        if ($present -ne (Test-Path -LiteralPath (Join-Path $RepositoryRoot "tools\prism\$name") -PathType Leaf)) {
+            throw "The release ZIP does not match the PRISM From scratch delivery: $name"
+        }
+    }
     $archivePluginFiles = @($archive.Entries |
         Where-Object {
             -not [string]::IsNullOrEmpty($_.Name) `
