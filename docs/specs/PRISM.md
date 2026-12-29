@@ -10,6 +10,18 @@ PRISM plays the detected notes through the [hosted plugin](VST3_HOST.md) and com
 
 ## Behavior
 
+### Run without the desktop UI
+
+The shipped `Solstice.exe` accepts `--prism separate` and `--prism match` without opening a window or starting the editor. The command imports a WAV or reopens a cached source, separates one marked clip, and reuses a complete entry when its inputs match. `match` uses the same automatic stem choice, note analysis, and Factory matcher as the desktop page. It reports a model or factory error without switching to another matcher.
+
+Use `--input <wav>` or `--source-id <id>` and `--clip <start>:<end>` in source frames. The range is half-open and can cover at most four seconds. `--separator htdemucs|deformer` selects the model. `--stem <id>` overrides the automatic choice for `match`. `--preset <file>` supplies the editor preset. Repeat `--pin <field>` to keep fields from that preset. `--factory-root <folder>` overrides the Factory Library root. `--output <file>` writes JSON, and `--candidate <file>` writes an improved match as a separate preset without replacing an input. `--offline` prevents model downloads. The cache defaults to the Windows LocalAppData folder for Solstice. `--cache-root <folder>` selects another PRISM cache root for this command, so a redirected LocalAppData path can be used without changing the desktop settings.
+
+The command writes one JSON result to standard output and to `--output` when supplied. The output path must not exist. Solstice publishes it atomically and leaves an existing destination unchanged. The result reports the action, source ID, selected clip and separator, cache reuse, and each stage that ran. Separation reports the stem paths and its cache-hit status. Matching reports notes and the candidate score and changes. `--prism help` shows plain text usage. Exit codes are 0 for success, 1 for a workflow error, 2 for invalid arguments, and 3 for cancellation. The command never prompts. It starts independently of an open Solstice window.
+
+The command refuses `--output` and `--candidate` paths inside the PRISM cache, including path aliases that resolve inside it. This rule also applies to error reports.
+
+Matching reports `refinementIncomplete` when the native search stops before 150 generations. If cancellation follows a usable candidate, the command reports that candidate and returns exit 3. `--candidate` can save that candidate to a new file.
+
 ### Open PRISM and choose audio
 
 The **PRISM** entry in the top bar opens PRISM as a full page, like **SYNTH**, **SEABOARD**, and **INSTALL**. The entry shows a badge with the number of running PRISM jobs. The PRISM page uses the full editor canvas, so the editor pages keep their full width when you go back to them. At the normal width, the page has two areas. The source column at the left holds the audio drop target, YouTube, and **RECENT SOURCES**. The work area beside it shows the waveform and the clip chips above two columns: the stems and notes, and the match. Below the narrow breakpoint, the page shows one column in the order of the work. To leave PRISM, select an editor tab, **INSTALL**, or the preset name. **PRESETS** keeps PRISM as the page to go back to, so PRISM shows again when **PRESETS** closes. When a page replaces PRISM, the keyboard focus goes to the **PRISM** entry.
@@ -145,6 +157,7 @@ The first match slice delivers factory initialization, first-use Hugging Face do
 | Feature | Issue | Release | Design | What it adds |
 | --- | --- | --- | --- | --- |
 | PRISM | [#68](https://github.com/sabbour/solstice/issues/68) | 0.2.0 | [PRISM design](../design/prism.md) | One full page for audio clips, automatic matching, and preset changes. |
+| Headless PRISM | [#816](https://github.com/sabbour/solstice/issues/816) | 0.2.0 | [Headless PRISM](../design/prism-headless.md) | Run shipped separation and matching without a window. |
 | DeFormer separator | [#495](https://github.com/sabbour/solstice/issues/495) | 0.2.0 | [DeFormer separator design](../design/phase-495-deformer-option.md) | A choice of HTDemucs or DeFormer for each clip, 12 DeFormer stems, and separation progress. |
 | Source transport | [#638](https://github.com/sabbour/solstice/issues/638) | 0.2.0 | [PRISM design](../design/prism.md#source-transport) | Play, pause, and scrub the source, Space marks for clips, clip and stem playback, and **Separate** on request. |
 

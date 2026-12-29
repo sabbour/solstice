@@ -772,7 +772,8 @@ PrismNoteAnalysisResult analyzePrismStem(
     const std::filesystem::path& manifestPath,
     std::string_view sourceId,
     const PrismNoteAnalysisInput& input,
-    const std::function<bool()>& cancellation)
+    const std::function<bool()>& cancellation,
+    PrismModelDownload download)
 {
     if (cancelled(cancellation))
         return failure(PrismNoteAnalysisStatus::Cancelled);
@@ -797,7 +798,7 @@ PrismNoteAnalysisResult analyzePrismStem(
         return failure(
             PrismNoteAnalysisStatus::IoError,
             "The selected PRISM stem cannot be hashed.");
-    const auto model = ensurePrismModel(cache, pin->file, cancellation);
+    const auto model = ensurePrismModel(cache, pin->file, cancellation, download);
     switch (model.status) {
     case PrismModelInstallStatus::Ready:
         break;
