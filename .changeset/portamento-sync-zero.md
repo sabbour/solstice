@@ -2,4 +2,4 @@
 "solstice": patch
 ---
 
-Make Portamento Sync at zero Duration change pitch at once in both mono voice modes.
+Match the reference Portamento Sync divisions and tempo in both mono voice modes. Zero Duration changes pitch at once.

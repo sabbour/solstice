@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <numeric>
 #include <array>
+#include <cfenv>
 #include <cmath>
 #include <complex>
 #include <cstddef>
@@ -3827,10 +3828,59 @@ TEST_CASE("Portamento Sync follows the host tempo")
     CHECK_FALSE(at60.left == unsynced.left);
     CHECK(portamentoSyncSeconds (0.5, 60.0)
           == doctest::Approx (portamentoSyncSeconds (0.5, 120.0) * 2.0));
-    CHECK(portamentoSyncSeconds (0.001, 120.0) == doctest::Approx (60.0 / (120.0 * 32.0)));
-    CHECK(portamentoSyncSeconds (0.5, 120.0) == doctest::Approx (0.75 * 60.0 / 120.0));
+    CHECK(portamentoSyncSeconds (0.001, 120.0) == 0.0);
+    CHECK(portamentoSyncSeconds (0.02, 120.0) == doctest::Approx (60.0 / (120.0 * 32.0)));
+    CHECK(portamentoSyncSeconds (0.25, 120.0) == doctest::Approx (60.0 / (120.0 * 8.0)));
+    CHECK(portamentoSyncSeconds (0.3, 120.0) == doctest::Approx (60.0 / (120.0 * 6.0)));
+    CHECK(portamentoSyncSeconds (0.5, 120.0) == doctest::Approx (2.0 / 3.0 * 60.0 / 120.0));
     CHECK(portamentoSyncSeconds (0.6, 120.0) == doctest::Approx (4.0 / 3.0 * 60.0 / 120.0));
     CHECK(portamentoSyncSeconds (1.0, 120.0) == doctest::Approx (16.0 * 60.0 / 120.0));
+}
+
+TEST_CASE("Portamento Sync selects all 29 divisions and rounds ties to even")
+{
+    constexpr std::array beats {
+        0.0, 1.0 / 32.0, 1.0 / 24.0, 3.0 / 64.0, 1.0 / 16.0,
+        1.0 / 12.0, 3.0 / 32.0, 1.0 / 8.0, 1.0 / 6.0, 3.0 / 16.0,
+        1.0 / 4.0, 1.0 / 3.0, 3.0 / 8.0, 1.0 / 2.0, 2.0 / 3.0,
+        3.0 / 4.0, 1.0, 4.0 / 3.0, 1.5, 2.0, 8.0 / 3.0, 3.0, 4.0,
+        16.0 / 3.0, 6.0, 8.0, 32.0 / 3.0, 12.0, 16.0};
+    struct RoundingMode
+    {
+        int previous = std::fegetround();
+        ~RoundingMode() { std::fesetround (previous); }
+    } roundingMode;
+    REQUIRE(roundingMode.previous >= 0);
+    for (const int mode : {FE_TONEAREST, FE_DOWNWARD, FE_UPWARD, FE_TOWARDZERO})
+    {
+        REQUIRE(std::fesetround (mode) == 0);
+        for (std::size_t index = 0; index < beats.size(); ++index)
+        {
+            const auto raw = static_cast<double> (index) / static_cast<double> (beats.size() - 1);
+            CHECK(portamentoSyncSeconds (raw, 60.0) == doctest::Approx (beats[index]));
+        }
+        for (const auto& tie : {std::pair {0.125, 4U}, {0.375, 10U},
+                                 {0.625, 18U}, {0.875, 24U}})
+        {
+            const auto raw = tie.first;
+            const auto index = tie.second;
+            CHECK(portamentoSyncSeconds (raw, 60.0) == doctest::Approx (beats[index]));
+            const auto lower = index == 4 || index == 18 ? index - 1 : index;
+            const auto upper = index == 4 || index == 18 ? index : index + 1;
+            CHECK(portamentoSyncSeconds (std::nextafter (raw, 0.0), 60.0)
+                  == doctest::Approx (beats[lower]));
+            CHECK(portamentoSyncSeconds (std::nextafter (raw, 1.0), 60.0)
+                  == doctest::Approx (beats[upper]));
+        }
+    }
+    const auto infinity = std::numeric_limits<double>::infinity();
+    const auto nan = std::numeric_limits<double>::quiet_NaN();
+    CHECK(portamentoSyncSeconds (-1.0, 60.0) == 0.0);
+    CHECK(portamentoSyncSeconds (2.0, 60.0) == doctest::Approx (16.0));
+    for (const auto raw : {infinity, -infinity, nan})
+        CHECK(portamentoSyncSeconds (raw, 60.0) == 0.0);
+    for (const auto tempo : {0.0, -60.0, infinity, nan})
+        CHECK(portamentoSyncSeconds (0.25, tempo) == doctest::Approx (0.0625));
 }
 
 TEST_CASE("Portamento Sync at zero glides instantly in both mono modes")
@@ -3856,7 +3906,7 @@ TEST_CASE("Portamento Sync at zero glides instantly in both mono modes")
     {
         const auto free = compile (mode, "0", "0");
         const auto synced = compile (mode, "1", "0");
-        const auto nonzero = compile (mode, "1", "0.001");
+        const auto nonzero = compile (mode, "1", "0.02");
         CHECK(synced->sources[0].config.portamentoSync);
         CHECK(synced->sources[0].config.portamentoDuration == 0.0F);
         const auto instant = routeTimeline (*free, 16000, events);
@@ -3873,6 +3923,17 @@ TEST_CASE("Portamento Sync at zero glides instantly in both mono modes")
             CHECK(result.left == instant.left);
             CHECK(result.right == instant.right);
             CHECK(portamentoSyncSeconds (0.0, tempo) == 0.0);
+        }
+        PerformanceSnapshot at60;
+        at60.tempoBpm = 60.0;
+        for (const auto& pair : {std::pair {"0", "0.001"}, {"0.25", "0.26"}, {"0.5", "0.49"},
+                                 {"0.125", "0.15"}, {"0.375", "0.35"}, {"0.625", "0.65"},
+                                 {"0.875", "0.85"}, {"1", "0.99"}})
+        {
+            const auto value = routeTimeline (*compile (mode, "1", pair.first), 16000, events, at60);
+            const auto neighbor = routeTimeline (*compile (mode, "1", pair.second), 16000, events, at60);
+            CHECK(value.left == neighbor.left);
+            CHECK(value.right == neighbor.right);
         }
     }
 }
