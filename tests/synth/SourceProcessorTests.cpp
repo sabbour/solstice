@@ -3845,9 +3845,9 @@ TEST_CASE("Portamento Sync at zero glides instantly in both mono modes")
             {"Amp Envelope Attack", "0"},
             {"Portamento Duration", duration},
             {"Portamento Sync", sync}});
-        const auto compiled = compileRuntimePreset (*document, assets);
+        auto compiled = compileRuntimePreset (*document, assets);
         REQUIRE(compiled.preset);
-        return *compiled.preset;
+        return std::make_unique<RuntimePreset> (std::move (*compiled.preset));
     };
     const std::vector<MidiEvent> events {
         {MidiEvent::Type::NoteOn, 0, 60, 100},
@@ -3857,19 +3857,19 @@ TEST_CASE("Portamento Sync at zero glides instantly in both mono modes")
         const auto free = compile (mode, "0", "0");
         const auto synced = compile (mode, "1", "0");
         const auto nonzero = compile (mode, "1", "0.001");
-        CHECK(synced.sources[0].config.portamentoSync);
-        CHECK(synced.sources[0].config.portamentoDuration == 0.0F);
-        const auto instant = routeTimeline (free, 16000, events);
+        CHECK(synced->sources[0].config.portamentoSync);
+        CHECK(synced->sources[0].config.portamentoDuration == 0.0F);
+        const auto instant = routeTimeline (*free, 16000, events);
         REQUIRE(std::any_of (instant.left.begin() + 12000, instant.left.begin() + 12500,
                              [] (float sample) { return std::abs (sample) > 0.001F; }));
-        const auto shortest = routeTimeline (nonzero, 16000, events);
+        const auto shortest = routeTimeline (*nonzero, 16000, events);
         CHECK_FALSE(std::equal (instant.left.begin() + 12000, instant.left.begin() + 12500,
                                 shortest.left.begin() + 12000));
         for (const auto tempo : {0.0, 60.0, 120.0})
         {
             PerformanceSnapshot performance;
             performance.tempoBpm = tempo;
-            const auto result = routeTimeline (synced, 16000, events, performance);
+            const auto result = routeTimeline (*synced, 16000, events, performance);
             CHECK(result.left == instant.left);
             CHECK(result.right == instant.right);
             CHECK(portamentoSyncSeconds (0.0, tempo) == 0.0);
