@@ -1,10 +1,12 @@
 """Train and export a PRISM absolute patch model from sanitized local shards."""
 
 import argparse
+from collections import OrderedDict
 import gzip
 import hashlib
 import json
 import math
+import os
 from pathlib import Path
 
 import numpy as np
@@ -95,16 +97,8 @@ def groups(contract):
 
 def category_index(output, value):
     choices = [choice_id(choice) for choice in output["choices"]]
-    if isinstance(value, bool):
-        value = int(value)
-    ident = str(int(value)) if isinstance(value, float) and value.is_integer() else str(value)
-    if ident in choices:
-        return choices.index(ident)
-    if isinstance(value, (int, float)):
-        for index, choice in enumerate(output["choices"]):
-            if isinstance(choice, dict) and isinstance(choice.get("value"), (int, float)):
-                if math.isclose(value, choice["value"], abs_tol=1e-7):
-                    return index
+    if type(value) is str and value in choices:
+        return choices.index(value)
     raise ValueError("unsupported choice for %s: %s" % (output["id"], value))
 
 
@@ -173,6 +167,42 @@ def values_for(row, contract):
     return values, active
 
 
+class Feature:
+    cache = OrderedDict()
+    capacity = 2
+
+    def __init__(self, path, index):
+        self.path, self.index = path, index
+
+    def get(self):
+        if self.path in self.cache:
+            self.cache.move_to_end(self.path)
+        else:
+            with np.load(self.path, allow_pickle=False) as archive:
+                self.cache[self.path] = archive["features"]
+            while len(self.cache) > self.capacity:
+                self.cache.popitem(last=False)
+        return self.cache[self.path][self.index]
+
+
+def integer(value):
+    return type(value) is int and value >= 0
+
+
+def frame_mask(value, contract):
+    frames = contract["feature_frames"]
+    if not isinstance(value, np.ndarray) or value.shape != (frames,) or not (
+            value.dtype == np.bool_ or np.issubdtype(value.dtype, np.integer)):
+        raise ValueError("invalid valid_frames mask")
+    if not np.isin(value, (0, 1)).all():
+        raise ValueError("invalid valid_frames mask")
+    mask = value.astype(bool)
+    count = int(mask.sum())
+    if count == 0 or not mask[:count].all() or mask[count:].any():
+        raise ValueError("valid_frames is not a nonempty prefix")
+    return mask, count
+
+
 def rows(dataset, contract):
     dataset = Path(dataset)
     manifest = read_json(dataset / "manifest.json")
@@ -191,33 +221,61 @@ def rows(dataset, contract):
         if isinstance(labels, dict):
             labels = labels["rows"]
         if labels and isinstance(labels[0].get("plans"), list) and "split" in labels[0]:
-            labels = [dict(patch, split=patch.get("split", plan.get("split")), plan=plan)
+            labels = [dict(patch, split=patch.get("split", plan.get("split")), plan=plan["plan"],
+                           valid=plan.get("valid", patch.get("valid")),
+                           validated=patch.get("validated", plan.get("validated")))
                       for patch in labels for plan in patch["plans"]]
             for row in labels:
                 row.pop("plans", None)
         with np.load(archive, allow_pickle=False) as data:
-            if "features" not in data or "valid" not in data:
-                raise ValueError("missing features or valid frames: " + str(archive))
+            if not {"features", "valid", "patches", "plans", "valid_frames"} <= set(data.files):
+                raise ValueError("missing features, identities or valid frames: " + str(archive))
             features, valid = data["features"], data["valid"]
-        if features.shape != (len(labels), contract["feature_frames"], 2, contract["feature_bands"]):
-            raise ValueError("feature shape differs: " + str(archive))
-        if features.dtype not in (np.float16, np.float32) or not np.isfinite(features).all():
-            raise ValueError("nonfinite or invalid feature type: " + str(archive))
-        if valid.shape != (len(labels),) or not np.issubdtype(valid.dtype, np.integer):
-            raise ValueError("invalid frame mask: " + str(archive))
-        if ((valid < 1) | (valid > contract["feature_frames"])).any():
-            raise ValueError("invalid frame count: " + str(archive))
-        for index, row in enumerate(labels):
-            if not isinstance(row.get("patch"), (str, int)) or row.get("split") not in ("train", "validation"):
-                raise ValueError("invalid patch or split: " + str(path))
-            if "id" in row:
-                if row["id"] in row_ids:
-                    raise ValueError("duplicate row ID: " + str(row["id"]))
-                row_ids.add(row["id"])
-            if patches.setdefault(row["patch"], row["split"]) != row["split"]:
-                raise ValueError("patch crosses train/validation: " + str(row["patch"]))
-            values_for(row, contract)
-            out.append((row, features[index], int(valid[index])))
+            array_patches, plans, masks = data["patches"], data["plans"], data["valid_frames"]
+            if features.shape != (len(labels), contract["feature_frames"], 2, contract["feature_bands"]):
+                raise ValueError("feature shape differs: " + str(archive))
+            if features.dtype not in (np.float16, np.float32) or not np.isfinite(features).all():
+                raise ValueError("nonfinite or invalid feature type: " + str(archive))
+            if valid.shape != (len(labels),) or not np.issubdtype(valid.dtype, np.integer):
+                raise ValueError("invalid frame mask: " + str(archive))
+            if array_patches.shape != (len(labels),) or plans.shape != (len(labels),) or not (
+                    np.issubdtype(array_patches.dtype, np.integer) and np.issubdtype(plans.dtype, np.integer)):
+                raise ValueError("invalid patch or plan identities: " + str(archive))
+            if masks.shape != (len(labels), contract["feature_frames"]):
+                raise ValueError("invalid valid_frames mask: " + str(archive))
+            Feature.cache.pop(archive, None)
+            for index, row in enumerate(labels):
+                if not integer(row.get("patch")) or not integer(row.get("plan")) or row.get("split") not in ("train", "validation"):
+                    raise ValueError("invalid patch, plan or split: " + str(path))
+                if row.get("validated") is not True:
+                    raise ValueError("unvalidated row: " + str(path))
+                if not integer(row.get("valid")) or int(valid[index]) != row["valid"]:
+                    raise ValueError("valid frame count differs: " + str(path))
+                if "patch_id" in row and row["patch_id"] != row["patch"]:
+                    raise ValueError("patch ID differs: " + str(path))
+                if "id" in row and row["id"] != f"{row['patch']:06d}-{row['plan']}":
+                    raise ValueError("row ID differs: " + str(path))
+                if int(array_patches[index]) != row["patch"] or int(plans[index]) != row["plan"]:
+                    raise ValueError("patch or plan identity differs: " + str(archive))
+                _, count = frame_mask(masks[index], contract)
+                if count != int(valid[index]):
+                    raise ValueError("valid_frames differs: " + str(archive))
+                if "valid_frames" in row and np.asarray(row["valid_frames"]).tolist() != masks[index].tolist():
+                    raise ValueError("label valid_frames differs: " + str(path))
+                if "frames" in row:
+                    if not integer(row["frames"]) or row["frames"] == 0:
+                        raise ValueError("invalid render frames: " + str(path))
+                    expected = min(contract["feature_frames"], math.ceil(row["frames"] / contract["feature_hop"]))
+                    if count != expected:
+                        raise ValueError("render frames differ from valid_frames: " + str(path))
+                row_id = (row["patch"], row["plan"])
+                if row_id in row_ids:
+                    raise ValueError("duplicate row ID: " + str(row_id))
+                row_ids.add(row_id)
+                if patches.setdefault(row["patch"], row["split"]) != row["split"]:
+                    raise ValueError("patch crosses train/validation: " + str(row["patch"]))
+                values_for(row, contract)
+                out.append((row, Feature(archive, index), int(valid[index])))
     if {row["split"] for row, _, _ in out} != {"train", "validation"}:
         raise ValueError("training and validation rows required")
     return out
@@ -225,7 +283,8 @@ def rows(dataset, contract):
 
 def batch(examples, contract):
     by_kind = groups(contract)
-    features = np.stack([feature for _, feature, _ in examples]).astype(np.float32)
+    features = np.stack([feature.get() if isinstance(feature, Feature) else feature
+                         for _, feature, _ in examples]).astype(np.float32)
     valid = np.array([frames for _, _, frames in examples], dtype=np.int64)
     targets = {}
     for kind, outputs in by_kind.items():
@@ -256,6 +315,51 @@ def tensors(batch_values, device):
     return (torch.as_tensor(features, device=device), torch.as_tensor(valid, device=device),
             torch.as_tensor(active, device=device),
             {key: torch.as_tensor(value, device=device) for key, value in targets.items()})
+
+
+def coverage(examples, contract):
+    result = {}
+    for output in contract["outputs"]:
+        ident = output["id"]
+        counts = {split: {choice_id(choice): 0 for choice in output.get("choices", [])}
+                  for split in ("train", "validation")}
+        active = {split: 0 for split in counts}
+        for row, _, _ in examples:
+            values, masks = values_for(row, contract)
+            if not masks[ident]:
+                continue
+            split = row["split"]
+            active[split] += 1
+            if output["kind"] != "continuous":
+                counts[split][str(values[ident])] += 1
+        result[ident] = {"active": active}
+        if output["kind"] != "continuous":
+            result[ident]["choices"] = counts
+            result[ident]["missing"] = {split: [choice for choice, count in values.items() if not count]
+                                        for split, values in counts.items()}
+    return result
+
+
+def checkpoint(path, model, optimizer, generator, contract, epoch, metrics, settings):
+    import torch
+    path = Path(path)
+    state = {"model": model.state_dict(), "optimizer": optimizer.state_dict(),
+             "contract": contract, "epoch": epoch, "metrics": metrics,
+             "settings": settings, "generator": generator.get_state(),
+             "torch_rng": torch.get_rng_state()}
+    temporary = path.with_name(path.name + ".tmp")
+    torch.save(state, temporary)
+    os.replace(temporary, path)
+
+
+def load_checkpoint(path, contract, settings=None):
+    import torch
+    state = torch.load(path, map_location="cpu", weights_only=True)
+    if state["contract"] != contract:
+        raise ValueError("checkpoint vocabulary or schema differs")
+    if settings is not None and state["settings"] != settings:
+        raise ValueError("checkpoint training settings or dataset differ")
+    return state
 
 
 def model_setup(contract):
@@ -386,17 +490,35 @@ def decode(continuous, categorical, topology, active_logits, contract):
     return {ident: value for ident, value in result.items() if masks[ident]}, masks
 
 
-def train(examples, contract, output, epochs=1, batch_size=8, learning_rate=.001, seed=68, device="cpu"):
+def train(examples, contract, output, epochs=1, batch_size=8, learning_rate=.001, seed=68, device="cpu",
+          resume=False, dataset_hash=None):
     import torch
+    if any(row.get("validated") is not True for row, _, _ in examples):
+        raise ValueError("training requires native-validated rows")
     torch.manual_seed(seed)
     model = model_setup(contract).to(device)
     optimizer = torch.optim.Adam(model.parameters(), lr=learning_rate)
     train_rows = [row for row in examples if row[0]["split"] == "train"]
     valid_rows = [row for row in examples if row[0]["split"] == "validation"]
+    if not train_rows or not valid_rows:
+        raise ValueError("training and validation rows required")
     generator = torch.Generator().manual_seed(seed)
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)
-    for epoch in range(epochs):
+    settings = dict(batch_size=batch_size, learning_rate=learning_rate, seed=seed, dataset_hash=dataset_hash)
+    first, metrics = 0, []
+    if resume:
+        state = load_checkpoint(output / "checkpoint.pt", contract, settings)
+        if "optimizer" not in state:
+            raise ValueError("checkpoint has no resumable state")
+        model.load_state_dict(state["model"])
+        optimizer.load_state_dict(state["optimizer"])
+        generator.set_state(state["generator"])
+        torch.set_rng_state(state["torch_rng"])
+        first, metrics = state["epoch"], state["metrics"]
+        (output / "metrics.jsonl").write_text("".join(json.dumps(record) + "\n" for record in metrics))
+    (output / "coverage.json").write_text(json.dumps(coverage(examples, contract), indent=2))
+    for epoch in range(first, epochs):
         model.train()
         indices = torch.randperm(len(train_rows), generator=generator).tolist()
         total = 0
@@ -417,9 +539,9 @@ def train(examples, contract, output, epochs=1, batch_size=8, learning_rate=.001
                 total_valid += float(loss(model(features, valid), active, targets, contract)) * len(selected)
         record = {"epoch": epoch+1, "train_loss": total/len(train_rows),
                   "validation_loss": total_valid/len(valid_rows)}
-        with (output / "metrics.jsonl").open("a") as stream:
-            stream.write(json.dumps(record) + "\n")
-    torch.save({"model": model.state_dict(), "contract": contract}, output / "checkpoint.pt")
+        metrics.append(record)
+        checkpoint(output / "checkpoint.pt", model, optimizer, generator, contract, epoch+1, metrics, settings)
+        (output / "metrics.jsonl").write_text("".join(json.dumps(item) + "\n" for item in metrics))
     model.cpu().eval()
     return model
 
@@ -438,6 +560,8 @@ def export(model, contract, output, check=True):
                       dynamic_axes={name: {0: "batch"} for name in ["features", "valid_frames"] + names},
                       opset_version=17, dynamo=False)
     manifest = dict(contract)
+    if (output / "coverage.json").exists():
+        manifest["training_coverage"] = read_json(output / "coverage.json")
     offsets = {"continuous": 0, "categorical": 0, "topology": 0}
     positions = {}
     for position, item in enumerate(contract["outputs"]):
@@ -478,7 +602,7 @@ def export(model, contract, output, check=True):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--dataset", type=Path, required=True)
+    parser.add_argument("--dataset", type=Path)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--epochs", type=int, default=1)
     parser.add_argument("--batch-size", type=int, default=8)
@@ -486,13 +610,25 @@ def main():
     parser.add_argument("--seed", type=int, default=68)
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--vocabulary", type=Path, default=VOCABULARY)
+    parser.add_argument("--resume", action="store_true")
+    parser.add_argument("--export-only", action="store_true")
     args = parser.parse_args()
     if min(args.epochs, args.batch_size, args.learning_rate) <= 0:
         parser.error("epochs, batch size and learning rate must be positive")
     contract = vocabulary(args.vocabulary)
+    if args.export_only:
+        if args.resume or args.dataset:
+            parser.error("--export-only does not accept --resume or --dataset")
+        model = model_setup(contract)
+        model.load_state_dict(load_checkpoint(args.output / "checkpoint.pt", contract)["model"])
+        export(model, contract, args.output)
+        return
+    if not args.dataset:
+        parser.error("--dataset is required unless --export-only is used")
     examples = rows(args.dataset, contract)
+    dataset_hash = hashlib.sha256((args.dataset / "manifest.json").read_bytes()).hexdigest()
     model = train(examples, contract, args.output, args.epochs, args.batch_size,
-                  args.learning_rate, args.seed, args.device)
+                  args.learning_rate, args.seed, args.device, args.resume, dataset_hash)
     export(model, contract, args.output)
 
 
