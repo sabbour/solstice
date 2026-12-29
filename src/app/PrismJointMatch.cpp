@@ -44,6 +44,7 @@ constexpr std::size_t kMaximumLabelsBytes = 2 * 1024 * 1024;
 
 std::string text(const juce::var& value);
 std::string lower(std::string value);
+bool shapeEquals(const juce::var& value, const std::vector<juce::var>& expected);
 
 bool hashText(const std::string& value)
 {
@@ -535,6 +536,82 @@ PrismJointModel ensurePrismJointModel(
     return { model, labels, {} };
 }
 
+PrismJointModel ensurePrismScratchModel(
+    const std::filesystem::path& manifest,
+    const std::function<bool()>& cancelled)
+{
+    const auto fail = [](const std::string& reason) {
+        return PrismJointModel { {}, {}, "The bundled PRISM From scratch model " + reason
+            + ". Restore the Solstice installation." };
+    };
+    if (stopped(cancelled))
+        return { {}, {}, "The PRISM From scratch model load stopped." };
+    const auto bytes = readBytes(manifest);
+    if (! bytes)
+        return fail("manifest is missing or unreadable");
+    const auto pin = juce::JSON::parse(
+        juce::String::fromUTF8(bytes->data(), static_cast<int>(bytes->size())));
+    if (pin.getDynamicObject() == nullptr
+        || static_cast<int>(pin["schemaVersion"]) != 1
+        || text(pin["id"]) != "prism-scratch-match"
+        || text(pin["delivery"]) != "bundled"
+        || text(pin["fileName"]) != "scratch-model.onnx"
+        || text(pin["manifest"]) != "scratch-match-manifest.json"
+        || (! pin["sizeBytes"].isInt() && ! pin["sizeBytes"].isInt64()))
+        return fail("pin is invalid");
+    const auto hash = text(pin["sha256"]);
+    const auto metadataHash = text(pin["manifest_sha256"]);
+    const auto checkpoint = text(pin["checkpoint_sha256"]);
+    const auto version = text(pin["version"]);
+    const auto size = static_cast<juce::int64>(pin["sizeBytes"]);
+    if (version.empty() || !hashText(hash) || !hashText(metadataHash)
+        || !hashText(checkpoint) || size <= 0)
+        return fail("pin is invalid");
+    const auto model = manifest.parent_path() / text(pin["fileName"]);
+    const auto metadataPath = manifest.parent_path() / text(pin["manifest"]);
+    const auto metadataBytes = readBytes(metadataPath);
+    if (! metadataBytes)
+        return fail("metadata is missing or unreadable");
+    const auto metadataDigest = win::sha256Bytes(*metadataBytes);
+    if (! metadataDigest.status.ok || lower(metadataDigest.sha256) != metadataHash)
+        return fail("metadata checksum differs");
+    const auto metadata = juce::JSON::parse(
+        juce::String::fromUTF8(metadataBytes->data(), static_cast<int>(metadataBytes->size())));
+    const auto tensors = metadata["model"];
+    const auto* outputs = tensors["outputs"].getDynamicObject();
+    const auto* positions = tensors["positions"].getDynamicObject();
+    if (metadata.getDynamicObject() == nullptr || tensors.getDynamicObject() == nullptr
+        || text(metadata["version"]) != version || text(metadata["checkpoint_sha256"]) != checkpoint
+        || text(metadata["schema_version"]) != "2.0.11"
+        || !hashText(text(metadata["schema_sha256"])) || !hashText(text(metadata["field_schema_sha256"]))
+        || !hashText(text(metadata["vocabulary_sha256"]))
+        || static_cast<int>(metadata["feature_frames"]) != 200
+        || static_cast<int>(metadata["feature_bands"]) != 128
+        || static_cast<int>(metadata["feature_hop"]) != 960
+        || static_cast<int>(metadata["feature_window"]) != 2048
+        || text(metadata["feature_layout"]) != "frames,mid-side,bands"
+        || text(tensors["format"]) != "onnx" || static_cast<int>(tensors["opset"]) != 17
+        || text(tensors["file"]) != "model.onnx" || text(tensors["sha256"]) != hash
+        || static_cast<juce::int64>(tensors["bytes"]) != size
+        || outputs == nullptr || positions == nullptr || positions->getProperties().size() == 0
+        || ! tensors["outputs"].hasProperty("continuous") || ! tensors["outputs"].hasProperty("categorical_logits")
+        || ! tensors["outputs"].hasProperty("topology_logits") || ! tensors["outputs"].hasProperty("active_logits")
+        || ! shapeEquals(tensors["inputs"]["features"], { "batch", 200, 2, 128 })
+        || ! shapeEquals(tensors["inputs"]["valid_frames"], { "batch" }))
+        return fail("metadata contract differs");
+    std::error_code error;
+    if (! std::filesystem::is_regular_file(model, error))
+        return fail("weights are missing");
+    if (std::filesystem::file_size(model, error) != static_cast<std::uint64_t>(size) || error)
+        return fail("size differs");
+    const auto digest = win::sha256File(model);
+    if (! digest.status.ok || lower(digest.sha256) != hash)
+        return fail("checksum differs");
+    if (stopped(cancelled))
+        return { {}, {}, "The PRISM From scratch model load stopped." };
+    return { model, metadataPath, {} };
+}
+
 PrismPairMatchResult runPrismProposalMatch(
     const PrismProposalMatchRequest& request,
     const PrismCandidateRenderer& renderer,
@@ -703,6 +780,14 @@ struct ModelLabels
 std::string text(const juce::var& value)
 {
     return value.isString() ? value.toString().toStdString() : std::string {};
+}
+
+bool shapeEquals(const juce::var& value, const std::vector<juce::var>& expected)
+{
+    const auto* shape = value.getArray();
+    return shape != nullptr && shape->size() == static_cast<int>(expected.size())
+        && std::equal(shape->begin(), shape->end(), expected.begin(),
+            [](const juce::var& left, const juce::var& right) { return left == right; });
 }
 
 std::optional<ModelLabels> parseLabels(const std::filesystem::path& path)

@@ -144,3 +144,13 @@ add_custom_command(TARGET Solstice POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         ${SOLSTICE_VC_RUNTIME_FILES}
         $<TARGET_FILE_DIR:Solstice>)
+
+set(solstice_scratch_model_pin ${PROJECT_SOURCE_DIR}/tools/prism/scratch-match-model.json)
+if(EXISTS ${solstice_scratch_model_pin})
+    add_custom_command(TARGET Solstice POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            ${solstice_scratch_model_pin}
+            ${PROJECT_SOURCE_DIR}/tools/prism/scratch-match-manifest.json
+            ${PROJECT_SOURCE_DIR}/tools/prism/scratch-model.onnx
+            $<TARGET_FILE_DIR:Solstice>/prism)
+endif()

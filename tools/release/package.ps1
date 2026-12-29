@@ -202,6 +202,21 @@ Copy-Item -LiteralPath (Join-Path $RepositoryRoot 'tools\prism\deformer-runtime.
 Copy-Item -LiteralPath (Join-Path $RepositoryRoot 'tools\prism\deformer_worker.py') `
     -Destination (Join-Path $prismStagePath 'deformer_worker.py')
 & (Join-Path $PSScriptRoot 'verify-prism-factory-model.ps1') -Directory $prismStagePath
+$scratchNames = @('scratch-match-model.json', 'scratch-match-manifest.json', 'scratch-model.onnx')
+$scratchSource = Join-Path $RepositoryRoot 'tools\prism'
+$scratchPin = Join-Path $scratchSource $scratchNames[0]
+$scratchBundled = Test-Path -LiteralPath $scratchPin -PathType Leaf
+if ($scratchBundled) {
+    foreach ($name in $scratchNames) {
+        Copy-Item -LiteralPath (Join-Path $scratchSource $name) -Destination (Join-Path $prismStagePath $name)
+    }
+    & python (Join-Path $RepositoryRoot 'tools\prism\scratch_delivery.py') verify --directory $prismStagePath
+    if ($LASTEXITCODE -ne 0) {
+        throw 'The bundled PRISM From scratch model failed verification.'
+    }
+} elseif (@($scratchNames | Where-Object { Test-Path -LiteralPath (Join-Path $scratchSource $_) -PathType Leaf }).Count -ne 0) {
+    throw 'The PRISM From scratch model files exist without their delivery pin.'
+}
 
 $sourcePathResolver = Join-Path $PSScriptRoot 'resolve-source-path.ps1'
 $juceSourcePath = & $sourcePathResolver `
@@ -337,6 +352,9 @@ $expectedFiles = @(
     'vcruntime140.dll'
     'vcruntime140_1.dll'
 ) + $pluginFiles
+if ($scratchBundled) {
+    $expectedFiles += @($scratchNames | ForEach-Object { "prism/$_" })
+}
 $expectedFiles = @($expectedFiles | Sort-Object)
 $actualFiles = @((Get-ChildItem -LiteralPath $stagePath -Recurse -File |
     ForEach-Object {
@@ -435,11 +453,16 @@ if (-not $SkipInstaller) {
     }
     $iconPath = $iconMatches[0].FullName
     $issPath = Join-Path $PSScriptRoot 'solstice.iss'
+    $scratchDefinition = @()
+    if ($scratchBundled) {
+        $scratchDefinition = @('/DPrismScratchBundled=1')
+    }
     & $isccCmd `
         "/DMyAppVersion=$version" `
         "/DStageDir=$stagePath" `
         "/DOutputDir=$OutputDirectory" `
         "/DIconFile=$iconPath" `
+        @scratchDefinition `
         $issPath
     if ($LASTEXITCODE -ne 0) {
         throw "Inno Setup compiler failed with exit code $LASTEXITCODE."
