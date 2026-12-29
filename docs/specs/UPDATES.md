@@ -33,6 +33,7 @@ A retry reuses matching staged assets. The publisher keeps the previous assets u
 It verifies each asset by ID, size, and SHA-256 digest. It writes the final release record after the tag and assets agree.
 If publication fails, it restores the previous assets, tag, and record or finishes the new release.
 It recovers an interrupted publication even when `main` advances to another commit.
+If journal cleanup fails after publication, a retry keeps the completed release.
 
 ## Acceptance
 

@@ -410,6 +410,43 @@ function Get-DevJournals {
     }
 }
 
+function Test-DevJournalCommitted {
+    param([pscustomobject] $Release, [pscustomobject] $Journal, [string] $RepositoryRoot)
+
+    if ($Release.draft -or -not $Release.prerelease `
+            -or [string] $Release.target_commitish -cne [string] $Journal.commit) { return $false }
+    $tag = Get-DevTag -RepositoryRoot $RepositoryRoot
+    if ($tag.commit -cne $Journal.commit) { return $false }
+    $records = [regex]::Matches([string] $Release.body, '(?s)<!-- solstice-dev-record\s*(\{[^\r\n]+\})\s*-->')
+    if ($records.Count -ne 1) { return $false }
+    try { $record = $records[0].Groups[1].Value | ConvertFrom-Json } catch { return $false }
+    if ($record.PSObject.Properties.Name -notcontains 'schema' -or [int] $record.schema -ne 1 `
+            -or $record.PSObject.Properties.Name -notcontains 'commit' `
+            -or [string] $record.commit -cne [string] $Journal.commit `
+            -or $record.PSObject.Properties.Name -notcontains 'installer' -or $null -eq $record.installer) { return $false }
+    foreach ($key in @('name', 'assetId', 'size', 'digest')) {
+        if ($record.installer.PSObject.Properties.Name -notcontains $key) { return $false }
+    }
+    $installer = @($Journal.artifacts | Where-Object {
+        $_.canonical -ceq 'Solstice-dev-windows-x64-setup.exe'
+    }) | Select-Object -First 1
+    if ($null -eq $installer -or $null -eq $installer.new `
+            -or [string] $record.installer.name -cne $installer.canonical `
+            -or [int64] $record.installer.assetId -ne [int64] $installer.new.id `
+            -or [int64] $record.installer.size -ne [int64] $installer.new.size `
+            -or [string] $record.installer.digest -cne [string] $installer.new.digest) { return $false }
+    foreach ($entry in $Journal.artifacts) {
+        if ($null -eq $entry.new) { return $false }
+        $asset = Get-DevAsset -Release $Release -Name $entry.canonical
+        if ($null -eq $asset -or [int64] $asset.id -ne [int64] $entry.new.id `
+                -or [int64] $asset.size -ne [int64] $entry.new.size `
+                -or [string] $asset.digest -cne [string] $entry.new.digest `
+                -or [string] $asset.state -cne 'uploaded') { return $false }
+    }
+    return $Journal.artifacts.Count -eq 5 `
+        -and @($Journal.artifacts.canonical | Select-Object -Unique).Count -eq 5
+}
+
 function Set-DevJournal {
     param([int64] $ReleaseId, [string] $Name, [string] $Path, [pscustomobject] $Journal)
 
@@ -770,8 +807,10 @@ function Publish-DevRelease {
     $journalName = "Solstice-dev-transaction-$Commit.json"
     $journalPath = Join-Path $stage $journalName
     foreach ($pending in @(Get-DevJournals -Release $release)) {
-        Restore-DevTransaction -RepositoryRoot $RepositoryRoot -ReleaseId $releaseId `
-            -Journal $pending.journal -StageDirectory $stage
+        if (-not (Test-DevJournalCommitted -Release $release -Journal $pending.journal -RepositoryRoot $RepositoryRoot)) {
+            Restore-DevTransaction -RepositoryRoot $RepositoryRoot -ReleaseId $releaseId `
+                -Journal $pending.journal -StageDirectory $stage
+        }
         Remove-DevJournal -ReleaseId $releaseId -Name $pending.name -Required
         $release = Get-DevReleaseById -ReleaseId $releaseId
     }

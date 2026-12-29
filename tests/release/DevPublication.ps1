@@ -170,8 +170,18 @@ function Assert-New {
     }
 }
 
-function Invoke-Publish {
-    Publish-DevRelease -RepositoryRoot $SourceDirectory -OutputDirectory $script:casePath -Commit $commit
+function Invoke-Publish([string] $Target = $commit) {
+    Publish-DevRelease -RepositoryRoot $SourceDirectory -OutputDirectory $script:casePath -Commit $Target
+}
+
+function Set-LocalArtifacts([string] $Target) {
+    foreach ($name in $names) {
+        $text = "new $Target $name"
+        if ($name -ceq $names[1]) {
+            $text = "$(Get-Sha256File -Path (Join-Path $script:casePath $names[0]))  $($names[0])"
+        }
+        Write-DevText -Path (Join-Path $script:casePath $name) -Text $text
+    }
 }
 
 function Add-PriorJournal {
@@ -355,6 +365,70 @@ try {
         Assert-New
         Assert-Sentinels
     }
+
+    New-Fixture 'completed-journal'
+    Add-Sentinels
+    $journalName = "Solstice-dev-transaction-$commit.json"
+    $env:MOCK_GH_FAILURE = "delete:$journalName"
+    Invoke-Publish
+    $completed = Read-Fixture
+    if (@($completed.release.assets | Where-Object { $_.name -ceq $journalName }).Count -ne 1) {
+        throw 'The failed journal deletion did not leave the completed journal.'
+    }
+    $completedTag = Get-Content -Raw -LiteralPath $env:MOCK_GIT_STATE_FILE | ConvertFrom-Json
+    $completedAssets = @($names | ForEach-Object {
+        Get-DevAssetIdentity -Asset (Get-DevAsset -Release $completed.release -Name $_)
+    })
+    $env:MOCK_GH_FAILURE = ''
+    Remove-Item -LiteralPath "$env:MOCK_GH_STATE_FILE.failure" -Force -ErrorAction SilentlyContinue
+    $gitState = Get-Content -Raw -LiteralPath $env:MOCK_GIT_STATE_FILE | ConvertFrom-Json
+    $gitState.main = $priorCommit
+    [IO.File]::WriteAllText($env:MOCK_GIT_STATE_FILE, ($gitState | ConvertTo-Json -Compress))
+    Set-LocalArtifacts -Target $priorCommit
+    $uploadName = $names[2] -replace '(\.zip)$', "-$priorCommit`$1"
+    $env:MOCK_GH_FAILURE = "upload:$uploadName"
+    $failed = $false
+    try { Invoke-Publish -Target $priorCommit } catch { $failed = $true }
+    if (-not $failed) { throw 'The next publication did not fail during staging.' }
+    $after = Read-Fixture
+    $afterTag = Get-Content -Raw -LiteralPath $env:MOCK_GIT_STATE_FILE | ConvertFrom-Json
+    if ($afterTag.tag -cne $completedTag.tag -or $after.release.body -cne $completed.release.body `
+            -or $after.release.target_commitish -cne $completed.release.target_commitish `
+            -or $after.release.draft -or -not $after.release.prerelease) {
+        throw 'A failed next publication downgraded the completed tag or record.'
+    }
+    foreach ($expected in $completedAssets) {
+        $actual = Get-DevAsset -Release $after.release -Name $expected.name
+        if ($null -eq $actual -or [int64] $actual.id -ne $expected.id `
+                -or [int64] $actual.size -ne $expected.size -or [string] $actual.digest -cne $expected.digest) {
+            throw "A failed next publication changed completed asset '$($expected.name)'."
+        }
+    }
+    if (@($after.release.assets | Where-Object { $_.name -ceq $journalName }).Count) {
+        throw 'Recovery did not remove the completed journal before staging the next commit.'
+    }
+    Assert-Sentinels
+    $env:MOCK_GH_FAILURE = ''
+    Remove-Item -LiteralPath "$env:MOCK_GH_STATE_FILE.failure" -Force -ErrorAction SilentlyContinue
+    Invoke-Publish -Target $priorCommit
+    $retried = Read-Fixture
+    $retriedTag = Get-Content -Raw -LiteralPath $env:MOCK_GIT_STATE_FILE | ConvertFrom-Json
+    if ($retriedTag.tag -cne $priorCommit -or $retried.release.target_commitish -cne $priorCommit `
+            -or $retried.release.body -notmatch $priorCommit -or $retried.release.draft) {
+        throw 'The next publication retry did not finish.'
+    }
+    foreach ($name in $names) {
+        $asset = Get-DevAsset -Release $retried.release -Name $name
+        if (-not (Test-ReleaseAssetMatchesFile -Asset $asset -Path (Join-Path $script:casePath $name))) {
+            throw "The next publication retry changed '$name'."
+        }
+        $previous = @($completedAssets | Where-Object { $_.name -ceq $name }) | Select-Object -First 1
+        $backup = Get-DevAsset -Release $retried.release -Name "$name.previous-$($previous.id)"
+        if ($null -eq $backup -or $backup.id -ne $previous.id -or $backup.digest -cne $previous.digest) {
+            throw "The next publication retry lost the prior successful asset '$name'."
+        }
+    }
+    Assert-Sentinels
 
     $script:expectPrevious = $false
     New-Fixture 'first' -First
