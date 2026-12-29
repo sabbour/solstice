@@ -1,0 +1,211 @@
+#include "PrismCmaEs.h"
+
+#include <doctest/doctest.h>
+
+#include <cmath>
+#include <limits>
+#include <stdexcept>
+#include <vector>
+
+namespace
+{
+
+using namespace solstice::prism;
+
+PrismCmaEsRequest request()
+{
+    PrismCmaEsRequest value;
+    value.controls = {{"x", -3.0, 2.0, -2.0}, {"y", 10.0, 20.0, 11.0}};
+    value.population = 8;
+    value.seed = 42;
+    return value;
+}
+
+std::vector<double> quadratic(const std::vector<double>& point)
+{
+    const auto x = point[0] - 1.7;
+    const auto y = (point[1] - 18.2) / 2.0;
+    return {x * x + 0.8 * x * y + y * y};
+}
+
+TEST_CASE("CMA-ES counts a full population for each generation and is repeatable")
+{
+    auto input = request();
+    std::vector<std::vector<double>> first;
+    const auto a = runPrismCmaEs(input, [&](const auto& point) {
+        first.push_back(point);
+        return quadratic(point);
+    });
+    std::vector<std::vector<double>> second;
+    const auto b = runPrismCmaEs(input, [&](const auto& point) {
+        second.push_back(point);
+        return quadratic(point);
+    });
+    REQUIRE(a.status == PrismCmaEsStatus::Completed);
+    CHECK(a.generations == 150);
+    CHECK(a.population == 8);
+    CHECK(a.evaluations == 1201);
+    CHECK(a.bestValues.size() == 2);
+    CHECK(a.bestLosses[0] < 0.0001);
+    CHECK(a.bestLosses[0] < a.initialLosses[0]);
+    CHECK(b.bestValues == a.bestValues);
+    CHECK(b.bestLosses == a.bestLosses);
+    CHECK(first == second);
+
+    input.seed = 9;
+    std::vector<double> other;
+    std::size_t otherCalls = 0;
+    const auto c = runPrismCmaEs(input, [&](const auto& point) {
+        if (++otherCalls == 2)
+            other = point;
+        return quadratic(point);
+    });
+    CHECK(c.status == PrismCmaEsStatus::Completed);
+    CHECK(other != first[1]);
+    input.generations = 300;
+    input.population = 0;
+    input.initialLosses = quadratic({-2.0, 11.0});
+    const auto d = runPrismCmaEs(input, quadratic);
+    CHECK(d.status == PrismCmaEsStatus::Completed);
+    CHECK(d.generations == 300);
+    CHECK(d.population == 6);
+    CHECK(d.evaluations == 1800);
+    CHECK(d.initialLosses == input.initialLosses);
+    CHECK(d.bestLosses[0] < 0.0001);
+}
+
+TEST_CASE("CMA-ES reflects out-of-range proposals and retains boundary optima")
+{
+    auto input = request();
+    input.controls = {{"x", -2.0, 2.0, -2.0, 1.0}};
+    input.population = 6;
+    std::size_t calls = 0;
+    const auto result = runPrismCmaEs(input, [&](const auto& point) {
+        ++calls;
+        CHECK(point[0] >= -2.0);
+        CHECK(point[0] <= 2.0);
+        return std::vector<double> {std::abs(point[0] - 2.0)};
+    });
+    REQUIRE(result.status == PrismCmaEsStatus::Completed);
+    CHECK(calls == 901);
+    CHECK(result.bestValues[0] > 1.999);
+    CHECK(result.bestLosses[0] < 0.001);
+}
+
+TEST_CASE("CMA-ES never keeps a better mean that worsens another clip")
+{
+    auto input = request();
+    input.controls = {{"x", 0.0, 1.0, 0.0}};
+    input.initialLosses = {1.0, 1.0};
+    const auto result = runPrismCmaEs(input, [](const auto& point) {
+        return std::vector<double> {1.0 - point[0], 1.0 + 2.0 * point[0]};
+    });
+    CHECK(result.status == PrismCmaEsStatus::Completed);
+    CHECK(result.bestValues == std::vector<double> {0.0});
+    CHECK(result.bestLosses == input.initialLosses);
+    CHECK(result.evaluations == 1200);
+
+    const auto improved = runPrismCmaEs(input, [](const auto& point) {
+        return std::vector<double> {1.0 - point[0], 1.0 - 0.5 * point[0]};
+    });
+    CHECK(improved.bestValues[0] > 0.99);
+    CHECK(improved.bestLosses[0] < 0.01);
+    CHECK(improved.bestLosses[1] < 0.51);
+}
+
+TEST_CASE("CMA-ES cancellation preserves the best completed candidate and partial populations")
+{
+    auto input = request();
+    input.population = 4;
+    std::size_t calls = 0;
+    const auto partial = runPrismCmaEs(input, [&](const auto& point) {
+        ++calls;
+        return quadratic(point);
+    }, [&]() { return calls >= 6; });
+    CHECK(partial.status == PrismCmaEsStatus::Cancelled);
+    CHECK(partial.generations == 1);
+    CHECK(partial.evaluations == 6);
+    CHECK(partial.bestValues.size() == 2);
+
+    calls = 0;
+    const auto boundary = runPrismCmaEs(input, [&](const auto& point) {
+        ++calls;
+        return quadratic(point);
+    }, [&]() { return calls >= 5; });
+    CHECK(boundary.status == PrismCmaEsStatus::Cancelled);
+    CHECK(boundary.generations == 1);
+    CHECK(boundary.evaluations == 5);
+
+    input.initialLosses = quadratic({-2.0, 11.0});
+    const auto before = runPrismCmaEs(input, quadratic, []() { return true; });
+    CHECK(before.status == PrismCmaEsStatus::Cancelled);
+    CHECK(before.evaluations == 0);
+    CHECK(before.generations == 0);
+    CHECK(before.bestValues == std::vector<double> {-2.0, 11.0});
+    CHECK(before.bestLosses == input.initialLosses);
+
+    input.initialLosses.clear();
+    calls = 0;
+    const auto duringBaseline = runPrismCmaEs(input, [&](const auto& point) {
+        ++calls;
+        return quadratic(point);
+    }, [&]() { return calls >= 1; });
+    CHECK(duringBaseline.status == PrismCmaEsStatus::Cancelled);
+    CHECK(duringBaseline.evaluations == 1);
+    CHECK(duringBaseline.bestValues == std::vector<double> {-2.0, 11.0});
+}
+
+TEST_CASE("CMA-ES rejects invalid requests and objective results without fallback")
+{
+    auto input = request();
+    const auto invalid = std::numeric_limits<double>::quiet_NaN();
+    input.generations = 149;
+    CHECK(runPrismCmaEs(input, quadratic).status == PrismCmaEsStatus::InvalidInput);
+    input.generations = 301;
+    CHECK(runPrismCmaEs(input, quadratic).status == PrismCmaEsStatus::InvalidInput);
+    input.generations = 150;
+    input.population = 1;
+    CHECK(runPrismCmaEs(input, quadratic).status == PrismCmaEsStatus::InvalidInput);
+    input = request();
+    input.controls[0].initial = 3.0;
+    CHECK(runPrismCmaEs(input, quadratic).status == PrismCmaEsStatus::InvalidInput);
+    input = request();
+    input.controls[0].step = invalid;
+    CHECK(runPrismCmaEs(input, quadratic).status == PrismCmaEsStatus::InvalidInput);
+    input = request();
+    input.controls[0].minimum = invalid;
+    CHECK(runPrismCmaEs(input, quadratic).status == PrismCmaEsStatus::InvalidInput);
+    input = request();
+    input.initialLosses = {invalid};
+    CHECK(runPrismCmaEs(input, quadratic).status == PrismCmaEsStatus::InvalidInput);
+    input = request();
+    CHECK(runPrismCmaEs(input, {}).status == PrismCmaEsStatus::InvalidInput);
+
+    std::size_t calls = 0;
+    const auto failed = runPrismCmaEs(input, [&](const auto& point) {
+        ++calls;
+        return calls == 1 ? quadratic(point) : std::vector<double> {invalid};
+    });
+    CHECK(failed.status == PrismCmaEsStatus::EvaluationFailed);
+    CHECK(failed.evaluations == 2);
+    CHECK(failed.generations == 0);
+    CHECK(failed.bestLosses == quadratic({-2.0, 11.0}));
+
+    input.initialLosses = {1.0, 2.0};
+    const auto mismatched = runPrismCmaEs(input, [](const auto&) {
+        return std::vector<double> {1.0};
+    });
+    CHECK(mismatched.status == PrismCmaEsStatus::EvaluationFailed);
+    CHECK(mismatched.evaluations == 1);
+    CHECK(mismatched.bestLosses == input.initialLosses);
+
+    input.initialLosses.clear();
+    const auto thrown = runPrismCmaEs(input, [](const auto&) -> std::vector<double> {
+        throw std::runtime_error("objective failed");
+    });
+    CHECK(thrown.status == PrismCmaEsStatus::EvaluationFailed);
+    CHECK(thrown.evaluations == 1);
+    CHECK(thrown.bestValues.empty());
+}
+
+} // namespace
