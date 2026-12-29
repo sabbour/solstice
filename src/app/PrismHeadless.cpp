@@ -253,7 +253,9 @@ std::string prismHeadlessHelp()
            "  --source-id <id>        Reopen a cached source instead of --input.\n"
            "  --separator htdemucs|deformer  Default: htdemucs.\n"
            "  --stem <id>             Override the automatic stem choice.\n"
-           "  --preset <file>         Starting editor preset for match.\n"
+           "  --mode factory|scratch  Match mode; default: factory. from-scratch also selects scratch.\n"
+           "  --scratch-model <folder> Bundled From scratch model folder override for local evaluation.\n"
+           "  --preset <file>         Preset that supplies pinned values; not a starting sound.\n"
            "  --pin <field>           Keep one field from the preset; repeat for more fields.\n"
            "  --factory-root <folder> Factory Library root for match.\n"
            "  --cache-root <folder>   PRISM cache root; default: Windows LocalAppData.\n"
@@ -280,6 +282,7 @@ PrismHeadlessResult runPrismHeadless(
     auto& object = *owned;
     set(object, "action", text(command.action));
     set(object, "separator", text(command.separator));
+    set(object, "mode", text(command.mode));
     set(object, "start", static_cast<juce::int64>(command.start));
     set(object, "end", static_cast<juce::int64>(command.end));
     set(object, "cacheRoot", pathText(cache.root()));
@@ -382,18 +385,21 @@ PrismHeadlessResult runPrismHeadless(
     if (notes.notes.empty())
         return failure(object, "notes", "invalid_input", "PRISM found no notes. Choose another stem or clip.");
     std::string presetError;
-    auto document = readPreset(command.preset, presetError);
-    if (!document)
+    auto document = command.mode == "scratch" && command.preset.empty() && command.pins.empty()
+        ? nullptr : readPreset(command.preset, presetError);
+    if (!document && !presetError.empty())
         return failure(object, "preset", "invalid_input", presetError);
-    if (!services.model || !services.match.field || !services.factory)
-        return failure(object, "match", "runtime_error", "The PRISM factory matcher is unavailable.");
-    const auto model = services.model(cancelled);
+    const auto scratch = command.mode == "scratch";
+    if (scratch ? !services.scratchModel || !services.scratch : !services.model || !services.match.field || !services.factory)
+        return failure(object, "match", "runtime_error", scratch ? "The PRISM From scratch matcher is unavailable."
+                                                                 : "The PRISM factory matcher is unavailable.");
+    const auto model = (scratch ? services.scratchModel : services.model)(cancelled);
     if (cancelledNow(cancelled))
         return stopped();
     if (!model.error.empty())
         return failure(object, "match", "model_unavailable", model.error);
-    const auto factory = services.factory(command.factoryRoot);
-    if (factory.empty())
+    const auto factory = scratch ? std::vector<std::filesystem::path> {} : services.factory(command.factoryRoot);
+    if (!scratch && factory.empty())
         return failure(object, "match", "model_unavailable", "PRISM cannot find a usable factory preset. Restore the Factory Library.");
     PrismFieldMatchRequest request;
     request.document = std::move(document);
@@ -406,11 +412,12 @@ PrismHeadlessResult runPrismHeadless(
         return failure(object, "reference", "invalid_input", request.reference.error);
     const auto current = [] { return true; };
     std::optional<PrismPairMatchResult> latest;
-    auto match = services.match.field(request, factory, renderPrismNotes, current, cancelled,
-        [&](const PrismPairMatchResult& snapshot) {
+    const PrismMatchProgress update = [&](const PrismPairMatchResult& snapshot) {
             if (snapshot.candidateDocument)
                 latest = snapshot;
-        });
+    };
+    auto match = scratch ? services.scratch(request, model, renderPrismNotes, current, cancelled, update)
+                         : services.match.field(request, factory, renderPrismNotes, current, cancelled, update);
     const bool interrupted = cancelledNow(cancelled) || (match && match->status == PrismFieldMatchStatus::Cancelled);
     if (interrupted && (!match || !match->candidateDocument) && latest && latest->candidateDocument) {
         PrismFieldMatchResult fallback;
@@ -431,7 +438,8 @@ PrismHeadlessResult runPrismHeadless(
     if (interrupted && (!match || !match->candidateDocument))
         return stopped();
     if (!match)
-        return failure(object, "match", "model_unavailable", "PRISM cannot find a usable factory candidate.");
+        return failure(object, "match", "model_unavailable", scratch ? "PRISM cannot create a usable From scratch candidate."
+                                                                   : "PRISM cannot find a usable factory candidate.");
     if (match->status == PrismFieldMatchStatus::InvalidInput || match->status == PrismFieldMatchStatus::RenderFailed
         || match->status == PrismFieldMatchStatus::Stale || match->status == PrismFieldMatchStatus::FieldInactive)
         return failure(object, "match", statusName(match->status), match->error);
@@ -443,7 +451,8 @@ PrismHeadlessResult runPrismHeadless(
     set(object, "changes", changesJson(match->changes));
     set(object, "refinementIncomplete", match->refinementIncomplete);
     if (!command.candidate.empty() && match->candidateDocument
-        && (match->status == PrismFieldMatchStatus::Improved || interrupted)) {
+        && (match->status == PrismFieldMatchStatus::Improved || interrupted
+            || (scratch && match->status == PrismFieldMatchStatus::NoImprovement))) {
         const auto saved = solstice::editor::saveCandidateAs(
             match->candidateDocument, command.factoryRoot, command.candidate, {}, nullptr);
         if (!saved.ok)

@@ -841,6 +841,43 @@ class ScratchModelTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "nonfinite"):
             scratch.decode(*outputs, data)
 
+    def test_route_topology_owns_weight_even_when_duplicate_active_logit_is_off(self):
+        data = contract()
+        groups = scratch.groups(data)
+        outputs = [np.full(sum(len(item["choices"]) for item in groups[kind]) if kind != "continuous"
+                            else len(groups[kind]), .5 if kind == "continuous" else -10, dtype=np.float32)
+                   for kind in ("continuous", "categorical", "topology")]
+        outputs.append(np.full(len(data["outputs"]), -10, dtype=np.float32))
+        route = "LFO 1:0->Filter 1:0"
+        topology = "route:enabled:" + route
+        active = next(i for i, item in enumerate(data["outputs"]) if item["id"] == topology)
+        weight = next(i for i, item in enumerate(groups["continuous"]) if item["id"] == route)
+        offset = sum(len(item["choices"]) for item in groups["topology"][:next(
+            i for i, item in enumerate(groups["topology"]) if item["id"] == topology)])
+        outputs[0][weight] = .75
+        outputs[2][offset:offset+2] = [-10, 10]
+        values, masks = scratch.decode(*outputs, data)
+        self.assertTrue(masks[route])
+        self.assertEqual(values[route], 1)
+        self.assertEqual(values[topology], 1)
+        outputs[2][offset:offset+2] = [10, -10]
+        outputs[3][active] = 10
+        outputs[3][next(i for i, item in enumerate(data["outputs"]) if item["id"] == route)] = 10
+        values, masks = scratch.decode(*outputs, data)
+        self.assertFalse(masks[route])
+        self.assertNotIn(route, values)
+        outputs[0][weight] = float("nan")
+        with self.assertRaisesRegex(ValueError, "nonfinite"):
+            scratch.decode(*outputs, data)
+        outputs[0][weight] = .75
+        outputs[2][offset:offset+2] = [-10, 10]
+        missing = dict(data, outputs=[item for item in data["outputs"] if item["id"] != route])
+        weight_active = next(i for i, item in enumerate(data["outputs"]) if item["id"] == route)
+        missing_outputs = [np.delete(outputs[0], weight), outputs[1], outputs[2],
+                           np.delete(outputs[3], weight_active)]
+        with self.assertRaisesRegex(ValueError, "missing active route weight"):
+            scratch.decode(*missing_outputs, missing)
+
     @unittest.skipUnless(importlib.util.find_spec("torch") and importlib.util.find_spec("onnx") and
                          importlib.util.find_spec("onnxruntime"), "requires PyTorch, ONNX and ONNX Runtime")
     def test_export_and_cpu_onnx_parity(self):

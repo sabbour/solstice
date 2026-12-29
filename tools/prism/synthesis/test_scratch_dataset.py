@@ -12,6 +12,7 @@ import numpy as np
 
 import lab
 import scratch_dataset as data
+import scratch_model as model
 
 
 def args(output, count=2, start=0, plans_only=False):
@@ -58,6 +59,28 @@ def document_for(row):
 
 
 class ScratchDataTests(unittest.TestCase):
+    def test_four_second_features_and_training_mask_keep_the_last_frames(self):
+        silence = np.float16(np.log(1e-5))
+        frames = np.arange(192000, dtype=np.float32)
+        tone = np.sin(2 * np.pi * 440 * frames / 48000).astype(np.float32)
+        audio = np.column_stack((tone, tone))
+        short = data.features.pooled(audio[:168000], data.FEATURE_BANDS, data.FEATURE_HOP, data.FEATURE_WINDOW)
+        full = data.features.pooled(audio, data.FEATURE_BANDS, data.FEATURE_HOP, data.FEATURE_WINDOW)
+        self.assertTrue(np.all(short[175:] == silence))
+        for frame in (174, 175, 199):
+            self.assertGreater(float(full[frame].max()), float(silence))
+        self.assertEqual(full.dtype, np.float16)
+        extra = np.vstack((audio, [1, 1]))
+        np.testing.assert_array_equal(full, data.features.pooled(extra, data.FEATURE_BANDS,
+                                                                 data.FEATURE_HOP, data.FEATURE_WINDOW))
+        contract = model.vocabulary()
+        for length, count in ((0, 0), (96000, 100), (167999, 175), (168000, 175),
+                              (168001, 176), (192000, 200), (192001, 200)):
+            mask = np.arange(data.features.feature_frames(data.FEATURE_HOP)) * data.FEATURE_HOP < length
+            self.assertEqual(int(mask.sum()), count)
+            if count:
+                self.assertEqual(model.frame_mask(mask, contract)[1], count)
+
     def test_independent_labels_schema_and_native_unison(self):
         rows = [data.label(68, index, .1) for index in range(100)]
         self.assertEqual(rows, [data.label(68, index, .1) for index in range(100)])

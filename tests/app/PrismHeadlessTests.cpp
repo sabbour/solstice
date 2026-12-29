@@ -1,4 +1,5 @@
 #include "PrismHeadless.h"
+#include "Preset.h"
 #include "Win.h"
 
 #include <doctest/doctest.h>
@@ -327,5 +328,46 @@ TEST_CASE("Headless PRISM keeps a current matcher snapshot when cancellation fol
     CHECK(json(result)["status"].toString() == "cancelled");
     CHECK(static_cast<bool>(json(result)["refinementIncomplete"]));
     CHECK(json(result)["score"] == 50.0);
+    CHECK(std::filesystem::is_regular_file(command.candidate));
+}
+
+TEST_CASE("Headless From scratch never scans Factory and saves a valid initial candidate")
+{
+    HeadlessDirectory directory;
+    const auto input = directory.path / "input.wav";
+    wav(input);
+    app::PrismCache cache(directory.path / "cache");
+    app::PrismLaunchArguments command;
+    command.action = "match";
+    command.mode = "scratch";
+    command.input = input;
+    command.end = 8;
+    command.stem = "other";
+    command.candidate = directory.path / "candidate.equatorpreset";
+    auto services = separator();
+    services.analyze = [](app::PrismCache&, std::string_view, const app::PrismNoteAnalysisInput&,
+                          const std::function<bool()>&) {
+        return app::PrismNoteAnalysisResult { app::PrismNoteAnalysisStatus::Ready, {}, {}, {}, {}, {}, {}, 0, true,
+            { { 0.0, 0.1, 60, 261.6, 1.0F } } };
+    };
+    services.scratchModel = [](const std::function<bool()>&) { return app::PrismJointModel {}; };
+    services.factory = [](const auto&) { FAIL("Scratch must not scan Factory."); return std::vector<std::filesystem::path> {}; };
+    services.match.field = [](const auto&, const auto&, const auto&, const auto&, const auto&, const auto&) {
+        FAIL("Scratch must not call Factory.");
+        return std::optional<app::PrismFieldMatchResult> {};
+    };
+    services.scratch = [](const auto& request, const auto&, const auto&, const auto&, const auto&, const auto&) {
+        CHECK_FALSE(request.document);
+        auto parsed = solstice::preset::parse(solstice::preset::emitInitMpe("00000000000000000000000000000001"));
+        REQUIRE(parsed.valid());
+        app::PrismFieldMatchResult result;
+        result.status = app::PrismFieldMatchStatus::NoImprovement;
+        result.candidateDocument = parsed.document;
+        result.before = result.after = {true, 1.0, 50.0};
+        return std::optional<app::PrismFieldMatchResult>(result);
+    };
+    const auto result = app::runPrismHeadless(command, cache, services);
+    REQUIRE(result.code == 0);
+    CHECK(json(result)["mode"].toString() == "scratch");
     CHECK(std::filesystem::is_regular_file(command.candidate));
 }

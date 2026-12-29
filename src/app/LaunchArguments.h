@@ -15,6 +15,7 @@ struct PrismLaunchArguments
 {
     std::string action { "separate" };
     std::string separator { "htdemucs" };
+    std::string mode { "factory" };
     std::string stem;
     std::string sourceId;
     std::string error;
@@ -22,6 +23,7 @@ struct PrismLaunchArguments
     std::filesystem::path input;
     std::filesystem::path preset;
     std::filesystem::path factoryRoot;
+    std::filesystem::path scratchModel;
     std::filesystem::path cacheRoot;
     std::filesystem::path output;
     std::filesystem::path candidate;
