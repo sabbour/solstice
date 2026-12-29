@@ -550,6 +550,132 @@ class ParityRunTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "no audible control"):
             parity_run.validate_source_controls([control, target])
 
+    def test_source_silence_never_credits_either_control_direction(self):
+        control = {"id": "source-matrix/noise/Noise Width/0", "status": "metric-pass",
+                   "metrics": {"sideToMidDb": {"solstice": -18, "equator2": -18}}}
+        target = {"id": "source-matrix/noise/Noise Width/1", "controlCaseId": control["id"],
+                  "status": "silence-pass", "expectedSilence": True}
+        parity_run.validate_source_controls([control, target])
+        target["status"] = "audible-pass"
+        with self.assertRaisesRegex(ValueError, "unexpected signal"):
+            parity_run.validate_source_controls([control, target])
+        target["status"] = "silence-pass"
+        target["audibleChange"] = {"metric": "sideToMidDb"}
+        with self.assertRaisesRegex(ValueError, "silence as audible"):
+            parity_run.validate_source_controls([control, target])
+        target.pop("audibleChange")
+        target.pop("expectedSilence")
+        target["status"] = "audible-pass"
+        control["status"] = "silence-pass"
+        target["audibleChange"] = {"metric": "audibleSignal"}
+        with self.assertRaisesRegex(ValueError, "silent source control"):
+            parity_run.validate_source_controls([control, target])
+        target["status"] = "metric-pass"
+        with self.assertRaisesRegex(ValueError, "silent source control"):
+            parity_run.validate_source_controls([control, target])
+        target["status"] = "audible-pass"
+        target["audibleChange"]["metric"] = "sideToMidDb"
+        with self.assertRaisesRegex(ValueError, "silent source control"):
+            parity_run.validate_source_controls([control, target])
+        target["audibleChange"] = {"reason": "The source matrix control is silent."}
+        target["status"] = "metric-pass"
+        parity_run.validate_source_controls([control, target])
+
+    def test_source_matrix_keeps_ten_explicit_silence_checks_and_rejects_unexpected_silence(self):
+        frozen = json.loads(parity_run.SOURCE_FIXTURE_PATH.read_text(encoding="utf-8"))
+        slots = json.loads(parity_run.SOURCE_SLOTS_PATH.read_text(encoding="utf-8"))
+        foundation = parity_run.foundation_reference()["cases"][0]
+        metric_names = {row["stochastic"]: set(row["metrics"])
+                        for row in parity_run.foundation_reference()["cases"][:6]}
+        expected = {"source-matrix/" + row["case"] for row in frozen["cases"]
+                    if row["status"] == "expected-silence"}
+        expected.update(f"source-matrix/wavetable/no-send/slot-{slot}" for slot in range(1, 7))
+        self.assertEqual(len(expected), 10)
+        cases = []
+        groups = {}
+        hashes = {"source-matrix/" + row["case"]: row["presetSha256"] for row in frozen["cases"]}
+        hashes.update(slots)
+        for case_id, preset_hash in hashes.items():
+            group = case_id.split("/")[1]
+            stochastic = group in ("noise", "granular")
+            repeats = 3 if stochastic else 2
+            field = case_id.rsplit("/", 1)[0]
+            is_field = "/baseline" not in case_id and "/no-send/" not in case_id
+            silent = case_id in expected
+            control = groups.get(field) if is_field else None
+            case = {
+                "id": case_id, "status": "silence-pass" if silent else "metric-pass",
+                "expectedSilence": silent, "preset": {"sha256": preset_hash},
+                "engines": {"equator2": {"vst3Sha256": frozen["equator2Vst3Sha256"]}},
+                "midi": copy.deepcopy(foundation["midi"]),
+                "audio": dict(foundation["audio"], repeatsPerEngine=repeats),
+                "assets": [], "metrics": {}, "runs": {"exactSolsticeRepeats": True},
+                "controlCaseId": control["id"] if control else "",
+            }
+            asset_rows = [row for row in frozen["cases"] if row["case"].startswith(group + "/")]
+            asset_ids = next((row["assets"] for row in asset_rows
+                              if "source-matrix/" + row["case"] == case_id),
+                             asset_rows[0]["assets"])
+            case["assets"] = [{"id": asset_id, "available": True,
+                               "inputs": [{"sha256": value} for value in frozen["assets"][asset_id].values()]}
+                              for asset_id in asset_ids]
+            for engine in parity_report.ENGINES:
+                case["runs"][engine] = [
+                    {"ok": True, "audioSha256": "A" * 64 if engine == "solstice" else f"{run:064x}",
+                     "peak": 0.0 if silent else 0.5}
+                    for run in range(repeats)]
+            if not silent:
+                case["metrics"] = {name: {"matches": True} for name in metric_names[stochastic]}
+                metric = "sideToMidDb" if stochastic else "outputRmsDb"
+                if control and is_field:
+                    case["status"] = "audible-pass"
+                    case["audibleChange"] = {"metric": metric}
+                    case["metrics"][metric] = {
+                        "matches": True, "solstice": -12, "equator2": -11}
+                elif is_field:
+                    case["metrics"][metric] = {
+                        "matches": True, "solstice": -18, "equator2": -18}
+                    groups[field] = case
+            cases.append(case)
+        midi = [item for item in foundation["midi"] if item["frame"] < foundation["audio"]["preRollFrames"]]
+        midi += [{"frame": item["frame"] + foundation["audio"]["preRollFrames"], "bytes": item["bytes"]}
+                 for item in frozen["midi"]]
+        for case in cases:
+            case["midi"] = midi
+        anchors = [{"id": "anchor-wavetable-default", "position": position, "runs": {
+            engine: [{"ok": True, "audioSha256": "A" * 64} for _ in range(2)]
+            for engine in parity_report.ENGINES}} for position in range(0, 151, 10)]
+        campaign = {"cases": cases, "anchors": anchors, "caseCount": len(cases),
+                    "statusCounts": parity_run.foundation_status_counts(cases),
+                    "provenance": {"sourceDirty": False}}
+        parity_run.validate_source_matrix(campaign)
+
+        for mutation, message in (
+            (lambda case: case.__setitem__("expectedSilence", False), "expected-silence role"),
+            (lambda case: case.__setitem__("status", "metric-pass"), "unexpected signal"),
+            (lambda case: case["runs"]["equator2"][0].__setitem__("peak", 0.5), "not silent"),
+            (lambda case: case["runs"]["solstice"][0].__setitem__("peak", 0.5), "not silent"),
+            (lambda case: case.__setitem__("audibleChange", {"metric": "audibleSignal"}), "silence as audible"),
+        ):
+            changed = copy.deepcopy(campaign)
+            mutation(next(case for case in changed["cases"] if case["id"] in expected))
+            changed["statusCounts"] = parity_run.foundation_status_counts(changed["cases"])
+            with self.subTest(message=message), self.assertRaisesRegex(ValueError, message):
+                parity_run.validate_source_matrix(changed)
+        unexpected = next(case for case in campaign["cases"] if case["id"] not in expected
+                          and case["status"] == "metric-pass")
+        changed = copy.deepcopy(campaign)
+        case = next(case for case in changed["cases"] if case["id"] == unexpected["id"])
+        case["runs"]["equator2"][0]["peak"] = 0.0
+        with self.assertRaisesRegex(ValueError, "not audible"):
+            parity_run.validate_source_matrix(changed)
+        changed = copy.deepcopy(campaign)
+        case = next(case for case in changed["cases"] if case["id"] == unexpected["id"])
+        case["status"] = "silence-pass"
+        changed["statusCounts"] = parity_run.foundation_status_counts(changed["cases"])
+        with self.assertRaisesRegex(ValueError, "unexpected signal"):
+            parity_run.validate_source_matrix(changed)
+
     def test_environment_replaces_an_old_filter(self):
         base = {"PATH": "bin", "SOLSTICE_DIFFERENTIAL_FILTER": "old"}
         every_case = parity_run.campaign_environment(base, Path("root"), "run", None)

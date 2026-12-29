@@ -110,6 +110,8 @@ A case gets one of five outcomes. The harness checks the conditions in this orde
 
 A `silence-pass` shows that both engines are silent. It does not show that a setting works. Thus a ledger row cannot get a field pass from silence-only cases. A field pass needs an `audible-pass`, which shows that the edit changes the reference sound and that Solstice follows the change. The control comparison uses only Equator2 renders, so it adds the Equator2 load history one time.
 
+The source matrix keeps ten intentional silence checks separate from field evidence. These are Wavetable Enabled 0, Level 0 and Mute 1, Sampler Start Offset 1, and the six Wavetable no-send slots. Each case records `expectedSilence`; all reference and native repeat peaks must stay at or below `1/32768`. An unexpected silent reference fails, and a silent case or control never earns an `audible-pass`. The first audible value becomes the field control when an earlier value is intentionally silent. A field with only one audible value has no audible field proof. Other campaigns keep their own silence rules.
+
 ### Turn a mismatch into two regressions
 
 Each failed metric gets one focused DSP unit test and one controlled host case. The unit test uses generated inputs and isolates the failing stage. The host case holds the preset and MIDI context fixed and changes one field, structure, or gesture. Each regression must show the failure before the fix. The original case stays in the matrix so a local change cannot hide an integration regression. Neither a fitted tolerance nor a change to the probe after the result closes a failure.

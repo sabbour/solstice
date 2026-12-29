@@ -41,6 +41,7 @@ inline std::vector<DifferentialCase> sourceCases (const juce::File& root)
         auto& fixture = item.sourceFixture.emplace();
         fixture.uuid = row["presetUuid"].toString().toStdString();
         fixture.hash = row["presetSha256"].toString().toStdString();
+        fixture.expectedSilence = row["status"].toString() == "expected-silence";
         if (group == "wavetable")
         {
             item.source = CaseSource::Wavetable;
@@ -122,9 +123,18 @@ inline std::vector<DifferentialCase> sourceCases (const juce::File& root)
             set ("Source 1 " + field, value);
         item.fieldIds.push_back ("Source 1 Type");
         item.fieldIds.push_back ("Source 1 to Dry Mixer Gain");
-        const auto [control, first] = controls.emplace (group + "/" + field, item.id);
-        if (! first)
-            item.controlCaseId = control->second;
+        const auto key = group + "/" + field;
+        if (fixture.expectedSilence)
+        {
+            if (const auto control = controls.find (key); control != controls.end())
+                item.controlCaseId = control->second;
+        }
+        else
+        {
+            const auto [control, first] = controls.emplace (key, item.id);
+            if (! first)
+                item.controlCaseId = control->second;
+        }
         result.push_back (item);
     }
     const auto slots = juce::JSON::parse (root.getChildFile (
@@ -160,6 +170,7 @@ inline std::vector<DifferentialCase> sourceCases (const juce::File& root)
             {
                 item.id = "source-matrix/wavetable/no-send/slot-" + number;
                 item.parameters = {{prefix + "to Dry Mixer Gain", "0"}};
+                item.sourceFixture->expectedSilence = true;
                 appendSlot (std::move (item));
             }
         }

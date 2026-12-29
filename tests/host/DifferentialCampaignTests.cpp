@@ -1,5 +1,6 @@
 #include "DifferentialCampaign.h"
 #include "DifferentialArtifacts.h"
+#include "SourceDifferentialCases.h"
 
 #include <doctest/doctest.h>
 
@@ -66,6 +67,41 @@ differential::CaseResult replayResult (
     return result;
 }
 } // namespace
+
+TEST_CASE("source matrix manifest separates the ten expected silence checks")
+{
+    const auto cases = differential::sourceCases (juce::File (SOLSTICE_SOURCE_DIR));
+    REQUIRE(cases.size() == 150);
+    std::set<std::string> silent;
+    for (const auto& item : cases)
+    {
+        REQUIRE(item.sourceFixture);
+        if (item.sourceFixture->expectedSilence)
+            silent.insert (item.id);
+    }
+    const std::set<std::string> expected {
+        "source-matrix/wavetable/Enabled/0", "source-matrix/wavetable/Level/0",
+        "source-matrix/wavetable/Mute/1", "source-matrix/sampler/Sampler Start Offset/1",
+        "source-matrix/wavetable/no-send/slot-1", "source-matrix/wavetable/no-send/slot-2",
+        "source-matrix/wavetable/no-send/slot-3", "source-matrix/wavetable/no-send/slot-4",
+        "source-matrix/wavetable/no-send/slot-5", "source-matrix/wavetable/no-send/slot-6"};
+    CHECK(silent == expected);
+    const auto find = [&] (const std::string& id) -> const differential::DifferentialCase&
+    {
+        const auto item = std::find_if (cases.begin(), cases.end(),
+            [&] (const auto& item) { return item.id == id; });
+        REQUIRE(item != cases.end());
+        return *item;
+    };
+    CHECK(find ("source-matrix/wavetable/Enabled/1").controlCaseId.empty());
+    CHECK(find ("source-matrix/wavetable/Level/0.5").controlCaseId.empty());
+    CHECK(find ("source-matrix/wavetable/Level/1").controlCaseId
+          == "source-matrix/wavetable/Level/0.5");
+    CHECK(find ("source-matrix/wavetable/Mute/1").controlCaseId
+          == "source-matrix/wavetable/Mute/0");
+    CHECK(find ("source-matrix/sampler/Sampler Start Offset/1").controlCaseId
+          == "source-matrix/sampler/Sampler Start Offset/0");
+}
 
 TEST_CASE("differential manifest covers every implemented sound family")
 {

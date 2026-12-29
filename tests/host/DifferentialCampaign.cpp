@@ -738,6 +738,7 @@ std::string definitionText (const DifferentialCase& definition)
         fixture->setProperty ("assetName", juce::String (definition.sourceFixture->assetName));
         fixture->setProperty ("uuid", juce::String (definition.sourceFixture->uuid));
         fixture->setProperty ("hash", juce::String (definition.sourceFixture->hash));
+        fixture->setProperty ("expectedSilence", definition.sourceFixture->expectedSilence);
         object->setProperty ("sourceFixture", juce::var (fixture.release()));
     }
     return juce::JSON::toString (juce::var (object.release())).toStdString();
@@ -1237,14 +1238,19 @@ Judgement judgeCase (const CaseMeasurement& measurement,
 
 std::optional<MetricResult> audibleChange (const CaseMeasurement& measurement,
                                            const CaseMeasurement& control,
-                                           const History& equator2History)
+                                           const History& equator2History,
+                                           bool allowSilentControl)
 {
     const auto audible = [] (const Features& feature) { return ! feature.silent; };
     if (control.equator2.empty() || measurement.equator2.empty()
         || ! std::all_of (measurement.equator2.begin(), measurement.equator2.end(), audible))
         return std::nullopt;
     if (std::none_of (control.equator2.begin(), control.equator2.end(), audible))
+    {
+        if (! allowSilentControl)
+            return std::nullopt;
         return MetricResult {"audibleSignal", false, 1.0, 0.0};
+    }
     if (! std::all_of (control.equator2.begin(), control.equator2.end(), audible))
         return std::nullopt;
     // Both sides are Equator2 renders, so the load history counts once.
@@ -1348,6 +1354,33 @@ bool sourceCloseJudgement (const Judgement& judgement)
     return judgement.status != CaseStatus::Blocked
         && std::all_of (
             judgement.metrics.begin(), judgement.metrics.end(), sourceCloseMetric);
+}
+
+void applySourceSilencePolicy (Judgement& judgement, const DifferentialCase& definition,
+                               const CaseMeasurement& measurement)
+{
+    if (! definition.sourceFixture)
+        return;
+    const auto allSilent = [] (const std::vector<Features>& renders)
+    {
+        return ! renders.empty() && std::all_of (renders.begin(), renders.end(),
+            [] (const Features& render) { return render.silent; });
+    };
+    const auto referenceSilent = allSilent (measurement.equator2);
+    const auto nativeSilent = allSilent (measurement.solstice);
+    if (referenceSilent && nativeSilent && ! definition.sourceFixture->expectedSilence)
+    {
+        judgement.status = CaseStatus::Mismatch;
+        judgement.stage = "silence";
+        judgement.message = "The source matrix reference is unexpectedly silent.";
+    }
+    else if (definition.sourceFixture->expectedSilence && ! referenceSilent && ! nativeSilent
+             && judgement.status != CaseStatus::Blocked)
+    {
+        judgement.status = CaseStatus::Mismatch;
+        judgement.stage = "silence";
+        judgement.message = "The source matrix expected silence but both engines are audible.";
+    }
 }
 
 bool sourceCloseCampaign (const BatchResult& batch)
@@ -1525,6 +1558,7 @@ void judgeBatchInternal (BatchResult& batch)
             *result.measurement,
             master ? History {} : batch.equator2History,
             master ? History {} : batch.solsticeHistory);
+        applySourceSilencePolicy (judgement, completed.definition, *result.measurement);
         if (completed.definition.effect == CaseEffect::Phaser
             && endToEndCloseJudgement (judgement))
         {
@@ -1548,7 +1582,9 @@ void judgeBatchInternal (BatchResult& batch)
         }
         if (sourceClose && judgement.status != CaseStatus::Blocked)
         {
-            const auto close = sourceCloseJudgement (judgement);
+            const auto close = ! (completed.definition.sourceFixture
+                                  && judgement.stage == "silence")
+                && sourceCloseJudgement (judgement);
             auto closeEvidence = std::make_unique<juce::DynamicObject>();
             closeEvidence->setProperty ("pass", close);
             closeEvidence->setProperty (
@@ -1614,7 +1650,9 @@ void judgeBatchInternal (BatchResult& batch)
     for (auto& completed : batch.cases)
     {
         auto& result = completed.result;
-        if (result.status != CaseStatus::MetricPass || ! result.measurement)
+        if (result.status != CaseStatus::MetricPass || ! result.measurement
+            || (completed.definition.sourceFixture
+                && completed.definition.sourceFixture->expectedSilence))
             continue;
         auto& evidence = evidenceObject (result);
         const auto& controlId = completed.definition.controlCaseId;
@@ -1633,6 +1671,15 @@ void judgeBatchInternal (BatchResult& batch)
         {
             audible->setProperty ("reason", controlId.empty()
                 ? "The case has no control." : "The control case did not render.");
+        }
+        else if (completed.definition.sourceFixture
+                 && ! control->result.measurement->equator2.empty()
+                 && std::all_of (
+                     control->result.measurement->equator2.begin(),
+                     control->result.measurement->equator2.end(),
+                     [] (const Features& render) { return render.silent; }))
+        {
+            audible->setProperty ("reason", "The source matrix control is silent.");
         }
         else if (referenceIdentity (result) != referenceIdentity (control->result))
         {
@@ -1670,7 +1717,8 @@ void judgeBatchInternal (BatchResult& batch)
         }
         else if (const auto change = audibleChange (*result.measurement,
                                                     *control->result.measurement,
-                                                    batch.equator2History))
+                                                    batch.equator2History,
+                                                    ! completed.definition.sourceFixture))
         {
             result.status = CaseStatus::AudiblePass;
             audible->setProperty ("metric", juce::String (change->name));
@@ -1908,6 +1956,9 @@ juce::var campaignEvidence (const BatchResult& result)
         evidence->setProperty ("status",
             juce::String (statusName (completed.result.status).data()));
         evidence->setProperty ("controlCaseId", juce::String (completed.definition.controlCaseId));
+        if (completed.definition.sourceFixture)
+            evidence->setProperty (
+                "expectedSilence", completed.definition.sourceFixture->expectedSilence);
         evidence->setProperty ("stochastic", stochasticSource (completed.definition.source));
         evidence->setProperty (
             "independentStochasticRepeats",

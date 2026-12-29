@@ -708,24 +708,38 @@ def validate_foundation_reference(campaign):
 def validate_source_controls(cases):
     controls = {}
     audible = set()
+    silence = set()
+    by_id = {case["id"]: case for case in cases}
     for case in cases:
         case_id = case["id"]
         if "/baseline" in case_id or "/no-send/" in case_id:
             continue
         field = case_id.rsplit("/", 1)[0]
+        if case["status"] == "silence-pass" or case.get("expectedSilence") is True:
+            silence.add(field)
+            if (case.get("audibleChange") or {}).get("metric"):
+                raise ValueError(f"{case_id} uses silence as audible field evidence.")
+            if case["status"] != "silence-pass":
+                raise ValueError(f"{case_id} has unexpected signal for expected silence.")
+            continue
+        change = case.get("audibleChange") or {}
+        linked = by_id.get(case.get("controlCaseId"), {})
+        if (change.get("metric") == "audibleSignal"
+                or change.get("metric") and (linked.get("status") == "silence-pass"
+                                              or linked.get("expectedSilence") is True)):
+            raise ValueError(f"{case_id} uses a silent source control as audible field evidence.")
+        if (change.get("controlCaseId") and change["controlCaseId"] != case.get("controlCaseId")):
+            raise ValueError(f"{case_id} has contradictory audible source control evidence.")
         control = controls.setdefault(field, case)
         if control is case:
             continue
         if case.get("controlCaseId") != control["id"]:
             raise ValueError(f"{case_id} has the wrong source control.")
-        if case["status"] == "silence-pass" and control["status"] != "silence-pass":
-            audible.add(field)
         if case["status"] != "audible-pass":
             continue
-        metric = case["audibleChange"]["metric"]
-        if metric == "audibleSignal" and control["status"] == "silence-pass":
-            audible.add(field)
-            continue
+        metric = change.get("metric")
+        if not isinstance(metric, str) or not metric:
+            raise ValueError(f"{case_id} has no audible source control metric.")
         target = case["metrics"].get(metric, {})
         base = control["metrics"].get(metric, {})
         if (not target or not base
@@ -733,7 +747,13 @@ def validate_source_controls(cases):
                 * (target["equator2"] - base["equator2"]) > 0):
             raise ValueError(f"{case_id} has no matching native control direction.")
         audible.add(field)
-    missing = sorted(controls.keys() - audible)
+    # A field with one audible value has no pair for audible field proof.
+    eligible = {field for field in controls
+                if field not in silence or sum(
+                    row["id"].rsplit("/", 1)[0] == field
+                    and row["status"] != "silence-pass"
+                    for row in cases) > 1}
+    missing = sorted(eligible - audible)
     if missing:
         raise ValueError(f"The source matrix has no audible control for {', '.join(missing)}.")
 
@@ -745,6 +765,9 @@ def validate_source_matrix(campaign):
     expected.update(json.loads(SOURCE_SLOTS_PATH.read_text(encoding="utf-8")))
     assets = {"source-matrix/" + row["case"]: row["assets"] for row in rows}
     silent = {"source-matrix/" + row["case"] for row in rows if row["status"] == "expected-silence"}
+    silent.update(f"source-matrix/wavetable/no-send/slot-{slot}" for slot in range(1, 7))
+    if len(silent) != 10:
+        raise ValueError("The source matrix needs exactly ten expected-silence checks.")
     cases = campaign["cases"]
     if len(expected) != 150 or [row["id"] for row in cases] != list(expected):
         raise ValueError("The source matrix needs all 150 frozen cases in order.")
@@ -785,7 +808,9 @@ def validate_source_matrix(campaign):
                 raise ValueError(f"{case_id} has a missing or changed source asset.")
         if case["status"] not in ("metric-pass", "audible-pass", "silence-pass"):
             raise ValueError(f"{case_id} did not pass: {case['status']}.")
-        if (case_id in silent or "/no-send/" in case_id) != (case["status"] == "silence-pass"):
+        if case.get("expectedSilence") is not (case_id in silent):
+            raise ValueError(f"{case_id} has the wrong expected-silence role.")
+        if (case_id in silent) != (case["status"] == "silence-pass"):
             raise ValueError(f"{case_id} has unexpected signal or silence.")
         close = case.get("sourceClose") or {}
         if (close
@@ -811,6 +836,14 @@ def validate_source_matrix(campaign):
             raise ValueError(f"{case_id} has missing or different repeats.")
         _same_run_hashes(case, "solstice", repeats)
         _same_run_hashes(case, "equator2", repeats, require_equal=False)
+        for engine in parity_report.ENGINES:
+            for run in case["runs"][engine]:
+                peak = _finite_number(run, "peak", case_id)
+                if peak < 0 or (peak <= 1 / 32768) != (case_id in silent):
+                    role = "silent" if case_id in silent else "audible"
+                    raise ValueError(f"{case_id} has a {engine} peak that is not {role}.")
+        if case_id in silent and (case.get("audibleChange") or {}).get("metric"):
+            raise ValueError(f"{case_id} uses silence as audible field evidence.")
     validate_source_controls(cases)
 
 
