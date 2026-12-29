@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PrismCache.h"
+#include "PrismModelCache.h"
 
 #include <cstdint>
 #include <filesystem>
@@ -72,13 +73,14 @@ struct PrismNoteAnalysisResult
  * range, model hash, and analysis version. Cancellation is checked between
  * windows and terminates an active ONNX call. Audio never leaves the process.
  * Manifest, input, model, runtime, cache, and cancellation failures return a
- * failed result.
+ * failed result. Refused download permits a verified local model and never opens a network connection.
  */
 [[nodiscard]] PrismNoteAnalysisResult analyzePrismStem(
     PrismCache& cache,
     const std::filesystem::path& manifestPath,
     std::string_view sourceId,
     const PrismNoteAnalysisInput& input,
-    const std::function<bool()>& cancellation = {});
+    const std::function<bool()>& cancellation = {},
+    PrismModelDownload download = PrismModelDownload::Allowed);
 
 } // namespace solstice::app

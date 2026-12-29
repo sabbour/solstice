@@ -1,11 +1,145 @@
 #include "LaunchArguments.h"
 
+#include <limits>
+#include <set>
+#include <string_view>
 #include <system_error>
 
 #include <windows.h>
 
 namespace solstice::app
 {
+namespace
+{
+std::filesystem::path absoluteArgument(const std::string& value)
+{
+    std::filesystem::path path(juce::String::fromUTF8(value.c_str()).toWideCharPointer());
+    std::error_code error;
+    const auto absolute = std::filesystem::absolute(path, error);
+    return error ? path : absolute;
+}
+
+bool frames(std::string_view text, std::uint64_t& value)
+{
+    if (text.empty())
+        return false;
+    value = 0;
+    for (const char character : text) {
+        if (character < '0' || character > '9')
+            return false;
+        const auto digit = static_cast<unsigned>(character - '0');
+        if (value > (std::numeric_limits<std::uint64_t>::max() - digit) / 10)
+            return false;
+        value = value * 10 + digit;
+    }
+    return true;
+}
+
+void parsePrism(const juce::StringArray& arguments, int index, PrismLaunchArguments& command)
+{
+    std::set<std::string> seen;
+    bool action = false;
+    bool clip = false;
+    const auto fail = [&command](const std::string& message) {
+        if (command.error.empty())
+            command.error = message;
+    };
+    const auto take = [&arguments](int& position, std::string& value) {
+        if (position + 1 >= arguments.size())
+            return false;
+        const auto next = arguments[position + 1].unquoted();
+        if (next.startsWith("--"))
+            return false;
+        value = next.toStdString();
+        ++position;
+        return !value.empty();
+    };
+    for (++index; index < arguments.size(); ++index) {
+        const auto option = arguments[index].unquoted().toStdString();
+        if (option == "separate" || option == "match" || option == "help") {
+            if (action)
+                fail("Supply one PRISM action.");
+            action = true;
+            if (option == "help")
+                command.help = true;
+            else
+                command.action = option;
+            continue;
+        }
+        if (option == "--help" || option == "-h") {
+            command.help = true;
+            continue;
+        }
+        if (option == "--headless") {
+            continue;
+        }
+        if (option == "--offline") {
+            if (!seen.insert(option).second)
+                fail("The option is repeated: " + option);
+            command.offline = true;
+            continue;
+        }
+        if (option != "--input" && option != "--source-id" && option != "--clip"
+            && option != "--separator" && option != "--stem" && option != "--preset"
+            && option != "--factory-root" && option != "--cache-root" && option != "--output"
+            && option != "--candidate" && option != "--pin") {
+            fail("Unknown PRISM option: " + option);
+            continue;
+        }
+        if (option != "--pin" && !seen.insert(option).second)
+            fail("The option is repeated: " + option);
+        std::string value;
+        if (!take(index, value)) {
+            fail("The option needs a value: " + option);
+            continue;
+        }
+        if (option == "--input")
+            command.input = absoluteArgument(value);
+        else if (option == "--source-id")
+            command.sourceId = value;
+        else if (option == "--clip") {
+            clip = true;
+            const auto colon = value.find(':');
+            if (colon == std::string::npos || !frames(std::string_view(value).substr(0, colon), command.start)
+                || !frames(std::string_view(value).substr(colon + 1), command.end)
+                || command.start >= command.end)
+                fail("The clip must be two increasing frame numbers: start:end.");
+        }
+        else if (option == "--separator")
+            command.separator = value;
+        else if (option == "--stem")
+            command.stem = value;
+        else if (option == "--preset")
+            command.preset = absoluteArgument(value);
+        else if (option == "--factory-root")
+            command.factoryRoot = absoluteArgument(value);
+        else if (option == "--cache-root")
+            command.cacheRoot = absoluteArgument(value);
+        else if (option == "--output")
+            command.output = absoluteArgument(value);
+        else if (option == "--candidate")
+            command.candidate = absoluteArgument(value);
+        else if (option == "--pin")
+            command.pins.push_back(value);
+    }
+    if (command.help)
+        return;
+    if (command.input.empty() == command.sourceId.empty())
+        fail("Supply either --input or --source-id.");
+    if (!clip)
+        fail("Supply --clip start:end.");
+    if (command.separator != "htdemucs" && command.separator != "deformer")
+        fail("The separator must be htdemucs or deformer.");
+    if (!command.stem.empty() && (command.stem.find_first_not_of("abcdefghijklmnopqrstuvwxyz_") != std::string::npos))
+        fail("The stem must be a lowercase stem ID.");
+    if (command.action != "match" && (!command.preset.empty() || !command.factoryRoot.empty()
+        || !command.candidate.empty() || !command.pins.empty()))
+        fail("--preset, --factory-root, --candidate, and --pin need the match action.");
+    if (command.action != "match" && !command.stem.empty())
+        fail("--stem needs the match action.");
+}
+} // namespace
+
 void allowForegroundHandoff() noexcept
 {
     AllowSetForegroundWindow(ASFW_ANY);
@@ -15,6 +149,24 @@ LaunchArguments parseLaunchArguments(const juce::String& commandLine)
 {
     LaunchArguments result;
     const auto arguments = juce::StringArray::fromTokens(commandLine, " \t", "\"");
+    const auto prism = arguments.indexOf("--prism");
+    const auto alias = arguments.indexOf("--prism-headless");
+    const auto headless = arguments.indexOf("--headless");
+    if (prism >= 0 || alias >= 0 || headless >= 0) {
+        if (prism >= 0 && alias >= 0) {
+            result.utility = true;
+            result.prism.emplace();
+            result.prism->error = "Supply one PRISM command.";
+            return result;
+        }
+        const auto position = prism >= 0 ? prism : alias >= 0 ? alias : headless;
+        result.utility = true;
+        result.prism.emplace();
+        if (prism < 0 && alias < 0 && position == arguments.size() - 1)
+            result.prism->help = true;
+        parsePrism(arguments, position, *result.prism);
+        return result;
+    }
     for (const auto& raw : arguments)
     {
         const auto argument = raw.unquoted().trim();

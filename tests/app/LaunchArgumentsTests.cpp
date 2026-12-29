@@ -32,3 +32,58 @@ TEST_CASE("The version and stamp runs and an empty command line open no preset")
     CHECK_FALSE(app::parseLaunchArguments("  \"\"  ").preset);
     CHECK_FALSE(app::parseLaunchArguments("--unknown-option").preset);
 }
+
+TEST_CASE("Headless PRISM parses quoted paths and frame ranges without a desktop preset")
+{
+    const auto launch = app::parseLaunchArguments(
+        "--headless --prism match --input \"C:\\Music Clips\\tone.wav\" --clip 10:48010 "
+        "--separator deformer --stem keys --preset \"C:\\My Presets\\start.equatorpreset\" "
+        "--factory-root \"C:\\Factory Library\" --cache-root \"C:\\Deep Cache\" "
+        "--output C:\\out.json --candidate C:\\new.equatorpreset --pin \"Filter 1 Cutoff\" "
+        "--pin \"Amp Envelope Release\" --offline");
+    CHECK(launch.utility);
+    CHECK_FALSE(launch.preset);
+    REQUIRE(launch.prism);
+    const auto& command = *launch.prism;
+    CHECK(command.error.empty());
+    CHECK(command.action == "match");
+    CHECK(command.input == std::filesystem::path(L"C:\\Music Clips\\tone.wav"));
+    CHECK(command.start == 10);
+    CHECK(command.end == 48010);
+    CHECK(command.separator == "deformer");
+    CHECK(command.stem == "keys");
+    CHECK(command.preset == std::filesystem::path(L"C:\\My Presets\\start.equatorpreset"));
+    CHECK(command.factoryRoot == std::filesystem::path(L"C:\\Factory Library"));
+    CHECK(command.cacheRoot == std::filesystem::path(L"C:\\Deep Cache"));
+    CHECK(command.output == std::filesystem::path(L"C:\\out.json"));
+    CHECK(command.candidate == std::filesystem::path(L"C:\\new.equatorpreset"));
+    REQUIRE(command.pins.size() == 2);
+    CHECK(command.pins[0] == "Filter 1 Cutoff");
+    CHECK(command.pins[1] == "Amp Envelope Release");
+    CHECK(command.offline);
+}
+
+TEST_CASE("Headless PRISM reports invalid arguments and allows cached source and help")
+{
+    const auto cached = app::parseLaunchArguments("--prism --source-id ABC --clip 0:1");
+    REQUIRE(cached.prism);
+    CHECK(cached.prism->error.empty());
+    CHECK(cached.prism->action == "separate");
+    CHECK(cached.prism->sourceId == "ABC");
+    CHECK(app::parseLaunchArguments("--prism help").prism->help);
+    CHECK(app::parseLaunchArguments("--prism --help").prism->help);
+    for (const auto* line : {
+             "--prism separate --input x.wav --clip 4:4",
+             "--prism separate --input x.wav --clip 0:18446744073709551616",
+             "--prism separate --input x.wav --clip 0:1 --clip 1:2",
+             "--prism separate --input x.wav --clip 0:1 --stem keys",
+             "--prism separate --input x.wav --clip 0:1 --unknown",
+             "--prism separate --input x.wav --clip 0:1 --output",
+             "--prism separate --input x.wav --clip 0:1 --separator bad",
+             "--prism separate --input x.wav --source-id A --clip 0:1",
+             "--prism separate --input x.wav" }) {
+        const auto parsed = app::parseLaunchArguments(line);
+        REQUIRE(parsed.prism);
+        CHECK_FALSE(parsed.prism->error.empty());
+    }
+}
