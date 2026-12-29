@@ -242,6 +242,8 @@ The parser requires `source`, `dest`, and `weight` on a connection and `x` and `
 
 Each edit owns the span of one connection, one curve node, or one scalar attribute. Add and remove operations keep the order of the other connections. An amount edit keeps the curve nodes in order.
 
+The selected-route curve replacement accepts 2 to 16 ordered points. X and Y stay in `0..1`, X can repeat, and each coefficient stays in `-1..1`. An absent coefficient means zero. The plan keeps equal stored tokens, including absent zero coefficients. It preserves the connection endpoints, weight, and every byte outside the owned curve nodes. It rejects unknown target content or a point line that cannot be removed or used for insertion. An exact empty curve can expand when it has its own line.
+
 An upgrade keeps the complete connection and Expression bytes, including repeated coordinates, unknown attributes, and opaque blocks. It never sorts, combines, or truncates nodes. If conversion cannot keep the full list in `2.0.11`, Solstice rejects the conversion. A no-edit round trip returns the original bytes. An explicit [format upgrade on save](PRESET_EDITING.md#save-or-make-a-copy) changes the required format fields, not the curves.
 
 ### Standalone Multi-mod presets
