@@ -16,6 +16,8 @@ The [reference evidence](https://github.com/sabbour/solstice/issues/708#issuecom
 
 `parseEffectChainFile` copies the input and returns typed values with spans into those bytes. `emitEffectChainFile` returns the exact input for a valid result and no value for an invalid result. The parser validates structural boundaries without building a replacement tree. Unknown attributes and elements in supported locations stay as bytes. The codec preserves whitespace, attribute order, spelling, and final line endings. It does not decode entities into rewritten output.
 
+The codec decodes XML entities for field comparisons and keeps the original spelling in each span. It checks XML declaration grammar, reserved processing-instruction names, Unicode element names, and the closing CDATA marker in text. Unknown elements such as `EFFECT_SLOT_COLOR` stay opaque. Only a name with a numeric suffix identifies a known slot.
+
 The codec rejects malformed XML, invalid UTF-8, missing required attributes, duplicate attributes, duplicate parameter identities, and missing, duplicate, or out-of-order slots. It checks that `categoryId` zero identifies an empty slot and that a populated slot does not claim the `Empty` category. It checks power as `0` or `1` and parameter values as finite stored numbers. It does not restrict the routing choice or version to known factory values. The version of a new Equator2 2.5.1 export and the feedback routing values remain unproven.
 
 ## Isolate load ownership

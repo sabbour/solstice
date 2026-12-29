@@ -31,7 +31,8 @@ struct ChainSlot
 };
 
 /// An immutable-by-convention standalone chain. The caller owns the bytes and all copied values.
-/// Spans refer to bytes(). Any thread can read it. No operation touches files or the audio thread.
+/// Values decode XML entities and normalize literal attribute whitespace. Spans refer to the original
+/// `bytes`, including entity spelling. Any thread can read it. No operation touches files or the audio thread.
 struct EffectChainFile
 {
     std::string bytes;
