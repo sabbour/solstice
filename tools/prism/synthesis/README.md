@@ -203,6 +203,9 @@ Resume checks the checkpoint, dataset binding and existing metrics and coverage.
 If metrics stop behind the checkpoint, resume restores only the matching prefix.
 It also recognizes verified exports from earlier checkpoints in the same run.
 Export refuses unrelated files and existing unverified model or manifest files.
+An interrupted export records its old and new file hashes before publication.
+Resume restores the previous pair, or keeps a complete first export, without
+overwriting unrelated files. It refuses recovery if a target changed outside the run.
 Use `--export-output` to write to a separate empty folder.
 The feature cache holds two shards. Each epoch shuffles shards and their rows
 separately, then saves model, optimizer and shuffle state. Resume uses the same

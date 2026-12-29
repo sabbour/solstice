@@ -634,6 +634,142 @@ class ScratchModelTests(unittest.TestCase):
             self.assertEqual({name: (run / name).read_bytes() for name in scratch.EXPORT_ARTIFACTS}, originals)
 
     @unittest.skipUnless(importlib.util.find_spec("torch"), "requires PyTorch")
+    def test_crash_between_export_renames_recovers_prior_pair_and_resumes(self):
+        data = contract()
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as folder:
+            root = Path(folder)
+            dataset(root / "data")
+            examples = scratch.rows(root / "data", data)
+            run = root / "run"
+            model = scratch.train(examples, data, run, epochs=1, batch_size=2, dataset_hash=examples.binding)
+            checkpoint = run / "checkpoint.pt"
+            previous = scratch.digest(checkpoint)
+            scratch.export(model, data, run, check=False, checkpoint_path=checkpoint)
+            originals = {name: (run / name).read_bytes() for name in scratch.EXPORT_ARTIFACTS}
+            for name in ("sentinel.txt", "model.onnx.backup", "manifest.json.backup"):
+                (run / name).write_bytes(name.encode())
+            model = scratch.train(examples, data, run, epochs=2, batch_size=2, resume=True,
+                                  dataset_hash=examples.binding)
+            current = scratch.digest(checkpoint)
+            self.assertNotEqual(current, previous)
+            original_replace = scratch.os.replace
+            def crash(source, target):
+                if Path(target).name == "manifest.json":
+                    raise SystemExit("simulated process kill")
+                return original_replace(source, target)
+            with patch.object(scratch.os, "replace", side_effect=crash):
+                with self.assertRaisesRegex(SystemExit, "simulated process kill"):
+                    scratch.export(model, data, run, check=False, checkpoint_path=checkpoint,
+                                   replace_hash=previous, allow_unrelated=True)
+            self.assertNotEqual((run / "model.onnx").read_bytes(), originals["model.onnx"])
+            self.assertEqual((run / "manifest.json").read_bytes(), originals["manifest.json"])
+            journal = run / scratch.EXPORT_JOURNAL
+            record = scratch.read_json(journal)
+            stage = run / record["stage"]
+            self.assertEqual({name: (stage / (name + ".backup")).read_bytes()
+                              for name in scratch.EXPORT_ARTIFACTS}, originals)
+            self.assertTrue(journal.is_file())
+            with self.assertRaisesRegex(ValueError, "settings or dataset differ"):
+                scratch.train(examples, data, run, epochs=3, batch_size=2, resume=True,
+                              dataset_hash="other")
+            self.assertTrue(journal.is_file())
+            with self.assertRaisesRegex(ValueError, "export artifacts do not match"):
+                scratch.verified_export(run, data, [previous])
+            original_export = scratch.export
+            def fast_export(*args, **kwargs):
+                return original_export(*args, **kwargs, check=False)
+            with patch.object(scratch, "export", side_effect=fast_export):
+                with patch.object(sys, "argv", ["scratch_model.py", "--dataset", str(root / "data"),
+                                                "--output", str(run), "--epochs", "3", "--batch-size", "2",
+                                                "--resume"]):
+                    scratch.main()
+            self.assertFalse(journal.exists())
+            self.assertFalse(stage.exists())
+            manifest = scratch.read_json(run / "manifest.json")
+            self.assertEqual(manifest["checkpoint_sha256"], scratch.digest(checkpoint))
+            self.assertEqual(manifest["model"]["sha256"], scratch.digest(run / "model.onnx"))
+            for name in ("sentinel.txt", "model.onnx.backup", "manifest.json.backup"):
+                self.assertEqual((run / name).read_bytes(), name.encode())
+
+    @unittest.skipUnless(importlib.util.find_spec("torch"), "requires PyTorch")
+    def test_interrupted_first_export_recovers_absence_or_complete_pair(self):
+        data = contract()
+        model = scratch.model_setup(data)
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as folder:
+            root = Path(folder)
+            for complete in (False, True):
+                output = root / str(complete)
+                output.mkdir()
+                sentinel = output / "sentinel.txt"
+                sentinel.write_bytes(b"user data")
+                original_link = scratch.os.link
+                def crash(source, target):
+                    if Path(target).name == "manifest.json":
+                        if complete:
+                            original_link(source, target)
+                        raise SystemExit("simulated process kill")
+                    return original_link(source, target)
+                with patch.object(scratch.os, "link", side_effect=crash):
+                    with self.assertRaisesRegex(SystemExit, "simulated process kill"):
+                        scratch.export(model, data, output, check=False, allow_unrelated=True)
+                self.assertTrue((output / "model.onnx").is_file())
+                self.assertEqual((output / "manifest.json").exists(), complete)
+                journal = output / scratch.EXPORT_JOURNAL
+                stage = output / scratch.read_json(journal)["stage"]
+                (stage / "sentinel.txt").write_bytes(b"staging sentinel")
+                scratch.recover_pair(output)
+                self.assertEqual((output / "model.onnx").exists(), complete)
+                self.assertEqual((output / "manifest.json").exists(), complete)
+                self.assertFalse(journal.exists())
+                self.assertEqual(sentinel.read_bytes(), b"user data")
+                self.assertEqual((stage / "sentinel.txt").read_bytes(), b"staging sentinel")
+                if complete:
+                    manifest = scratch.read_json(output / "manifest.json")
+                    self.assertEqual(manifest["model"]["sha256"], scratch.digest(output / "model.onnx"))
+                else:
+                    scratch.export(model, data, output, check=False, allow_unrelated=True)
+                    self.assertTrue((output / "manifest.json").is_file())
+                    self.assertEqual((stage / "sentinel.txt").read_bytes(), b"staging sentinel")
+
+    @unittest.skipUnless(importlib.util.find_spec("torch"), "requires PyTorch")
+    def test_export_recovery_refuses_changed_targets_and_unrelated_journal(self):
+        data = contract()
+        model = scratch.model_setup(data)
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as folder:
+            root = Path(folder)
+            output = root / "run"
+            output.mkdir()
+            journal = output / scratch.EXPORT_JOURNAL
+            journal.write_bytes(b"user data")
+            with self.assertRaisesRegex(ValueError, "invalid export recovery journal"):
+                scratch.export(model, data, output, check=False)
+            self.assertEqual(journal.read_bytes(), b"user data")
+            journal.unlink()
+            scratch.export(model, data, output, check=False)
+            originals = {name: (output / name).read_bytes() for name in scratch.EXPORT_ARTIFACTS}
+            stage = output / ".scratch-export-held"
+            stage.mkdir()
+            for name in scratch.EXPORT_ARTIFACTS:
+                (stage / name).write_bytes(b"new " + name.encode())
+            original_replace = scratch.os.replace
+            def crash(source, target):
+                if Path(target).name == "manifest.json":
+                    raise SystemExit("simulated process kill")
+                return original_replace(source, target)
+            with patch.object(scratch.os, "replace", side_effect=crash):
+                with self.assertRaisesRegex(SystemExit, "simulated process kill"):
+                    scratch.publish_pair(stage, output, True)
+            (output / "manifest.json").write_bytes(b"user manifest")
+            with self.assertRaisesRegex(ValueError, "conflicts with unrelated artifact"):
+                scratch.recover_pair(output)
+            self.assertEqual((output / "manifest.json").read_bytes(), b"user manifest")
+            self.assertEqual((output / "model.onnx").read_bytes(), b"new model.onnx")
+            self.assertEqual((stage / "model.onnx.backup").read_bytes(), originals["model.onnx"])
+            (output / "manifest.json").write_bytes(originals["manifest.json"])
+            scratch.recover_pair(output)
+            self.assertEqual({name: (output / name).read_bytes() for name in scratch.EXPORT_ARTIFACTS}, originals)
+
+    @unittest.skipUnless(importlib.util.find_spec("torch"), "requires PyTorch")
     def test_masked_targets_and_decode_dependencies(self):
         import torch
         data = contract()

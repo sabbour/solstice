@@ -21,6 +21,7 @@ KINDS = ("continuous", "categorical", "topology")
 FEATURE_KEYS = ("feature_frames", "feature_bands", "feature_hop", "feature_window", "feature_layout")
 TRAIN_ARTIFACTS = ("checkpoint.pt", "coverage.json", "metrics.jsonl")
 EXPORT_ARTIFACTS = ("model.onnx", "manifest.json")
+EXPORT_JOURNAL = ".scratch-export-journal.json"
 
 
 def read_json(path):
@@ -467,12 +468,123 @@ def new_output(output):
 
 def known_output(output):
     output = Path(output)
+    recover_pair(output)
     if output.exists():
         unknown = sorted(path.name for path in output.iterdir()
                          if path.name not in TRAIN_ARTIFACTS + EXPORT_ARTIFACTS)
         if unknown:
             raise ValueError("output directory contains unrelated artifacts: " + ", ".join(unknown))
     return output
+
+
+def path_exists(path):
+    return path.exists() or path.is_symlink()
+
+
+def file_record(path):
+    if path.is_symlink() or not path.is_file():
+        raise ValueError("export artifact is not a regular file: " + path.name)
+    return {"sha256": digest(path), "bytes": path.stat().st_size}
+
+
+def sync_file(path):
+    with path.open("r+b") as stream:
+        os.fsync(stream.fileno())
+
+
+def sync_directory(path):
+    if os.name == "nt":
+        return
+    descriptor = os.open(path, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+
+
+def cleanup_stage(stage):
+    if not stage.is_dir() or stage.is_symlink():
+        return
+    for name in (*EXPORT_ARTIFACTS, "journal.json",
+                 *(name + ".backup" for name in EXPORT_ARTIFACTS)):
+        path = stage / name
+        if path.is_file() and not path.is_symlink():
+            path.unlink()
+    if not any(stage.iterdir()):
+        stage.rmdir()
+
+
+def recover_pair(output):
+    output = Path(output)
+    journal = output / EXPORT_JOURNAL
+    if not path_exists(journal):
+        return
+    if journal.is_symlink() or not journal.is_file():
+        raise ValueError("invalid export recovery journal")
+    try:
+        record = read_json(journal)
+        stage_name = record["stage"]
+        if (record["version"] != 1 or not isinstance(stage_name, str) or
+                not re.fullmatch(r"\.scratch-export-[A-Za-z0-9_-]+", stage_name) or
+                set(record["files"]) != set(EXPORT_ARTIFACTS)):
+            raise ValueError()
+        for entry in record["files"].values():
+            if set(entry) != {"old", "new"}:
+                raise ValueError()
+            for value in entry.values():
+                if value is not None and (set(value) != {"sha256", "bytes"} or
+                        not isinstance(value["sha256"], str) or
+                        not re.fullmatch("[0-9a-f]{64}", value["sha256"]) or
+                        not integer(value["bytes"])):
+                    raise ValueError()
+            if entry["new"] is None:
+                raise ValueError()
+    except (KeyError, TypeError, ValueError, OSError):
+        raise ValueError("invalid export recovery journal") from None
+    stage = output / stage_name
+    if path_exists(stage) and (stage.is_symlink() or not stage.is_dir()):
+        raise ValueError("invalid export recovery staging directory")
+    current = {}
+    backups = {}
+    for name in EXPORT_ARTIFACTS:
+        target = output / name
+        entry = record["files"][name]
+        current[name] = file_record(target) if path_exists(target) else None
+        if (current[name] not in (entry["old"], entry["new"]) and
+                not (current[name] is None and entry["old"] is not None)):
+            raise ValueError("export recovery conflicts with unrelated artifact: " + name)
+        if entry["old"] is not None and current[name] != entry["old"]:
+            backup = stage / (name + ".backup")
+            if not path_exists(backup) or file_record(backup) != entry["old"]:
+                raise ValueError("missing or changed export recovery backup: " + name)
+            backups[name] = backup
+    if not any(entry["old"] is not None for entry in record["files"].values()) and all(
+            current[name] == record["files"][name]["new"] for name in EXPORT_ARTIFACTS):
+        manifest = read_json(output / "manifest.json")
+        model = record["files"]["model.onnx"]["new"]
+        if (manifest.get("model", {}).get("file") != "model.onnx" or
+                manifest["model"].get("sha256") != model["sha256"] or
+                manifest["model"].get("bytes") != model["bytes"]):
+            raise ValueError("invalid complete export recovery pair")
+    else:
+        for name in reversed(EXPORT_ARTIFACTS):
+            entry = record["files"][name]
+            if current[name] == entry["old"]:
+                continue
+            target = output / name
+            if entry["old"] is None:
+                target.unlink()
+            else:
+                backup = backups[name]
+                try:
+                    os.replace(backup, target)
+                except OSError:
+                    shutil.copy2(backup, target)
+                    backup.unlink()
+            sync_directory(output)
+    journal.unlink()
+    sync_directory(output)
+    cleanup_stage(stage)
 
 
 def atomic_text(path, text):
@@ -490,9 +602,10 @@ def metrics_text(metrics):
 def verified_export(output, contract, checkpoint_hash):
     output = Path(output)
     model, manifest = output / "model.onnx", output / "manifest.json"
-    if not model.exists() and not manifest.exists():
+    if not path_exists(model) and not path_exists(manifest):
         return False
-    if not model.is_file() or not manifest.is_file() or not checkpoint_hash:
+    if (model.is_symlink() or manifest.is_symlink() or not model.is_file() or
+            not manifest.is_file() or not checkpoint_hash):
         raise ValueError("incomplete or unrelated export artifacts")
     hashes = {checkpoint_hash} if isinstance(checkpoint_hash, str) else set(checkpoint_hash)
     try:
@@ -579,6 +692,7 @@ def resume_output(output, contract, settings, examples):
             raise ValueError("metrics artifacts do not match the checkpoint run") from None
         if metrics != state["metrics"][:len(metrics)]:
             raise ValueError("metrics artifacts do not match the checkpoint run")
+    recover_pair(output)
     verified_export(output, contract, checkpoint_hashes(output / "checkpoint.pt", contract))
     return state
 
@@ -771,59 +885,70 @@ def train(examples, contract, output, epochs=1, batch_size=8, learning_rate=.001
 
 
 def publish_pair(stage, output, replace):
-    published = []
-    backups = {}
-    names = EXPORT_ARTIFACTS
-    for name in names:
+    journal = output / EXPORT_JOURNAL
+    if path_exists(journal):
+        raise ValueError("export recovery journal already exists")
+    if path_exists(stage / "journal.json"):
+        raise ValueError("export recovery staging artifact already exists: journal.json")
+    files = {}
+    for name in EXPORT_ARTIFACTS:
         target = output / name
-        if target.exists():
+        source = stage / name
+        old = None
+        if path_exists(target):
             if not replace:
                 raise ValueError("export artifact already exists: " + name)
+            old = file_record(target)
             backup = stage / (name + ".backup")
+            if path_exists(backup):
+                raise ValueError("export recovery staging artifact already exists: " + backup.name)
             shutil.copy2(target, backup)
-            backups[name] = (backup, digest(target))
+            sync_file(backup)
+        files[name] = {"old": old, "new": file_record(source)}
+    sync_directory(stage)
+    staged_journal = stage / "journal.json"
+    staged_journal.write_text(json.dumps({"version": 1, "stage": stage.name, "files": files}))
+    sync_file(staged_journal)
+    os.link(staged_journal, journal)
+    sync_directory(output)
     try:
-        for name in names:
+        for name in EXPORT_ARTIFACTS:
             source, target = stage / name, output / name
-            staged_hash = digest(source)
-            if target.exists():
+            if path_exists(target):
                 if not replace:
                     raise ValueError("export artifact already exists: " + name)
                 os.replace(source, target)
             else:
                 os.link(source, target)
-            published.append((name, staged_hash))
-    except BaseException:
-        for name, staged_hash in reversed(published):
-            target = output / name
-            if not target.exists() or digest(target) != staged_hash:
-                continue
-            if name in backups:
-                backup, _ = backups[name]
-                try:
-                    os.replace(backup, target)
-                except OSError:
-                    shutil.copy2(backup, target)
-            else:
-                target.unlink()
+            sync_directory(output)
+    except Exception:
+        recover_pair(output)
         raise
+    journal.unlink()
+    sync_directory(output)
 
 
 def export(model, contract, output, check=True, checkpoint_path=None, replace_hash=None, coverage_path=None,
            allow_unrelated=False):
-    output = Path(output) if allow_unrelated else known_output(output)
+    output = Path(output)
+    recover_pair(output)
+    if not allow_unrelated:
+        known_output(output)
     output = output_directory(output)
-    if (output / "model.onnx").exists() or (output / "manifest.json").exists():
+    if any(path_exists(output / name) for name in EXPORT_ARTIFACTS):
         if not checkpoint_path or not replace_hash:
             raise ValueError("export artifact already exists or does not match the checkpoint")
         hashes = checkpoint_hashes(checkpoint_path, contract)
         if replace_hash not in hashes or not verified_export(output, contract, hashes):
             raise ValueError("export artifact already exists or does not match the checkpoint")
-    with tempfile.TemporaryDirectory(dir=output, prefix=".scratch-export-") as temporary:
-        stage = Path(temporary)
+    stage = Path(tempfile.mkdtemp(dir=output, prefix=".scratch-export-"))
+    try:
         manifest = export_staged(model, contract, stage, check,
                                  coverage_path or output / "coverage.json", checkpoint_path)
         publish_pair(stage, output, replace_hash is not None)
+    finally:
+        if not path_exists(output / EXPORT_JOURNAL):
+            cleanup_stage(stage)
     return manifest
 
 
