@@ -407,6 +407,14 @@ private:
                         return false;
                     pos_ += relative;
                 }
+                else if (space(bytes_[pos_]))
+                {
+                    // XML replaces literal attribute whitespace; character references keep their whitespace.
+                    if (bytes_[pos_] == '\r' && pos_ + 1 < bytes_.size() && bytes_[pos_ + 1] == '\n')
+                        ++pos_;
+                    ++pos_;
+                    value += ' ';
+                }
                 else
                     value += bytes_[pos_++];
             }

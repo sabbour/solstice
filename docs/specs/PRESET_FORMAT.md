@@ -367,6 +367,8 @@ The codec preserves the original bytes on a no-op emit. It reads the known root 
 
 The codec accepts self-closing and empty paired `PARAM` tags. The XML declaration uses literal values and the order version, encoding, standalone. XML text rejects U+FFFE and U+FFFF.
 
+The codec compares parameter IDs after XML attribute normalization. Literal tabs and line endings become spaces, while whitespace from character references stays distinct. No-op emission keeps the original spelling.
+
 ### Survey results
 
 The survey counts how real presets use each structure. `tools/schema/survey_structures.py` reads each `.equatorpreset` file in place and makes no copy. Its JSON gives element paths, attribute sets, value forms, counts, and numeric ranges. The report lists the results in the order of the input folders and groups each folder by preset version. It prints no file names and no raw asset references, so the output contains no ROLI data.
