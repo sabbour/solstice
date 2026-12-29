@@ -1083,6 +1083,13 @@ bool isEquator1Version(std::string_view version) noexcept
     return std::find(supported.begin(), supported.end(), version) != supported.end();
 }
 
+std::optional<SourceType> equator1SourceType(int source) noexcept
+{
+    if (source < 1 || source > 6)
+        return std::nullopt;
+    return source <= 3 ? SourceType::Wavetable : source <= 5 ? SourceType::Sampler : SourceType::Noise;
+}
+
 std::optional<double> parseStoredNumber(std::string_view token) noexcept
 {
     if (token.empty())

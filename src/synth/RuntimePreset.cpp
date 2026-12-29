@@ -312,7 +312,8 @@ Parameters legacyParameters (const preset::PresetDocument& document)
     {
         const auto target = "Source " + std::to_string (source + 1) + " ";
         const auto prefix = std::string (legacyPrefixes[source]);
-        parameters[target + "Type"] = source < 3 ? "0" : source < 5 ? "1" : "2";
+        parameters[target + "Type"] = std::to_string (static_cast<int> (
+            *preset::equator1SourceType (static_cast<int> (source + 1))));
         copy (target + "Enabled", prefix + "Enabled", "0");
         copy (target + "Level", prefix + "Level",
               source == 0 ? "0.659695" : "0.661516");
