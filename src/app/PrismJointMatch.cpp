@@ -1,7 +1,6 @@
 #include "PrismJointMatch.h"
 
 #include "Preset.h"
-#include "PrismModelCache.h"
 #include "RuntimePreset.h"
 #include "Win.h"
 #include "schema/ControlCatalog.h"
@@ -43,6 +42,7 @@ constexpr std::array<double, 3> kRefineSteps { 0.1, 0.05, 0.02 };
 constexpr std::size_t kMaximumLabelsBytes = 2 * 1024 * 1024;
 
 std::string text(const juce::var& value);
+std::string lower(std::string value);
 
 bool stopped(const std::function<bool()>& callback)
 {
@@ -363,45 +363,27 @@ private:
 } // namespace
 
 std::optional<PrismJointModel> findPrismJointModel(
-    const std::filesystem::path& cacheRoot)
+    const std::filesystem::path&)
 {
-    std::vector<std::filesystem::path> folders;
-    if (const auto overridePath = environmentPath())
-        folders.push_back(*overridePath);
-    if (! cacheRoot.empty()) {
-        folders.push_back(cacheRoot / "models" / "prism-joint" / "current");
-    }
-    for (const auto& folder : folders) {
-        const PrismJointModel candidate {
-            folder / "model.onnx", folder / "labels.json"
-        };
-        std::error_code error;
-        if (std::filesystem::is_regular_file(candidate.onnx, error)
-            && ! error
-            && std::filesystem::is_regular_file(candidate.labels, error)
-            && ! error)
-            return candidate;
-    }
-    return std::nullopt;
+    const auto folder = environmentPath();
+    if (! folder)
+        return std::nullopt;
+    PrismJointModel candidate { *folder / "model.onnx", *folder / "labels.json", {} };
+    std::error_code error;
+    if (! std::filesystem::is_regular_file(candidate.labels, error))
+        candidate.labels = *folder / "factory-match-labels.json";
+    if (! std::filesystem::is_regular_file(candidate.onnx, error)
+        || ! std::filesystem::is_regular_file(candidate.labels, error))
+        return std::nullopt;
+    return candidate;
 }
 
 PrismJointModel ensurePrismJointModel(
-    const std::filesystem::path& cacheRoot,
     const std::filesystem::path& manifest,
     const std::function<bool()>& cancelled)
 {
-    if (const auto overridePath = environmentPath()) {
-        if (overridePath->empty())
-            return { {}, {}, "The PRISM model override is empty." };
-        const PrismJointModel model {
-            *overridePath / "model.onnx", *overridePath / "labels.json", {}
-        };
-        std::error_code error;
-        if (! std::filesystem::is_regular_file(model.onnx, error)
-            || ! std::filesystem::is_regular_file(model.labels, error))
-            return { {}, {}, "The PRISM model override is missing model.onnx or labels.json." };
-        return model;
-    }
+    if (stopped(cancelled))
+        return { {}, {}, "The PRISM match model load stopped." };
     const auto bytes = readBytes(manifest);
     if (! bytes)
         return { {}, {}, "The PRISM match model manifest is missing or unreadable." };
@@ -410,41 +392,45 @@ PrismJointModel ensurePrismJointModel(
     if (json.getDynamicObject() == nullptr
         || static_cast<int>(json["schemaVersion"]) != 1
         || text(json["id"]) != "prism-factory-match"
+        || text(json["delivery"]) != "bundled"
         || text(json["fileName"]) != "model.onnx"
         || text(json["labels"]) != "factory-match-labels.json"
-        || text(json["url"]).rfind("https://huggingface.co/", 0) != 0
-        || text(json["url"]).find("/resolve/") == std::string::npos
         || (! json["sizeBytes"].isInt() && ! json["sizeBytes"].isInt64()))
         return { {}, {}, "The PRISM match model manifest is invalid." };
-    const PrismModelPin pin {
-        text(json["id"]), text(json["version"]), text(json["fileName"]),
-        text(json["url"]), text(json["sha256"]),
-        static_cast<std::uint64_t>(static_cast<juce::int64>(json["sizeBytes"]))
-    };
-    if (pin.version.empty() || pin.sha256.size() != 64 || pin.sizeBytes == 0)
+    const auto version = text(json["version"]);
+    const auto hash = text(json["sha256"]);
+    const auto size = static_cast<std::uint64_t>(
+        static_cast<juce::int64>(json["sizeBytes"]));
+    if (version.empty() || hash.size() != 64 || size == 0
+        || ! std::all_of(hash.begin(), hash.end(), [](const char value) {
+            return (value >= '0' && value <= '9')
+                || (value >= 'a' && value <= 'f');
+        }))
         return { {}, {}, "The PRISM match model pin is invalid." };
     const auto labels = manifest.parent_path() / text(json["labels"]);
+    const auto model = manifest.parent_path() / text(json["fileName"]);
     std::error_code error;
     if (! std::filesystem::is_regular_file(labels, error))
         return { {}, {}, "The PRISM match model labels are missing." };
+    if (! std::filesystem::is_regular_file(model, error))
+        return { {}, {}, "The bundled PRISM factory model is missing. Restore the Solstice installation." };
     const auto labelBytes = readBytes(labels);
     if (! labelBytes)
         return { {}, {}, "The PRISM match model labels are unreadable." };
     const auto labelJson = juce::JSON::parse(
         juce::String::fromUTF8(labelBytes->data(), static_cast<int>(labelBytes->size())));
-    if (text(labelJson["model_sha256"]) != pin.sha256
-        || static_cast<juce::int64>(labelJson["model_size"]) != static_cast<juce::int64>(pin.sizeBytes)
-        || text(labelJson["model_version"]) != pin.version)
+    if (text(labelJson["model_sha256"]) != hash
+        || static_cast<juce::int64>(labelJson["model_size"]) != static_cast<juce::int64>(size)
+        || text(labelJson["model_version"]) != version)
         return { {}, {}, "The PRISM match model and labels do not match." };
-    if (cacheRoot.empty())
-        return { {}, {}, "The PRISM model cache is unavailable." };
-    PrismCache cache(cacheRoot);
-    const auto model = ensurePrismModel(cache, pin, cancelled);
-    if (model.status != PrismModelInstallStatus::Ready)
-        return { {}, {}, model.error.empty()
-            ? "The PRISM match model download stopped."
-            : model.error };
-    return { model.path, labels, {} };
+    if (std::filesystem::file_size(model, error) != size || error)
+        return { {}, {}, "The bundled PRISM factory model size does not match its pin. Restore the Solstice installation." };
+    const auto digest = win::sha256File(model);
+    if (! digest.status.ok || lower(digest.sha256) != hash)
+        return { {}, {}, "The bundled PRISM factory model checksum does not match its pin. Restore the Solstice installation." };
+    if (stopped(cancelled))
+        return { {}, {}, "The PRISM match model load stopped." };
+    return { model, labels, {} };
 }
 
 PrismPairMatchResult runPrismProposalMatch(

@@ -63,13 +63,13 @@ class FactoryBindingTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         pin = json.loads((root / "factory-match-model.json").read_text())
         labels = json.loads((root / "factory-match-labels.json").read_text())
-        self.assertTrue(pin["url"].startswith("https://huggingface.co/"))
+        self.assertEqual("bundled", pin["delivery"])
+        self.assertNotIn("url", pin)
         self.assertEqual(labels["model_sha256"], pin["sha256"])
         self.assertEqual(labels["model_size"], pin["sizeBytes"])
         self.assertEqual(labels["model_version"], pin["version"])
-        self.assertEqual(5, len(labels["corrected_asset_variations"]))
-        self.assertTrue(all("feature_sha256" in row for row in labels["corrected_asset_variations"]))
-        self.assertTrue(all("name" not in row for row in labels["presets"].values()))
+        self.assertTrue(all(set(row) == {"sha256"} for row in labels["presets"].values()))
+        self.assertNotIn("corrected_asset_variations", labels)
 
 
 if __name__ == "__main__":

@@ -100,6 +100,7 @@ $installerRequirements = @(
     'Source: "{#StageDir}\prism\note-model.json"; DestDir: "{app}\prism"'
     'Source: "{#StageDir}\prism\factory-match-model.json"; DestDir: "{app}\prism"'
     'Source: "{#StageDir}\prism\factory-match-labels.json"; DestDir: "{app}\prism"'
+    'Source: "{#StageDir}\prism\model.onnx"; DestDir: "{app}\prism"'
     'Source: "{#StageDir}\prism\separation-model.json"; DestDir: "{app}\prism"'
     'ChangesAssociations=yes'
     'Subkey: "Software\Classes\.equatorpreset"; ValueType: string; ValueName: ""; ValueData: "Solstice.EquatorPreset"'

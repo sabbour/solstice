@@ -195,6 +195,8 @@ Copy-Item -LiteralPath (Join-Path $RepositoryRoot 'tools\prism\factory-match-mod
     -Destination (Join-Path $prismStagePath 'factory-match-model.json')
 Copy-Item -LiteralPath (Join-Path $RepositoryRoot 'tools\prism\factory-match-labels.json') `
     -Destination (Join-Path $prismStagePath 'factory-match-labels.json')
+Copy-Item -LiteralPath (Join-Path $RepositoryRoot 'tools\prism\model.onnx') `
+    -Destination (Join-Path $prismStagePath 'model.onnx')
 Copy-Item -LiteralPath (Join-Path $RepositoryRoot 'tools\prism\deformer-runtime.json') `
     -Destination (Join-Path $prismStagePath 'deformer-runtime.json')
 Copy-Item -LiteralPath (Join-Path $RepositoryRoot 'tools\prism\deformer_worker.py') `
@@ -326,6 +328,7 @@ $expectedFiles = @(
     'prism/note-model.json'
     'prism/factory-match-model.json'
     'prism/factory-match-labels.json'
+    'prism/model.onnx'
     'prism/separation-model.json'
     'prism/youtube-tools.json'
     'solstice-crash-helper.exe'
