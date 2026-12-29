@@ -37,6 +37,11 @@ It does not store raw audio. The current generator uses the blank init MPE base
 with built-in sine, triangle, square, pulse, and sawtooth wavetables and built-in
 noise. It uses no factory or user presets, samples, or external wavetables.
 
+Generate independent From scratch labels and fixed-pitch plans with
+`scratch_dataset.py`. The generator uses the native probe and the existing
+schema. It writes patch labels and plans under a local output folder outside Git.
+It does not need a factory library, assets, or a cloud account.
+
 Generate factory training data with installed presets and assets:
 
 ```powershell
