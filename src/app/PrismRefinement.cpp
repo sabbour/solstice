@@ -8,14 +8,14 @@
 
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <cmath>
 #include <cstdlib>
 #include <exception>
-#include <iomanip>
 #include <optional>
 #include <set>
-#include <sstream>
 #include <string_view>
+#include <system_error>
 #include <utility>
 
 namespace solstice::app
@@ -258,9 +258,18 @@ std::vector<Control> controls(const PrismRefinementRequest& request)
 
 std::string raw(const double value)
 {
-    std::ostringstream text;
-    text << std::setprecision(17) << value;
-    return text.str();
+    if (! std::isfinite(value))
+        return {};
+    // Fixed form can need 324 fractional digits for a subnormal double.
+    std::array<char, 384> buffer {};
+    const auto converted = std::to_chars(
+        buffer.data(), buffer.data() + buffer.size(), value, std::chars_format::fixed);
+    if (converted.ec != std::errc {})
+        return {};
+    std::string token(buffer.data(), converted.ptr);
+    if (token.find('.') == std::string::npos)
+        token += ".0";
+    return token;
 }
 
 std::shared_ptr<const preset::PresetDocument> edit(

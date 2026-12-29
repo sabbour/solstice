@@ -259,3 +259,52 @@ TEST_CASE("PRISM refinement fits bounded gain and onset without changing replay 
     CHECK_FALSE(equal(result.initial.audio[0], reference));
     CHECK(equal(result.initial.audio[0], fake()(*result.initial.document, result.initial.requests[0], {})));
 }
+
+TEST_CASE("PRISM refinement writes small effect values as plain decimals and keeps the original")
+{
+    auto input = request();
+    const auto effect = preset::planEffectType(*input.document, 1, preset::EffectType::Bitcrusher);
+    REQUIRE(effect.valid());
+    const auto applied = preset::apply(*input.document, effect.plan);
+    REQUIRE(applied.valid());
+    input.document = set(applied.document, "Effect 1 Bitcrusher Drive", "0.16644212882149085");
+    const auto original = *input.document->bytes();
+    input.controls = {"Effect 1 Bitcrusher Drive"};
+    input.seed = 4;
+    input.population = 2;
+
+    std::vector<std::shared_ptr<const preset::PresetDocument>> candidates;
+    const auto result = app::runPrismRefinement(input,
+        [&](const preset::PresetDocument& doc, const app::PrismRenderRequest& render,
+            const std::function<bool()>&) {
+            for (const auto& parameter : doc.parameters())
+                if (parameter.id == "Effect 1 Bitcrusher Drive") {
+                    const auto parsed = preset::parse(*doc.bytes());
+                    REQUIRE(parsed.valid());
+                    candidates.push_back(parsed.document);
+                }
+            return tone(render.frames, 0.5, 0);
+        }, {}, [&] { return candidates.size() >= 2; });
+
+    REQUIRE(result.status == app::PrismRefinementStatus::Cancelled);
+    REQUIRE(candidates.size() == 2);
+    CHECK(result.renders == 2);
+    CHECK(result.evaluations == 2);
+    CHECK(result.initial.document == input.document);
+    CHECK(*input.document->bytes() == original);
+    CHECK(*candidates[0]->bytes() == original);
+    std::string token;
+    for (const auto& parameter : candidates[1]->parameters())
+        if (parameter.id == "Effect 1 Bitcrusher Drive")
+            token = parameter.value.value;
+    REQUIRE_FALSE(token.empty());
+    CHECK(token.find_first_of("eE") == std::string::npos);
+    CHECK(std::stod(token) == doctest::Approx(0.00000001).epsilon(1.0e-7));
+    CHECK(token.find("0.0000000") == 0);
+    CHECK(preset::planParamValue(*input.document, "Effect 1 Bitcrusher Drive", token).valid());
+    const auto empty = document();
+    CHECK(std::none_of(empty->parameters().begin(), empty->parameters().end(), [](const auto& parameter) {
+        return parameter.id == "Effect 1 Bitcrusher Drive";
+    }));
+    CHECK(preset::planParamAdd(*empty, "Effect 1 Bitcrusher Drive", token).valid());
+}
