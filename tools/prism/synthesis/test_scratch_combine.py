@@ -99,6 +99,20 @@ class CombineTests(unittest.TestCase):
         with patch.object(combine, "blob", return_value=Target()):
             self.assertEqual(combine.publish(None, "data", "shard", data), combine.remote_info(data))
 
+    def test_merge_cloud_state_rejects_conflicting_shards(self):
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as folder:
+            root = Path(folder)
+            base = {"format": combine.FORMAT, "manifest_sha256": "a", "native_manifest": {},
+                    "schemas": {}, "vocabulary_sha256": "b", "shards": {"000000": {"start": 0}},
+                    "remote": {"000000.npz": {"size": 1, "md5": "a"}}}
+            (root / "local.json").write_text(json.dumps(base))
+            (root / "cloud.json").write_text(json.dumps(dict(base, shards={"000001": {"start": 1}})))
+            self.assertEqual(set(combine.merge_states(root / "local.json", root / "cloud.json")["shards"]),
+                             {"000000", "000001"})
+            (root / "cloud.json").write_text(json.dumps(dict(base, shards={"000000": {"start": 2}})))
+            with self.assertRaisesRegex(ValueError, "combine shard differs"):
+                combine.merge_states(root / "local.json", root / "cloud.json")
+
     def test_retained_native_shard_reconstructs_and_reconciles_partial_source(self):
         from azure.core.exceptions import ResourceNotFoundError
         class Blob:
