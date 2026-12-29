@@ -78,10 +78,9 @@ native supplement metadata. The check compares patch IDs and canonical parameter
 fingerprints against supplied base folders. It excludes the wavetable from the
 fingerprint so identical parameter combinations cannot hide behind a waveform
 change. It does not read raw audio or change base files.
-New packages add `parameter-fingerprints.json` so native base folders can also
-be compared with a packaged supplement. Older packages without that sidecar
-keep ID and contract checks. Use the native supplement for parameter comparison
-with those packages.
+New supplement packages add `parameter-fingerprints.json`. Older supplement
+packages without that sidecar cannot train. Use the native supplement or make
+a new package for parameter comparison.
 
 The optional `train` action combines a frozen baseline and a train-only
 supplement in a temporary view. It uses the existing trainer, checkpoint,
@@ -92,6 +91,10 @@ validation. The supplement adds only Pulse training rows. The action rejects
 overlapping IDs or incompatible contracts. It reports waveform precision and
 recall by split as JSON. The `evaluate` action reports the same metrics from
 an existing checkpoint. Omit `--supplement` to evaluate a baseline alone.
+If the baseline is a transfer package, pass `--base <native-baseline>` for
+each native root that covers its shards. The trainer checks the native
+completion, document and label hashes against the transfer provenance. It
+requires every packaged baseline patch and rejects parameter overlap.
 Resume requires a checkpoint from the same combined dataset binding. It does
 not extend a baseline-only checkpoint.
 Use local shards for supplement training. The regular trainer and the live
