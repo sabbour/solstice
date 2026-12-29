@@ -6,6 +6,7 @@ Replace WORKTREE with its absolute path:
 
 NEW_DIR must be a new directory outside the repository and all Git worktrees.
 The script writes copied init presets, state dumps, logs, and a JSON report there.
+Each fresh reopen process loads a separate init copy before it restores the saved state.
 VST3 state readback does not establish Equator2 menu choices or Equator2 preset save behavior.
 Run the plugin in a disposable Windows profile after checking its file access.
 
@@ -37,7 +38,10 @@ def new_output(path):
 
 
 def read_voice_count(path, expected_uuid):
-    root, params = loaded_preset(path)
+    try:
+        root, params = loaded_preset(path)
+    except StopIteration as error:
+        raise ValueError(f"{path}: state does not contain a readable Equator2 preset tree.") from error
     if root.get("uuid") != expected_uuid:
         raise ValueError(f"{path}: preset UUID does not match the input.")
     values = [value for field, value in params if field == "Voice Count"]
@@ -58,15 +62,19 @@ def run_probe(probe, work, candidates):
     for index, value in enumerate(candidates):
         prefix = work / f"case-{index:03d}"
         preset = prefix.with_suffix(".equatorpreset")
+        bootstrap = prefix.with_suffix(".bootstrap.equatorpreset")
         first = prefix.with_suffix(".state")
         reopened = prefix.with_suffix(".reopened.state")
         data = make_preset("init", {"Voice Count": str(value)})
         preset.write_bytes(data)
+        bootstrap.write_bytes(make_preset("init"))
         uuid = re.search(rb'<EQUATOR_PRESET [^>]*?uuid="([0-9a-f]+)"', data).group(1).decode()
 
         for label, args in (
             ("load", ["--load-preset", str(preset), "--dump-state", str(first)]),
-            ("reopen", ["--set-state-file", str(first), "--dump-state", str(reopened)]),
+            # A fresh Studio Player process has no Equator2 node until a preset loads.
+            ("reopen", ["--load-preset", str(bootstrap), "--set-state-file", str(first),
+                        "--pump-ms", "8000", "--dump-state", str(reopened)]),
         ):
             with prefix.with_suffix(f".{label}.log").open("w", encoding="utf-8") as log:
                 subprocess.run([str(probe), *args], cwd=ROOT, stdout=log,
