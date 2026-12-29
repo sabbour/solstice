@@ -93,12 +93,20 @@ recall by split as JSON. The `evaluate` action reports the same metrics from
 an existing checkpoint. Omit `--supplement` to evaluate a baseline alone.
 If the baseline is a transfer package, pass `--base <native-baseline>` for
 each native root that covers its shards. The trainer checks the native
-completion, document and label hashes against the transfer provenance. It
-requires every packaged baseline patch and rejects parameter overlap.
+completion, document and label hashes against the transfer provenance.
+For v2 cloud shards, it also checks the native feature hash and native probe
+identity. It needs every packaged baseline patch and rejects parameter overlap.
+The native roots can hold completion, documents and labels without feature
+archives. A root can also hold shard subfolders, as in retained cloud data.
 Resume requires a checkpoint from the same combined dataset binding. It does
 not extend a baseline-only checkpoint.
-Use local shards for supplement training. The regular trainer and the live
-200k baseline keep their existing command and cloud prefix.
+Use `--stream` with a packaged v2 baseline to fetch only baseline FP16 shards
+from Azure. The supplement stays local, native or packaged with local FP16.
+The existing runner can download baseline metadata before training.
+It uses `PRISM_STORAGE_ACCOUNT`, `AZURE_CLIENT_ID` and `PRISM_DATASET` for the
+baseline prefix. The baseline feature archives need not be staged on C:.
+Use a separate output and run ID. The regular trainer and the live 200k baseline
+keep their existing command and cloud prefix.
 
 Use a unique output folder for each corpus. The default count is 50,000 and the
 maximum patch index is 199,999. Start with `--count 4 --verify` before a large run.

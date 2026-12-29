@@ -212,7 +212,19 @@ Split by patch and source family before any render or augmentation. Keep every p
 
 The [scratch data tool](../../tools/prism/synthesis/README.md) implements the first data slice. It samples independent built-in Wavetable and optional Noise patches, validates their documents with the native probe, and writes compressed labels and features. The pulse family stays in validation. Patches from the other families get a separate 10% validation draw. Training and validation use distinct fixed pitches, velocities, and note patterns. The native engine supports 1–5 unison voices with raw values 0, 0.25, 0.5, 0.75, and 1. The two-second plans do not expose a 32-second release. The tool leaves raw audio out of Git and persistent cloud storage.
 
-The 7,500-patch trials selected Pulse for zero of 3,561 validation rows because the base assigns all Pulse patches to validation. The separate `pulse-v1` supplement gives training 1,200 new synthetic Pulse patches in `[500000,501200)`. The future base corpus reserves `[0,500000)`. The supplement uses the training pitches, velocities, and note patterns. It does not relabel the frozen 7,500 or 200,000 base patches. The supplement manifest records its range and version, and a portable check rejects overlapping patch IDs and parameter combinations. The native and energy gates stay unchanged. The baseline and supplement use separate output folders. The optional supplement trainer combines their native or packaged local shards in a temporary view. It leaves the baseline and supplement unchanged, keeps frozen Pulse validation, and calls the existing trainer and export. A packaged baseline requires native roots for every shard. The trainer checks their completion, document and label hashes against transfer provenance before it compares parameters. The baseline command and live 200k job stay unchanged. The trainer reports waveform counts, precision and recall by split. Compare Pulse alongside the other waveform results before choosing a full run.
+The 7,500-patch trials selected Pulse for zero of 3,561 validation rows because the base assigns all Pulse patches to validation.
+The separate `pulse-v1` supplement gives training 1,200 new synthetic Pulse patches in `[500000,501200)`. The future base corpus reserves `[0,500000)`.
+The supplement uses the training pitches, velocities, and note patterns. It does not relabel the frozen 7,500 or 200,000 base patches.
+The supplement manifest records its range and version, and a portable check rejects overlapping patch IDs and parameter combinations.
+The native and energy gates stay unchanged. The baseline and supplement use separate output folders.
+The optional supplement trainer combines their native or packaged shards in a temporary view.
+It leaves the baseline and supplement unchanged, keeps frozen Pulse validation, and calls the existing trainer and export.
+A packaged baseline requires native roots for every shard.
+The trainer checks their completion, document and label hashes against transfer provenance before it compares parameters.
+For v2 cloud shards it also checks the native feature hash and probe identity. These roots do not need local feature archives.
+The optional stream reads only baseline features from Azure and keeps supplement features local.
+The baseline command and live 200k job stay unchanged. The trainer reports waveform counts, precision and recall by split.
+Compare Pulse alongside the other waveform results before choosing a full run.
 
 The scratch tool adds a synthetic eight-cycle wavetable for initial Wavetable Position. Position varies only on that asset, with Morph fixed on. Filter 1 Drive varies on LP12, LP24, HP12, HP24, Saturation, and Wavefolder. Other filter types mask Drive as inactive.
 
