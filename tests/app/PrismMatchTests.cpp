@@ -1837,7 +1837,7 @@ TEST_CASE("PRISM factory ranking skips Equator 1 and uneditable presets before t
     };
     const auto result = app::runPrismJointFieldMatch(request, paths, fixtureModel, renderer,
         [] { return true; }, [&] { return cancel; },
-        [&](const app::PrismFieldMatchResult&) { cancel = true; });
+        [&](const app::PrismPairMatchResult&) { cancel = true; });
     REQUIRE(result.has_value());
     CHECK(result->status == app::PrismFieldMatchStatus::Cancelled);
     REQUIRE(result->candidateDocument != nullptr);
