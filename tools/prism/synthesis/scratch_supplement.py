@@ -68,6 +68,93 @@ def training_identity(dataset, contract):
     return metadata, identity
 
 
+def preflight(dataset, contract, version, start, end, transfer_sha256, shard_size=100):
+    import numpy as np
+    import scratch_model as model
+    import scratch_transfer as transfer
+    dataset = Path(dataset)
+    if not (dataset / "transfer.json").is_file():
+        raise ValueError("supplement preflight requires a packaged transfer")
+    if not isinstance(transfer_sha256, str) or not re.fullmatch("[0-9a-f]{64}", transfer_sha256):
+        raise ValueError("supplement transfer SHA-256 is required")
+    if model.digest(dataset / "transfer.json") != transfer_sha256:
+        raise ValueError("supplement transfer SHA-256 differs")
+    if not isinstance(version, str) or version not in data.SUPPLEMENTS:
+        raise ValueError("unknown scratch supplement: " + str(version))
+    _, spec = training_identity(dataset, contract)
+    if spec["name"] != version or spec["split"] != "train" or spec["family"] != "pulse":
+        raise ValueError("supplement version is not the requested train-only Pulse supplement")
+    if (type(start) is not int or type(end) is not int or not spec["start"] <= start < end <= spec["end"] or
+            type(shard_size) is not int or not 1 <= shard_size <= 1000):
+        raise ValueError("supplement preflight range is outside the requested version or shard size is invalid")
+    if not (dataset / "parameter-fingerprints.json").is_file():
+        raise ValueError("supplement preflight requires parameter fingerprints")
+    fingerprints = training_fingerprints(dataset, ())
+    if set(fingerprints) != set(range(start, end)):
+        raise ValueError("supplement parameter fingerprint coverage differs")
+    metadata = transfer.read_transfer(dataset, contract)
+    expected = {f"{index:06d}": (max(start, index * shard_size), min(end, (index + 1) * shard_size))
+                for index in range(start // shard_size, (end - 1) // shard_size + 1)}
+    if set(metadata["shards"]) != set(expected):
+        raise ValueError("supplement transfer shard coverage differs")
+    seen, plans, sources = set(), {0: 0, 1: 0, 2: 0}, {"off": 0, "Noise": 0}
+    for prefix, (first, last) in expected.items():
+        shard = metadata["shards"][prefix]
+        if (shard["start"], shard["end"]) != (first, last) or shard["rows"] != (last - first) * 3:
+            raise ValueError("supplement transfer range or row coverage differs: " + prefix)
+        labels = read(dataset / (prefix + ".json.gz"))
+        if not isinstance(labels, list) or len(labels) != shard["rows"]:
+            raise ValueError("supplement transfer row coverage differs: " + prefix)
+        archive = dataset / (prefix + ".npz")
+        if not archive.is_file():
+            raise ValueError("supplement transfer feature hash is missing: " + prefix)
+        if model.digest(archive) != shard["npz_sha256"]:
+            raise ValueError("supplement transfer feature hash differs: " + prefix)
+        with np.load(archive, allow_pickle=False) as arrays:
+            if set(arrays.files) != transfer.ARRAYS:
+                raise ValueError("supplement transfer arrays differ: " + prefix)
+            if (arrays["features"].shape != (len(labels), contract["feature_frames"], 2, contract["feature_bands"]) or
+                    arrays["features"].dtype != np.float16 or not np.isfinite(arrays["features"]).all()):
+                raise ValueError("supplement transfer features differ: " + prefix)
+            for key in ("patches", "plans", "valid"):
+                if arrays[key].shape != (len(labels),) or not np.issubdtype(arrays[key].dtype, np.integer):
+                    raise ValueError("supplement transfer numeric arrays differ: " + prefix)
+            if (arrays["valid_frames"].shape != (len(labels), contract["feature_frames"]) or
+                    arrays["valid_frames"].dtype != np.bool_):
+                raise ValueError("supplement transfer masks differ: " + prefix)
+            for index, encoded in enumerate(labels):
+                row = transfer.decode_row(encoded, contract)
+                ident, plan = row["patch"], row["plan"]
+                if (not model.integer(ident) or not model.integer(plan) or plan not in plans or
+                        not first <= ident < last or (ident, plan) in seen):
+                    raise ValueError("supplement transfer patch or plan coverage differs: " + str(ident))
+                seen.add((ident, plan))
+                if row["split"] != "train" or row["family"] != "wavetable:pulse":
+                    raise ValueError("supplement transfer is not train-only Pulse: " + str(ident))
+                values, active = model.values_for(row, contract)
+                if (values.get("Source 1 Wavetable Asset") != "pulse" or values.get("Source 1 Type") != "0" or
+                        values.get("Source 1 Enabled") != "1" or values.get("Source 2 Enabled") not in ("0", "1") or
+                        (values["Source 2 Enabled"] == "1" and values.get("Source 2 Type") != "2") or
+                        (values["Source 2 Enabled"] == "0" and active["Source 2 Type"])):
+                    raise ValueError("supplement transfer source differs: " + str(ident))
+                sources["Noise" if values["Source 2 Enabled"] == "1" else "off"] += 1
+                if row["validated"] is not True or row.get("frames") != data.FRAMES:
+                    raise ValueError("supplement transfer native row or frames differ: " + str(ident))
+                model.validate_energy(row, model.ENERGY_POLICY)
+                if (int(arrays["patches"][index]) != ident or int(arrays["plans"][index]) != plan or
+                        int(arrays["valid"][index]) != row["valid"]):
+                    raise ValueError("supplement transfer numeric identities differ: " + prefix)
+                _, count = model.frame_mask(arrays["valid_frames"][index], contract)
+                if count != row["valid"] or row["valid"] != (data.FRAMES + contract["feature_hop"] - 1) // contract["feature_hop"]:
+                    raise ValueError("supplement transfer frame masks differ: " + prefix)
+                plans[plan] += 1
+    if seen != {(ident, plan) for ident in range(start, end) for plan in plans}:
+        raise ValueError("supplement transfer patch and plan coverage differs")
+    return dict(supplement=version, split="train", start=start, end=end, patches=len(fingerprints),
+                rows=len(seen), shards=len(expected), plans={str(plan): count for plan, count in plans.items()}, sources=sources,
+                transfer_sha256=transfer_sha256, manifest_sha256=metadata["manifest_sha256"])
+
+
 def rows(dataset):
     dataset = Path(dataset)
     for path in sorted((dataset / "documents").glob("[0-9]*.json.gz")):
@@ -83,18 +170,13 @@ def check(dataset, bases=()):
         if ident in seen or not spec["start"] <= ident < spec["end"]:
             raise ValueError("duplicate or out-of-range supplement patch: " + str(ident))
         seen.add(ident)
-        if (row["split"] != "train" or row["family"] != "wavetable:" + spec["family"] or
-                row["theta"]["wave"] != spec["family"] or
-                row["values"].get("Source 1 Wavetable Asset") != spec["family"]):
-            raise ValueError("supplement patch is not train-only Pulse: " + str(ident))
+        data.validate_supplement_row(row, spec, bool(spec.get("require_replay")) or row.get("validated") is True)
         if row["plans"] != data.plans(metadata["seed"], ident, "train"):
             plans = [{key: plan[key] for key in ("plan", "pitch", "velocity", "notes", "frames", "seed",
                                                    "release_tail_seconds")} for plan in row["plans"]]
             if plans != data.plans(metadata["seed"], ident, "train"):
                 raise ValueError("supplement patch does not use training plans: " + str(ident))
         fingerprint = data.parameter_fingerprint(row["ops"])
-        if row.get("parameter_fingerprint") != fingerprint:
-            raise ValueError("supplement parameter fingerprint differs: " + str(ident))
         if fingerprint in fingerprints:
             raise ValueError(f"duplicate supplement parameters: {fingerprints[fingerprint]} and {ident}")
         fingerprints[fingerprint] = ident
@@ -619,11 +701,13 @@ def training_view(dataset, pulse, output, contract, bases=(), store=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("check", "package", "train", "evaluate"))
+    parser.add_argument("action", choices=("check", "package", "preflight", "train", "evaluate"))
     parser.add_argument("--dataset", type=Path, required=True)
     parser.add_argument("--base", type=Path, action="append", default=[],
                         help="repeat for each frozen base corpus")
-    parser.add_argument("--supplement", type=Path, help="train-only Pulse package or native dataset")
+    parser.add_argument("--supplement", type=Path, help="Pulse package or native dataset; exact version for preflight")
+    parser.add_argument("--supplement-version", choices=data.SUPPLEMENTS, help="explicit version for preflight")
+    parser.add_argument("--transfer-sha256", help="exact SHA-256 of the packaged transfer.json")
     parser.add_argument("--output", type=Path)
     parser.add_argument("--start", type=int)
     parser.add_argument("--end", type=int)
@@ -646,6 +730,21 @@ def main():
         parser.error("max-steps is only available for train")
     if args.family_mixed and args.action != "train":
         parser.error("family-mixed is only available for train")
+    if args.action == "preflight":
+        if extra or args.start is None or args.end is None or not (args.supplement or args.supplement_version):
+            parser.error("preflight requires --supplement or --supplement-version, --start and --end")
+        if not args.transfer_sha256:
+            parser.error("preflight requires --transfer-sha256")
+        if args.supplement and args.supplement_version and str(args.supplement) != args.supplement_version:
+            parser.error("preflight supplement versions differ")
+        import scratch_model
+        contract = scratch_model.vocabulary(args.vocabulary or scratch_model.VOCABULARY)
+        result = preflight(args.dataset, contract, args.supplement_version or str(args.supplement), args.start, args.end,
+                           args.transfer_sha256, args.shard_size)
+        print(json.dumps(result))
+        return
+    if args.supplement_version or args.transfer_sha256:
+        parser.error("supplement-version and transfer-sha256 are only available for preflight")
     if args.action == "evaluate":
         if extra or not args.output:
             parser.error("evaluate requires --output and no trainer arguments")

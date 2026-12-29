@@ -86,6 +86,99 @@ It never relabels frozen base patches or validation plans. The base Pulse family
 stays in validation. Every supplement patch is Pulse and train-only, including
 energy-gate redraws. Use an empty folder, not a base corpus folder.
 
+### Scale Pulse training data: `pulse-v2`
+
+`pulse-v2` reserves the next 10,000 train-only patches in `[510000,520000)`.
+The existing `pulse-v1` keeps `[500000,501200)` and the base keeps `[0,500000)`.
+The current base generator still stops at 199,999. The existing 200k job and
+frozen 7,500 and 200k splits and note plans stay unchanged.
+The supplement uses the same seed, plans, dataset version and canonical fingerprint
+as `pulse-v1`. The fingerprint excludes only the wavetable and sorts the other
+requested operations with numeric parameter values. It still rejects a collision
+with base IDs or parameter fingerprints. The new supplement permits only Pulse
+in source 1 and optional built-in Noise in source 2. It permits no external
+sample, Sampler, Granular asset or synthetic `scratch-morph` table.
+The v2 native render requires `--verify`: each plan must replay sample-identically
+through the native probe. The native document and energy gates still apply.
+The v2 check and package commands reject a row without native replay verification.
+`--plans-only` is a separate deterministic proposal step, not a rendered shard.
+
+Use a new Windows x64 CPU rendering VM. The commands below use only the public
+source and an existing native probe. The base engine revision is
+`add24611e09d8ab2429f18ae334df25206728ba7`; this slice leaves the engine unchanged.
+Set `$probe` to the existing `solstice_prism_synth_probe.exe`, and set `$data`
+to a new local folder outside Git. The public v2 transfer pin for the existing
+probe is `37aba90f0bca04fbdf96937df3b4fc497109dadcaea43999c34eca83b10bcf72`.
+Check the probe hash before rendering. Do not substitute a different probe
+or access the active extra-300k worker.
+
+```powershell
+$root = 'C:\src\solstice'
+git clone --branch prism/829-scale-pulse-data https://github.com/sabbour/solstice.git $root
+git -C $root rev-parse HEAD
+$python = 'python'
+$probe = 'C:\prism\solstice_prism_synth_probe.exe'
+$data = 'C:\prism-data\pulse-v2'
+$package = 'C:\prism-data\pulse-v2-first-shard'
+if ((Get-FileHash $probe -Algorithm SHA256).Hash.ToLower() -ne '37aba90f0bca04fbdf96937df3b4fc497109dadcaea43999c34eca83b10bcf72') { throw 'probe hash differs from the public pin' }
+& $python "$root\tools\prism\synthesis\scratch_dataset.py" --output $data --supplement pulse-v2 --start 510000 --count 100 --shard-size 100 --workers 8 --probe $probe --verify
+if ($LASTEXITCODE) { throw 'native first shard failed' }
+& $python "$root\tools\prism\synthesis\scratch_supplement.py" check --dataset $data
+if ($LASTEXITCODE) { throw 'first shard check failed' }
+& $python "$root\tools\prism\synthesis\scratch_supplement.py" package --dataset $data --start 510000 --end 510100 --shard-size 100 --output $package
+```
+
+The first command writes native shard `005100` with 100 patches and 300 plans.
+The `package` command produces a sanitized transfer package for that first shard.
+The standalone generic training loader rejects a train-only package with
+`training and validation rows required`. It still requires both splits.
+Use `preflight` to validate a standalone supplement without changing that loader.
+It checks the exact `transfer.json` SHA-256, the transfer file hashes, completion
+and ranges, schema and vocabulary, feature shapes and masks, and Pulse source
+coverage. It rejects validation rows, held-out patch IDs, missing hashes and
+wrong versions. It reports the 300 rows and 100 patches without reading raw data.
+
+Rerun only the preflight for the already rendered first 100 on the VM:
+
+```powershell
+& $python "$root\tools\prism\synthesis\scratch_supplement.py" preflight --dataset $package --supplement pulse-v2 --start 510000 --end 510100 --shard-size 100 --transfer-sha256 95f457eb82523386173a6187016f7f9d85c6409f81a28a483b8ebdcedc8c4407
+```
+
+The supplied hash identifies the unpublished numeric transfer. The command
+does not render, package or publish anything. A changed transfer needs its
+exact new hash. For a later package, compute it with
+`(Get-FileHash (Join-Path $package 'transfer.json') -Algorithm SHA256).Hash.ToLower()`.
+The generic failure comes from `scratch_model.py` loading a standalone
+supplement, for example `python tools/prism/synthesis/scratch_model.py --dataset <package> --output <new-empty-folder>`.
+The supplement preflight is not a fit or evaluation command. Use the existing
+supplement `train` action with a frozen baseline to fit the model.
+
+Use this separate command for the full 10,000 patches:
+
+```powershell
+& $python "$root\tools\prism\synthesis\scratch_dataset.py" --output $data --supplement pulse-v2 --start 510000 --count 10000 --shard-size 100 --workers 8 --probe $probe --verify
+if ($LASTEXITCODE) { throw 'native 10k render failed' }
+& $python "$root\tools\prism\synthesis\scratch_supplement.py" check --dataset $data
+if ($LASTEXITCODE) { throw '10k check failed' }
+& $python "$root\tools\prism\synthesis\scratch_supplement.py" package --dataset $data --start 510000 --end 520000 --shard-size 100 --output 'C:\prism-data\pulse-v2-10k'
+```
+
+The full run resumes completed shards in the same folder. Keep one writer for
+that folder. For an overlap check against an available native baseline, add
+`--base <native-frozen-7500>` or `--base <native-frozen-200k>` to `check`.
+Repeat `--base` for each available native root. Do not claim full 200k
+parameter disjointness without complete native provenance. The 200k package
+alone is not native provenance. The generator and check never read raw assets,
+presets or audio from the base.
+
+An independent six-family product holdout can use 1,000 distinct patches per
+family: 6,000 total and 18,000 plans. At 95% confidence, 1,000 independent
+patches give about 3.1 percentage points at 50% for each family, and 6,000 give
+about 1.3 points pooled. Count patches, not correlated plans, for these bounds.
+Use a separate ID range and patch fingerprints disjoint from training and
+development. Fix the holdout before model selection, and report each family
+separately. This slice does not build that second pipeline.
+
 `manifest.json` records the supplement identity and range. `supplement.json`
 repeats that metadata for transfer. The native generator keeps the same dataset
 version, feature contract, and energy gates. The package command selects explicit
