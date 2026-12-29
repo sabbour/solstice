@@ -258,6 +258,16 @@ The standalone parser validates the entire XML declaration, including the order 
 
 Standalone attribute spans and text keep the original spelling. Validation and parameter identity use decoded XML entities. This lets numeric entities work in known values and prevents two spellings of the same parameter from evading duplicate checks. XML names follow the standard start and continuation characters.
 
+### Expression curve files
+
+The Equator2 2.5.2 Windows VST3 writes expression curves as UTF-8 XML in `.equatorcurve` files. The [static evidence for #711](https://github.com/sabbour/solstice/issues/711#issuecomment-8174677523) identifies the `EQUATOR_CURVE_PRESET` root. The writer copies the selected `CURVE_STATE` nodes directly into that root, in order. The file has no `CURVE_STATE` wrapper. The nodes carry `x` and `y`, plus `coef` when the source node has a bend coefficient. The writer adds `uuid`, `version`, and `category`. It sets the gesture category to `5D`. The [#712 transfer curve evidence](https://github.com/sabbour/solstice/issues/712) establishes the same format and ordered node attributes for transfer curves, with no route identity.
+
+The graph Load path passes the selected graph slot to the file controller. The reader checks the root and copies the file nodes into that slot's `CURVE_STATE`. The file does not choose the destination slot. The exact metadata values other than `5D`, the Save chooser behavior, and reference save and reload results remain unproven.
+
+The pure C++ codec accepts the observed root and ordered direct `NODE` elements for expression and transfer curves. It preserves the entire source on a valid no-op emission, including metadata, unknown attributes, and balanced unknown elements. It validates UTF-8, XML structure, and the observed decimal syntax for `x`, `y`, and optional `coef`. The codec does not infer missing metadata, a destination slot, or route identity. It leaves family-specific ranges, point counts, and order constraints to the caller that knows the graph. Existing expression modes can use negative coordinates. An invalid file returns diagnostics and cannot emit.
+
+The [curve file design](../design/phase-711-curve-file.md) separates this codec from editor save and load. A selected-slot edit must preserve the other preset bytes after reference save and reload establish the behavior.
+
 ## Non-Parameter Sections
 
 `MODMATRIX` is one of several sections that contain data outside `PARAM` records. The initial clean-room support matrix records these sections before implementation. This inventory groups them by purpose. The schema defines their exact order.

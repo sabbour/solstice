@@ -130,7 +130,7 @@ struct KeytrackingCurve
     ByteSpan span;
 };
 
-/// One ordered point in an MPE Expression curve.
+/// One ordered point in an MPE Expression curve or a separate curve file.
 /// The values own their text. Spans remain meaningful only with the source document.
 struct CurvePoint
 {
