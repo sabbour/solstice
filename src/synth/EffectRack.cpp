@@ -1516,6 +1516,25 @@ SimpleDelayStoragePlan planSimpleDelayStorage (
     return plan;
 }
 
+std::size_t limitDelayStorage (RuntimeEffectChain& config, double sampleRate) noexcept
+{
+    std::size_t first = 0;
+    for (auto plan = planSimpleDelayStorage (config, sampleRate); ! plan.valid;
+         plan = planSimpleDelayStorage (config, sampleRate))
+    {
+        const auto slot = plan.exceededSlot;
+        if (slot == 0)
+            break;
+        if (first == 0)
+            first = slot;
+        if (slot <= config.slots.size())
+            config.slots[slot - 1].enabled = false;
+        else
+            config.performance[slot - config.slots.size() - 1].enabled = false;
+    }
+    return first;
+}
+
 namespace
 {
 

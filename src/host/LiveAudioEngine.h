@@ -35,8 +35,14 @@ class LiveAudioEngine
 public:
     virtual ~LiveAudioEngine() = default;
 
-    /** Control thread. Prepares all audio state. */
+    /**
+     * Control thread. Prepares all audio state. The native engine disables delay
+     * slots that exceed its budget at the new rate and reports the first slot below.
+     */
     virtual void prepare (double sampleRate, int maximumBlockSize) = 0;
+
+    /** Control thread. Returns the first disabled delay slot, or zero. Slots 13 to 16 name performance pads. */
+    [[nodiscard]] virtual std::size_t delayStorageLimitedSlot() const noexcept { return 0; }
 
     /** Audio thread. Produces one output block without allocation. */
     virtual void processBlock (
