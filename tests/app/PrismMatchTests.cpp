@@ -1760,6 +1760,30 @@ TEST_CASE("PRISM factory model reports a missing manifest and preserves explicit
     CHECK(result->candidateDocument == nullptr);
 }
 
+TEST_CASE("PRISM From scratch never falls back when its bundled model is absent")
+{
+    const auto folder = std::filesystem::current_path()
+        / ("prism-scratch-model-" + std::to_string(
+              std::chrono::steady_clock::now().time_since_epoch().count()));
+    REQUIRE(std::filesystem::create_directory(folder));
+    struct Cleanup {
+        std::filesystem::path path;
+        ~Cleanup() { std::error_code error; std::filesystem::remove_all(path, error); }
+    } cleanup { folder };
+    const auto manifest = folder / "scratch-match-model.json";
+    auto model = app::ensurePrismScratchModel(manifest);
+    CHECK(model.onnx.empty());
+    CHECK(model.error.find("From scratch") != std::string::npos);
+    CHECK(model.error.find("Restore") != std::string::npos);
+    std::ofstream(manifest) << "{\"schemaVersion\":1,\"id\":\"prism-scratch-match\","
+        "\"delivery\":\"download\",\"fileName\":\"scratch-model.onnx\"}";
+    model = app::ensurePrismScratchModel(manifest);
+    CHECK(model.onnx.empty());
+    CHECK(model.error.find("pin is invalid") != std::string::npos);
+    model = app::ensurePrismScratchModel(manifest, [] { return true; });
+    CHECK(model.error.find("stopped") != std::string::npos);
+}
+
 TEST_CASE("PRISM factory model verifies its bundled file offline")
 {
     const auto folder = std::filesystem::current_path()
