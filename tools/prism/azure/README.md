@@ -81,3 +81,29 @@ Use the same immutable prefix and run ID to resume; use a new run ID for a
 different frozen dataset. The 7,500-patch run is not full-corpus proof.
 Add `-Resume` to the launch command to restore the checkpoint and metrics from
 the same run ID.
+
+## Combine 200,000 patches
+
+Run `scratch_combine.py` with a local package for completed patches 0–9,999
+and the cloud source for disjoint shards 100–1,999. The command streams one
+shard per worker, strips note grids, checks source hashes and fixed splits,
+and writes immutable sanitized blobs to the training account. It keeps a small
+state file for resume and publishes `transfer.json` only after all 2,000 shards
+cover 200,000 patches exactly once.
+
+```powershell
+& $python "$root\tools\prism\synthesis\scratch_combine.py" --source-account <render-storage> --target-account <training-storage> --target-prefix <new-200k-prefix> --local-package $package --state <state-file> --workers 4 --watch
+```
+
+The 7,500-patch T4 pilot took 3m40s including startup. The live run measured
+about two minutes per epoch. At that rate, 200,000 patches take about
+53 minutes per epoch, or 35 hours for 40 epochs. The 24-hour deadline needs
+at least a 1.5x speedup or a shorter epoch budget agreed separately.
+
+Use an isolated A100 job for a benchmark, not a shared Mizan job. The existing
+T4 run stays unchanged. Compare batch sizes 8, 32 and 64 on the same frozen
+development split and seed. The model is small, so measure before assuming
+an A100 speedup. The 200k feature shards occupy about 61.6 GB in memory.
+An A100 with 220 GiB can hold all 2,000 decoded shards with `--shard-cache 2000`.
+The default cache holds two shards. The disk cache stays bounded at two shards.
+The benchmark must report epoch time, validation loss and checkpoint parity.

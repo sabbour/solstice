@@ -336,7 +336,7 @@ def rows(dataset, contract, store=None):
         for prefix, shard in metadata["shards"].items():
             record = read_json(dataset / "completion" / (prefix + ".json"))
             binding["shards"][prefix] = {
-                "completion": shard["completion_sha256"], "files": shard["native"],
+                "completion": shard["completion_sha256"], "files": shard.get("native", shard.get("source")),
                 "start": shard["start"], "end": shard["end"],
                 "probe_sha256": record["probe_sha256"]}
         if store is None and not all((dataset / (prefix + ".npz")).is_file() for prefix in binding["shards"]):
@@ -1096,6 +1096,7 @@ def main():
     parser.add_argument("--seed", type=int, default=68)
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--stream", action="store_true", help="stream packaged FP16 shards from Azure")
+    parser.add_argument("--shard-cache", type=int, default=2, help="number of decoded shards kept in memory")
     parser.add_argument("--vocabulary", type=Path, default=VOCABULARY)
     parser.add_argument("--resume", action="store_true")
     parser.add_argument("--export-only", action="store_true")
@@ -1103,6 +1104,9 @@ def main():
     args = parser.parse_args()
     if min(args.epochs, args.batch_size, args.learning_rate) <= 0:
         parser.error("epochs, batch size and learning rate must be positive")
+    if args.shard_cache <= 0:
+        parser.error("shard cache must be positive")
+    Feature.capacity = args.shard_cache
     contract = vocabulary(args.vocabulary)
     if args.export_only:
         if args.resume or args.dataset:

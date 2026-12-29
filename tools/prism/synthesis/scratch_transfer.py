@@ -16,6 +16,8 @@ import scratch_model as model
 
 
 FORMAT = "prism-scratch-transfer-v1"
+FORMAT2 = "prism-scratch-transfer-v2"
+PROBE_SHA256 = "37aba90f0bca04fbdf96937df3b4fc497109dadcaea43999c34eca83b10bcf72"
 ARRAYS = {"features", "valid", "patches", "plans", "valid_frames"}
 MANIFEST = {
     "version", "seed", "schema_sha256", "schema_version", "outputs", "frames", "rate",
@@ -208,7 +210,7 @@ def package(dataset, target, contract, patch_count=None, shard_size=100):
 def read_transfer(dataset, contract):
     dataset = Path(dataset)
     transfer = model.read_json(dataset / "transfer.json")
-    if set(transfer) != {"format", "manifest_sha256", "native_manifest", "schemas", "vocabulary_sha256", "shards"} or transfer["format"] != FORMAT:
+    if set(transfer) != {"format", "manifest_sha256", "native_manifest", "schemas", "vocabulary_sha256", "shards"} or transfer["format"] not in (FORMAT, FORMAT2):
         raise ValueError("invalid scratch transfer format")
     manifest = model.read_json(dataset / "manifest.json")
     if manifest != transfer["native_manifest"] or model.digest(dataset / "manifest.json") != transfer["manifest_sha256"]:
@@ -229,12 +231,23 @@ def read_transfer(dataset, contract):
         raise ValueError("scratch transfer has no shards")
     for prefix, shard in transfer["shards"].items():
         if not re.fullmatch("[0-9]+", prefix) or set(shard) != {
-                "completion_sha256", "native", "labels_sha256", "npz_sha256", "rows",
-                "start", "end", "feature_shape", "feature_dtype"}:
+                "completion_sha256", "labels_sha256", "npz_sha256", "rows",
+                "start", "end", "feature_shape", "feature_dtype"} | {"native"} and set(shard) != {
+                "completion_sha256", "labels_sha256", "npz_sha256", "rows",
+                "start", "end", "feature_shape", "feature_dtype"} | {"source"}:
             raise ValueError("invalid scratch transfer shard")
-        if set(shard["native"]) != {prefix + ".json", prefix + ".json.gz", prefix + ".npz", "documents/" + prefix + ".json.gz"}:
+        if "native" in shard and set(shard["native"]) != {prefix + ".json", prefix + ".json.gz", prefix + ".npz", "documents/" + prefix + ".json.gz"}:
             raise ValueError("scratch transfer native file identities differ")
-        for value in [shard["completion_sha256"], shard["labels_sha256"], shard["npz_sha256"], *shard["native"].values()]:
+        if "source" in shard and (transfer["format"] != FORMAT2 or set(shard["source"]) != {
+                "start", "end", "schema_sha256", "probe_sha256", "seed", "version",
+                "features_sha256", "labels_sha256", "source_completion_sha256"}):
+            raise ValueError("invalid cloud shard provenance")
+        if "source" in shard and shard["source"]["probe_sha256"] != PROBE_SHA256:
+            raise ValueError("cloud probe identity differs: " + prefix)
+        for value in [shard["completion_sha256"], shard["labels_sha256"], shard["npz_sha256"],
+                      *(shard.get("native", {}).values()), *(shard.get("source", {}).get(key) for key in (
+                          "schema_sha256", "probe_sha256", "features_sha256", "labels_sha256", "source_completion_sha256")
+                          if key in shard.get("source", {}))]:
             if not isinstance(value, str) or not re.fullmatch("[0-9a-f]{64}", value):
                 raise ValueError("invalid scratch transfer hash")
         if shard["feature_dtype"] != "float16" or shard["feature_shape"] != [
@@ -250,9 +263,12 @@ def read_transfer(dataset, contract):
         if archive.is_file() and model.digest(archive) != shard["npz_sha256"]:
             raise ValueError("scratch transfer shard hash differs: " + prefix)
         record = model.read_json(marker)
-        if set(record) != {"version", "mode", "start", "end", "seed", "schema_sha256", "feature_contract", "probe_sha256", "files"} or record["files"] != shard["native"]:
+        if "source" in shard:
+            if record != shard["source"] or record["start"] != shard["start"] or record["end"] != shard["end"]:
+                raise ValueError("scratch transfer cloud completion differs: " + prefix)
+        elif set(record) != {"version", "mode", "start", "end", "seed", "schema_sha256", "feature_contract", "probe_sha256", "files"} or record["files"] != shard["native"]:
             raise ValueError("scratch transfer native completion differs: " + prefix)
-        if record["mode"] != "render" or record["start"] != shard["start"] or record["end"] != shard["end"] or record["seed"] != manifest["seed"] or record["version"] != manifest["version"] or record["schema_sha256"] != contract["schema_sha256"] or record["feature_contract"] != {key: contract[key] for key in model.FEATURE_KEYS}:
+        if ("native" in shard and record["mode"] != "render") or record["start"] != shard["start"] or record["end"] != shard["end"] or record["seed"] != manifest["seed"] or record["version"] != manifest["version"] or record["schema_sha256"] != contract["schema_sha256"] or ("native" in shard and record["feature_contract"] != {key: contract[key] for key in model.FEATURE_KEYS}):
             raise ValueError("scratch transfer completion contract differs: " + prefix)
         if not isinstance(record["probe_sha256"], str) or not re.fullmatch("[0-9a-f]{64}", record["probe_sha256"]):
             raise ValueError("scratch transfer probe hash differs: " + prefix)
