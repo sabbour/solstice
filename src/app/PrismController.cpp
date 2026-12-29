@@ -45,6 +45,9 @@ const juce::String kSourceRemoved { "You removed the source of this job." };
 const juce::String kMatchModelUnavailable {
     "PRISM cannot use its match model or find a usable factory preset. Restore the model and factory library."
 };
+const juce::String kScratchModelUnavailable {
+    "PRISM cannot use its From scratch model or make a usable patch. Restore the Solstice installation."
+};
 
 juce::String fromUtf8(const std::string& text)
 {
@@ -309,6 +312,7 @@ PrismController::PrismController(ui::AppShell& shell, std::filesystem::path cach
     panel_.setActionCallback([this](const ui::PrismAction& action) { act(action); });
     tray_.setActionCallback([this](const ui::PrismAction& action) { act(action); });
     model_.canChooseSeparator = static_cast<bool>(deformerSeparator_);
+    model_.canChooseMatchMode = static_cast<bool>(jointMatchers_.scratchField);
     shell_.setPrismCallback([this] { open(); });
     shell_.setPageCallback([this] { pageChanged(); });
     // The record thread reads the folder, so the tray can show an interrupted separation before PRISM opens.
@@ -392,6 +396,7 @@ void PrismController::act(const ui::PrismAction& action)
         // The job tray names its job, so a late click cannot cancel the job that started after it.
         if (activeJob_ != 0 && (action.value.isEmpty() || action.value == juce::String(activeJob_))) {
             pendingStem_.clear();
+            restartMatch_ = false;
             if (activeKind_ == JobKind::Note)
                 noteToken_ = 0;
             if (activeKind_ == JobKind::Local)
@@ -495,6 +500,9 @@ void PrismController::act(const ui::PrismAction& action)
         return;
     case ui::PrismActionKind::SelectSeparator:
         selectSeparator(action.value);
+        return;
+    case ui::PrismActionKind::SelectMatchMode:
+        selectMatchMode(action.value);
         return;
     case ui::PrismActionKind::SelectStem:
         selectStem(action.value);
@@ -1040,6 +1048,33 @@ void PrismController::runSeparation()
           deformer ? "DeFormer takes about one minute for each second of audio. The first DeFormer "
                      "separation downloads about 330 MB."
                    : "The first separation downloads a 136 MB model.");
+}
+
+// A mode change stops a running match, and the drain runs it again in the new mode.
+void PrismController::selectMatchMode(const juce::String& id)
+{
+    if (!jointMatchers_.scratchField || (id != "factory" && id != "scratch") || id == model_.matchMode)
+        return;
+    model_.matchMode = id;
+    if (activeKind_ == JobKind::Match || activeKind_ == JobKind::Pair) {
+        rejectMatch_ = true;
+        // A match that the user cancelled stays stopped.
+        if (!jobCancelling_) {
+            restartMatch_ = true;
+            runner_.cancel(activeJob_);
+            jobCancelling_ = true;
+            model_.activity = "Cancelling";
+        }
+    } else if (!busy()) {
+        if (pairShown_) {
+            leavePair();
+            startPairMatch();
+        } else if (noteAnalysis_.status == PrismNoteAnalysisStatus::Ready && !noteAnalysis_.notes.empty()) {
+            clearMatch();
+            startMatch();
+        }
+    }
+    publish();
 }
 
 // A model change makes a marked clip wait for Separate again. The separator returns the saved stems of a model at once.
@@ -1820,16 +1855,18 @@ void PrismController::startMatch()
     request.notes = noteAnalysis_.notes;
     if (editor_.pinned)
         request.pinned = editor_.pinned();
+    const auto scratch = model_.matchMode == "scratch";
     std::vector<std::filesystem::path> factoryPresets;
-    if (factoryPresets_)
+    if (factoryPresets_ && !scratch)
         factoryPresets = factoryPresets_();
-    const auto joint = jointMatchers_.field;
+    const auto joint = scratch ? jointMatchers_.scratchField : jointMatchers_.field;
+    const auto unavailable = scratch ? kScratchModelUnavailable : kMatchModelUnavailable;
     const auto inbox = inbox_;
     const auto token = nextToken_ + 1;
     submit(
         JobKind::Match,
         [stemPath, renderer, audition, request = std::move(request), shared, revision,
-         factoryPresets = std::move(factoryPresets), joint, inbox, token]
+         factoryPresets = std::move(factoryPresets), joint, unavailable, inbox, token]
         (const std::function<bool()>& cancelled) mutable {
             Outcome outcome;
             const auto current = [shared, revision] { return shared->load() == revision; };
@@ -1864,7 +1901,7 @@ void PrismController::startMatch()
                 return outcome;
             }
             if (!proposed) {
-                outcome.error = kMatchModelUnavailable;
+                outcome.error = unavailable;
                 return outcome;
             }
             outcome.match = *proposed;
@@ -2021,16 +2058,18 @@ void PrismController::startPairMatch()
         request.clips[index].notes = notesOf(index).notes;
     if (editor_.pinned)
         request.pinned = editor_.pinned();
+    const auto scratch = model_.matchMode == "scratch";
     std::vector<std::filesystem::path> factoryPresets;
-    if (factoryPresets_)
+    if (factoryPresets_ && !scratch)
         factoryPresets = factoryPresets_();
-    const auto joint = jointMatchers_.pair;
+    const auto joint = scratch ? jointMatchers_.scratchPair : jointMatchers_.pair;
+    const auto unavailable = scratch ? kScratchModelUnavailable : kMatchModelUnavailable;
     const auto inbox = inbox_;
     const auto token = nextToken_ + 1;
     submit(
         JobKind::Pair,
         [stems, renderer, audition, launch, request = std::move(request), shared, revision,
-         factoryPresets = std::move(factoryPresets), joint, inbox, token](
+         factoryPresets = std::move(factoryPresets), joint, unavailable, inbox, token](
             const std::function<bool()>& cancelled) mutable {
             Outcome outcome;
             const auto current = [shared, revision] { return shared->load() == revision; };
@@ -2068,7 +2107,7 @@ void PrismController::startPairMatch()
                 return outcome;
             }
             if (!proposed) {
-                outcome.error = kMatchModelUnavailable;
+                outcome.error = unavailable;
                 return outcome;
             }
             outcome.pair = *proposed;
@@ -2212,6 +2251,7 @@ void PrismController::showMatch(const PrismStartingPreset& start)
         match.changes.push_back(std::move(row));
     }
     match.hasCandidate = match_.candidateDocument != nullptr;
+    match.scratch = model_.matchMode == "scratch";
     match.canSave = saver_ && match_.candidateDocument != nullptr;
     match.canOpen = editor_.open && match_.candidateDocument != nullptr;
     match.canPlay = audition_.ready() && match_.candidateDocument != nullptr && referenceAudio_ != nullptr
@@ -2650,6 +2690,16 @@ void PrismController::applyOutcome(Outcome outcome)
             showSnapshot(*outcome.snapshot, kind == JobKind::Pair);
         return;
     }
+    // A match of the previous mode never shows. The drain then runs it again in the new mode.
+    const bool matchJob = kind == JobKind::Match || kind == JobKind::Pair;
+    const bool rejected = std::exchange(rejectMatch_, false) && matchJob;
+    const bool rematch = std::exchange(restartMatch_, false) && rejected;
+    if (rejected) {
+        outcome.ready = false;
+        outcome.stale = false;
+        outcome.cancelled = true;
+        outcome.error.clear();
+    }
     // The controller accepted the end of this separation, so a restart must not show it as interrupted.
     if (kind == JobKind::Separate || (kind == JobKind::Retry && outcome.claimed))
         records_.clear(std::exchange(separationRecord_, {}));
@@ -2864,8 +2914,17 @@ void PrismController::applyOutcome(Outcome outcome)
     if (kind == JobKind::Analyze && outcome.ready && pendingStem_.isEmpty())
         startMatch();
     // A stem chip that the user selected during the job replaces the result of the job.
-    if (const auto pending = std::exchange(pendingStem_, {}); pending.isNotEmpty())
+    if (const auto pending = std::exchange(pendingStem_, {}); pending.isNotEmpty()) {
         selectStem(pending);
+    } else if (rematch && kind == JobKind::Pair) {
+        leavePair();
+        startPairMatch();
+        publish();
+    } else if (rematch) {
+        clearMatch();
+        startMatch();
+        publish();
+    }
     // The search or import that waited for the tools runs now. Cancel or a failed download drops it.
     if (kind == JobKind::Tools) {
         const auto pending = std::exchange(pendingYouTube_, std::nullopt);

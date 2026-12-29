@@ -1894,6 +1894,108 @@ TEST_CASE("PRISM shows a successful match with no improvement")
     CHECK(*flow.live->bytes() == flow.liveBytes);
 }
 
+TEST_CASE("PRISM runs only the matcher of the selected mode and runs the match again after a mode change")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    TestDirectory directory;
+    const auto source = directory.path() / "lead.wav";
+    writeWav(source, MatchFlow::frames);
+    MatchFlow flow;
+    const auto factory = filterPreset(0.62);
+    const auto scratch = filterPreset(0.40);
+    std::atomic<int> factoryCalls {0};
+    std::atomic<int> scratchCalls {0};
+    std::atomic<int> factoryScans {0};
+    std::atomic<bool> holdFactory {true};
+    std::atomic<bool> scratchFails {false};
+    std::atomic<std::size_t> scratchFactoryList {99};
+    const auto result = [](const std::shared_ptr<const preset::PresetDocument>& document) {
+        app::PrismFieldMatchResult value;
+        value.status = app::PrismFieldMatchStatus::NoImprovement;
+        value.before = value.after = { true, 0.1, 90 };
+        value.startingDocument = value.candidateDocument = document;
+        return value;
+    };
+    app::PrismJointMatchers matchers;
+    matchers.field = [&](const auto&, const auto&, const auto&, const auto&,
+                         const std::function<bool()>& cancelled, const auto&)
+        -> std::optional<app::PrismFieldMatchResult> {
+        ++factoryCalls;
+        while (holdFactory && !cancelled())
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        // A late complete result after the mode change must not show.
+        return result(factory);
+    };
+    matchers.scratchField = [&](const auto&, const std::vector<std::filesystem::path>& presets, const auto&,
+                                const auto&, const auto&, const auto&)
+        -> std::optional<app::PrismFieldMatchResult> {
+        ++scratchCalls;
+        scratchFactoryList = presets.size();
+        if (scratchFails)
+            return std::nullopt;
+        return result(scratch);
+    };
+    ui::AppShell shell;
+    prepare(shell);
+    app::PrismController prism(shell, directory.path() / "cache", {}, {}, flow.separator(), flow.analyzer(),
+                               flow.presetSource(), flow.renderer(), {}, {}, {}, {}, {}, {}, {}, {}, {}, {},
+                               [&factoryScans] {
+                                   ++factoryScans;
+                                   return std::vector<std::filesystem::path> { "factory.equatorpreset" };
+                               },
+                               matchers);
+    importSource(prism, source);
+    const auto& model = prism.panel().model();
+    CHECK(model.canChooseMatchMode);
+    CHECK(model.matchMode == "factory");
+    CHECK(prism.panel().matchModeSelector().isVisible());
+    markAndSeparate(prism, "0-57600");
+    waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
+    prism.act({ ui::PrismActionKind::SelectStem, "bass" });
+    waitFor(prism, [&factoryCalls] { return factoryCalls.load() == 1; });
+
+    prism.act({ ui::PrismActionKind::SelectMatchMode, "scratch" });
+    CHECK(model.matchMode == "scratch");
+    waitFor(prism, [&] {
+        return scratchCalls.load() == 1 && model.state != ui::PrismImportState::Importing
+            && model.match.state != ui::PrismMatchState::None;
+    });
+    CHECK(model.error.isEmpty());
+    CHECK(prism.matchResult().candidateDocument == scratch);
+    CHECK(model.match.scratch);
+    CHECK(prism.panel().matchChangeLine().getText() == "Refinement did not improve the predicted patch.");
+    CHECK(factoryCalls.load() == 1);
+    CHECK(factoryScans.load() == 1);
+    CHECK(scratchFactoryList.load() == 0);
+
+    holdFactory = false;
+    prism.act({ ui::PrismActionKind::SelectMatchMode, "factory" });
+    waitForMatch(prism);
+    CHECK(prism.matchResult().candidateDocument == factory);
+    CHECK_FALSE(model.match.scratch);
+    CHECK(factoryCalls.load() == 2);
+    CHECK(scratchCalls.load() == 1);
+
+    scratchFails = true;
+    prism.act({ ui::PrismActionKind::SelectMatchMode, "scratch" });
+    waitFor(prism, [&model] { return model.state == ui::PrismImportState::Failed; });
+    CHECK(model.error.contains("From scratch model"));
+    CHECK(factoryCalls.load() == 2);
+
+    // A match that the user cancelled stays stopped after a mode change, and its late result never shows.
+    holdFactory = true;
+    scratchFails = false;
+    prism.act({ ui::PrismActionKind::SelectMatchMode, "factory" });
+    waitFor(prism, [&factoryCalls] { return factoryCalls.load() == 3; });
+    prism.act({ ui::PrismActionKind::Cancel, {} });
+    prism.act({ ui::PrismActionKind::SelectMatchMode, "scratch" });
+    waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
+    CHECK(scratchCalls.load() == 2);
+    CHECK(prism.matchResult().candidateDocument == nullptr);
+    CHECK(model.match.state == ui::PrismMatchState::Stopped);
+    CHECK(*flow.live->bytes() == flow.liveBytes);
+}
+
 TEST_CASE("PRISM publishes native match snapshots and keeps the best candidate after cancellation")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;

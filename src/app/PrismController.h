@@ -102,7 +102,9 @@ using PrismFactoryPresetSource =
  *
  * A null optional result reports a model or proposal error. The callbacks own
  * their model state and run only on a job worker. progress receives complete
- * candidates synchronously and must return promptly.
+ * candidates synchronously and must return promptly. field and pair run the
+ * Factory mode. scratchField and scratchPair run the From scratch mode and get
+ * an empty factory list. An empty scratchField hides the MATCH MODE row.
  */
 struct PrismJointMatchers
 {
@@ -120,6 +122,8 @@ struct PrismJointMatchers
         const std::function<bool()>&,
         const std::function<bool()>&,
         const PrismMatchProgress&)> pair;
+    decltype(field) scratchField;
+    decltype(pair) scratchPair;
 };
 
 /**
@@ -207,6 +211,14 @@ struct PrismCandidateEditor
  * match does not change the editor preset, the stem, or the source. An edit of
  * the editor preset during the match makes its result stale. The timer checks
  * the preset generation while a result shows.
+ *
+ * MATCH MODE selects Factory or From scratch for the next match. Each match
+ * uses only the matcher of its mode, and an error never starts the other mode.
+ * From scratch scans no factory presets. A mode change during a match or a
+ * pair match cancels it and rejects its late results. Unless the user
+ * cancelled that match, the same match then starts again in the new mode.
+ * Without a running match, a mode change starts a new
+ * match of the selected stem when its notes are ready.
  *
  * Save As in MATCH sends the candidate of an Improved result to the saver.
  * The controller checks that the editor preset generation and the selected
@@ -518,6 +530,7 @@ private:
     void stopListening();
     std::uint64_t listenPosition();
     void selectSeparator(const juce::String& id);
+    void selectMatchMode(const juce::String& id);
     void startRetry(const juce::String& name);
     void startStemChoice();
     void selectStem(const juce::String& id);
@@ -697,6 +710,10 @@ private:
     // A stem chip that the user selected during the stem choice, the note analysis, or the match. The job stops,
     // and this stem then replaces it.
     juce::String pendingStem_;
+    // A mode change cancelled the running match. Its late result never shows. Without a user Cancel, the match runs
+    // again in the new mode.
+    bool rejectMatch_ { false };
+    bool restartMatch_ { false };
     bool stemJob() const noexcept
     {
         return activeKind_ == JobKind::Choose || activeKind_ == JobKind::Analyze || activeKind_ == JobKind::Match;
