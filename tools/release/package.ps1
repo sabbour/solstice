@@ -25,9 +25,14 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
+. (Join-Path $PSScriptRoot 'dev-release.ps1')
+
 Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 
+$RepositoryRoot = (Resolve-Path -LiteralPath $RepositoryRoot).Path
+$BuildDirectory = Resolve-ReleasePath -RepositoryRoot $RepositoryRoot -Path $BuildDirectory
+$OutputDirectory = Resolve-ReleasePath -RepositoryRoot $RepositoryRoot -Path $OutputDirectory
 $version = & (Join-Path $PSScriptRoot 'validate.ps1') `
     -ReleaseTag $ReleaseTag `
     -RepositoryRoot $RepositoryRoot `
@@ -43,8 +48,6 @@ $package = Get-Content -Raw -LiteralPath (Join-Path $RepositoryRoot 'package.jso
 $nativeVersion = [string] $package.version
 
 $BuildDirectory = (Resolve-Path -LiteralPath $BuildDirectory).Path
-$OutputDirectory = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(
-    $OutputDirectory)
 if (Test-Path -LiteralPath $OutputDirectory) {
     Remove-Item -LiteralPath $OutputDirectory -Recurse -Force
 }
