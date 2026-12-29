@@ -606,12 +606,17 @@ TEST_CASE("Multi-mod projection gives the line that the engine plays for each st
     const auto close = bytes.find("</MM_INSTANCE2>", block);
     REQUIRE(block != std::string::npos);
     REQUIRE(close != std::string::npos);
-    const auto shape = [&bytes, block, close](const std::string& nodes)
+    const auto withNodes = [&bytes, block, close](const std::string& nodes)
     {
         auto changed = bytes;
         changed.replace(block, close - block,
                         "<MM_INSTANCE2>\n    <CURVE_STATE>\n" + nodes + "    </CURVE_STATE>\n  ");
-        auto parsed = preset::parse(changed);
+        return changed;
+    };
+    const auto shape = [&withNodes](const std::string& nodes)
+    {
+        const auto changed = withNodes(nodes);
+        const auto parsed = preset::parse(changed);
         REQUIRE(parsed.valid());
         ui::SynthStructure structure;
         auto values = ui::documentControlValues(*parsed.document);
@@ -655,8 +660,23 @@ TEST_CASE("Multi-mod projection gives the line that the engine plays for each st
     CHECK(inner[inner.size() - 2] == ui::GraphPoint { 0.75, 0.6f });
     CHECK(inner.back() == ui::GraphPoint { 1.0, 0.6f });
 
-    // The engine rejects these shapes, so the graph shows no line.
-    CHECK(shape("      <NODE x=\"0.0\" y=\"0.0\" coef=\"2e-1\"/>\n      <NODE x=\"1.0\" y=\"1.0\"/>\n")[1].empty());
+    const auto scientific = withNodes("      <NODE x=\"0.0\" y=\"0.0\" coef=\"2e-1\"/>\n"
+                                      "      <NODE x=\"1.0\" y=\"1.0\"/>\n");
+    const auto parsed = preset::parse(scientific);
+    CHECK_FALSE(parsed.valid());
+    REQUIRE(parsed.document != nullptr);
+    REQUIRE(parsed.diagnostics().size() == 1);
+    CHECK(parsed.diagnostics().front().code == "invalid-number");
+    const auto coefficient = scientific.find("coef=\"2e-1\"", block);
+    REQUIRE(coefficient != std::string::npos);
+    const auto offset = coefficient + std::string("coef=\"").size();
+    REQUIRE(offset < scientific.size());
+    CHECK(parsed.diagnostics().front().offset == offset);
+    CHECK(scientific.substr(offset, 4) == "2e-1");
+    CHECK(*parsed.document->bytes() == scientific);
+
+    // The engine rejects these validly parsed shapes, so the graph shows no line.
+    CHECK(shape("      <NODE x=\"0.0\" y=\"0.0\" coef=\"1.1\"/>\n      <NODE x=\"1.0\" y=\"1.0\"/>\n")[1].empty());
     CHECK(shape("      <NODE x=\"0.6\" y=\"0.0\"/>\n      <NODE x=\"0.4\" y=\"1.0\"/>\n")[1].empty());
     CHECK(shape("      <NODE x=\"0.0\" y=\"0.0\"/>\n")[1].empty());
 }
