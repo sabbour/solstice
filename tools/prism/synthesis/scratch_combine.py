@@ -22,6 +22,8 @@ TOTAL = 2000
 LOCAL = 100
 SHARD_SIZE = 100
 PROBE = transfer.PROBE_SHA256
+SOURCE_LABELS = {"patch", "plan", "split", "valid", "validated", "values", "active",
+                 "audio_peak", "audio_note_rms", "frames"}
 
 
 def digest(value):
@@ -160,6 +162,75 @@ def verify_remote(client, container, name, expected, info=None):
         raise ValueError("remote target hash differs: " + name)
 
 
+def retained_root(prefix, tail, pilot, final):
+    index = int(prefix)
+    if tail and (144 <= index < 490 or 498 <= index < 500):
+        return Path(tail) / prefix
+    if pilot and 490 <= index < 498:
+        return Path(pilot) / prefix
+    if final and index == 1999:
+        return Path(final)
+    return None
+
+
+def retained_data(source, container, source_prefix, prefix, root, contract):
+    from azure.core.exceptions import ResourceNotFoundError
+    root = Path(root)
+    marker = (root / "completion" / (prefix + ".json")).read_bytes()
+    record = json.loads(marker)
+    if (set(record) != {"version", "mode", "start", "end", "seed", "schema_sha256", "feature_contract", "probe_sha256", "files"} or
+            record["mode"] != "render" or record["start"] != int(prefix) * SHARD_SIZE or
+            record["end"] != record["start"] + SHARD_SIZE or record["seed"] != 68 or
+            record["version"] != model.DATASET_VERSION or record["schema_sha256"] != contract["schema_sha256"] or
+            record["probe_sha256"] != PROBE or record["feature_contract"] != {key: contract[key] for key in model.FEATURE_KEYS}):
+        raise ValueError("retained native completion contract differs: " + prefix)
+    names = {prefix + ".json", prefix + ".json.gz", prefix + ".npz", "documents/" + prefix + ".json.gz"}
+    if set(record["files"]) != names:
+        raise ValueError("retained native file identities differ: " + prefix)
+    for name in sorted(names):
+        if digest((root / name).read_bytes()) != record["files"][name]:
+            raise ValueError("retained native file hash differs: " + name)
+    manifest = model.read_json(root / "manifest.json")
+    model.compatible(manifest, contract)
+    model.validate_policy(manifest.get("energy_policy"))
+    raw = (root / (prefix + ".npz")).read_bytes()
+    rows = model.read_json(root / (prefix + ".json"))
+    if not isinstance(rows, list) or len(rows) != SHARD_SIZE * 3 or not all(SOURCE_LABELS <= set(row) for row in rows):
+        raise ValueError("retained labels differ: " + prefix)
+    clean = json_bytes([{key: value for key, value in row.items() if key in SOURCE_LABELS} for row in rows])
+    labels = gzip.compress(clean, compresslevel=3, mtime=0)
+    try:
+        existing = get(source, container, source_prefix + "/" + prefix + ".json.gz")
+    except ResourceNotFoundError:
+        existing = None
+    if existing is not None:
+        if gzip.decompress(existing) != clean:
+            raise ValueError("existing cloud source labels differ: " + prefix)
+        labels = existing
+    value = {"start": record["start"], "end": record["end"], "schema_sha256": record["schema_sha256"],
+             "probe_sha256": record["probe_sha256"], "seed": record["seed"], "version": record["version"],
+             "features_sha256": digest(raw), "labels_sha256": digest(labels), "source_completion_sha256": digest(marker)}
+    descriptor_bytes = json_bytes(descriptor(value, prefix, contract))
+    for name, data in ((prefix + ".npz", raw), (prefix + ".json.gz", labels), (prefix + ".json", descriptor_bytes)):
+        try:
+            existing = get(source, container, source_prefix + "/" + name) if name.endswith(".json") else None
+            if name.endswith(".json.gz"):
+                continue
+            props = blob(source, container, source_prefix + "/" + name).get_blob_properties()
+        except ResourceNotFoundError:
+            continue
+        if name.endswith(".json"):
+            if json.loads(existing) != value:
+                raise ValueError("existing cloud descriptor differs: " + prefix)
+            descriptor_bytes = existing
+            continue
+        if props.size != len(data) or props.content_settings.content_md5 not in (None, base64.b64decode(md5(data))):
+            raise ValueError("existing cloud source differs: " + name)
+        if props.content_settings.content_md5 is None and get(source, container, source_prefix + "/" + name) != data:
+            raise ValueError("existing cloud source bytes differ: " + name)
+    return descriptor_bytes, raw, labels
+
+
 def save_state(path, value):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -168,11 +239,15 @@ def save_state(path, value):
     temporary.replace(path)
 
 
-def shard(source, target, source_container, source_prefix, target_container, target_prefix, prefix, contract, remote=None):
-    descriptor_bytes = get(source, source_container, source_prefix + "/" + prefix + ".json")
+def shard(source, target, source_container, source_prefix, target_container, target_prefix, prefix, contract, remote=None,
+          retained=None):
+    if retained:
+        descriptor_bytes, raw, labels = retained_data(source, source_container, source_prefix, prefix, retained, contract)
+    else:
+        descriptor_bytes = get(source, source_container, source_prefix + "/" + prefix + ".json")
+        raw = get(source, source_container, source_prefix + "/" + prefix + ".npz")
+        labels = get(source, source_container, source_prefix + "/" + prefix + ".json.gz")
     value = descriptor(json.loads(descriptor_bytes), prefix, contract)
-    raw = get(source, source_container, source_prefix + "/" + prefix + ".npz")
-    labels = get(source, source_container, source_prefix + "/" + prefix + ".json.gz")
     if digest(raw) != value["features_sha256"] or digest(labels) != value["labels_sha256"]:
         raise ValueError("cloud source hash differs: " + prefix)
     rows = cloud_rows(labels, contract)
@@ -263,6 +338,9 @@ def main():
     parser.add_argument("--finalize", action="store_true")
     parser.add_argument("--limit", type=int)
     parser.add_argument("--watch", action="store_true")
+    parser.add_argument("--tail-root", type=Path)
+    parser.add_argument("--pilot-root", type=Path)
+    parser.add_argument("--final-root", type=Path)
     args = parser.parse_args()
     from azure.identity import DefaultAzureCredential
     from azure.storage.blob import BlobServiceClient
@@ -279,12 +357,21 @@ def main():
     while True:
         available = {item.name.rsplit("/", 1)[-1][:-5] for item in container.list_blobs(name_starts_with=args.source_prefix + "/")
                      if re.fullmatch(args.source_prefix + "/[0-9]{6}\\.json", item.name)}
+        if args.tail_root or args.pilot_root or args.final_root:
+            for index in (*range(144, 500), 1999):
+                prefix = f"{index:06d}"
+                root = retained_root(prefix, args.tail_root, args.pilot_root, args.final_root)
+                if root:
+                    if not (root / "completion" / (prefix + ".json")).is_file():
+                        raise ValueError("missing retained native completion: " + prefix)
+                    available.add(prefix)
         available = sorted(prefix for prefix in available if LOCAL <= int(prefix) < TOTAL)
         if args.limit is not None:
             available = available[:args.limit]
         def process(prefix):
             previous = value["shards"].get(prefix)
-            if previous and "source" in previous:
+            retained = retained_root(prefix, args.tail_root, args.pilot_root, args.final_root)
+            if previous and "source" in previous and not retained:
                 raw = get(source, args.source_container, args.source_prefix + "/" + prefix + ".json")
                 if digest(raw) == previous["completion_sha256"] and all(remote_matches(
                         target, args.target_container, args.target_prefix + "/" + name, expected,
@@ -294,7 +381,7 @@ def main():
                                                ("completion/" + prefix + ".json", previous["completion_sha256"]))):
                     return prefix, previous
             return prefix, shard(source, target, args.source_container, args.source_prefix,
-                                 args.target_container, args.target_prefix, prefix, contract, value.get("remote", {}))
+                                 args.target_container, args.target_prefix, prefix, contract, value.get("remote", {}), retained)
         with ThreadPoolExecutor(max_workers=args.workers) as pool:
             for offset in range(0, len(available), args.workers):
                 for prefix, item in pool.map(process, available[offset:offset + args.workers]):

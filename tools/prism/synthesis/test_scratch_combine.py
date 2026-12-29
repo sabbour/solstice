@@ -99,6 +99,48 @@ class CombineTests(unittest.TestCase):
         with patch.object(combine, "blob", return_value=Target()):
             self.assertEqual(combine.publish(None, "data", "shard", data), combine.remote_info(data))
 
+    def test_retained_native_shard_reconstructs_and_reconciles_partial_source(self):
+        from azure.core.exceptions import ResourceNotFoundError
+        class Blob:
+            def __init__(self, objects, name):
+                self.objects, self.name = objects, name
+            def get_blob_properties(self):
+                if self.name not in self.objects:
+                    raise ResourceNotFoundError("missing")
+                data = self.objects[self.name]
+                return SimpleNamespace(size=len(data), content_settings=SimpleNamespace(
+                    content_md5=hashlib.md5(data).digest()), metadata={})
+            def download_blob(self, max_concurrency):
+                if self.name not in self.objects:
+                    raise ResourceNotFoundError("missing")
+                data = self.objects[self.name]
+                return SimpleNamespace(readall=lambda: data)
+        class Client:
+            def __init__(self):
+                self.objects = {}
+            def get_blob_client(self, container, name):
+                return Blob(self.objects, name)
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as folder, \
+                patch.object(combine, "SHARD_SIZE", 4), patch.object(combine, "PROBE", "a" * 64):
+            root = Path(folder) / "native"
+            fixture.dataset(root)
+            rows = [fixture.row(index, plan=plan) for index in range(4) for plan in range(3)]
+            for row in rows:
+                row["frames"] = 96000
+            fixture.shard(root, "000000", rows, [100] * 12)
+            source = Client()
+            data = combine.retained_data(source, "inputs", "shards", "000000", root, fixture.contract())
+            descriptor, raw, labels = data
+            self.assertEqual(combine.digest(raw), json.loads(descriptor)["features_sha256"])
+            self.assertEqual(combine.digest(labels), json.loads(descriptor)["labels_sha256"])
+            self.assertNotIn("family", json.loads(gzip.decompress(labels))[0])
+            source.objects["shards/000000.npz"] = raw
+            source.objects["shards/000000.json.gz"] = labels
+            self.assertEqual(combine.retained_data(source, "inputs", "shards", "000000", root, fixture.contract()), data)
+            source.objects["shards/000000.json.gz"] = gzip.compress(b"changed", mtime=0)
+            with self.assertRaisesRegex(ValueError, "existing cloud source labels differ"):
+                combine.retained_data(source, "inputs", "shards", "000000", root, fixture.contract())
+
     def test_fresh_target_publishes_local_cloud_and_contracts_before_finalization(self):
         from azure.core.exceptions import ResourceExistsError, ResourceNotFoundError
         class Blob:
