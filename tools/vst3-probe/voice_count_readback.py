@@ -1,0 +1,98 @@
+#!/usr/bin/env python3
+"""Record VST3 Voice Count readback for explicitly supplied integer candidates.
+
+Run from any directory:
+    python tools/vst3-probe/voice_count_readback.py --probe PATH --output NEW_DIR 2 16
+
+NEW_DIR must be a new directory inside this worktree. The script writes copied
+init presets, state dumps, logs, and a JSON report there. VST3 state readback
+does not establish Equator2 menu choices or Equator2 preset save behavior.
+"""
+
+import argparse
+import hashlib
+import json
+import re
+import subprocess
+from decimal import Decimal
+from pathlib import Path
+
+from effect_readback import ROOT, SOURCES, loaded_preset, make_preset
+
+
+def new_output(path):
+    path = path.resolve()
+    if not path.is_relative_to(ROOT.resolve()) or path == ROOT.resolve():
+        raise ValueError("Output must be a new directory inside this worktree.")
+    path.mkdir()
+    return path
+
+
+def read_voice_count(path, expected_uuid):
+    root, params = loaded_preset(path)
+    if root.get("uuid") != expected_uuid:
+        raise ValueError(f"{path}: preset UUID does not match the input.")
+    values = [value for field, value in params if field == "Voice Count"]
+    if len(values) != 1:
+        raise ValueError(f"{path}: expected one Voice Count record, got {len(values)}.")
+    return str(values[0])
+
+
+def run_probe(probe, work, candidates):
+    results = []
+    for index, value in enumerate(candidates):
+        prefix = work / f"case-{index:03d}"
+        preset = prefix.with_suffix(".equatorpreset")
+        first = prefix.with_suffix(".state")
+        reopened = prefix.with_suffix(".reopened.state")
+        data = make_preset("init", {"Voice Count": str(value)})
+        preset.write_bytes(data)
+        uuid = re.search(rb'<EQUATOR_PRESET [^>]*?uuid="([0-9a-f]+)"', data).group(1).decode()
+
+        for label, args in (
+            ("load", ["--load-preset", str(preset), "--dump-state", str(first)]),
+            ("reopen", ["--set-state-file", str(first), "--dump-state", str(reopened)]),
+        ):
+            with prefix.with_suffix(f".{label}.log").open("w", encoding="utf-8") as log:
+                subprocess.run([str(probe), *args], cwd=ROOT, stdout=log,
+                               stderr=subprocess.STDOUT, check=True, timeout=600)
+
+        loaded = read_voice_count(first, uuid)
+        reloaded = read_voice_count(reopened, uuid)
+        results.append({
+            "candidate": value,
+            "loaded": loaded,
+            "reloaded": reloaded,
+            "loadMatches": Decimal(loaded) == value,
+            "reloadMatches": Decimal(reloaded) == value,
+        })
+
+    report = {
+        "fixtureSha256": hashlib.sha256(SOURCES["init"].read_bytes()).hexdigest(),
+        "cases": results,
+    }
+    (work / "readback.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    return report
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--probe", type=Path, required=True, help="Path to solstice-vst3-probe.exe")
+    parser.add_argument("--output", type=Path, required=True, help="New directory inside this worktree")
+    parser.add_argument("candidates", type=int, nargs="+", help="Candidate integer counts")
+    args = parser.parse_args()
+    if len(set(args.candidates)) != len(args.candidates):
+        parser.error("Candidate counts must be distinct.")
+    probe = args.probe.resolve(strict=True)
+    if not probe.is_file():
+        parser.error("The probe must be a file.")
+    try:
+        output = new_output(args.output)
+        report = run_probe(probe, output, args.candidates)
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        parser.exit(1, f"{error}\n")
+    print(json.dumps(report, indent=2))
+
+
+if __name__ == "__main__":
+    main()
