@@ -49,6 +49,35 @@ python tools/prism/synthesis/scratch_dataset.py --output C:\Users\asabbour\Solst
 python -m unittest discover -s tools/prism/synthesis -p test_scratch_dataset.py -v
 ```
 
+Generate the versioned, train-only Pulse supplement in a separate folder:
+
+```powershell
+python tools/prism/synthesis/scratch_dataset.py --output <outside-repository>/pulse-v1 --supplement pulse-v1 --plans-only
+python tools/prism/synthesis/scratch_dataset.py --output <outside-repository>/pulse-v1 --supplement pulse-v1 --workers 8
+python tools/prism/synthesis/scratch_supplement.py check --dataset <outside-repository>/pulse-v1 --base <outside-repository>/frozen-7500 --base <outside-repository>/frozen-200k
+python tools/prism/synthesis/scratch_supplement.py package --dataset <outside-repository>/pulse-v1 --start 500000 --end 501200 --output <new-folder>
+python -m unittest discover -s tools/prism/synthesis -p test_scratch_supplement.py -v
+```
+
+`pulse-v1` reserves 1,200 patches in `[500000,501200)`. The future base corpus
+reserves `[0,500000)`. The current base generator still ends at 199,999.
+The supplement uses the exact training pitches, velocities, and one-note pattern.
+It never relabels frozen base patches or validation plans. The base Pulse family
+stays in validation. Every supplement patch is Pulse and train-only, including
+energy-gate redraws. Use an empty folder, not a base corpus folder.
+
+`manifest.json` records the supplement identity and range. `supplement.json`
+repeats that metadata for transfer. The native generator keeps the same dataset
+version, feature contract, and energy gates. The package command selects explicit
+shard ranges without renumbering IDs. Its transfer manifest keeps the existing
+numeric transfer format and its sidecars preserve the native manifest and
+supplement identity. The check compares patch IDs and canonical parameter
+fingerprints against supplied base folders. It excludes the wavetable from the
+fingerprint so identical parameter combinations cannot hide behind a waveform
+change. It does not read raw audio or change base files. The base and supplement
+can be passed separately to a future trainer integration. The current trainer
+requires both splits in one dataset; it does not combine these folders itself.
+
 Use a unique output folder for each corpus. The default count is 50,000 and the
 maximum patch index is 199,999. Start with `--count 4 --verify` before a large run.
 Set `--probe` to an existing native `solstice_prism_synth_probe.exe` when it is
