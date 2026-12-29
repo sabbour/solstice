@@ -3674,17 +3674,20 @@
       "file": "82-prism-separator.png",
       "issue": 495,
       "mode": "operate",
-      "goal": "Choose HTDemucs or DeFormer for each clip, and see the stems and the progress of the DeFormer download.",
+      "goal": "Choose HTDemucs or DeFormer for each clip, choose the match mode, and see the stems and the progress of the DeFormer download.",
       "regions": [
         "SOURCE WAVEFORM with the marked clip",
         "clip chip",
         "SEPARATOR with HTDemucs and DeFormer",
         "DeFormer caption",
+        "MATCH MODE with Factory and From scratch",
+        "match mode caption",
         "STEMS with 12 chips in wrapped rows",
         "activity row with progress bar"
       ],
       "states": [
         "DeFormer selected with its stems",
+        "From scratch selected",
         "first DeFormer download with progress"
       ],
       "sharedHeader": [

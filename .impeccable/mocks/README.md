@@ -679,13 +679,13 @@ The page shows in AppShell in place of PRISM. The browser view fills the page be
 
 ![PRISM: choose the separator](82-prism-separator.png)
 
-- **Goal:** Choose HTDemucs or DeFormer for each clip, and see the stems and the progress of the DeFormer download.
-- **Issue:** #495
+- **Goal:** Choose HTDemucs or DeFormer for each clip, choose the match mode, and see the stems and the progress of the DeFormer download.
+- **Issue:** #495, #68
 - **Spec:** [PRISM.md](../../docs/specs/PRISM.md#choose-the-separator)
-- **Regions:** SOURCE WAVEFORM with the marked clip, clip chip, SEPARATOR with HTDemucs and DeFormer, DeFormer caption, STEMS with 12 chips in wrapped rows, activity row with progress bar
-- **States:** DeFormer selected with its stems, first DeFormer download with progress
+- **Regions:** SOURCE WAVEFORM with the marked clip, clip chip, SEPARATOR with HTDemucs and DeFormer, DeFormer caption, MATCH MODE with Factory and From scratch, match mode caption, STEMS with 12 chips in wrapped rows, activity row with progress bar
+- **States:** DeFormer selected with its stems, From scratch selected, first DeFormer download with progress
 
-The image is the gallery render with DeFormer selected. The **SEPARATOR** row shows below the clip chips. The selected segment is the model of the selected clip. A change makes a separated clip wait for **Separate** again. The caption tells that DeFormer takes about one minute for each second of audio and that the first use downloads about 330 MB. The row is disabled while a job runs. **STEMS** shows one chip for each stem, and the chips wrap into more rows. During the first DeFormer download, a progress bar shows below the activity row. The **JOBS** tray shows the same bar below the current job.
+The image is the gallery render with DeFormer and From scratch selected. The **SEPARATOR** row shows below the clip chips. The selected segment is the model of the selected clip. A change makes a separated clip wait for **Separate** again. The caption tells that DeFormer takes about one minute for each second of audio and that the first use downloads about 330 MB. The row is disabled while a job runs. The **MATCH MODE** row below it uses the same selector and shows **Factory** and **From scratch**. Its caption tells what each mode does. The row stays enabled during a job, because a mode change stops a running match and starts it again in the new mode. **STEMS** shows one chip for each stem, and the chips wrap into more rows. During the first DeFormer download, a progress bar shows below the activity row. The **JOBS** tray shows the same bar below the current job.
 
 <a id="prism-transport"></a>
 ## PRISM: listen, scrub, and mark clips with Space

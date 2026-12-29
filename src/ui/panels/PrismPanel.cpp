@@ -18,6 +18,8 @@ constexpr int waveformHeight { tokens::canvas::prism::waveformHeight };
 constexpr int bannerHeight { tokens::size::controlHeight + tokens::space::sm };
 // The SEPARATOR values in the order of the segments.
 constexpr const char* separatorIds[] { "htdemucs", "deformer" };
+// The MATCH MODE values in the order of the segments.
+constexpr const char* matchModeIds[] { "factory", "scratch" };
 const juce::String subtitleText { "Match a clip of a song to a preset candidate that you can play." };
 const juce::String dropCaption { "WAV files only. Audio stays on this computer." };
 const juce::String emptyRecentText { "Sources that you open show here. They open again without a new import." };
@@ -732,6 +734,21 @@ PrismPanel::PrismPanel() : waveform_(std::make_unique<Waveform>())
     separatorCaption_.setText(separatorText);
     separatorCaption_.setMaximumLines(2);
     addChildComponent(separatorCaption_);
+    matchMode_.setOptions({ "Factory", "From scratch" });
+    matchMode_.setEventCallback([this](const ControlEvent& event)
+    {
+        if (!model_.canChooseMatchMode)
+            return;
+        if (event.gesture != ControlGesture::Commit && event.gesture != ControlGesture::Reset)
+            return;
+        const juce::String id { matchModeIds[event.value >= 0.5 ? 1 : 0] };
+        if (id != model_.matchMode)
+            send({ PrismActionKind::SelectMatchMode, id });
+    });
+    addChildComponent(matchMode_);
+    matchModeCaption_.setText(matchModeText);
+    matchModeCaption_.setMaximumLines(2);
+    addChildComponent(matchModeCaption_);
     for (int index = 0; index < maximumStems; ++index)
     {
         auto chip = std::make_unique<Chip>(juce::String());
@@ -986,6 +1003,18 @@ void PrismPanel::update()
     separator_.setVisible(hasSource && model_.canChooseSeparator);
     separatorCaption_.setVisible(separator_.isVisible());
 
+    ControlModel matchMode;
+    matchMode.id = "prism.matchMode";
+    matchMode.label = "MATCH MODE";
+    matchMode.minimum = 0.0;
+    matchMode.maximum = 1.0;
+    matchMode.step = 1.0;
+    matchMode.value = model_.matchMode == matchModeIds[1] ? 1.0 : 0.0;
+    matchMode.compact = true;
+    matchMode_.setModel(matchMode);
+    matchMode_.setVisible(hasSource && model_.canChooseMatchMode);
+    matchModeCaption_.setVisible(matchMode_.isVisible());
+
     for (std::size_t index = 0; index < stems_.size(); ++index)
     {
         auto& chip = *stems_[index];
@@ -1185,7 +1214,8 @@ void PrismPanel::updateMatch(bool shown, bool busy)
     {
         score = "Score " + juce::String(match.beforeScore);
         if (candidate) {
-            change = "No predicted edit improved the factory preset.";
+            change = match.scratch ? "Refinement did not improve the predicted patch."
+                                   : "No predicted edit improved the factory preset.";
             caption = match.savedName.isNotEmpty() ? "Saved to My presets as " + match.savedName + ". " + kept
                                                    : "This is a candidate. " + kept;
             if (match.playError.isNotEmpty())
@@ -1238,7 +1268,8 @@ void PrismPanel::updateMatch(bool shown, bool busy)
         {
             clipScores = "Clip 1 " + juce::String(match.clipBefore[0]) + ", Clip 2 " + juce::String(match.clipBefore[1]);
             if (candidate) {
-                change = "No predicted edit improved the factory preset for both clips.";
+                change = match.scratch ? "Refinement did not improve the predicted patch for both clips."
+                                       : "No predicted edit improved the factory preset for both clips.";
                 if (match.playError.isEmpty() && match.playing == PrismAuditionState::None)
                     caption = match.savedName.isNotEmpty() ? "Saved to My presets as " + match.savedName + ". " + kept
                                                            : "One candidate for both clips. A/B plays " + clip + ". " + kept;
@@ -1264,7 +1295,8 @@ void PrismPanel::updateMatch(bool shown, bool busy)
         const auto reference = "The reference is the " + name + " stem of " + (match.pair ? "both clips." : "the clip.");
         scoreHelp = match.state == PrismMatchState::NoImprovement && !candidate
                         ? reference + " The score from 0 to 100 shows how close the editor preset sounds to it."
-                        : reference + " The candidate is a preset copy with the proposed changes."
+                        : reference + (match.scratch ? " The candidate is a new patch that PRISM made from the audio."
+                                                     : " The candidate is a preset copy with the proposed changes.")
                               + " The score from 0 to 100 shows how close the two sound.";
     }
     matchHelp_.setText(scoreHelp);
@@ -1496,6 +1528,16 @@ void PrismPanel::layoutWaveform(juce::Rectangle<int>& area)
         separator_.setBounds(area.removeFromTop(separator_.preferredHeight()).withWidth(width));
         const auto lines = textWidth(separatorText, tokens::type::caption) > static_cast<float>(area.getWidth()) ? 2 : 1;
         separatorCaption_.setBounds(area.removeFromTop(tokens::type::caption.lineHeight * lines));
+    }
+    if (matchMode_.isVisible())
+    {
+        area.removeFromTop(tokens::space::md);
+        const auto option = static_cast<int>(std::ceil(juce::jmax(textWidth("Factory", tokens::type::compactButton),
+                                                                  textWidth("From scratch", tokens::type::compactButton))));
+        const auto width = juce::jmin(area.getWidth(), (option + tokens::space::lg * 2) * 2);
+        matchMode_.setBounds(area.removeFromTop(matchMode_.preferredHeight()).withWidth(width));
+        const auto lines = textWidth(matchModeText, tokens::type::caption) > static_cast<float>(area.getWidth()) ? 2 : 1;
+        matchModeCaption_.setBounds(area.removeFromTop(tokens::type::caption.lineHeight * lines));
     }
 }
 

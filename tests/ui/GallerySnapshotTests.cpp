@@ -863,14 +863,9 @@ TEST_CASE("The PRISM clip and stem states match the committed snapshots on the f
     }
 }
 
-// The SEPARATOR row below the clip chips with DeFormer selected and its 12 stems with Keys selected. The second state
-// shows the first DeFormer download with its progress below the activity row.
-TEST_CASE("The PRISM separator states match the committed snapshots on the full canvas")
+// The SEPARATOR row below the clip chips with DeFormer selected and its 12 stems with Keys selected.
+ui::PrismPanelModel separatorFixture()
 {
-    juce::ScopedJuceInitialiser_GUI juceInitialiser;
-    const auto update = updateSnapshots();
-    const ui::HostStatusModel readyStatus { ui::HostState::Ready, "VST3 Ready", {} };
-
     auto separator = prismFixture(ui::PrismImportState::Idle);
     separator.sampleRate = 44100.0;
     separator.frameCount = 48 * 44100;
@@ -884,7 +879,17 @@ TEST_CASE("The PRISM separator states match the committed snapshots on the full 
                         { "pitched_perc", "Pitched percussion" }, { "keys", "Keys" }, { "sitar", "Sitar" },
                         { "fx", "Effects" }, { "strings", "Strings" } };
     separator.selectedStem = "keys";
+    return separator;
+}
 
+// The separator fixture. The second state shows the first DeFormer download with its progress below the activity row.
+TEST_CASE("The PRISM separator states match the committed snapshots on the full canvas")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    const auto update = updateSnapshots();
+    const ui::HostStatusModel readyStatus { ui::HostState::Ready, "VST3 Ready", {} };
+
+    const auto separator = separatorFixture();
     auto downloading = separator;
     downloading.state = ui::PrismImportState::Importing;
     downloading.stems.clear();
@@ -910,6 +915,33 @@ TEST_CASE("The PRISM separator states match the committed snapshots on the full 
         shell.setPage(&prism, ui::editorTabName(ui::EditorTab::Prism));
         shell.setSize(ui::tokens::canvas::width, ui::tokens::canvas::height);
         checkSnapshot(shell, juce::String(name) + "-canvas", update);
+        shell.setPage(nullptr, {});
+    }
+}
+
+// The MATCH MODE row of mock 82 with From scratch selected, on the full canvas and at the normal and narrow widths.
+TEST_CASE("The PRISM match mode row matches the committed snapshots on the full canvas and at both widths")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    const auto update = updateSnapshots();
+    const ui::HostStatusModel readyStatus { ui::HostState::Ready, "VST3 Ready", {} };
+    auto model = separatorFixture();
+    model.canChooseMatchMode = true;
+    model.matchMode = "scratch";
+
+    for (const auto width : { 0, normalWidth, narrowWidth })
+    {
+        ui::PrismPanel prism;
+        prism.setModel(model);
+        ui::AppShell shell;
+        shell.setFixedCanvas(width == 0);
+        shell.setNavigationVisible(true);
+        shell.setHostStatus(readyStatus);
+        shell.setPrismCallback([] {});
+        shell.setSelectedTab(ui::EditorTab::Prism);
+        shell.setPage(&prism, ui::editorTabName(ui::EditorTab::Prism));
+        shell.setSize(width == 0 ? ui::tokens::canvas::width : width, ui::tokens::canvas::height);
+        checkSnapshot(shell, "prism-match-mode-" + (width == 0 ? juce::String("canvas") : juce::String(width)), update);
         shell.setPage(nullptr, {});
     }
 }

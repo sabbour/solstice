@@ -1,6 +1,9 @@
 #include "PrismController.h"
 #include "PrismDeFormer.h"
+#include "PrismHeadless.h"
+#include "PrismJointMatch.h"
 #include "PrismLocalImport.h"
+#include "PrismSeparationInput.h"
 #include "PrismSeparationOutput.h"
 #include "Preset.h"
 #include "RuntimePreset.h"
@@ -1894,6 +1897,297 @@ TEST_CASE("PRISM shows a successful match with no improvement")
     CHECK(*flow.live->bytes() == flow.liveBytes);
 }
 
+TEST_CASE("PRISM runs only the matcher of the selected mode and runs the match again after a mode change")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    TestDirectory directory;
+    const auto source = directory.path() / "lead.wav";
+    writeWav(source, MatchFlow::frames);
+    MatchFlow flow;
+    const auto factory = filterPreset(0.62);
+    const auto scratch = filterPreset(0.40);
+    std::atomic<int> factoryCalls {0};
+    std::atomic<int> scratchCalls {0};
+    std::atomic<int> factoryScans {0};
+    std::atomic<bool> holdFactory {true};
+    std::atomic<bool> scratchFails {false};
+    std::atomic<std::size_t> scratchFactoryList {99};
+    const auto result = [](const std::shared_ptr<const preset::PresetDocument>& document) {
+        app::PrismFieldMatchResult value;
+        value.status = app::PrismFieldMatchStatus::NoImprovement;
+        value.before = value.after = { true, 0.1, 90 };
+        value.startingDocument = value.candidateDocument = document;
+        return value;
+    };
+    app::PrismJointMatchers matchers;
+    matchers.field = [&](const auto&, const auto&, const auto&, const auto&,
+                         const std::function<bool()>& cancelled, const auto&)
+        -> std::optional<app::PrismFieldMatchResult> {
+        ++factoryCalls;
+        while (holdFactory && !cancelled())
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        // A late complete result after the mode change must not show.
+        return result(factory);
+    };
+    matchers.scratchField = [&](const auto&, const std::vector<std::filesystem::path>& presets, const auto&,
+                                const auto&, const auto&, const auto&)
+        -> std::optional<app::PrismFieldMatchResult> {
+        ++scratchCalls;
+        scratchFactoryList = presets.size();
+        if (scratchFails)
+            return std::nullopt;
+        return result(scratch);
+    };
+    ui::AppShell shell;
+    prepare(shell);
+    app::PrismController prism(shell, directory.path() / "cache", {}, {}, flow.separator(), flow.analyzer(),
+                               flow.presetSource(), flow.renderer(), {}, {}, {}, {}, {}, {}, {}, {}, {}, {},
+                               [&factoryScans] {
+                                   ++factoryScans;
+                                   return std::vector<std::filesystem::path> { "factory.equatorpreset" };
+                               },
+                               matchers);
+    importSource(prism, source);
+    const auto& model = prism.panel().model();
+    CHECK(model.canChooseMatchMode);
+    CHECK(model.matchMode == "factory");
+    CHECK(prism.panel().matchModeSelector().isVisible());
+    markAndSeparate(prism, "0-57600");
+    waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
+    prism.act({ ui::PrismActionKind::SelectStem, "bass" });
+    waitFor(prism, [&factoryCalls] { return factoryCalls.load() == 1; });
+
+    prism.act({ ui::PrismActionKind::SelectMatchMode, "scratch" });
+    CHECK(model.matchMode == "scratch");
+    waitFor(prism, [&] {
+        return scratchCalls.load() == 1 && model.state != ui::PrismImportState::Importing
+            && model.match.state != ui::PrismMatchState::None;
+    });
+    CHECK(model.error.isEmpty());
+    CHECK(prism.matchResult().candidateDocument == scratch);
+    CHECK(model.match.scratch);
+    CHECK(prism.panel().matchChangeLine().getText() == "Refinement did not improve the predicted patch.");
+    CHECK(factoryCalls.load() == 1);
+    CHECK(factoryScans.load() == 1);
+    CHECK(scratchFactoryList.load() == 0);
+
+    holdFactory = false;
+    prism.act({ ui::PrismActionKind::SelectMatchMode, "factory" });
+    waitForMatch(prism);
+    CHECK(prism.matchResult().candidateDocument == factory);
+    CHECK_FALSE(model.match.scratch);
+    CHECK(factoryCalls.load() == 2);
+    CHECK(scratchCalls.load() == 1);
+
+    scratchFails = true;
+    prism.act({ ui::PrismActionKind::SelectMatchMode, "scratch" });
+    waitFor(prism, [&model] { return model.state == ui::PrismImportState::Failed; });
+    CHECK(model.error.contains("From scratch model"));
+    CHECK(factoryCalls.load() == 2);
+
+    // A match that the user cancelled stays stopped after a mode change, and its late result never shows.
+    holdFactory = true;
+    scratchFails = false;
+    prism.act({ ui::PrismActionKind::SelectMatchMode, "factory" });
+    waitFor(prism, [&factoryCalls] { return factoryCalls.load() == 3; });
+    prism.act({ ui::PrismActionKind::Cancel, {} });
+    prism.act({ ui::PrismActionKind::SelectMatchMode, "scratch" });
+    waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
+    CHECK(scratchCalls.load() == 2);
+    CHECK(prism.matchResult().candidateDocument == nullptr);
+    CHECK(model.match.state == ui::PrismMatchState::Stopped);
+    CHECK(*flow.live->bytes() == flow.liveBytes);
+}
+
+// Opt-in proof with real models and the installed Factory Library. Set SOLSTICE_PRISM_CONTROLLER_CLIP to a permitted
+// local WAV outside Git and SOLSTICE_PRISM_CONTROLLER_NOTES to its notes, for example "62@0.10-0.45,65@0.45-0.90",
+// with MIDI notes and seconds in the clip. SOLSTICE_PRISM_CONTROLLER_RANGE can give the clip as "start-end" source
+// frames; the default is the first four seconds. SOLSTICE_PRISM_CONTROLLER_FACTORY_ROOT can replace the installed
+// Factory root. Scope: the separator copies the clip mix into each stem and the analyzer returns the given notes, so
+// the test proves the controller and both real matchers, not separation or note detection. Each mode stops at its
+// first complete candidate.
+TEST_CASE("PRISM runs the real Factory and From scratch matchers on one permitted clip when opted in")
+{
+    const auto* clipPath = std::getenv("SOLSTICE_PRISM_CONTROLLER_CLIP");
+    const auto* notesText = std::getenv("SOLSTICE_PRISM_CONTROLLER_NOTES");
+    if (clipPath == nullptr || *clipPath == 0 || notesText == nullptr || *notesText == 0) {
+        MESSAGE("Set SOLSTICE_PRISM_CONTROLLER_CLIP and SOLSTICE_PRISM_CONTROLLER_NOTES to run this proof.");
+        return;
+    }
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    const auto clip = std::filesystem::u8path(clipPath);
+    REQUIRE(std::filesystem::is_regular_file(clip));
+    const auto* rangeText = std::getenv("SOLSTICE_PRISM_CONTROLLER_RANGE");
+    const auto* rootText = std::getenv("SOLSTICE_PRISM_CONTROLLER_FACTORY_ROOT");
+    const auto library = app::prismHeadlessFactory(rootText == nullptr ? std::filesystem::path {}
+                                                                       : std::filesystem::u8path(rootText));
+    REQUIRE_FALSE(library.empty());
+
+    std::vector<app::PrismNote> notes;
+    for (auto item : juce::StringArray::fromTokens(juce::String::fromUTF8(notesText), ",", "")) {
+        item = item.trim();
+        const auto midi = item.upToFirstOccurrenceOf("@", false, false).getIntValue();
+        const auto times = item.fromFirstOccurrenceOf("@", false, false);
+        const auto start = times.upToFirstOccurrenceOf("-", false, false).getDoubleValue();
+        const auto end = times.fromFirstOccurrenceOf("-", false, false).getDoubleValue();
+        REQUIRE(end > start);
+        notes.push_back({ start, end, midi, 440.0 * std::pow(2.0, (midi - 69) / 12.0), 0.95F });
+    }
+    REQUIRE_FALSE(notes.empty());
+
+    // The test reads the clip and the Factory files only. Their bytes must stay the same.
+    const auto hash = [](const std::filesystem::path& path) { return solstice::win::sha256File(path).sha256; };
+    const auto clipHash = hash(clip);
+    REQUIRE_FALSE(clipHash.empty());
+    std::map<std::filesystem::path, std::string> libraryHashes;
+    for (const auto& path : library) {
+        auto digest = hash(path);
+        INFO(path.u8string());
+        REQUIRE_FALSE(digest.empty());
+        libraryHashes[path] = std::move(digest);
+    }
+
+    TestDirectory directory;
+    MatchFlow flow;
+    flow.notes = notes;
+    std::atomic<int> factoryScans { 0 };
+    std::atomic<int> factoryCalls { 0 };
+    std::atomic<int> scratchCalls { 0 };
+    std::atomic<std::size_t> factoryListed { 0 };
+    std::atomic<std::size_t> scratchListed { 99 };
+    const auto models = std::filesystem::path(SOLSTICE_SOURCE_DIR) / "tools" / "prism";
+    // The same bundled matchers that the app passes to the controller.
+    app::PrismJointMatchers matchers;
+    matchers.field = [&](const app::PrismFieldMatchRequest& request, const std::vector<std::filesystem::path>& presets,
+                         const app::PrismCandidateRenderer& render, const std::function<bool()>& current,
+                         const std::function<bool()>& cancelled, const app::PrismMatchProgress& progress) {
+        ++factoryCalls;
+        factoryListed = presets.size();
+        const auto model = app::ensurePrismJointModel(models / "factory-match-model.json", cancelled);
+        return app::runPrismJointFieldMatch(request, presets, model, render, current, cancelled, progress);
+    };
+    matchers.scratchField = [&](const app::PrismFieldMatchRequest& request,
+                                const std::vector<std::filesystem::path>& presets,
+                                const app::PrismCandidateRenderer& render, const std::function<bool()>& current,
+                                const std::function<bool()>& cancelled, const app::PrismMatchProgress& progress) {
+        ++scratchCalls;
+        scratchListed = presets.size();
+        const auto model = app::ensurePrismScratchModel(models / "scratch-match-model.json", cancelled);
+        return app::runPrismScratchFieldMatch(request, model, render, current, cancelled, progress);
+    };
+    // The controlled separator writes the 44.1 kHz clip mix that separation reads as each stem.
+    const app::PrismSeparator separator = [](app::PrismCache& cache, std::string_view sourceId,
+                                             app::PrismSeparationClip range, const std::function<bool()>& cancelled,
+                                             const app::PrismProgress&) {
+        app::PrismSeparationResult result;
+        const auto input = app::preparePrismSeparationInput(cache, sourceId, range, cancelled);
+        if (!input.input) {
+            result.status = app::PrismSeparationStatus::IoError;
+            result.error = input.error;
+            return result;
+        }
+        const auto& audio = input.input->audio;
+        const auto start = static_cast<int>(input.input->clipStartFrame);
+        const auto count = static_cast<int>(input.input->clipEndFrame - input.input->clipStartFrame);
+        juce::MemoryBlock block;
+        {
+            std::unique_ptr<juce::OutputStream> stream = std::make_unique<juce::MemoryOutputStream>(block, false);
+            juce::AudioFormatWriterOptions options;
+            options = options.withSampleRate(44100.0).withNumChannels(2).withBitsPerSample(32)
+                          .withSampleFormat(juce::AudioFormatWriterOptions::SampleFormat::floatingPoint);
+            std::unique_ptr<juce::AudioFormatWriter> writer(juce::WavAudioFormat().createWriterFor(stream, options));
+            const auto right = audio.getNumChannels() > 1 ? 1 : 0;
+            const float* channels[] { audio.getReadPointer(0, start), audio.getReadPointer(right, start) };
+            if (writer == nullptr || !writer->writeFromFloatArrays(channels, 2, count)) {
+                result.status = app::PrismSeparationStatus::IoError;
+                result.error = "The test cannot write the clip mix.";
+                return result;
+            }
+        }
+        const std::string bytes { static_cast<const char*>(block.getData()), block.getSize() };
+        const auto folder = std::filesystem::path("sources") / std::string(sourceId) / "clips"
+            / (std::to_string(range.startFrame) + "-" + std::to_string(range.endFrame));
+        result.status = app::PrismSeparationStatus::Ready;
+        for (const auto name : app::prismStemNames)
+            if (!publishFakeStem(cache, folder / (juce::String(std::string(name)).toLowerCase().toStdString() + ".wav"),
+                                 bytes, result))
+                break;
+        return result;
+    };
+
+    ui::AppShell shell;
+    prepare(shell);
+    app::PrismController prism(shell, directory.path() / "cache", {}, {}, separator, flow.analyzer(),
+                               flow.presetSource(), flow.renderer(), {}, {}, {}, {}, {}, {}, {}, {}, {}, {},
+                               [&] {
+                                   ++factoryScans;
+                                   return library;
+                               },
+                               matchers);
+    importSource(prism, clip);
+    const auto& model = prism.panel().model();
+    REQUIRE(model.canChooseMatchMode);
+    const auto fourSeconds = static_cast<std::uint64_t>(4.0 * model.sampleRate);
+    const auto range = rangeText != nullptr && *rangeText != 0
+        ? juce::String::fromUTF8(rangeText)
+        : "0-" + juce::String(static_cast<juce::int64>(std::min<std::uint64_t>(model.frameCount, fourSeconds)));
+    markAndSeparate(prism, range);
+    waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; }, std::chrono::seconds(120));
+    REQUIRE(model.error.isEmpty());
+    REQUIRE_FALSE(model.stems.empty());
+
+    // Stops a running match at its first complete candidate. The controller keeps the best completed candidate.
+    const auto firstCandidate = [&prism, &model] {
+        waitFor(prism, [&model] {
+            return model.match.hasCandidate || model.state == ui::PrismImportState::Failed;
+        }, std::chrono::seconds(1800));
+        INFO(model.error);
+        REQUIRE(model.match.hasCandidate);
+        if (model.state == ui::PrismImportState::Importing) {
+            prism.act({ ui::PrismActionKind::Cancel, {} });
+            waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; },
+                    std::chrono::seconds(600));
+        }
+        INFO(model.error);
+        CHECK((model.error.isEmpty() || model.error.contains("150 generations")));
+        const auto result = prism.matchResult();
+        REQUIRE(result.candidateDocument != nullptr);
+        CHECK(result.candidateDocument->valid());
+        REQUIRE(result.startingDocument != nullptr);
+        CHECK((result.status == app::PrismFieldMatchStatus::Improved
+               || result.status == app::PrismFieldMatchStatus::NoImprovement));
+        return result;
+    };
+
+    prism.act({ ui::PrismActionKind::SelectStem, model.stems.front().id });
+    const auto factory = firstCandidate();
+    CHECK_FALSE(model.match.scratch);
+    CHECK(factoryCalls.load() == 1);
+    CHECK(scratchCalls.load() == 0);
+    CHECK(factoryListed.load() == library.size());
+
+    prism.act({ ui::PrismActionKind::SelectMatchMode, "scratch" });
+    const auto scratch = firstCandidate();
+    CHECK(model.match.scratch);
+    CHECK(scratchCalls.load() == 1);
+    CHECK(scratchListed.load() == 0);
+    CHECK(factoryCalls.load() == 1);
+    CHECK(factoryScans.load() == 1);
+    CHECK(scratch.candidateDocument != factory.candidateDocument);
+    CHECK(scratch.startingDocument != factory.startingDocument);
+
+    CHECK(*flow.live->bytes() == flow.liveBytes);
+    const auto clipAfter = hash(clip);
+    REQUIRE_FALSE(clipAfter.empty());
+    CHECK(clipAfter == clipHash);
+    for (const auto& entry : libraryHashes) {
+        const auto after = hash(entry.first);
+        INFO(entry.first.u8string());
+        REQUIRE_FALSE(after.empty());
+        CHECK(after == entry.second);
+    }
+}
+
 TEST_CASE("PRISM publishes native match snapshots and keeps the best candidate after cancellation")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
@@ -3567,6 +3861,66 @@ TEST_CASE("PRISM keeps the prior pair and clip results when a pair rematch fails
     waitFor(prism, [&model] { return model.state == ui::PrismImportState::Failed; });
     CHECK(model.error.contains("match model"));
     CHECK(model.match.pair);
+    CHECK(prism.pairMatchResult().candidateDocument == candidate);
+    CHECK(prism.matchResult().candidateDocument == candidate);
+    prism.act({ ui::PrismActionKind::SelectClip, "0" });
+    CHECK_FALSE(model.match.pair);
+    prism.act({ ui::PrismActionKind::SelectClip, "1" });
+    CHECK(prism.matchResult().candidateDocument == clip);
+}
+
+TEST_CASE("PRISM keeps the prior pair and its mode when a pair match in the new mode fails or stops")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    TestDirectory directory;
+    const auto source = directory.path() / "lead.wav";
+    writeWav(source, 144000);
+    PairFlow flow;
+    bool cancel = false;
+    SUBCASE("the From scratch pair match fails") {}
+    SUBCASE("the user cancels the From scratch pair match") { cancel = true; }
+    std::atomic<int> scratchPairs { 0 };
+    auto matchers = flow.matchers();
+    matchers.scratchField = [](const auto&, const auto&, const auto&, const auto&, const auto&, const auto&)
+        -> std::optional<app::PrismFieldMatchResult> { return std::nullopt; };
+    matchers.scratchPair = [&](const auto&, const auto&, const auto&, const auto&,
+                               const std::function<bool()>& cancelled, const auto&)
+        -> std::optional<app::PrismPairMatchResult> {
+        ++scratchPairs;
+        while (cancel && !cancelled())
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        return std::nullopt;
+    };
+    ui::AppShell shell;
+    prepare(shell);
+    app::PrismController prism(shell, directory.path() / "cache", {}, {}, flow.separator(), flow.analyzer(),
+                               flow.presetSource(), flow.renderer(), {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {},
+                               matchers);
+    importSource(prism, source);
+    markBothClips(prism);
+    const auto& model = prism.panel().model();
+    const auto clip = prism.matchResult().candidateDocument;
+    REQUIRE(clip != nullptr);
+    prism.act({ ui::PrismActionKind::MatchBothClips, {} });
+    waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; }, slowMatchDeadline);
+    REQUIRE(model.match.pair);
+    REQUIRE_FALSE(model.match.scratch);
+    const auto candidate = prism.pairMatchResult().candidateDocument;
+    REQUIRE(candidate != nullptr);
+
+    prism.act({ ui::PrismActionKind::SelectMatchMode, "scratch" });
+    if (cancel) {
+        waitFor(prism, [&scratchPairs] { return scratchPairs.load() == 1; });
+        prism.act({ ui::PrismActionKind::Cancel, {} });
+        waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
+    } else {
+        waitFor(prism, [&model] { return model.state == ui::PrismImportState::Failed; });
+        CHECK(model.error.contains("From scratch model"));
+    }
+    CHECK(scratchPairs.load() == 1);
+    CHECK(model.matchMode == "scratch");
+    CHECK(model.match.pair);
+    CHECK_FALSE(model.match.scratch);
     CHECK(prism.pairMatchResult().candidateDocument == candidate);
     CHECK(prism.matchResult().candidateDocument == candidate);
     prism.act({ ui::PrismActionKind::SelectClip, "0" });
