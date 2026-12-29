@@ -23,6 +23,7 @@ namespace
 constexpr double sampleRate = 48000.0;
 constexpr int keyFrame = 6000;
 constexpr juce::uint8 keyVelocity = 100;
+constexpr int hostProbeSize = 4096;
 constexpr std::string_view hostPrivateMarker = "JUCEPrivateData";
 constexpr std::size_t hostPrivateLengthSize = 8;
 
@@ -54,6 +55,9 @@ std::optional<HostComponentState> splitHostComponentState (
         return std::nullopt;
 
     const auto payloadSize = size - minimum - static_cast<std::size_t> (privateSize);
+    if (! std::all_of (bytes + payloadSize, bytes + payloadSize + hostPrivateLengthSize,
+                       [] (const std::uint8_t byte) { return byte == 0; }))
+        return std::nullopt;
     return HostComponentState {
         std::vector<std::uint8_t> (bytes, bytes + payloadSize),
         std::vector<std::uint8_t> (bytes + payloadSize, bytes + size)};
@@ -191,11 +195,11 @@ int hostFirstSound (const std::vector<float>& samples)
 
 double hostFrequency (const std::vector<float>& samples, const int frame)
 {
-    REQUIRE(frame + 4096 <= static_cast<int> (samples.size()));
+    REQUIRE(frame + hostProbeSize <= static_cast<int> (samples.size()));
     int first = -1;
     int last = -1;
     int crossings = 0;
-    for (int index = frame + 1; index < frame + 4096; ++index)
+    for (int index = frame + 1; index < frame + hostProbeSize; ++index)
     {
         if (samples[static_cast<std::size_t> (index - 1)] > 0.0F
             || samples[static_cast<std::size_t> (index)] <= 0.0F)
@@ -210,20 +214,25 @@ double hostFrequency (const std::vector<float>& samples, const int frame)
 
 double hostPitchEnergy (const std::vector<float>& samples, const int frame, const double frequency)
 {
-    constexpr int size = 4096;
     constexpr double pi = 3.14159265358979323846;
-    REQUIRE(frame + size <= static_cast<int> (samples.size()));
+    REQUIRE(frame >= 0);
+    REQUIRE(frame + hostProbeSize <= static_cast<int> (samples.size()));
     double real = 0.0;
     double imaginary = 0.0;
-    for (int index = 0; index < size; ++index)
+    double windowSum = 0.0;
+    for (int index = 0; index < hostProbeSize; ++index)
     {
-        const auto window = 0.5 * (1.0 - std::cos (2.0 * pi * index / (size - 1)));
-        const auto phase = 2.0 * pi * frequency * index / sampleRate;
+        const auto phase = 2.0 * pi * index / (hostProbeSize - 1);
+        // Four-term Blackman-Harris keeps neighboring chord pitches out of pre-onset probes.
+        const auto window = 0.35875 - 0.48829 * std::cos (phase)
+            + 0.14128 * std::cos (2.0 * phase) - 0.01168 * std::cos (3.0 * phase);
+        windowSum += window;
+        const auto tonePhase = 2.0 * pi * frequency * index / sampleRate;
         const auto sample = samples[static_cast<std::size_t> (frame + index)] * window;
-        real += sample * std::cos (phase);
-        imaginary += sample * std::sin (phase);
+        real += sample * std::cos (tonePhase);
+        imaginary += sample * std::sin (tonePhase);
     }
-    return std::hypot (real, imaginary) * 4.0 / size;
+    return std::hypot (real, imaginary) * 2.0 / windowSum;
 }
 } // namespace
 
@@ -282,11 +291,37 @@ TEST_CASE("VST3 host test rejects malformed JUCE trailers")
     CHECK_FALSE(splitHostComponentState (bytes.data(), bytes.size()).has_value());
     bytes = hostComponentFixture (payload, privateData);
     bytes[lengthStart] = 0;
-    const auto wrongLength = splitHostComponentState (bytes.data(), bytes.size());
-    REQUIRE(wrongLength.has_value());
-    CHECK(wrongLength->payload == std::vector<std::uint8_t> ({1, 2, 3, 0, 0, 0, 0, 0, 0, 0, 0, 4, 5, 6}));
-    CHECK_FALSE(solstice::plugin::decodePluginState (
-        wrongLength->payload.data(), wrongLength->payload.size()).valid());
+    CHECK_FALSE(splitHostComponentState (bytes.data(), bytes.size()).has_value());
+
+    for (std::size_t index = 0; index < hostPrivateLengthSize; ++index)
+    {
+        CAPTURE(index);
+        bytes = hostComponentFixture (payload, privateData);
+        bytes[payload.size() + index] = 1;
+        CHECK_FALSE(splitHostComponentState (bytes.data(), bytes.size()).has_value());
+    }
+}
+
+TEST_CASE("VST3 host pitch energy suppresses neighboring tones")
+{
+    constexpr double pi = 3.14159265358979323846;
+    const auto sine = [&] (const double frequency)
+    {
+        std::vector<float> samples (static_cast<std::size_t> (hostProbeSize));
+        for (std::size_t index = 0; index < samples.size(); ++index)
+            samples[index] = static_cast<float> (
+                std::sin (2.0 * pi * frequency * static_cast<double> (index) / sampleRate));
+        return samples;
+    };
+    const auto root = sine (261.626);
+    const auto third = sine (329.628);
+    const auto fifth = sine (391.995);
+    CHECK(hostPitchEnergy (root, 0, 261.626) == doctest::Approx (1.0).epsilon (0.00001));
+    CHECK(hostPitchEnergy (third, 0, 329.628) == doctest::Approx (1.0).epsilon (0.00001));
+    CHECK(hostPitchEnergy (fifth, 0, 391.995) == doctest::Approx (1.0).epsilon (0.00001));
+    CHECK(hostPitchEnergy (root, 0, 329.628) < 0.00001);
+    CHECK(hostPitchEnergy (third, 0, 391.995) < 0.00001);
+    CHECK(hostPitchEnergy (root, 0, 391.995) < 0.00001);
 }
 
 TEST_CASE("VST3 host loads Solstice and renders MIDI")
@@ -331,14 +366,18 @@ TEST_CASE("VST3 host applies DAW grid and Strum to synthetic Smart Chords")
     config.chords.bass = false;
     config.arpeggiator = true;
     config.layers[0] = {24, 0, 8, ArpFeel::Straight, -1, 1, ArpOrder::Up, 50};
+    constexpr int gridLastProbe = 24000 + 256;
+    constexpr int strumSecondOnset = 54000;
+    constexpr int strumThirdOnset = 102000;
+    constexpr int strumLastProbe = strumThirdOnset + 256;
 
     for (const int blockSize : {512, 700})
     {
         CAPTURE(blockSize);
         config.arpStart = ArpStart::KeyPress;
-        const auto keyPress = hostGridRender (format, blockSize, config, 28000);
+        const auto keyPress = hostGridRender (format, blockSize, config, gridLastProbe + hostProbeSize);
         config.arpStart = ArpStart::DawGrid;
-        const auto grid = hostGridRender (format, blockSize, config, 28000);
+        const auto grid = hostGridRender (format, blockSize, config, gridLastProbe + hostProbeSize);
         const auto keyFirst = hostFirstSound (keyPress);
         const auto gridFirst = hostFirstSound (grid);
         REQUIRE(keyFirst >= keyFrame);
@@ -347,18 +386,18 @@ TEST_CASE("VST3 host applies DAW grid and Strum to synthetic Smart Chords")
         CHECK(gridFirst < 12032);
         CHECK(hostFrequency (keyPress, keyFrame + 256) == doctest::Approx (261.626).epsilon (0.02));
         CHECK(hostFrequency (grid, 12000 + 256) == doctest::Approx (261.626).epsilon (0.02));
-        CHECK(hostFrequency (grid, 24000 + 256) == doctest::Approx (329.628).epsilon (0.02));
+        CHECK(hostFrequency (grid, gridLastProbe) == doctest::Approx (329.628).epsilon (0.02));
     }
 
     config.arpeggiator = false;
     config.chords.strum = 100;
-    const auto strum = hostGridRender (format, 700, config, 106000);
+    const auto strum = hostGridRender (format, 700, config, strumLastProbe + hostProbeSize);
     const auto strumFirst = hostFirstSound (strum);
     REQUIRE(strumFirst >= keyFrame);
     CHECK(strumFirst < keyFrame + 32);
     CHECK(hostFrequency (strum, keyFrame + 256) == doctest::Approx (261.626).epsilon (0.02));
-    CHECK(hostPitchEnergy (strum, 50000, 329.628) < 0.0001);
-    CHECK(hostPitchEnergy (strum, 54000 + 256, 329.628) > 0.001);
-    CHECK(hostPitchEnergy (strum, 98000, 391.995) < 0.0001);
-    CHECK(hostPitchEnergy (strum, 102000 + 256, 391.995) > 0.001);
+    CHECK(hostPitchEnergy (strum, strumSecondOnset - hostProbeSize, 329.628) < 0.0001);
+    CHECK(hostPitchEnergy (strum, strumSecondOnset + 256, 329.628) > 0.001);
+    CHECK(hostPitchEnergy (strum, strumThirdOnset - hostProbeSize, 391.995) < 0.0001);
+    CHECK(hostPitchEnergy (strum, strumLastProbe, 391.995) > 0.001);
 }
