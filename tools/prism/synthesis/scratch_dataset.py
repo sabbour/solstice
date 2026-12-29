@@ -7,9 +7,7 @@ import math
 import os
 from pathlib import Path
 import re
-import shutil
 import tempfile
-import zipfile
 from contextlib import contextmanager
 from functools import lru_cache
 
@@ -464,21 +462,31 @@ def transaction_record(output, prefix, marker):
     if not path.exists():
         return None
     try:
+        if path.is_symlink():
+            raise ValueError
         record = read_json(path)
         name = record["directory"]
-        if (record.get("version") != VERSION or not isinstance(name, str) or not re.fullmatch(r"\.[0-9]{6}-[A-Za-z0-9_-]+", name)
+        if (record.get("version") != VERSION or record.get("shard") != prefix.name
+                or not isinstance(name, str) or not re.fullmatch(re.escape(f".{prefix.name}-") + r"[A-Za-z0-9_-]+", name)
                 or not isinstance(record.get("files"), dict) or not isinstance(record.get("before"), dict)
-                or not isinstance(record.get("completion"), dict)):
+                or not isinstance(record.get("completion"), dict) or "marker" not in record):
             raise ValueError
         directory = path.parent / name
+        if directory.is_symlink():
+            raise ValueError
+        allowed = {item.relative_to(output).as_posix() for item in shard_files(prefix, "render")}
+        if not set(record["files"]) <= allowed or not {f"{prefix.name}.json", f"{prefix.name}.json.gz",
+                                                        f"documents/{prefix.name}.json.gz"} <= set(record["files"]):
+            raise ValueError
         for relative, value in record["files"].items():
-            if not isinstance(relative, str) or not re.fullmatch(r"(documents/)?[0-9]{6}\.(json|json\.gz|npz)", relative):
-                raise ValueError
             if not isinstance(value, str) or not re.fullmatch(r"[0-9a-f]{64}", value):
                 raise ValueError
-        if not set(record["before"]) <= set(record["files"]):
+        if not set(record["before"]) <= set(record["files"]) or record["completion"].get("files") != record["files"]:
             raise ValueError
-        if marker != record["completion"] and digest(completion_path(prefix).read_bytes()) != record.get("marker"):
+        if marker is None:
+            if record["marker"] is not None:
+                raise ValueError
+        elif marker != record["completion"] and digest(completion_path(prefix).read_bytes()) != record["marker"]:
             raise ValueError
     except (KeyError, OSError, TypeError, ValueError):
         raise ValueError(f"unrecognized dataset transaction: {path}") from None
@@ -487,30 +495,34 @@ def transaction_record(output, prefix, marker):
 
 def clear_transaction(prefix, transaction):
     if transaction:
-        _, directory = transaction
-        if directory.exists():
-            shutil.rmtree(directory)
-        transaction_path(prefix).unlink(missing_ok=True)
+        record, directory = transaction
+        clear_staging(directory, record["files"])
+        path = transaction_path(prefix)
+        if path.exists() and not path.is_symlink():
+            try:
+                if read_json(path) == record:
+                    path.unlink()
+            except (OSError, ValueError):
+                pass
 
 
-def owned_rows(rows):
-    return isinstance(rows, list) and bool(rows) and all(
-        isinstance(row, dict) and isinstance(row.get("patch"), int) and isinstance(row.get("theta"), dict)
-        and isinstance(row.get("ops"), list) and isinstance(row.get("plans"), list)
-        and isinstance(row.get("masks"), dict) and isinstance(row.get("split"), str) for row in rows)
-
-
-def owned_models(rows):
-    return isinstance(rows, list) and bool(rows) and all(
-        isinstance(row, dict) and isinstance(row.get("patch"), int) and isinstance(row.get("values"), dict)
-        and isinstance(row.get("active"), dict) and isinstance(row.get("plan"), int) for row in rows)
+def clear_staging(directory, files):
+    parents = set()
+    for relative, expected in files.items():
+        path = directory / relative
+        if not path.parent.is_symlink() and not path.is_symlink() and path.is_file() and file_digest(path) == expected:
+            path.unlink()
+        parents.add(path.parent)
+    for parent in sorted(parents, key=lambda value: len(value.parts), reverse=True):
+        if parent != directory and not parent.is_symlink() and parent.exists() and not any(parent.iterdir()):
+            parent.rmdir()
+    if not directory.is_symlink() and directory.exists() and not any(directory.iterdir()):
+        directory.rmdir()
 
 
 def check_shard_files(output, prefix, mode):
     marker = shard_record(completion_path(prefix))
-    transaction = transaction_record(output, prefix, marker) if marker else None
-    if not marker and transaction_path(prefix).exists():
-        raise ValueError(f"unrecognized dataset transaction: {transaction_path(prefix)}")
+    transaction = transaction_record(output, prefix, marker)
     if marker and transaction and marker == transaction[0]["completion"]:
         clear_transaction(prefix, transaction)
         transaction = None
@@ -528,17 +540,7 @@ def check_shard_files(output, prefix, mode):
             if file_digest(path) not in (transaction[0]["before"].get(relative), transaction[0]["files"][relative]):
                 raise ValueError(f"recorded dataset file changed: {path}; use a new output folder")
             continue
-        try:
-            if path.suffix == ".npz":
-                with np.load(path, allow_pickle=False) as archive:
-                    valid = {"features", "grids", "valid", "valid_frames", "patches", "plans"} <= set(archive.files)
-            else:
-                rows = read_json(path)
-                valid = owned_rows(rows) if path.parent.name == "documents" else owned_models(rows)
-        except (OSError, ValueError, EOFError, zipfile.BadZipFile):
-            valid = False
-        if not valid:
-            raise ValueError(f"unrecognized dataset file: {path}; use a new output folder")
+        raise ValueError(f"unrecognized dataset file: {path}; use a new output folder")
     return marker, transaction
 
 
@@ -628,10 +630,12 @@ def publish_transaction(output, prefix, transaction):
 
 def stage_transaction(output, prefix, mode, rows, arrays, begin, end, seed, probe, marker):
     root = transaction_path(prefix).parent
+    if root.is_symlink():
+        raise ValueError(f"unrecognized dataset transaction folder: {root}")
     root.mkdir(exist_ok=True)
     directory = Path(tempfile.mkdtemp(prefix=f".{prefix.name}-", dir=root))
+    files = {}
     try:
-        files = {}
         before = {}
         for path in shard_files(prefix, mode):
             staged = stage_path(output, directory, path)
@@ -639,20 +643,28 @@ def stage_transaction(output, prefix, mode, rows, arrays, begin, end, seed, prob
             if path.exists():
                 before[path.relative_to(output).as_posix()] = file_digest(path)
             if path.suffix == ".npz":
-                with staged.open("wb") as stream:
-                    np.savez(stream, **arrays)
+                with temporary_file(staged) as temporary:
+                    with temporary.open("wb") as stream:
+                        np.savez(stream, **arrays)
+                    os.replace(temporary, staged)
             elif path.parent.name == "documents":
                 write_json(staged, rows)
             else:
                 write_json(staged, model_rows(rows))
             files[path.relative_to(output).as_posix()] = file_digest(staged)
-        record = dict(version=VERSION, directory=directory.name,
-                      marker=file_digest(completion_path(prefix)), before=before, files=files,
+        record = dict(version=VERSION, shard=prefix.name, directory=directory.name,
+                      marker=file_digest(completion_path(prefix)) if marker else None, before=before, files=files,
                       completion=completion(output, prefix, mode, begin, end, seed, probe, files))
-        write_json(transaction_path(prefix), record)
+        path = transaction_path(prefix)
+        with temporary_file(path) as temporary:
+            temporary.write_text(json.dumps(record, sort_keys=True))
+            try:
+                os.link(temporary, path)
+            except FileExistsError:
+                raise ValueError(f"unrecognized dataset transaction: {path}") from None
         return record, directory
     except BaseException:
-        shutil.rmtree(directory)
+        clear_staging(directory, files)
         raise
 
 
@@ -737,9 +749,7 @@ def generate(args):
             end = min(first + args.shard_size, args.start + args.count)
             begin = max(first, args.start)
             prefix = shard(output, first, args.shard_size)
-            labels = suffix(prefix, ".json.gz")
             patch_labels = output / "documents" / (prefix.name + ".json.gz")
-            archive = suffix(prefix, ".npz")
             mode = "plans" if args.plans_only else "render"
             marker, transaction = check_shard_files(output, prefix, mode)
             rows = []
@@ -756,14 +766,8 @@ def generate(args):
             for row in rows:
                 validate_ops(row["ops"], fields)
             if renderer is None:
-                if marker:
-                    transaction = stage_transaction(output, prefix, mode, rows, None, begin, end, args.seed, probe, marker)
-                    publish_transaction(output, prefix, transaction)
-                    continue
-                write_json(patch_labels, rows)
-                write_json(labels, model_rows(rows))
-                write_json(suffix(prefix, ".json"), model_rows(rows))
-                write_json(completion_path(prefix), completion(output, prefix, mode, begin, end, args.seed))
+                transaction = stage_transaction(output, prefix, mode, rows, None, begin, end, args.seed, probe, marker)
+                publish_transaction(output, prefix, transaction)
                 continue
             data = [render(renderer, row, output, args.verify) for row in rows]
             arrays = dict(features=np.stack([item[0] for row in data for item in row]),
@@ -772,18 +776,8 @@ def generate(args):
                           valid_frames=np.stack([item[2] for row in data for item in row]),
                           patches=np.asarray([row["patch"] for row in rows for _ in row["plans"]], dtype=np.int32),
                           plans=np.asarray([p["plan"] for row in rows for p in row["plans"]], dtype=np.uint8))
-            if marker:
-                transaction = stage_transaction(output, prefix, mode, rows, arrays, begin, end, args.seed, probe, marker)
-                publish_transaction(output, prefix, transaction)
-                continue
-            with temporary_file(archive) as temporary:
-                with temporary.open("wb") as stream:
-                    np.savez(stream, **arrays)
-                os.replace(temporary, archive)
-            write_json(patch_labels, rows)
-            write_json(labels, model_rows(rows))
-            write_json(suffix(prefix, ".json"), model_rows(rows))
-            write_json(completion_path(prefix), completion(output, prefix, mode, begin, end, args.seed, probe))
+            transaction = stage_transaction(output, prefix, mode, rows, arrays, begin, end, args.seed, probe, marker)
+            publish_transaction(output, prefix, transaction)
     finally:
         if renderer:
             renderer.close()
