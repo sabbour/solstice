@@ -52,6 +52,19 @@ struct OwnedProcess final {
     }
 };
 
+bool startBusyHelper(const std::filesystem::path& image, const std::filesystem::path& directory,
+                     HANDLE watched, PROCESS_INFORMATION& process)
+{
+    const auto command = L"\"" + image.wstring() + L"\" " +
+        std::to_wstring(static_cast<unsigned long long>(reinterpret_cast<ULONG_PTR>(watched)));
+    std::vector<wchar_t> mutableCommand(command.begin(), command.end());
+    mutableCommand.push_back(L'\0');
+    STARTUPINFOW startup {};
+    startup.cb = sizeof(startup);
+    return CreateProcessW(image.c_str(), mutableCommand.data(), nullptr, nullptr, TRUE,
+                          CREATE_NO_WINDOW, nullptr, directory.c_str(), &startup, &process) != FALSE;
+}
+
 } // namespace
 
 TEST_CASE("sha256File hashes known bytes")
@@ -207,11 +220,14 @@ TEST_CASE("replaceFile classifies a running copied image as busy")
     const auto running = directory / "busy.exe";
     REQUIRE(CopyFileW(SOLSTICE_WIN_BUSY_HELPER, running.c_str(), FALSE));
 
-    STARTUPINFOW startup {};
+    // The child inherits this handle so it exits even if the parent never runs cleanup.
+    HANDLE parent = nullptr;
+    REQUIRE(DuplicateHandle(GetCurrentProcess(), GetCurrentProcess(), GetCurrentProcess(),
+                            &parent, SYNCHRONIZE, TRUE, 0));
     PROCESS_INFORMATION process {};
-    startup.cb = sizeof(startup);
-    REQUIRE(CreateProcessW(running.c_str(), nullptr, nullptr, nullptr, FALSE,
-                           CREATE_NO_WINDOW, nullptr, directory.c_str(), &startup, &process));
+    const auto started = startBusyHelper(running, directory, parent, process);
+    CloseHandle(parent);
+    REQUIRE(started);
     CloseHandle(process.hThread);
     {
         const OwnedProcess child { process.hProcess };
@@ -246,4 +262,24 @@ TEST_CASE("replaceFile classifies a running copied image as busy")
             break;
         Sleep(100);
     }
+}
+
+TEST_CASE("busy helper exits when its inherited wait handle is signaled")
+{
+    SECURITY_ATTRIBUTES security { sizeof(security), nullptr, TRUE };
+    const auto watched = CreateEventW(&security, TRUE, FALSE, nullptr);
+    REQUIRE(watched != nullptr);
+    PROCESS_INFORMATION process {};
+    const auto started = startBusyHelper(SOLSTICE_WIN_BUSY_HELPER, std::filesystem::current_path(),
+                                         watched, process);
+    if (!started) {
+        CloseHandle(watched);
+        REQUIRE(started);
+    }
+    CloseHandle(process.hThread);
+    const OwnedProcess child { process.hProcess };
+    CHECK(WaitForSingleObject(child.handle, 100) == WAIT_TIMEOUT);
+    CHECK(SetEvent(watched));
+    CHECK(WaitForSingleObject(child.handle, 5000) == WAIT_OBJECT_0);
+    CloseHandle(watched);
 }
