@@ -4,6 +4,7 @@ from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
+from types import SimpleNamespace
 
 import numpy as np
 
@@ -62,6 +63,25 @@ class CombineTests(unittest.TestCase):
                 combine.finalize({"shards": {"000000": {"start": 0, "end": 100},
                                              "000001": {"start": 0, "end": 100}}},
                                  Target(), "data", "prefix")
+
+    def test_transient_publish_timeout_retries(self):
+        from azure.core.exceptions import ServiceResponseError
+        data = b"safe"
+        class Target:
+            def __init__(self):
+                self.attempts = 0
+            def upload_blob(self, data, **kwargs):
+                self.attempts += 1
+                if self.attempts == 1:
+                    raise ServiceResponseError("write timed out")
+            def get_blob_properties(self):
+                import base64
+                return SimpleNamespace(size=len(data), content_settings=SimpleNamespace(
+                    content_md5=base64.b64decode(combine.md5(data))))
+        target = Target()
+        with patch.object(combine, "blob", return_value=target), patch.object(combine.time, "sleep"):
+            combine.publish(None, "data", "shard", data)
+        self.assertEqual(target.attempts, 2)
 
 
 if __name__ == "__main__":
