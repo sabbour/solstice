@@ -349,10 +349,13 @@ public:
         adapter = std::move (nextAdapter);
         processor = std::move (next);
         sampleRate = nextRate;
-        limitedSlot = limited;
+        limitedSlot.store(limited, std::memory_order_release);
     }
 
-    std::size_t delayStorageLimitedSlot() const noexcept override { return limitedSlot; }
+    std::size_t delayStorageLimitedSlot() const noexcept override
+    {
+        return limitedSlot.load(std::memory_order_acquire);
+    }
 
     void processBlock (
         juce::AudioBuffer<float>& buffer,
@@ -468,7 +471,7 @@ private:
     std::unique_ptr<synth::LocalAssetResolver> resolver;
     synth::RuntimePreset preset;
     double sampleRate;
-    std::size_t limitedSlot = 0;
+    std::atomic<std::size_t> limitedSlot {0};
     std::unique_ptr<synth::PresetProcessor> processor;
     std::unique_ptr<synth::PresetProcessorAdapter> adapter;
     std::array<std::atomic<float>, 5> macros {
