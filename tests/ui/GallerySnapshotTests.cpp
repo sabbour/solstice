@@ -814,6 +814,10 @@ TEST_CASE("The PRISM clip and stem states match the committed snapshots on the f
     auto unchanged = notes;
     unchanged.match = { ui::PrismMatchState::NoImprovement, 48, 48, "Filter 1 Cutoff", "1.0 kHz", "1.0 kHz" };
     unchanged.match.hasCandidate = true;
+    unchanged.match.canSave = true;
+    unchanged.match.canOpen = true;
+    unchanged.match.canPlay = true;
+    unchanged.match.rootNote = 69;
 
     auto stale = notes;
     stale.match.state = ui::PrismMatchState::Stale;
