@@ -45,7 +45,7 @@ class ScratchDataTests(unittest.TestCase):
         self.assertNotEqual(rows[0], data.label(69, 0, .1))
         self.assertEqual(len({str(row["theta"]) for row in rows}), len(rows))
         self.assertEqual({row["theta"]["unison"] for row in rows}, {1, 2, 3, 4, 5})
-        self.assertEqual({row["theta"]["wave"] for row in rows}, set(lab.WAVES))
+        self.assertEqual({row["theta"]["wave"] for row in rows}, set(data.WAVES))
         for row in rows:
             data.validate_ops(row["ops"], data.schema())
             self.assertFalse(row["validated"])
@@ -56,6 +56,33 @@ class ScratchDataTests(unittest.TestCase):
         self.assertEqual(len(next(item for item in data.contract() if item["id"] == "Filter 1 Type")["choices"]), 15)
         self.assertTrue(any(row["theta"]["lfo"] != "none" for row in rows))
         self.assertTrue(any(row["theta"]["chorus"] or row["theta"]["delay"] or row["theta"]["reverb"] for row in rows))
+
+    def test_wavetable_position_and_filter_drive_sample_only_audible_controls(self):
+        rows = [data.label(68, index, .1) for index in range(500)]
+        self.assertEqual({row["theta"]["filter"] for row in rows if row["theta"]["drive"] > 0},
+                         data.DRIVE_FILTERS)
+        for row in rows:
+            theta = row["theta"]
+            values = {op[1]: float(op[2]) for op in row["ops"] if op[0] == "param"}
+            self.assertEqual(values["Source 1 Wavetable Morph"], 1)
+            for name, field, audible in (("position", "Source 1 Wavetable Position", theta["wave"] == "scratch-morph"),
+                                         ("drive", "Filter 1 Drive", theta["filter"] in data.DRIVE_FILTERS)):
+                self.assertEqual(row["masks"]["fields"][field], audible)
+                self.assertEqual(row["masks"]["controls"][name], audible)
+                self.assertEqual(row["active"][field], audible)
+                self.assertEqual(field in row["values"], audible)
+                if audible:
+                    self.assertGreater(theta[name], 0)
+                    self.assertLess(theta[name], 1)
+                    self.assertAlmostEqual(values[field], theta[name], places=7)
+                else:
+                    self.assertEqual(theta[name], 0)
+                    self.assertEqual(values[field], 0)
+        self.assertTrue(any(row["theta"]["wave"] == "scratch-morph" for row in rows))
+        self.assertEqual(data.VERSION, "scratch-patch-v2")
+        for field in ("Source 1 Wavetable Position", "Filter 1 Drive"):
+            self.assertEqual(next(item for item in data.contract() if item["id"] == field),
+                             {"id": field, "kind": "continuous", "min": 0, "max": 1})
 
     def test_family_patch_and_render_plans_do_not_leak(self):
         rows = [data.label(68, index, .1) for index in range(200)]
@@ -103,10 +130,23 @@ class ScratchDataTests(unittest.TestCase):
                                     'id="Source 1 Wavetable Unison" value="0.75"')
         document = document.replace('id="Source 1 Wavetable Stereo Spread" value="0.0"',
                                     'id="Source 1 Wavetable Stereo Spread" value="0.6"')
+        document = document.replace('id="Filter 1 Drive" value="0.0"',
+                                    'id="Filter 1 Drive" value="0.7"')
+        document = document.replace('id="Filter 1 Enabled" value="0.0"',
+                                    'id="Filter 1 Enabled" value="1.0"')
+        document = document.replace('id="Filter 1 Type" value="0.0"',
+                                    'id="Filter 1 Type" value="1.0"')
+        document = document.replace('<SLOT0 id="pulse"/>', '<SLOT0 id="scratch-morph"/>')
+        document = document.replace('id="Source 1 Wavetable Position" value="0.6624744534492493"',
+                                    'id="Source 1 Wavetable Position" value="0.8"')
         theta, fields = data.document_label(document)
-        self.assertEqual(theta["wave"], "pulse")
+        self.assertEqual(theta["wave"], "scratch-morph")
         self.assertEqual(theta["unison"], 4)
         self.assertEqual(theta["spread"], .6)
+        self.assertEqual(theta["position"], .8)
+        self.assertEqual(theta["drive"], .7)
+        self.assertEqual(fields["Source 1 Wavetable Position"], "0.8")
+        self.assertEqual(fields["Filter 1 Drive"], "0.7")
         self.assertTrue(data.masks(theta)["fields"]["Source 1 Wavetable Stereo Spread"])
         self.assertEqual(fields["Source 1 Wavetable Unison"], "0.75")
 
@@ -128,7 +168,7 @@ class ScratchDataTests(unittest.TestCase):
             self.assertTrue(all(row["valid"] == 100 and row["values"]["Source 1 Wavetable Unison"] in ("1", "2", "3", "4", "5")
                                 for row in models))
             self.assertEqual({item["id"] for item in data.contract()}, set(models[0]["active"]))
-            self.assertEqual(len(data.contract()), 56)
+            self.assertEqual(len(data.contract()), 58)
 
     def test_native_render_reuses_document_seed_and_feature_masks(self):
         row = data.label(68, 0, .1)
@@ -137,6 +177,8 @@ class ScratchDataTests(unittest.TestCase):
                                     f'<SLOT0 id="{row["theta"]["wave"]}"/>')
         document = document.replace('id="Source 1 Wavetable Unison" value="0.0"',
                                     f'id="Source 1 Wavetable Unison" value="{(row["theta"]["unison"] - 1) / 4}"')
+        document = document.replace('id="Source 1 Wavetable Position" value="0.6624744534492493"',
+                                    f'id="Source 1 Wavetable Position" value="{row["theta"]["position"]}"')
         calls = []
         class Renderer:
             def render(self, ops, notes, frames, **kwargs):
@@ -166,6 +208,8 @@ class ScratchDataTests(unittest.TestCase):
                                     f'<SLOT0 id="{row["theta"]["wave"]}"/>')
         document = document.replace('id="Source 1 Wavetable Unison" value="0.0"',
                                     f'id="Source 1 Wavetable Unison" value="{(row["theta"]["unison"] - 1) / 4}"')
+        document = document.replace('id="Source 1 Wavetable Position" value="0.6624744534492493"',
+                                    f'id="Source 1 Wavetable Position" value="{row["theta"]["position"]}"')
         class Renderer:
             def render(self, ops, notes, frames, **kwargs):
                 if kwargs.get("save"):

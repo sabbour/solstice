@@ -295,6 +295,27 @@ TEST_CASE("all named built-in tables have stable distinct cycles without a catal
     }
 }
 
+TEST_CASE("the scratch morph table has eight stable distinct cycles without assets")
+{
+    synth::LocalAssetResolver resolver({}, {});
+    const auto* table = resolver.resolveWavetable("scratch-morph");
+    REQUIRE(table != nullptr);
+    CHECK(resolver.resolveWavetable("scratch-morph") == table);
+    CHECK(table->id == "scratch-morph");
+    CHECK(table->cycleLength == 2048);
+    CHECK(table->waveformCount() == 8);
+    REQUIRE(table->samples.size() == 8 * 2048);
+    CHECK(table->samples[2048 / 4] == doctest::Approx(1.0));
+    for (std::size_t cycle = 1; cycle < table->waveformCount(); ++cycle)
+    {
+        for (std::size_t index : {0U, 256U, 512U, 1024U, 1536U})
+            CHECK(std::abs(table->samples[cycle * table->cycleLength + index]) <= 1.0F);
+        CHECK(table->samples[cycle * table->cycleLength + 256]
+              != doctest::Approx(table->samples[(cycle - 1) * table->cycleLength + 256]));
+    }
+    CHECK(table->samples[7 * 2048 + 256] != doctest::Approx(table->samples[256]));
+}
+
 TEST_CASE("the last named digital tables keep their measured compatibility cycles")
 {
     synth::LocalAssetResolver resolver({}, {});

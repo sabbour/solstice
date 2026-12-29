@@ -268,6 +268,24 @@ const DecodedWavetable* builtInWavetable(std::string_view id)
         additive("37", inverse({7, 32}), 0.0);
         additive("38", inverse({12, 32}), 0.0);
         additive("39", inverse({16, 32}), 0.0);
+        DecodedWavetable morph;
+        morph.id = "scratch-morph";
+        morph.cycleLength = cycleLength;
+        constexpr std::size_t morphCycles = 8;
+        morph.samples.resize(morphCycles * cycleLength);
+        for (std::size_t cycle = 0; cycle < morphCycles; ++cycle)
+        {
+            const double blend = static_cast<double>(cycle) / (morphCycles - 1);
+            for (std::size_t index = 0; index < cycleLength; ++index)
+            {
+                const double phase = tau * static_cast<double>(index) / cycleLength;
+                morph.samples[cycle * cycleLength + index] = static_cast<float>(
+                    (std::sin(phase) + 0.5 * blend * std::sin(2.0 * phase)
+                     + 0.25 * blend * blend * std::sin(3.0 * phase))
+                    / (1.0 + 0.5 * blend + 0.25 * blend * blend));
+            }
+        }
+        result.emplace(morph.id, std::move(morph));
         return result;
     }();
     const auto found = tables.find(std::string(id));

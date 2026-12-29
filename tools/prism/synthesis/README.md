@@ -78,10 +78,14 @@ a 2,048-sample window. The first 100 frame starts are valid; the rest are paddin
 The native engine supports 1–5 unison voices. Their canonical raw values are
 0, 0.25, 0.5, 0.75, and 1. Labels and masks come from the validated document.
 
-The first slice varies the five built-in wavetable choices, optional Noise in
-source 2, all 15 native filter types, envelopes, LFO target with sine shape, unison, spread,
-and Chorus, Simple Delay, and Room Reverb in fixed slots. It does not include
-Sampler or Granular assets. The two-second clips give one second of training
+The first slice varies five built-in wavetable choices and the synthetic eight-cycle
+`scratch-morph` table, optional Noise in source 2, all 15 native filter types,
+envelopes, LFO target with sine shape, unison, spread, and Chorus, Simple Delay,
+and Room Reverb in fixed slots. Position varies from 0 to 1 only on `scratch-morph`,
+with Morph fixed on. The single-cycle tables keep Position at 0 and mask it inactive.
+Filter 1 Drive varies from 0 to 1 on LP12, LP24, HP12, HP24, Saturation, and
+Wavefolder. Other filters keep Drive at 0 and mask it inactive.
+It does not include Sampler or Granular assets. The two-second clips give one second of training
 tail and 0.6 seconds of validation tail. They cannot expose a 32-second release.
 Raw audio is not stored. Keep labels, documents, and features local.
 

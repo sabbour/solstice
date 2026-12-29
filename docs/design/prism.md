@@ -204,6 +204,8 @@ Split by patch and source family before any render or augmentation. Keep every p
 
 The [scratch data tool](../../tools/prism/synthesis/README.md) implements the first data slice. It samples independent built-in Wavetable and optional Noise patches, validates their documents with the native probe, and writes local compressed labels and features. The pulse family stays in validation. Patches from the other families get a separate 10% validation draw. Training and validation use distinct fixed pitches, velocities, and note patterns. The native engine supports 1–5 unison voices with raw values 0, 0.25, 0.5, 0.75, and 1. The two-second plans do not expose a 32-second release. The tool leaves raw audio out of Git and cloud storage.
 
+The scratch tool adds a synthetic eight-cycle wavetable for initial Wavetable Position. Position varies only on that asset, with Morph fixed on. Filter 1 Drive varies on LP12, LP24, HP12, HP24, Saturation, and Wavefolder. Other filter types mask Drive as inactive.
+
 The scratch probe opts in to seeded Noise for replay. Production matching keeps the fixed native Noise stream. Clip order never changes that stream or the selected candidate.
 
 The installer ships pinned metadata for each match model, not ONNX weights. The metadata pins the Hugging Face repository, revision, weight file, SHA-256 hash, size, model version, license, tensor contract, schema vocabulary, and normalization. The build checks that the metadata and the installed copy agree.
