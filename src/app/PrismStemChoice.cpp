@@ -188,7 +188,7 @@ PrismStemChoice choosePrismStemForClip(
     if (written.state != PrismCacheWrite::Published && written.state != PrismCacheWrite::Existing)
         return result(PrismStemChoiceStatus::Unavailable, written.error);
 
-    const auto notes = analyze(cache, sourceId, { cache.root() / relative, "mix", clip.startFrame, clip.endFrame }, cancelled);
+    const auto notes = analyze(cache, sourceId, { cache.path(relative), "mix", clip.startFrame, clip.endFrame }, cancelled);
     if (notes.status == PrismNoteAnalysisStatus::Cancelled || stopped(cancelled))
         return result(PrismStemChoiceStatus::Cancelled);
     if (notes.status != PrismNoteAnalysisStatus::Ready)

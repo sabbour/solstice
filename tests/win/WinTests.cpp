@@ -75,9 +75,16 @@ TEST_CASE("Windows extended paths publish and clean up without a long-path manif
     CHECK(native.wstring().rfind(L"\\\\?\\", 0) == 0);
     CHECK(solstice::win::extendedPath(native) == native);
     CHECK(solstice::win::extendedPath(directory) == directory);
+    CHECK(solstice::win::extendedPath({}).empty());
+    CHECK(solstice::win::extendedPath({}, true).empty());
+    CHECK(solstice::win::extendedPath("relative") == "relative");
+    CHECK(solstice::win::extendedPath("relative", true)
+          == solstice::win::extendedPath(std::filesystem::absolute("relative"), true));
     CHECK(solstice::win::extendedPath(L"\\\\.\\C:\\test") == L"\\\\.\\C:\\test");
     const std::filesystem::path unc = L"\\\\server\\share\\" + std::wstring(260, L'x');
     CHECK(solstice::win::extendedPath(unc) == L"\\\\?\\UNC\\server\\share\\" + std::wstring(260, L'x'));
+    CHECK(solstice::win::extendedPath(L"\\\\server\\share") == L"\\\\server\\share");
+    CHECK(solstice::win::extendedPath(L"\\\\server\\share", true) == L"\\\\?\\UNC\\server\\share");
 
     const auto temp = solstice::win::writeTempFile(target, bytes("first"));
     REQUIRE(temp.status.ok);

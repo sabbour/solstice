@@ -63,7 +63,7 @@ std::string upperDigest(std::string value)
 std::filesystem::path modelPath(
     const PrismCache& cache, const PrismModelPin& pin)
 {
-    return cache.root() / "models" / pin.id / pin.version / pin.fileName;
+    return cache.path(std::filesystem::path("models") / pin.id / pin.version / pin.fileName);
 }
 
 std::filesystem::path temporaryPath(const std::filesystem::path& target)

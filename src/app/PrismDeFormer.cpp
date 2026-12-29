@@ -131,7 +131,7 @@ std::optional<RuntimePins> parsePins(const std::filesystem::path& path)
 
 std::filesystem::path runtimeFolder(const PrismCache& cache, const RuntimePins& pins)
 {
-    return cache.root() / "deformer" / pins.id;
+    return cache.path(std::filesystem::path("deformer") / pins.id);
 }
 
 // active.json names the installed folder on its first line and holds the manifest bytes after it. On ARM64 Windows,
@@ -417,7 +417,7 @@ PrismSeparationResult separatePrismClipWithDeFormer(
         const auto start = prismDeFormerWindowStart(frames, input.clipStartFrame, input.clipEndFrame);
         const auto length = std::min(frames, prismDeFormerWindowFrames);
 
-        auto work = cache.root() / "staging" / ("deformer-" + juce::Uuid().toString().toStdString());
+        auto work = cache.path(std::filesystem::path("staging") / ("deformer-" + juce::Uuid().toString().toStdString()));
         std::error_code error;
         std::filesystem::create_directories(work, error);
         if (error)
@@ -439,8 +439,8 @@ PrismSeparationResult separatePrismClipWithDeFormer(
         request.executable = python(runtime);
         request.arguments = {
             L"-I", L"-B", workerScript.wstring(),
-            L"--checkpoint", (cache.root() / "models" / pins->checkpoint.id / pins->checkpoint.version
-                              / pins->checkpoint.fileName).wstring(),
+            L"--checkpoint", cache.path(std::filesystem::path("models") / pins->checkpoint.id / pins->checkpoint.version
+                                        / pins->checkpoint.fileName).wstring(),
             L"--input", (work / "input.f32").wstring(),
             L"--frames", std::to_wstring(length),
             L"--output", (work / "output.f32").wstring(),

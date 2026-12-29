@@ -343,7 +343,7 @@ std::vector<std::filesystem::path> absolutePaths(
 {
     std::vector<std::filesystem::path> absolute;
     for (const auto& path : relative)
-        absolute.push_back(cache.root() / path);
+        absolute.push_back(cache.path(path));
     return absolute;
 }
 
@@ -500,7 +500,7 @@ PrismSeparationResult separatePrismClipWith(
         const bool allFound = exact
             && std::all_of(
                 outputs.begin(), outputs.end(), [&](const auto& path) {
-                    return stemMatches(cache.root() / path, input, frames);
+                    return stemMatches(cache.path(path), input, frames);
                 });
         if (! exact || ! allFound)
             return failure(

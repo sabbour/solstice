@@ -26,14 +26,14 @@ namespace {
 
 constexpr DWORD kNoCreateShare = 0;
 
-std::filesystem::path nativePath(const std::filesystem::path& path)
+std::filesystem::path nativePath(const std::filesystem::path& path, bool force = false)
 {
     const auto& name = path.native();
     if (name.empty() || name.rfind(L"\\\\?\\", 0) == 0 || name.rfind(L"\\\\.\\", 0) == 0)
         return path;
     std::error_code error;
     const auto absolute = path.is_absolute() ? path : std::filesystem::absolute(path, error);
-    if (error || absolute.native().size() < MAX_PATH)
+    if (error || (!force && absolute.native().size() < MAX_PATH))
         return path;
     const auto normalized = absolute.lexically_normal();
     const auto& root = normalized.root_name().native();
@@ -168,9 +168,9 @@ WinResult deleteIfPresent(const std::filesystem::path& path)
 
 } // namespace
 
-std::filesystem::path extendedPath(const std::filesystem::path& path)
+std::filesystem::path extendedPath(const std::filesystem::path& path, bool force)
 {
-    return nativePath(path);
+    return nativePath(path, force);
 }
 
 bool WinResult::busy() const
