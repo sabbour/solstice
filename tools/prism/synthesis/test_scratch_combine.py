@@ -1,4 +1,6 @@
 import gzip
+import base64
+import hashlib
 import json
 from pathlib import Path
 import tempfile
@@ -12,6 +14,7 @@ import scratch_combine as combine
 import scratch_model as model
 import scratch_transfer as transfer
 import test_scratch_model as fixture
+import test_scratch_transfer as transfer_fixture
 
 
 class CombineTests(unittest.TestCase):
@@ -75,13 +78,96 @@ class CombineTests(unittest.TestCase):
                 if self.attempts == 1:
                     raise ServiceResponseError("write timed out")
             def get_blob_properties(self):
-                import base64
                 return SimpleNamespace(size=len(data), content_settings=SimpleNamespace(
-                    content_md5=base64.b64decode(combine.md5(data))))
+                    content_md5=base64.b64decode(combine.md5(data))), metadata={"sha256": combine.digest(data)})
         target = Target()
         with patch.object(combine, "blob", return_value=target), patch.object(combine.time, "sleep"):
             combine.publish(None, "data", "shard", data)
         self.assertEqual(target.attempts, 2)
+
+    def test_fresh_target_publishes_local_cloud_and_contracts_before_finalization(self):
+        from azure.core.exceptions import ResourceExistsError, ResourceNotFoundError
+        class Blob:
+            def __init__(self, objects, name):
+                self.objects, self.name = objects, name
+            def upload_blob(self, data, overwrite, metadata, content_settings):
+                if self.name in self.objects:
+                    raise ResourceExistsError("exists")
+                self.objects[self.name] = (data, metadata)
+            def get_blob_properties(self):
+                if self.name not in self.objects:
+                    raise ResourceNotFoundError("missing")
+                data, metadata = self.objects[self.name]
+                return SimpleNamespace(size=len(data), metadata=metadata, content_settings=SimpleNamespace(
+                    content_md5=hashlib.md5(data).digest()))
+            def download_blob(self, max_concurrency):
+                if self.name not in self.objects:
+                    raise ResourceNotFoundError("missing")
+                data = self.objects[self.name][0]
+                return SimpleNamespace(readall=lambda: data, chunks=lambda: [data])
+        class Client:
+            def __init__(self):
+                self.objects = {}
+            def get_blob_client(self, container, name):
+                return Blob(self.objects, name)
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as folder, \
+                patch.object(combine, "TOTAL", 2), patch.object(combine, "LOCAL", 1), patch.object(combine, "SHARD_SIZE", 4):
+            root = Path(folder)
+            native, package = root / "native", root / "package"
+            transfer_fixture.TransferTests().native(native)
+            transfer.package(native, package, fixture.contract())
+            source, target = Client(), Client()
+            value = combine.merge(package, root / "state.json", target, "data", "fresh", fixture.contract())
+            self.assertEqual(len(target.objects), 7)
+            self.assertTrue(all("fresh/" + name in target.objects for name in (
+                "manifest.json", "contracts/scratch-model.json", "contracts/2.0.11.document.json",
+                "contracts/2.0.11.field-values.json", "000000.npz", "000000.json.gz", "completion/000000.json")))
+            with self.assertRaisesRegex(ValueError, "missing shards"):
+                combine.finalize(value, target, "data", "fresh")
+            cloud = []
+            for patch_id in range(4, 8):
+                for plan in range(3):
+                    row = fixture.row(patch_id, plan=plan)
+                    row["family"] = "wavetable:scratch-morph"
+                    row["split"] = "validation" if int(combine.digest(f"68:{patch_id}:split".encode())[:8], 16) / 2**32 < .1 else "train"
+                    cloud.append(row)
+            raw = root / "cloud.npz"
+            np.savez(raw, features=np.zeros((12, 200, 2, 128), dtype=np.float16),
+                     patches=np.array([row["patch"] for row in cloud]), plans=np.array([row["plan"] for row in cloud]),
+                     valid=np.full(12, 100), valid_frames=np.broadcast_to(np.arange(200) < 100, (12, 200)))
+            labels = gzip.compress(combine.json_bytes(cloud), mtime=0)
+            descriptor = {"start": 4, "end": 8, "schema_sha256": fixture.contract()["schema_sha256"],
+                          "probe_sha256": combine.PROBE, "seed": 68, "version": model.DATASET_VERSION,
+                          "features_sha256": combine.digest(raw.read_bytes()), "labels_sha256": combine.digest(labels),
+                          "source_completion_sha256": "a" * 64}
+            marker = combine.json_bytes(descriptor)
+            for name, data in (("000001.npz", raw.read_bytes()), ("000001.json.gz", labels), ("000001.json", marker)):
+                source.objects["shards/" + name] = (data, {})
+            value["shards"]["000001"] = combine.shard(source, target, "inputs", "shards", "data", "fresh", "000001",
+                                                       fixture.contract(), value["remote"])
+            combine.finalize(value, target, "data", "fresh")
+            final = json.loads(target.objects["fresh/transfer.json"][0])
+            self.assertNotIn("remote", final)
+            self.assertEqual(set(final["shards"]), {"000000", "000001"})
+            del target.objects["fresh/000000.npz"]
+            with self.assertRaisesRegex(ValueError, "missing remote target"):
+                combine.finalize(value, target, "data", "fresh")
+            target.objects["fresh/000000.npz"] = (b"changed", {"sha256": value["shards"]["000000"]["npz_sha256"]})
+            with self.assertRaisesRegex(ValueError, "remote target hash differs"):
+                combine.finalize(value, target, "data", "fresh")
+            target.objects["fresh/000000.npz"] = ((package / "000000.npz").read_bytes(),
+                                                   {"sha256": value["shards"]["000000"]["npz_sha256"]})
+            target.objects["fresh/000000.npz"] = ((package / "000000.npz").read_bytes(), {})
+            combine.finalize(value, target, "data", "fresh")
+            del target.objects["fresh/contracts/scratch-model.json"]
+            with self.assertRaisesRegex(ValueError, "missing remote target"):
+                combine.finalize(value, target, "data", "fresh")
+            target.objects["fresh/contracts/scratch-model.json"] = ((package / "contracts/scratch-model.json").read_bytes(),
+                                                                     {"sha256": value["vocabulary_sha256"]})
+            del value["remote"]["000001.npz"]
+            target.objects["fresh/000001.npz"] = (b"changed", {"sha256": value["shards"]["000001"]["npz_sha256"]})
+            with self.assertRaisesRegex(ValueError, "remote target hash differs"):
+                combine.finalize(value, target, "data", "fresh")
 
 
 if __name__ == "__main__":
