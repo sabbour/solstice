@@ -232,6 +232,13 @@ The cap stops within an epoch and reports the exact step count and rows used for
 The trainer counts each shard's batches separately and rejects unreachable caps before it creates the output folder.
 The pilot cap does not support resume. The checkpoint and resume contract stay unchanged for runs without a cap.
 
+The `pulse-v2` supplement adds 10,000 train-only Pulse patches in `[510000,520000)`.
+It keeps the base and `pulse-v1` ranges, training plans and canonical fingerprint unchanged.
+Each v2 plan must replay sample-identically on the native probe, and the check and package commands reject rows without that proof.
+The [scale commands](../../tools/prism/synthesis/README.md#scale-pulse-training-data-pulse-v2) use a separate CPU VM and publish a sanitized first shard.
+The optional overlap check needs native baseline provenance; the full 200k package alone lacks that proof.
+The existing 200k job and frozen holdouts stay unchanged. A separate six-family product holdout is not part of this data slice.
+
 The scratch tool adds a synthetic eight-cycle wavetable for initial Wavetable Position. Position varies only on that asset, with Morph fixed on. Filter 1 Drive varies on LP12, LP24, HP12, HP24, Saturation, and Wavefolder. Other filter types mask Drive as inactive.
 
 The scratch probe opts in to seeded Noise for replay. Production matching keeps the fixed native Noise stream. Clip order never changes that stream or the selected candidate.

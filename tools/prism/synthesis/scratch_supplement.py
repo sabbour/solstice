@@ -83,18 +83,13 @@ def check(dataset, bases=()):
         if ident in seen or not spec["start"] <= ident < spec["end"]:
             raise ValueError("duplicate or out-of-range supplement patch: " + str(ident))
         seen.add(ident)
-        if (row["split"] != "train" or row["family"] != "wavetable:" + spec["family"] or
-                row["theta"]["wave"] != spec["family"] or
-                row["values"].get("Source 1 Wavetable Asset") != spec["family"]):
-            raise ValueError("supplement patch is not train-only Pulse: " + str(ident))
+        data.validate_supplement_row(row, spec, bool(spec.get("require_replay")) or row.get("validated") is True)
         if row["plans"] != data.plans(metadata["seed"], ident, "train"):
             plans = [{key: plan[key] for key in ("plan", "pitch", "velocity", "notes", "frames", "seed",
                                                    "release_tail_seconds")} for plan in row["plans"]]
             if plans != data.plans(metadata["seed"], ident, "train"):
                 raise ValueError("supplement patch does not use training plans: " + str(ident))
         fingerprint = data.parameter_fingerprint(row["ops"])
-        if row.get("parameter_fingerprint") != fingerprint:
-            raise ValueError("supplement parameter fingerprint differs: " + str(ident))
         if fingerprint in fingerprints:
             raise ValueError(f"duplicate supplement parameters: {fingerprints[fingerprint]} and {ident}")
         fingerprints[fingerprint] = ident

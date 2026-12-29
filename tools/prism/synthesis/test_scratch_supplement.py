@@ -17,11 +17,19 @@ import scratch_supplement as supplement
 from test_scratch_dataset import FakeRenderer, fake_render
 
 
-def generate(output, start, count, plans=True, supplement_name=None):
+def generate(output, start, count, plans=True, supplement_name=None, verify=False):
     args = SimpleNamespace(output=output, start=start, count=count, shard_size=100, seed=68,
-                           validation_fraction=.1, plans_only=plans, verify=False, render=False,
+                           validation_fraction=.1, plans_only=plans, verify=verify, render=False,
                            workers=1, supplement=supplement_name)
     data.generate(args)
+
+
+def fake_verified_render(renderer, row, output, verify):
+    result = fake_render(renderer, row, output, verify)
+    if verify:
+        for plan in row["plans"]:
+            plan["native_replay_verified"] = True
+    return result
 
 
 def rendered(root):
@@ -124,6 +132,135 @@ def fake_azure(clients):
 
 
 class ScratchSupplementTests(unittest.TestCase):
+    def test_scale_range_and_v1_results_are_stable(self):
+        self.assertEqual(data.BASE_END, 500000)
+        self.assertEqual([(name, value["start"], value["end"]) for name, value in data.SUPPLEMENTS.items()],
+                         [("pulse-v1", 500000, 501200), ("pulse-v2", 510000, 520000)])
+        self.assertEqual(data.supplement_manifest("pulse-v2"), {
+            "name": "pulse-v2", "family": "pulse", "split": "train", "start": 510000, "end": 520000,
+            "base_reserved": [0, 500000], "fingerprint_version": 1, "require_replay": True,
+            "fingerprint": "canonical requested operations; wavetable excluded", "held_out_base_families": ["pulse"]})
+        self.assertEqual(data.label(68, 500000, .1, supplement="pulse-v1")["parameter_fingerprint"],
+                         "429d432bcc651289a80428c938e9664b9ee5f7dcff2d4bb0628bf0ddb74e5814")
+        self.assertEqual(data.digest(json.dumps(data.label(68, 500000, .1, supplement="pulse-v1"),
+                                               sort_keys=True).encode()),
+                         "016358f02d9b698c116ab6415a1b27578ebd213630fc16b0b95951a2b92ac309")
+        self.assertEqual(data.digest(json.dumps(data.manifest(68, .1, "pulse-v1"), sort_keys=True).encode()),
+                         "9ab13138111d2df4c097240a80d539b71ea3bb0b95a1682cb7335bcd69f4ba36")
+        for ident in (509999, 520000):
+            with self.subTest(ident=ident), self.assertRaisesRegex(ValueError, "outside"):
+                data.label(68, ident, .1, supplement="pulse-v2")
+
+    def test_scale_plans_are_deterministic_train_only_and_disjoint(self):
+        identities, parameters, notes = set(), set(), set()
+        for ident in range(510000, 520000):
+            row = data.label(68, ident, .1, supplement="pulse-v2")
+            self.assertEqual(row, data.label(68, ident, .1, supplement="pulse-v2"))
+            self.assertEqual(row["plans"], data.plans(68, ident, "train"))
+            self.assertEqual(row["split"], "train")
+            self.assertEqual([op for op in row["ops"] if op[0] == "wavetable"], [["wavetable", 1, "pulse"]])
+            data.validate_ops(row["ops"], data.schema())
+            for op in row["ops"]:
+                if op[0] == "source":
+                    self.assertEqual(op, ["source", 2, "Noise"])
+            for plan in row["plans"]:
+                self.assertEqual(plan["notes"], [[plan["pitch"], .1, 1.0]])
+                notes.add((plan["pitch"], plan["velocity"], tuple(map(tuple, plan["notes"]))))
+            identities.add(row["patch"])
+            parameters.add(row["parameter_fingerprint"])
+        self.assertEqual(len(identities), 10000)
+        self.assertEqual(len(parameters), 10000)
+        self.assertEqual(notes, {(48, 48, ((48, .1, 1.0),)), (60, 80, ((60, .1, 1.0),)),
+                                 (72, 112, ((72, .1, 1.0),))})
+        old = [data.label(68, ident, .1, supplement="pulse-v1") for ident in range(500000, 501200)]
+        self.assertTrue(identities.isdisjoint({row["patch"] for row in old}))
+        self.assertTrue(parameters.isdisjoint({row["parameter_fingerprint"] for row in old}))
+        for ident in range(100):
+            frozen = data.label(68, ident, .1)
+            if frozen["theta"]["wave"] == "pulse":
+                self.assertEqual(frozen["split"], "validation")
+                for plan in frozen["plans"]:
+                    self.assertEqual(len(plan["notes"]), 2)
+                    self.assertNotIn((plan["pitch"], plan["velocity"], tuple(map(tuple, plan["notes"]))), notes)
+                self.assertNotIn(data.parameter_fingerprint(frozen["ops"]), parameters)
+                self.assertNotIn(frozen["patch"], identities)
+
+    def test_scale_requires_native_replay_and_rejects_non_builtin_assets(self):
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as temporary:
+            root = Path(temporary)
+            output = root / "supplement"
+            with patch.object(data, "ROOT", root / "repo"), patch.object(lab, "PROBE", str(data.SCHEMA)), \
+                 patch.object(lab, "Renderer", return_value=FakeRenderer()), \
+                 patch.object(data, "render", side_effect=fake_verified_render):
+                with self.assertRaisesRegex(ValueError, "--verify is required"):
+                    generate(output, 510000, 2, plans=False, supplement_name="pulse-v2")
+                generate(output, 510000, 2, supplement_name="pulse-v2")
+                with self.assertRaisesRegex(ValueError, "native replay verification"):
+                    supplement.check(output)
+                generate(output, 510000, 2, plans=False, supplement_name="pulse-v2", verify=True)
+                generate(output, 510000, 2, plans=False, supplement_name="pulse-v2", verify=True)
+            self.assertEqual(supplement.check(output)["patches"], 2)
+            documents = output / "documents" / "005100.json.gz"
+            original = data.read_json(documents)
+            for change, expected in (("wavetable", "unsupported built-in wavetable"),
+                                     ("source", "unsupported source"), ("replay", "native replay verification")):
+                rows = data.read_json(documents)
+                if change == "wavetable":
+                    rows[0]["ops"][0][2] = "scratch-morph"
+                elif change == "source":
+                    rows[0]["ops"].append(["source", 2, "Sampler"])
+                else:
+                    rows[0]["plans"][0].pop("native_replay_verified")
+                data.write_json(documents, rows)
+                marker = output / "completion" / "005100.json"
+                value = data.read_json(marker)
+                value["files"]["documents/005100.json.gz"] = data.file_digest(documents)
+                data.write_json(marker, value)
+                with self.subTest(change=change), self.assertRaisesRegex(ValueError, expected):
+                    supplement.check(output)
+                data.write_json(documents, original)
+
+    def test_scale_replay_is_recorded_by_the_native_renderer(self):
+        import numpy as np
+        row = data.label(68, 510000, .1, supplement="pulse-v2")
+        class Renderer:
+            def __init__(self):
+                self.calls = 0
+            def render(self, ops, notes, frames, save=None, preset=None, **kwargs):
+                self.calls += 1
+                if save:
+                    save.write_text("native")
+                return np.full((frames, 2), .1, dtype=np.float32)
+        renderer = Renderer()
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as temporary, \
+             patch.object(data, "document_label", return_value=(row["theta"], {})):
+            data.render(renderer, row, Path(temporary), True)
+        self.assertEqual(renderer.calls, 6)
+        self.assertTrue(all(plan["native_replay_verified"] for plan in row["plans"]))
+
+    def test_scale_package_and_base_overlap_fail_closed(self):
+        import scratch_model
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as temporary:
+            root = Path(temporary)
+            base, pulse = root / "base", root / "pulse"
+            with patch.object(data, "ROOT", root / "repo"), patch.object(lab, "PROBE", str(data.SCHEMA)), \
+                 patch.object(lab, "Renderer", return_value=FakeRenderer()), \
+                 patch.object(data, "render", side_effect=fake_verified_render):
+                generate(base, 0, 100)
+                generate(pulse, 510000, 2, plans=False, supplement_name="pulse-v2", verify=True)
+            self.assertEqual(supplement.check(pulse, [base])["patches"], 2)
+            package = root / "package"
+            supplement.package(pulse, package, scratch_model.vocabulary(), 510000, 510002)
+            self.assertEqual(data.read_json(package / "supplement.json"), data.supplement_manifest("pulse-v2"))
+            self.assertEqual(set(data.read_json(package / "parameter-fingerprints.json")), {"510000", "510001"})
+            documents = base / "documents" / "000000.json.gz"
+            rows = data.read_json(documents)
+            row = data.read_json(pulse / "documents" / "005100.json.gz")[0]
+            rows[0]["ops"] = row["ops"]
+            data.write_json(documents, rows)
+            with self.assertRaisesRegex(ValueError, "base and supplement parameters overlap: 0 and 510000"):
+                supplement.check(pulse, [base])
+
     def test_reserved_identity_and_frozen_base_split(self):
         self.assertEqual(data.SUPPLEMENTS["pulse-v1"]["start"], 500000)
         self.assertEqual(data.SUPPLEMENTS["pulse-v1"]["end"], 501200)
@@ -689,7 +826,8 @@ class ScratchSupplementTests(unittest.TestCase):
             output = root / "insufficient"
             with patch.object(sys, "argv", ["scratch_supplement.py", "train", "--dataset", str(base),
                                             "--supplement", str(pulse), "--output", str(output),
-                                            "--max-steps", "1000"]):
+                                            "--max-steps", "1000"]), \
+                 patch.dict(sys.modules, {"torch": ModuleType("torch")}):
                 with self.assertRaisesRegex(ValueError, "max-steps 1000 exceeds 1 epoch"):
                     supplement.main()
             self.assertFalse(output.exists())
