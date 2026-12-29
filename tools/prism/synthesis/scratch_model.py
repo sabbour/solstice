@@ -9,6 +9,8 @@ import math
 import os
 from pathlib import Path
 import re
+import shutil
+import tempfile
 
 import numpy as np
 
@@ -17,6 +19,8 @@ ROOT = Path(__file__).resolve().parents[3]
 VOCABULARY = Path(__file__).resolve().parents[1] / "scratch-model.json"
 KINDS = ("continuous", "categorical", "topology")
 FEATURE_KEYS = ("feature_frames", "feature_bands", "feature_hop", "feature_window", "feature_layout")
+TRAIN_ARTIFACTS = ("checkpoint.pt", "coverage.json", "metrics.jsonl")
+EXPORT_ARTIFACTS = ("model.onnx", "manifest.json")
 
 
 def read_json(path):
@@ -448,6 +452,64 @@ def training_order(examples, generator):
             for key in keys]
 
 
+def output_directory(output):
+    output = Path(output)
+    output.mkdir(parents=True, exist_ok=True)
+    return output
+
+
+def new_output(output):
+    output = Path(output)
+    if output.exists() and any(output.iterdir()):
+        raise ValueError("output directory contains existing artifacts: " + str(output))
+    return output_directory(output)
+
+
+def known_output(output):
+    output = Path(output)
+    if output.exists():
+        unknown = sorted(path.name for path in output.iterdir()
+                         if path.name not in TRAIN_ARTIFACTS + EXPORT_ARTIFACTS)
+        if unknown:
+            raise ValueError("output directory contains unrelated artifacts: " + ", ".join(unknown))
+    return output
+
+
+def atomic_text(path, text):
+    path = Path(path)
+    with tempfile.TemporaryDirectory(dir=path.parent, prefix=".scratch-write-") as temporary:
+        staged = Path(temporary) / path.name
+        staged.write_text(text)
+        os.replace(staged, path)
+
+
+def metrics_text(metrics):
+    return "".join(json.dumps(item) + "\n" for item in metrics)
+
+
+def verified_export(output, contract, checkpoint_hash):
+    output = Path(output)
+    model, manifest = output / "model.onnx", output / "manifest.json"
+    if not model.exists() and not manifest.exists():
+        return False
+    if not model.is_file() or not manifest.is_file() or not checkpoint_hash:
+        raise ValueError("incomplete or unrelated export artifacts")
+    try:
+        record = read_json(manifest)
+        valid = (record.get("checkpoint_sha256") == checkpoint_hash and
+                 record.get("model", {}).get("file") == model.name and
+                 record.get("model", {}).get("sha256") == digest(model) and
+                 record.get("model", {}).get("bytes") == model.stat().st_size and
+                 record.get("version") == contract["version"] and
+                 record.get("vocabulary_sha256") == contract["vocabulary_sha256"] and
+                 record.get("schema_sha256") == contract["schema_sha256"])
+    except (OSError, ValueError, TypeError):
+        valid = False
+    if not valid:
+        raise ValueError("export artifacts do not match the checkpoint")
+    return True
+
+
 def checkpoint(path, model, optimizer, generator, contract, epoch, metrics, settings):
     import torch
     path = Path(path)
@@ -455,20 +517,51 @@ def checkpoint(path, model, optimizer, generator, contract, epoch, metrics, sett
              "contract": contract, "epoch": epoch, "metrics": metrics,
              "settings": settings, "generator": generator.get_state(),
              "torch_rng": torch.get_rng_state(), "dataset_binding": settings.get("dataset_binding")}
-    temporary = path.with_name(path.name + ".tmp")
-    torch.save(state, temporary)
-    os.replace(temporary, path)
+    with tempfile.TemporaryDirectory(dir=path.parent, prefix=".scratch-checkpoint-") as temporary:
+        staged = Path(temporary) / path.name
+        torch.save(state, staged)
+        os.replace(staged, path)
 
 
 def load_checkpoint(path, contract, settings=None):
     import torch
-    state = torch.load(path, map_location="cpu", weights_only=True)
+    try:
+        state = torch.load(path, map_location="cpu", weights_only=True)
+    except Exception as error:
+        raise ValueError("invalid checkpoint: " + str(path)) from error
+    if not isinstance(state, dict) or "contract" not in state or "model" not in state:
+        raise ValueError("invalid checkpoint: " + str(path))
     if state["contract"] != contract:
         raise ValueError("checkpoint vocabulary or schema differs")
     if settings is not None and (state["settings"] != settings or
                                  (settings.get("dataset_binding") is not None and
                                   state.get("dataset_binding") != settings["dataset_binding"])):
         raise ValueError("checkpoint training settings or dataset differ")
+    return state
+
+
+def resume_output(output, contract, settings, examples):
+    output = Path(output)
+    if not (output / "checkpoint.pt").is_file():
+        raise ValueError("resume requires a matching checkpoint")
+    state = load_checkpoint(output / "checkpoint.pt", contract, settings)
+    if "optimizer" not in state or "generator" not in state or "metrics" not in state:
+        raise ValueError("checkpoint has no resumable state")
+    if (output / "coverage.json").exists():
+        try:
+            existing = read_json(output / "coverage.json")
+        except (OSError, ValueError):
+            raise ValueError("coverage artifacts do not match the checkpoint run") from None
+        if existing != coverage(examples, contract):
+            raise ValueError("coverage artifacts do not match the checkpoint run")
+    if (output / "metrics.jsonl").exists():
+        try:
+            metrics = [json.loads(line) for line in (output / "metrics.jsonl").read_text().splitlines() if line]
+        except ValueError:
+            raise ValueError("metrics artifacts do not match the checkpoint run") from None
+        if metrics != state["metrics"]:
+            raise ValueError("metrics artifacts do not match the checkpoint run")
+    verified_export(output, contract, digest(output / "checkpoint.pt"))
     return state
 
 
@@ -614,7 +707,6 @@ def train(examples, contract, output, epochs=1, batch_size=8, learning_rate=.001
         raise ValueError("training and validation rows required")
     generator = torch.Generator().manual_seed(seed)
     output = Path(output)
-    output.mkdir(parents=True, exist_ok=True)
     if isinstance(dataset_hash, dict):
         settings = dict(batch_size=batch_size, learning_rate=learning_rate, seed=seed,
                         dataset_hash=binding_digest(dataset_hash), dataset_binding=dataset_hash)
@@ -622,16 +714,16 @@ def train(examples, contract, output, epochs=1, batch_size=8, learning_rate=.001
         settings = dict(batch_size=batch_size, learning_rate=learning_rate, seed=seed, dataset_hash=dataset_hash)
     first, metrics = 0, []
     if resume:
-        state = load_checkpoint(output / "checkpoint.pt", contract, settings)
-        if "optimizer" not in state:
-            raise ValueError("checkpoint has no resumable state")
+        state = resume_output(output, contract, settings, examples)
         model.load_state_dict(state["model"])
         optimizer.load_state_dict(state["optimizer"])
         generator.set_state(state["generator"])
         torch.set_rng_state(state["torch_rng"])
         first, metrics = state["epoch"], state["metrics"]
-        (output / "metrics.jsonl").write_text("".join(json.dumps(record) + "\n" for record in metrics))
-    (output / "coverage.json").write_text(json.dumps(coverage(examples, contract), indent=2))
+        atomic_text(output / "metrics.jsonl", metrics_text(metrics))
+    else:
+        new_output(output)
+    atomic_text(output / "coverage.json", json.dumps(coverage(examples, contract), indent=2))
     for epoch in range(first, epochs):
         model.train()
         total = 0
@@ -655,15 +747,67 @@ def train(examples, contract, output, epochs=1, batch_size=8, learning_rate=.001
                   "validation_loss": total_valid/len(valid_rows)}
         metrics.append(record)
         checkpoint(output / "checkpoint.pt", model, optimizer, generator, contract, epoch+1, metrics, settings)
-        (output / "metrics.jsonl").write_text("".join(json.dumps(item) + "\n" for item in metrics))
+        atomic_text(output / "metrics.jsonl", metrics_text(metrics))
     model.cpu().eval()
     return model
 
 
-def export(model, contract, output, check=True):
+def publish_pair(stage, output, replace):
+    published = []
+    backups = {}
+    names = EXPORT_ARTIFACTS
+    for name in names:
+        target = output / name
+        if target.exists():
+            if not replace:
+                raise ValueError("export artifact already exists: " + name)
+            backup = stage / (name + ".backup")
+            shutil.copy2(target, backup)
+            backups[name] = (backup, digest(target))
+    try:
+        for name in names:
+            source, target = stage / name, output / name
+            staged_hash = digest(source)
+            if target.exists():
+                if not replace:
+                    raise ValueError("export artifact already exists: " + name)
+                os.replace(source, target)
+            else:
+                os.link(source, target)
+            published.append((name, staged_hash))
+    except BaseException:
+        for name, staged_hash in reversed(published):
+            target = output / name
+            if not target.exists() or digest(target) != staged_hash:
+                continue
+            if name in backups:
+                backup, _ = backups[name]
+                try:
+                    os.replace(backup, target)
+                except OSError:
+                    shutil.copy2(backup, target)
+            else:
+                target.unlink()
+        raise
+
+
+def export(model, contract, output, check=True, checkpoint_path=None, replace_hash=None, coverage_path=None):
+    output = known_output(output)
+    output = output_directory(output)
+    if (output / "model.onnx").exists() or (output / "manifest.json").exists():
+        if not replace_hash or not verified_export(output, contract, replace_hash):
+            raise ValueError("export artifact already exists or does not match the checkpoint")
+    with tempfile.TemporaryDirectory(dir=output, prefix=".scratch-export-") as temporary:
+        stage = Path(temporary)
+        manifest = export_staged(model, contract, stage, check,
+                                 coverage_path or output / "coverage.json", checkpoint_path)
+        publish_pair(stage, output, replace_hash is not None)
+    return manifest
+
+
+def export_staged(model, contract, output, check, coverage_path, checkpoint_path):
     import torch
     output = Path(output)
-    output.mkdir(parents=True, exist_ok=True)
     model.cpu().eval()
     path = output / "model.onnx"
     features = torch.zeros(1, contract["feature_frames"], 2, contract["feature_bands"])
@@ -674,8 +818,10 @@ def export(model, contract, output, check=True):
                       dynamic_axes={name: {0: "batch"} for name in ["features", "valid_frames"] + names},
                       opset_version=17, dynamo=False)
     manifest = dict(contract)
-    if (output / "coverage.json").exists():
-        manifest["training_coverage"] = read_json(output / "coverage.json")
+    if Path(coverage_path).exists():
+        manifest["training_coverage"] = read_json(coverage_path)
+    if checkpoint_path is not None:
+        manifest["checkpoint_sha256"] = digest(Path(checkpoint_path))
     offsets = {"continuous": 0, "categorical": 0, "topology": 0}
     positions = {}
     for position, item in enumerate(contract["outputs"]):
@@ -726,6 +872,7 @@ def main():
     parser.add_argument("--vocabulary", type=Path, default=VOCABULARY)
     parser.add_argument("--resume", action="store_true")
     parser.add_argument("--export-only", action="store_true")
+    parser.add_argument("--export-output", type=Path, help="separate empty destination for model and manifest")
     args = parser.parse_args()
     if min(args.epochs, args.batch_size, args.learning_rate) <= 0:
         parser.error("epochs, batch size and learning rate must be positive")
@@ -733,16 +880,32 @@ def main():
     if args.export_only:
         if args.resume or args.dataset:
             parser.error("--export-only does not accept --resume or --dataset")
+        checkpoint_path = args.output / "checkpoint.pt"
+        destination = args.export_output or args.output
+        known_output(destination)
+        checkpoint_hash = digest(checkpoint_path)
         model = model_setup(contract)
-        model.load_state_dict(load_checkpoint(args.output / "checkpoint.pt", contract)["model"])
-        export(model, contract, args.output)
+        model.load_state_dict(load_checkpoint(checkpoint_path, contract)["model"])
+        export(model, contract, destination, checkpoint_path=checkpoint_path,
+               replace_hash=checkpoint_hash if destination == args.output else None,
+               coverage_path=args.output / "coverage.json")
         return
     if not args.dataset:
         parser.error("--dataset is required unless --export-only is used")
+    if not args.resume:
+        new_output(args.output)
+    else:
+        if not (args.output / "checkpoint.pt").is_file():
+            parser.error("--resume requires a matching checkpoint")
+    destination = args.export_output or args.output
+    known_output(destination)
+    prior_hash = digest(args.output / "checkpoint.pt") if args.resume else None
     examples = rows(args.dataset, contract)
     model = train(examples, contract, args.output, args.epochs, args.batch_size,
                   args.learning_rate, args.seed, args.device, args.resume, examples.binding)
-    export(model, contract, args.output)
+    export(model, contract, destination, checkpoint_path=args.output / "checkpoint.pt",
+           replace_hash=prior_hash if destination == args.output else None,
+           coverage_path=args.output / "coverage.json")
 
 
 if __name__ == "__main__":
