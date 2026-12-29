@@ -301,6 +301,16 @@ solstice::editor::CommitResult DesktopEditorEngine::setPerformanceConfig(
     return result;
 }
 
+bool DesktopEditorEngine::standaloneClockAvailable() const
+{
+    return engineChoice() == solstice::editor::EngineChoice::Solstice;
+}
+
+solstice::editor::CommitResult DesktopEditorEngine::setStandaloneTempo(const double value)
+{
+    return commit(host_.setStandaloneTempo(value));
+}
+
 solstice::editor::CommitResult DesktopEditorEngine::pianoGesture(
     const ui::PianoGestureAction& action)
 {

@@ -25,6 +25,10 @@ void LiveAudioEngine::setPerformanceConfig (const synth::PerformanceConfig&) noe
 {
 }
 
+void LiveAudioEngine::setStandaloneTempo(double) noexcept
+{
+}
+
 void LiveAudioEngine::setMidiLayout (const synth::MidiChannelLayout&) noexcept
 {
 }
@@ -180,6 +184,11 @@ bool LiveAudioEngineHandoff::recordReset(
 LiveAudioEngine* LiveAudioEngineHandoff::active() const noexcept
 {
     return active_.load(std::memory_order_acquire);
+}
+
+LiveAudioEngine* LiveAudioEngineHandoff::pending() const noexcept
+{
+    return candidate_.load(std::memory_order_acquire);
 }
 
 void LiveAudioEngineHandoff::clear() noexcept
@@ -370,6 +379,7 @@ public:
             macros[4].load (std::memory_order_acquire),
             master.load (std::memory_order_acquire), true};
         (void) performanceConfig.read (performance.config);
+        performance.tempoBpm = tempo.load (std::memory_order_acquire);
         performance.hasTuning = tuning.read (performance.tuning);
         if (blockTuning != nullptr)
         {
@@ -407,6 +417,8 @@ public:
             synth::PerformanceConfig config;
             if (native->performanceConfig.read (config))
                 (void) performanceConfig.publish (config);
+            if (!tempoSet.load(std::memory_order_acquire))
+                tempo.store (native->tempo.load (std::memory_order_acquire), std::memory_order_release);
             processor->adoptVoicesFrom (*native->processor);
         }
     }
@@ -432,6 +444,15 @@ public:
         (void) performanceConfig.publish (config);
     }
 
+    void setStandaloneTempo(const double value) noexcept override
+    {
+        if (std::isfinite(value))
+        {
+            tempo.store(std::clamp(value, 30.0, 240.0), std::memory_order_release);
+            tempoSet.store(true, std::memory_order_release);
+        }
+    }
+
 private:
     std::unique_ptr<synth::LocalAssetResolver> resolver;
     synth::RuntimePreset preset;
@@ -442,6 +463,8 @@ private:
         0.0F, 0.0F, 0.0F, 0.0F, 0.0F};
     std::atomic<float> master {nativeUnityMaster};
     synth::PerformanceConfigBuffer performanceConfig;
+    std::atomic<double> tempo { 120.0 };
+    std::atomic<bool> tempoSet { false };
     synth::TuningSettingsBuffer tuning;
     std::atomic<int> layout {static_cast<int> (synth::MidiChannelMode::Standard) * 16 + 15};
 };

@@ -155,6 +155,10 @@ public:
     virtual synth::PerformanceActivity performanceActivity() const { return {}; }
     /** Copies the current native settings. The default returns the native defaults. */
     virtual synth::PerformanceConfig performanceConfig() const { return {}; }
+    /** Returns true when this product owns a standalone native clock. The default is false. */
+    virtual bool standaloneClockAvailable() const { return false; }
+    /** Sets standalone BPM without editing the preset. The default reports that the clock is unavailable. */
+    virtual CommitResult setStandaloneTempo(double) { return { false, "The standalone clock is unavailable." }; }
     /** Sends one piano gesture. An invalid gesture returns a reason. */
     virtual CommitResult pianoGesture(
         const ui::PianoGestureAction& action) = 0;

@@ -55,6 +55,9 @@ public:
     /** Control thread. Stores native note and pad settings. A foreign engine ignores them. */
     virtual void setPerformanceConfig (const synth::PerformanceConfig& config) noexcept;
 
+    /** Control thread. Stores standalone native BPM. The foreign engine ignores it. Invalid values are ignored. */
+    virtual void setStandaloneTempo(double value) noexcept;
+
     /** Control thread. Stores the native MIDI layout. Foreign engines ignore it. */
     virtual void setMidiLayout (const synth::MidiChannelLayout& layout) noexcept;
     /**
@@ -172,6 +175,8 @@ public:
     [[nodiscard]] bool recordReset(std::uint64_t generation) noexcept;
     /** Any thread. Returns the current active engine pointer. */
     [[nodiscard]] LiveAudioEngine* active() const noexcept;
+    /** Control thread. Returns the waiting candidate, or null after it is adopted or rejected. */
+    [[nodiscard]] LiveAudioEngine* pending() const noexcept;
     /** Control thread. Destroys owners after callbacks stop. */
     void clear() noexcept;
 

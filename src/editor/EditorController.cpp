@@ -400,6 +400,28 @@ void EditorController::attach(EditorView& view)
     view.routing().setControlCallback(control);
     view.effects().setControlCallback(control);
     view.global().setControlCallback(control);
+    view.global().setClockCallback([this](const ui::GlobalClockEvent& event)
+    {
+        if (platform_.profile != ShellProfile::Desktop || !engine_.standaloneClockAvailable())
+            return;
+        const auto old = clock_.tempo();
+        switch (event.action)
+        {
+            case ui::GlobalClockAction::SetTempo: clock_.setTempo(event.tempo); break;
+            case ui::GlobalClockAction::PreviousTempo: clock_.step(-1); break;
+            case ui::GlobalClockAction::NextTempo: clock_.step(1); break;
+            case ui::GlobalClockAction::Tap: clock_.tap(juce::Time::getMillisecondCounterHiRes()); break;
+        }
+        if (clock_.tempo() != old)
+        {
+            if (const auto result = engine_.setStandaloneTempo(clock_.tempo()); !result.ok())
+            {
+                clock_.setTempo(old);
+                showMessage(result.error);
+            }
+        }
+        refresh();
+    });
     view.workspace().setMacroCallback(
         [this, &view](const ui::MacroAction& action)
         {
@@ -758,7 +780,9 @@ void EditorController::refresh()
     view.perform().setTuningButton(tuningButton);
     view.routing().setModel({ state_.values, true });
     view.effects().setModel({ state_.values, true, session_.editable() });
-    view.global().setModel({ state_.values, true });
+    view.global().setModel({ state_.values, true,
+                             platform_.profile == ShellProfile::Desktop && engine_.standaloneClockAvailable(),
+                             clock_.tempo() });
     updateDocumentModel();
     for (const auto& update : attachment_->parts.modelUpdates)
         update();
