@@ -2,10 +2,12 @@
 
 #include "LaunchArguments.h"
 #include "PrismController.h"
+#include "Win.h"
 
 #include <filesystem>
 #include <functional>
 #include <string>
+#include <string_view>
 
 namespace solstice::app
 {
@@ -48,8 +50,17 @@ struct PrismHeadlessResult
 
 /**
  * Writes the owned JSON to stdout and, if supplied, to the output file. The message thread can call it.
- * A failed output write returns 1; a cache target returns 2 and writes only to stdout. It never replaces an input file.
+ * A failed output write returns 1; a cache target returns 2 and writes only to stdout. It never replaces an existing file.
  */
 [[nodiscard]] int publishPrismHeadless(const PrismHeadlessResult& result, const std::filesystem::path& output,
                                        const std::filesystem::path& cacheRoot = {});
+
+/**
+ * Creates a new output file atomically. The caller owns the bytes and path. Any thread can call it.
+ * The optional hook runs after staging and before publication, so tests can create a competing destination.
+ * An existing destination is never replaced. Failures remove this call's staged file and return the native error.
+ */
+[[nodiscard]] win::WinResult publishPrismHeadlessOutput(
+    const std::filesystem::path& output, std::string_view bytes,
+    const std::function<void()>& beforePublish = {});
 } // namespace solstice::app

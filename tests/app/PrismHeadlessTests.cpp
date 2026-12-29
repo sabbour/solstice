@@ -12,6 +12,8 @@
 #include <string>
 #include <system_error>
 
+#include <windows.h>
+
 namespace
 {
 namespace app = solstice::app;
@@ -68,6 +70,14 @@ std::string bytes(const std::filesystem::path& path)
     std::ifstream stream(solstice::win::extendedPath(path), std::ios::binary);
     REQUIRE(stream);
     return { std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>() };
+}
+
+bool hasStagedOutput(const std::filesystem::path& folder)
+{
+    for (const auto& entry : std::filesystem::directory_iterator(folder))
+        if (entry.path().filename().wstring().rfind(L".solstice-", 0) == 0)
+            return true;
+    return false;
 }
 
 app::PrismHeadlessServices separator()
@@ -177,8 +187,8 @@ TEST_CASE("Headless PRISM refuses output and candidate paths that replace cache 
     std::filesystem::create_hard_link(solstice::win::extendedPath(source), alias, error);
     REQUIRE_FALSE(error);
     command.output = alias;
-    CHECK(app::prismHeadlessOutputConflicts(command, root));
-    CHECK(app::publishPrismHeadless({ 0, "{}\n" }, alias, root) == 2);
+    CHECK_FALSE(app::prismHeadlessOutputConflicts(command, root));
+    CHECK(app::publishPrismHeadless({ 0, "{}\n" }, alias, root) == 1);
     CHECK(bytes(alias) == sourceBytes);
     command.output = source;
     CHECK(app::publishPrismHeadless({ 1, "{}\n" }, source, root) == 2);
@@ -189,6 +199,32 @@ TEST_CASE("Headless PRISM refuses output and candidate paths that replace cache 
     CHECK(bytes(source) == sourceBytes);
     CHECK(bytes(stem) == stemBytes);
     CHECK(bytes(record) == recordBytes);
+}
+
+TEST_CASE("Headless PRISM output creates a new file and preserves existing and competing creators")
+{
+    HeadlessDirectory directory;
+    const auto output = directory.path / "output.json";
+    REQUIRE(app::publishPrismHeadlessOutput(output, "first").ok);
+    CHECK(bytes(output) == "first");
+    const auto existing = app::publishPrismHeadlessOutput(output, "second");
+    CHECK_FALSE(existing.ok);
+    CHECK((existing.error == ERROR_FILE_EXISTS || existing.error == ERROR_ALREADY_EXISTS));
+    CHECK(bytes(output) == "first");
+    CHECK_FALSE(hasStagedOutput(directory.path));
+
+    const auto race = directory.path / "race.json";
+    bool competed = false;
+    const auto raced = app::publishPrismHeadlessOutput(race, "ours", [&] {
+        CHECK(hasStagedOutput(directory.path));
+        std::ofstream(race, std::ios::binary) << "theirs";
+        competed = true;
+    });
+    CHECK(competed);
+    CHECK_FALSE(raced.ok);
+    CHECK((raced.error == ERROR_FILE_EXISTS || raced.error == ERROR_ALREADY_EXISTS));
+    CHECK(bytes(race) == "theirs");
+    CHECK_FALSE(hasStagedOutput(directory.path));
 }
 
 TEST_CASE("Headless PRISM reports a model boundary and cancellation with deterministic output")

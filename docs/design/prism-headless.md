@@ -16,6 +16,8 @@ The shipped Solstice executable runs the existing PRISM separation and matching 
 
 The headless workflow calls the same production importer, separator, stem chooser, note analyzer, and joint matcher as `PrismController`. The default separator remains HTDemucs. The default stem choice remains automatic. The headless command adds no alternative matching algorithm. It defaults to the normal cache root and never overrides Windows Known Folders. `--cache-root` gives an isolated run a different PRISM root, without a desktop setting. The second run can give the source ID instead of the input file, so it does not need that original file.
 
+The output writer stages a new file and publishes it without replacement. A competing creator wins, and the writer removes its own staged file. The command rejects paths inside the cache separately, so it does not scan the cache to protect outputs.
+
 Matching needs the bundled Factory model, its labels, and an installed Factory Library. The command uses the same factory library scan as the desktop and accepts an explicit root for a redirected installation. It reports model and factory errors instead of substituting another matcher. The command writes an improved candidate only when the user supplies an explicit destination. It does not write to the Factory Library.
 
 ## Work and tests

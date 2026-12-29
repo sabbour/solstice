@@ -205,23 +205,7 @@ bool inCache(const std::filesystem::path& path, const std::filesystem::path& roo
 {
     if (path.empty() || root.empty())
         return false;
-    const auto resolved = resolvedPath(path);
-    const auto base = resolvedPath(root);
-    if (inside(base, resolved))
-        return true;
-    std::error_code error;
-    const auto native = solstice::win::extendedPath(resolved);
-    if (std::filesystem::hard_link_count(native, error) <= 1 || error)
-        return false;
-    const auto directory = solstice::win::extendedPath(base, true);
-    for (std::filesystem::recursive_directory_iterator item(directory, std::filesystem::directory_options::skip_permission_denied, error), end;
-         item != end && !error; item.increment(error)) {
-        std::error_code fileError;
-        if (item->is_regular_file(fileError) && !fileError
-            && std::filesystem::equivalent(native, item->path(), fileError) && !fileError)
-            return true;
-    }
-    return false;
+    return inside(resolvedPath(root), resolvedPath(path));
 }
 
 std::filesystem::path cacheRoot(const std::filesystem::path& explicitRoot)
@@ -274,7 +258,7 @@ std::string prismHeadlessHelp()
            "  --factory-root <folder> Factory Library root for match.\n"
            "  --cache-root <folder>   PRISM cache root; default: Windows LocalAppData.\n"
            "  --candidate <file>      Write an improved match to a new preset.\n"
-           "  --output <file>         Write the same JSON as standard output.\n"
+           "  --output <file>         Write JSON to a new file; existing files stay unchanged.\n"
            "  --offline               Refuse model downloads; reuse a complete cache.\n"
            "Exit: 0 success, 1 workflow error, 2 arguments, 3 cancellation.\n";
 }
@@ -479,20 +463,16 @@ int publishPrismHeadless(const PrismHeadlessResult& result, const std::filesyste
         code = 2;
     }
     if (!output.empty() && !protectedOutput) {
-        const auto target = solstice::win::extendedPath(output);
-        std::error_code error;
-        if (!target.parent_path().empty())
-            std::filesystem::create_directories(target.parent_path(), error);
-        std::vector<std::byte> bytes;
-        for (const char value : result.json)
-            bytes.push_back(static_cast<std::byte>(static_cast<unsigned char>(value)));
-        if (error || !solstice::win::writeFileDurable(target, bytes).ok) {
+        const auto written = publishPrismHeadlessOutput(output, result.json);
+        if (!written.ok) {
             code = 1;
             Object::Ptr object = new Object();
             set(*object, "ok", false);
             set(*object, "stage", "output");
-            set(*object, "status", "io_error");
-            set(*object, "error", "The PRISM output file cannot be written.");
+            const bool exists = written.error == ERROR_FILE_EXISTS || written.error == ERROR_ALREADY_EXISTS;
+            set(*object, "status", exists ? "output_exists" : "io_error");
+            set(*object, "error", exists ? "The PRISM output file exists. Choose a new path."
+                                         : "The PRISM output file cannot be written.");
             json = encode(*object);
         }
     }
@@ -508,5 +488,36 @@ int publishPrismHeadless(const PrismHeadlessResult& result, const std::filesyste
             return 1;
     }
     return code;
+}
+
+win::WinResult publishPrismHeadlessOutput(
+    const std::filesystem::path& output, std::string_view bytes,
+    const std::function<void()>& beforePublish)
+{
+    const auto target = solstice::win::extendedPath(output);
+    std::error_code error;
+    if (!target.parent_path().empty())
+        std::filesystem::create_directories(target.parent_path(), error);
+    if (error)
+        return { false, static_cast<unsigned long>(error.value()), error.message() };
+    std::vector<std::byte> data;
+    data.reserve(bytes.size());
+    for (const char value : bytes)
+        data.push_back(static_cast<std::byte>(static_cast<unsigned char>(value)));
+    const auto staged = solstice::win::writeTempFile(target, data);
+    if (!staged.status.ok)
+        return staged.status;
+    if (beforePublish) {
+        try {
+            beforePublish();
+        } catch (...) {
+            solstice::win::removeCreatedTemp(staged.path);
+            throw;
+        }
+    }
+    const auto published = solstice::win::publishNewFile(staged.path, target);
+    if (!published.ok)
+        solstice::win::removeCreatedTemp(staged.path);
+    return published;
 }
 } // namespace solstice::app
