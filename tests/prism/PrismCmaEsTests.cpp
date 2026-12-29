@@ -98,7 +98,7 @@ TEST_CASE("CMA-ES never keeps a better mean that worsens another clip")
     input.controls = {{"x", 0.0, 1.0, 0.0}};
     input.initialLosses = {1.0, 1.0};
     const auto result = runPrismCmaEs(input, [](const auto& point) {
-        return std::vector<double> {1.0 - point[0], 1.0 + 2.0 * point[0]};
+        return std::vector<double> {1.0 - point[0], 1.0 + 0.5 * point[0]};
     });
     CHECK(result.status == PrismCmaEsStatus::Completed);
     CHECK(result.bestValues == std::vector<double> {0.0});
@@ -111,6 +111,11 @@ TEST_CASE("CMA-ES never keeps a better mean that worsens another clip")
     CHECK(improved.bestValues[0] > 0.99);
     CHECK(improved.bestLosses[0] < 0.01);
     CHECK(improved.bestLosses[1] < 0.51);
+
+    const auto equal = runPrismCmaEs(input, [](const auto&) {
+        return std::vector<double> {1.0, 1.0};
+    });
+    CHECK(equal.bestValues == std::vector<double> {0.0});
 }
 
 TEST_CASE("CMA-ES cancellation preserves the best completed candidate and partial populations")
@@ -118,14 +123,20 @@ TEST_CASE("CMA-ES cancellation preserves the best completed candidate and partia
     auto input = request();
     input.population = 4;
     std::size_t calls = 0;
+    std::vector<std::vector<double>> seen;
     const auto partial = runPrismCmaEs(input, [&](const auto& point) {
         ++calls;
+        seen.push_back(point);
         return quadratic(point);
     }, [&]() { return calls >= 6; });
     CHECK(partial.status == PrismCmaEsStatus::Cancelled);
     CHECK(partial.generations == 1);
     CHECK(partial.evaluations == 6);
-    CHECK(partial.bestValues.size() == 2);
+    auto best = seen.front();
+    for (const auto& point : seen)
+        if (quadratic(point)[0] < quadratic(best)[0])
+            best = point;
+    CHECK(partial.bestValues == best);
 
     calls = 0;
     const auto boundary = runPrismCmaEs(input, [&](const auto& point) {
