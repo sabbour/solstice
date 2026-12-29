@@ -545,6 +545,7 @@ private:
     void stopAudition();
     void dropStaleMatch();
     bool candidateCurrent() const;
+    bool matchCurrent(const PrismStartingPreset& start) const;
     void showMatch(const PrismStartingPreset& start);
     void showSnapshot(const PrismPairMatchResult& snapshot, bool pair);
     bool showsMatchResult() const noexcept;

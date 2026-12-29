@@ -1699,6 +1699,12 @@ bool PrismController::candidateCurrent() const
         && selectedStemPath() == matchStem_ && (!pairShown_ || pairCurrent());
 }
 
+bool PrismController::matchCurrent(const PrismStartingPreset& start) const
+{
+    return start.document != nullptr && presetSource_ && presetSource_().generation == start.generation
+        && !matchStem_.empty() && selectedStemPath() == matchStem_ && pendingStem_.isEmpty();
+}
+
 void PrismController::saveCandidate()
 {
     if (!saver_ || (model_.match.state != ui::PrismMatchState::Improved
@@ -2219,10 +2225,24 @@ void PrismController::showSnapshot(const PrismPairMatchResult& snapshot, bool pa
         && snapshot.status != PrismFieldMatchStatus::NoImprovement))
         return;
     if (pair) {
+        if (!pairCurrent(runningPairStart_)) {
+            if (pairShown_ && !pairCurrent()) {
+                leavePair();
+                publish();
+            }
+            return;
+        }
         if (pairKeepPrevious_)
             return;
         showPair(snapshot, {}, {});
     } else {
+        if (!matchCurrent(matchStart_)) {
+            if (showsMatchResult()) {
+                dropStaleMatch();
+                publish();
+            }
+            return;
+        }
         match_.status = snapshot.status;
         match_.fieldId = snapshot.fieldId;
         match_.startValue = snapshot.startValue;
@@ -2391,8 +2411,13 @@ void PrismController::drain()
         progress_->changed = false;
     }
     // An edit of the editor preset makes the running match stale. The worker sees it at its next safe point.
-    if (activeKind_ == JobKind::Match && presetSource_ && presetSource_().generation != matchStart_.generation)
+    if (activeKind_ == JobKind::Match && !matchCurrent(matchStart_)) {
         matchRevision_->fetch_add(1);
+        if (showsMatchResult()) {
+            dropStaleMatch();
+            publish();
+        }
+    }
     if (activeKind_ == JobKind::Pair && !pairCurrent(runningPairStart_))
         pairRevision_->fetch_add(1);
     if (pairShown_ && !pairCurrent()) {
@@ -2670,15 +2695,17 @@ void PrismController::applyOutcome(Outcome outcome)
             outcome.error.clear();
         }
         // A late change can come after the worker made its last check, so the message thread checks the pair again.
-        if (outcome.cancelled) {
+        if (outcome.stale || !pairCurrent(runningPairStart_)) {
+            outcome.ready = false;
+            outcome.stale = true;
+            if (pairShown_ && !pairCurrent())
+                leavePair();
+        } else if (outcome.cancelled) {
             if (!outcome.ready || pairKeepPrevious_)
                 outcome.ready = false;
             else if (outcome.pair.status == PrismFieldMatchStatus::Cancelled)
                 outcome.pair.status = outcome.pair.after.loss < outcome.pair.before.loss
                     ? PrismFieldMatchStatus::Improved : PrismFieldMatchStatus::NoImprovement;
-        } else if (outcome.stale || (outcome.ready && !pairCurrent(runningPairStart_))) {
-            outcome.ready = false;
-            outcome.stale = true;
         }
         if (outcome.ready) {
             showPair(std::move(outcome.pair), std::move(outcome.referenceAudio), std::move(outcome.candidateAudio));
@@ -2697,11 +2724,11 @@ void PrismController::applyOutcome(Outcome outcome)
     if (kind == JobKind::Match) {
         const auto start = matchStart_;
         // A late edit can come after the worker made its last check, so the message thread checks again.
-        if (outcome.stale || (outcome.ready && presetSource_ && presetSource_().generation != start.generation)) {
+        if (outcome.stale || ((outcome.ready || outcome.match.candidateDocument || match_.candidateDocument)
+                              && !matchCurrent(start))) {
             outcome.ready = false;
             outcome.stale = true;
-            model_.match = {};
-            model_.match.state = ui::PrismMatchState::Stale;
+            dropStaleMatch();
         } else if (outcome.cancelled) {
             if (outcome.ready && outcome.match.candidateDocument) {
                 if (outcome.match.status == PrismFieldMatchStatus::Cancelled)
