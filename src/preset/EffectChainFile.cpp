@@ -10,14 +10,80 @@ namespace
 
 bool space(char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; }
 
-bool nameStart(unsigned char c)
+bool nameStart(unsigned int c)
 {
-    return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_' || c == ':' || c >= 128;
+    return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_' || c == ':'
+        || (c >= 0xC0 && c <= 0xD6) || (c >= 0xD8 && c <= 0xF6) || (c >= 0xF8 && c <= 0x2FF)
+        || (c >= 0x370 && c <= 0x37D) || (c >= 0x37F && c <= 0x1FFF)
+        || (c >= 0x200C && c <= 0x200D) || (c >= 0x2070 && c <= 0x218F)
+        || (c >= 0x2C00 && c <= 0x2FEF) || (c >= 0x3001 && c <= 0xD7FF)
+        || (c >= 0xF900 && c <= 0xFDCF) || (c >= 0xFDF0 && c <= 0xFFFD)
+        || (c >= 0x10000 && c <= 0xEFFFF);
 }
 
-bool namePart(unsigned char c)
+bool namePart(unsigned int c)
 {
-    return nameStart(c) || (c >= '0' && c <= '9') || c == '-' || c == '.';
+    return nameStart(c) || (c >= '0' && c <= '9') || c == '-' || c == '.' || c == 0xB7
+        || (c >= 0x300 && c <= 0x36F) || (c >= 0x203F && c <= 0x2040);
+}
+
+std::size_t utf8Width(unsigned char c)
+{
+    return c < 0x80 ? 1 : c < 0xE0 ? 2 : c < 0xF0 ? 3 : 4;
+}
+
+unsigned int utf8Code(const std::string& bytes, std::size_t pos)
+{
+    const auto c = static_cast<unsigned char>(bytes[pos]);
+    const auto width = utf8Width(c);
+    unsigned int code = c & (width == 1 ? 0x7F : width == 2 ? 0x1F : width == 3 ? 0x0F : 0x07);
+    for (std::size_t i = 1; i < width; ++i)
+        code = (code << 6) | (static_cast<unsigned char>(bytes[pos + i]) & 0x3F);
+    return code;
+}
+
+void appendUtf8(std::string& value, unsigned int c)
+{
+    if (c < 0x80) value += static_cast<char>(c);
+    else if (c < 0x800)
+    {
+        value += static_cast<char>(0xC0 | (c >> 6));
+        value += static_cast<char>(0x80 | (c & 0x3F));
+    }
+    else if (c < 0x10000)
+    {
+        value += static_cast<char>(0xE0 | (c >> 12));
+        value += static_cast<char>(0x80 | ((c >> 6) & 0x3F));
+        value += static_cast<char>(0x80 | (c & 0x3F));
+    }
+    else
+    {
+        value += static_cast<char>(0xF0 | (c >> 18));
+        value += static_cast<char>(0x80 | ((c >> 12) & 0x3F));
+        value += static_cast<char>(0x80 | ((c >> 6) & 0x3F));
+        value += static_cast<char>(0x80 | (c & 0x3F));
+    }
+}
+
+bool equalAscii(std::string_view left, std::string_view right)
+{
+    if (left.size() != right.size())
+        return false;
+    for (std::size_t i = 0; i < left.size(); ++i)
+    {
+        const char a = left[i] >= 'A' && left[i] <= 'Z' ? left[i] + ('a' - 'A') : left[i];
+        const char b = right[i] >= 'A' && right[i] <= 'Z' ? right[i] + ('a' - 'A') : right[i];
+        if (a != b)
+            return false;
+    }
+    return true;
+}
+
+bool slotName(std::string_view name)
+{
+    constexpr std::string_view prefix = "EFFECT_SLOT";
+    return name.size() > prefix.size() && name.compare(0, prefix.size(), prefix) == 0
+        && std::all_of(name.begin() + prefix.size(), name.end(), [](char c) { return c >= '0' && c <= '9'; });
 }
 
 bool digits(const std::string& value)
@@ -123,6 +189,11 @@ public:
                 const auto start = pos;
                 while (pos < chain.bytes.size() && chain.bytes[pos] != '<')
                 {
+                    if (starts("]]>"))
+                    {
+                        fail("invalid-xml", "The text contains an unescaped closing CDATA marker.", pos);
+                        return std::move(chain);
+                    }
                     if (chain.bytes[pos] == '&' && !reference())
                         return std::move(chain);
                     if (pos < chain.bytes.size() && chain.bytes[pos] != '<')
@@ -170,20 +241,20 @@ public:
                 }
                 pos += 2;
                 const auto target = pos;
-                if (pos >= end || !nameStart(chain.bytes[pos]))
+                if (pos >= end || !nameStart(utf8Code(chain.bytes, pos)))
                 {
                     fail("invalid-xml", "A processing instruction target is missing.", start);
                     break;
                 }
-                while (pos < end && namePart(chain.bytes[pos])) ++pos;
+                const auto targetEnd = nameEnd(pos, end);
+                pos = targetEnd;
                 if (pos < end && !space(chain.bytes[pos]))
                 {
                     fail("invalid-xml", "A processing instruction target is invalid.", start);
                     break;
                 }
                 pos = start;
-                if (chain.bytes.compare(pos + 2, 3, "xml") == 0
-                    && (pos + 5 == chain.bytes.size() || !namePart(chain.bytes[pos + 5])))
+                if (chain.bytes.compare(target, targetEnd - target, "xml") == 0)
                 {
                     if (declaration || rootSeen || pos != (bom ? 3U : 0U))
                         fail("invalid-xml", "The XML declaration must occur once at the start.", start);
@@ -191,8 +262,7 @@ public:
                         break;
                     declaration = true;
                 }
-                else if (chain.bytes.compare(target, 3, "xml") == 0
-                    && (target + 3 == end || !namePart(chain.bytes[target + 3])))
+                else if (equalAscii(std::string_view(chain.bytes).substr(target, targetEnd - target), "xml"))
                 {
                     fail("invalid-xml", "The XML declaration target is reserved.", start);
                     break;
@@ -249,6 +319,14 @@ private:
     bool starts(std::string_view value) const
     {
         return chain.bytes.compare(pos, value.size(), value) == 0;
+    }
+
+    std::size_t nameEnd(std::size_t start, std::size_t end) const
+    {
+        auto cursor = start;
+        while (cursor < end && namePart(utf8Code(chain.bytes, cursor)))
+            cursor += utf8Width(static_cast<unsigned char>(chain.bytes[cursor]));
+        return cursor;
     }
 
     void fail(std::string_view code, std::string_view message, std::size_t offset)
@@ -308,18 +386,21 @@ private:
         return true;
     }
 
-    bool reference()
+    bool reference(std::string* decoded = nullptr)
     {
         const auto start = pos++;
         const auto end = chain.bytes.find(';', pos);
-        if (end == std::string::npos || end - pos == 0 || end - pos > 10)
+        if (end == std::string::npos || end == pos)
         {
             fail("invalid-xml", "The entity reference is not closed.", start);
             return false;
         }
-        const auto value = chain.bytes.substr(pos, end - pos);
+        const std::string_view value(chain.bytes.data() + pos, end - pos);
         if (value == "amp" || value == "lt" || value == "gt" || value == "quot" || value == "apos")
         {
+            if (decoded)
+                *decoded += value == "amp" ? '&' : value == "lt" ? '<' : value == "gt" ? '>' :
+                    value == "quot" ? '"' : '\'';
             pos = end;
             return true;
         }
@@ -345,6 +426,8 @@ private:
                     || (code >= 32 && code <= 0xD7FF) || (code >= 0xE000 && code <= 0xFFFD)
                     || (code >= 0x10000 && code <= 0x10FFFF)))
                 {
+                    if (decoded)
+                        appendUtf8(*decoded, code);
                     pos = end;
                     return true;
                 }
@@ -360,6 +443,11 @@ private:
         pos += 5;
         Tag tag;
         tag.start = start;
+        if (pos >= end || !space(chain.bytes[pos]))
+        {
+            fail("invalid-xml", "The XML declaration must separate its target from version.", pos);
+            return false;
+        }
         bool separated = true;
         while (pos < end)
         {
@@ -375,10 +463,23 @@ private:
         }
         const auto* encoding = get(tag, "encoding");
         const auto* declaredVersion = get(tag, "version");
-        if (!declaredVersion || declaredVersion->value != "1.0" || tag.attributes.front().name != "version"
-            || (encoding && encoding->value != "UTF-8" && encoding->value != "utf-8"))
+        const auto* standalone = get(tag, "standalone");
+        const auto raw = [&](const AttributeValue& value) {
+            return std::string_view(chain.bytes).substr(value.valueSpan.start, value.valueSpan.end - value.valueSpan.start);
+        };
+        if (tag.attributes.empty() || tag.attributes.front().name != "version" || !declaredVersion
+            || raw(*declaredVersion) != "1.0"
+            || (encoding && !equalAscii(raw(*encoding), "UTF-8"))
+            || (standalone && raw(*standalone) != "yes" && raw(*standalone) != "no"))
         {
-            fail("invalid-xml", "The XML declaration must specify version 1.0 and UTF-8 when encoding is present.", start);
+            fail("invalid-xml", "The XML declaration has an invalid version, encoding or standalone value.", start);
+            return false;
+        }
+        if ((tag.attributes.size() > 1 && tag.attributes[1].name != "encoding" && tag.attributes[1].name != "standalone")
+            || (tag.attributes.size() > 2 && (tag.attributes[1].name != "encoding" || tag.attributes[2].name != "standalone"))
+            || tag.attributes.size() > 3)
+        {
+            fail("invalid-xml", "The XML declaration has an unknown or out-of-order attribute.", start);
             return false;
         }
         return true;
@@ -394,12 +495,12 @@ private:
     bool attribute(Tag& tag, std::size_t end)
     {
         const auto start = pos;
-        if (pos >= end || !nameStart(chain.bytes[pos]))
+        if (pos >= end || !nameStart(utf8Code(chain.bytes, pos)))
         {
             fail("invalid-xml", "An attribute name is missing.", pos);
             return false;
         }
-        while (pos < end && namePart(chain.bytes[pos])) ++pos;
+        pos = nameEnd(pos, end);
         const auto name = chain.bytes.substr(start, pos - start);
         if (get(tag, name))
         {
@@ -420,6 +521,7 @@ private:
         }
         const char quote = chain.bytes[pos++];
         const auto valueStart = pos;
+        std::string decoded;
         while (pos < end && chain.bytes[pos] != quote)
         {
             if (chain.bytes[pos] == '<')
@@ -429,9 +531,17 @@ private:
             }
             if (chain.bytes[pos] == '&')
             {
-                if (!reference())
+                if (!reference(&decoded))
                     return false;
             }
+            else if (space(chain.bytes[pos]))
+            {
+                decoded += ' ';
+                if (chain.bytes[pos] == '\r' && pos + 1 < end && chain.bytes[pos + 1] == '\n')
+                    ++pos;
+            }
+            else
+                decoded += chain.bytes[pos];
             ++pos;
         }
         if (pos >= end)
@@ -439,7 +549,7 @@ private:
             fail("invalid-xml", "An attribute value is not closed.", valueStart);
             return false;
         }
-        tag.attributes.push_back({name, {chain.bytes.substr(valueStart, pos - valueStart), {valueStart, pos}}});
+        tag.attributes.push_back({name, {std::move(decoded), {valueStart, pos}}});
         ++pos;
         return true;
     }
@@ -448,13 +558,13 @@ private:
     {
         tag.start = pos++;
         if (pos < chain.bytes.size() && chain.bytes[pos] == '/') { tag.closing = true; ++pos; }
-        if (pos >= chain.bytes.size() || !nameStart(chain.bytes[pos]))
+        if (pos >= chain.bytes.size() || !nameStart(utf8Code(chain.bytes, pos)))
         {
             fail("invalid-xml", "An element name is missing.", tag.start);
             return false;
         }
         const auto nameStartPos = pos;
-        while (pos < chain.bytes.size() && namePart(chain.bytes[pos])) ++pos;
+        pos = nameEnd(pos, chain.bytes.size());
         tag.name = chain.bytes.substr(nameStartPos, pos - nameStartPos);
         bool separated = false;
         while (pos < chain.bytes.size())
@@ -526,7 +636,7 @@ private:
             return frame;
         }
         const auto& parent = stack.back();
-        if (parent.root && tag.name.compare(0, 11, "EFFECT_SLOT") == 0)
+        if (parent.root && slotName(tag.name))
         {
             frame.slot = frame.known = true;
             const auto suffix = tag.name.substr(11);
@@ -597,12 +707,12 @@ private:
             return frame;
         }
         if ((parent.root && tag.name == "PARAM")
-            || (parent.slot && tag.name.compare(0, 11, "EFFECT_SLOT") == 0))
+            || (parent.slot && slotName(tag.name)))
         {
             fail("invalid-slot", "A parameter or slot is in the wrong location.", tag.start);
             return frame;
         }
-        if (parent.parameter || (parent.slot && parent.emptySlot))
+        if (parent.parameter)
         {
             fail("invalid-slot", "This element cannot contain children.", tag.start);
             return frame;

@@ -155,3 +155,113 @@ TEST_CASE("standalone effect chain validates parameters without imposing effect 
     const auto distinct = chain(populated(0, param() + replace(param(), "pSubIndex=\"0\"", "pSubIndex=\"1\"")));
     CHECK(solstice::preset::parseEffectChainFile(distinct).valid());
 }
+
+TEST_CASE("standalone XML declarations enforce their grammar and preserve the original spelling")
+{
+    for (const auto& declaration : {
+        "<?xml version='1.0' encoding='uTf-8' standalone='yes'?>",
+        "<?xml version='1.0' standalone='no'?>",
+        "<?xml version='1.0' encoding='utf-8'?>",
+        "<?xml version='1.0'?>"})
+    {
+        const auto source = replace(chain(), "<?xml version=\"1.0\" encoding=\"UTF-8\"?>", declaration);
+        const auto parsed = solstice::preset::parseEffectChainFile(source);
+        REQUIRE(parsed.valid());
+        CHECK(solstice::preset::emitEffectChainFile(parsed).value() == source);
+    }
+    for (const auto& declaration : {
+        "<?xml version='1.0' standalone='maybe'?>",
+        "<?xml version='1.0' extra='yes'?>",
+        "<?xml version='1.0' encoding='UTF-8' extra='yes'?>",
+        "<?xml version='1.0' standalone='yes' encoding='UTF-8'?>",
+        "<?xml encoding='UTF-8' version='1.0'?>",
+        "<?xml version='1.0' version='1.0'?>",
+        "<?xml version='1.0' standalone='&#121;es'?>",
+        "<?xml version='1.0' encoding='UTF&#45;8'?>",
+        "<?xml version='1&#46;0'?>",
+        "<?xml standalone='yes'?>",
+        "<?XML?>",
+        "<?Xml version='1.0'?>",
+        "<?xML?>"})
+    {
+        const auto source = replace(chain(), "<?xml version=\"1.0\" encoding=\"UTF-8\"?>", declaration);
+        const auto parsed = solstice::preset::parseEffectChainFile(source);
+        CHECK_FALSE(parsed.valid());
+        CHECK_FALSE(solstice::preset::emitEffectChainFile(parsed).has_value());
+    }
+    for (const auto& pi : {"<?xml-stylesheet href='future'?>", "<?xmlversion='1.0'?>"})
+    {
+        const auto source = replace(chain(), "<?xml version=\"1.0\" encoding=\"UTF-8\"?>", pi);
+        CHECK(solstice::preset::parseEffectChainFile(source).valid());
+    }
+}
+
+TEST_CASE("standalone XML entities decode for field comparisons and retain original spans")
+{
+    const auto source = chain(populated(0,
+        param("Dr&#105;ve", "&#48;.&#53;") + param("A&#x20;B", "0")),
+        "", " future='A &amp; B'");
+    const auto parsed = solstice::preset::parseEffectChainFile(source);
+    REQUIRE(parsed.valid());
+    REQUIRE(parsed.slots[0].parameters.size() == 2);
+    const auto& drive = parsed.slots[0].parameters[0];
+    CHECK(drive.id.value == "Drive");
+    CHECK(drive.value.value == "0.5");
+    CHECK(source.substr(drive.id.valueSpan.start, drive.id.valueSpan.end - drive.id.valueSpan.start) == "Dr&#105;ve");
+    CHECK(source.substr(drive.value.valueSpan.start, drive.value.valueSpan.end - drive.value.valueSpan.start)
+        == "&#48;.&#53;");
+    CHECK(parsed.slots[0].parameters[1].id.value == "A B");
+    CHECK(solstice::preset::emitEffectChainFile(parsed).value() == source);
+    rejects(chain(populated(0, param("Drive") + param("Dr&#105;ve"))), "duplicate-param");
+    rejects(chain(populated(0, param("A B") + param("A&#x20;B"))), "duplicate-param");
+    rejects(chain(populated(0, param() + replace(param(), "pKind=\"2\"", "pKind=\"&#50;\""))), "duplicate-param");
+    rejects(chain(populated(0, param("Effect&#32;1&#32;Drive"))), "invalid-attribute");
+
+    const auto empty = replace(chain(), "category=\"Empty\"", "category=\"Em&#112;ty\"");
+    const auto emptyParsed = solstice::preset::parseEffectChainFile(empty);
+    REQUIRE(emptyParsed.valid());
+    CHECK(emptyParsed.slots[0].category.value == "Empty");
+    CHECK(solstice::preset::emitEffectChainFile(emptyParsed).value() == empty);
+
+    const auto longReference = "&#00000000000000000000000000000000000000000000000000000065;"
+        "&#x00000000000000000000000000000000000000000000000000000042;";
+    const auto longSource = chain(populated(0, param(longReference)));
+    const auto longParsed = solstice::preset::parseEffectChainFile(longSource);
+    REQUIRE(longParsed.valid());
+    CHECK(longParsed.slots[0].parameters[0].id.value == "AB");
+    CHECK(solstice::preset::emitEffectChainFile(longParsed).value() == longSource);
+    rejects(chain(populated(0, param("&#0;"))), "invalid-xml");
+    rejects(chain(populated(0, param("&#xD800;"))), "invalid-xml");
+    rejects(chain(populated(0, param("&#1114112;"))), "invalid-xml");
+
+    const auto whitespace = chain(populated(0, param("A\tB") + param("A&#x9;B")));
+    const auto whitespaceParsed = solstice::preset::parseEffectChainFile(whitespace);
+    REQUIRE(whitespaceParsed.valid());
+    CHECK(whitespaceParsed.slots[0].parameters[0].id.value == "A B");
+    CHECK(whitespaceParsed.slots[0].parameters[1].id.value == "A\tB");
+    CHECK(solstice::preset::emitEffectChainFile(whitespaceParsed).value() == whitespace);
+}
+
+TEST_CASE("standalone XML names and opaque text preserve extensions without accepting malformed XML")
+{
+    const std::string color = "  <EFFECT_SLOT_COLOR value='a &amp; b'>opaque ]]&gt; text</EFFECT_SLOT_COLOR>\r\n";
+    const std::string names = "  <\xC3\x89\xC2\xB7 x\xC2\xB7='v'><\xF0\x90\x80\x80/></\xC3\x89\xC2\xB7>\r\n";
+    const auto source = chain(replace(slot(0), "/>", ">" + color + "</EFFECT_SLOT0>"),
+        populated(11, color), "", color + names);
+    const auto parsed = solstice::preset::parseEffectChainFile(source);
+    REQUIRE(parsed.valid());
+    CHECK(parsed.slots.size() == 12);
+    CHECK(solstice::preset::emitEffectChainFile(parsed).value() == source);
+
+    const auto badStart = chain("", "", "", "  <\xC2\xB7/>\r\n");
+    rejects(badStart, "invalid-xml");
+    const auto badAttribute = chain("", "", " \xC2\xB7='x'");
+    rejects(badAttribute, "invalid-xml");
+    const auto badPi = replace(chain(), "<?xml version=\"1.0\" encoding=\"UTF-8\"?>", "<?\xC2\xB7?>");
+    rejects(badPi, "invalid-xml");
+    rejects(chain("", "", "", "  <Future>opaque ]]> text</Future>\r\n"), "invalid-xml");
+    const auto cdata = chain("", "", "", "  <Future><![CDATA[opaque ]] text]]></Future>\r\n");
+    const auto cdataParsed = solstice::preset::parseEffectChainFile(cdata);
+    REQUIRE(cdataParsed.valid());
+    CHECK(solstice::preset::emitEffectChainFile(cdataParsed).value() == cdata);
+}
