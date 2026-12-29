@@ -1,6 +1,30 @@
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
+function Resolve-ReleasePath {
+    param(
+        [Parameter(Mandatory)]
+        [string] $RepositoryRoot,
+
+        [Parameter(Mandatory)]
+        [string] $Path
+    )
+
+    $root = (Resolve-Path -LiteralPath $RepositoryRoot).Path
+    # PowerShell and .NET can use different current directories in a linked worktree.
+    if (-not [IO.Path]::IsPathRooted($Path)) {
+        $Path = Join-Path $root $Path
+    } elseif ($Path -match '^[\\/][^\\/]') {
+        $Path = [IO.Path]::GetPathRoot($root) + $Path.TrimStart([char[]] '\/')
+    } elseif ($Path -match '^[A-Za-z]:[^\\/]') {
+        $drive = $Path.Substring(0, 2)
+        if ($drive -ieq [IO.Path]::GetPathRoot($root).TrimEnd('\')) {
+            $Path = Join-Path $root $Path.Substring(2)
+        }
+    }
+    return [IO.Path]::GetFullPath($Path)
+}
+
 function Get-Sha256File {
     param([Parameter(Mandatory)][string] $Path)
 
@@ -276,6 +300,9 @@ function Publish-DevRelease {
         [string] $Commit
     )
 
+    $RepositoryRoot = (Resolve-Path -LiteralPath $RepositoryRoot).Path
+    $OutputDirectory = Resolve-ReleasePath -RepositoryRoot $RepositoryRoot `
+        -Path $OutputDirectory
     $remoteRefs = @(& git -C $RepositoryRoot ls-remote origin `
         refs/heads/main refs/tags/dev)
     if ($LASTEXITCODE -ne 0) {

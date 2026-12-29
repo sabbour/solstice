@@ -14,6 +14,8 @@ Set-StrictMode -Version Latest
 
 . (Join-Path $PSScriptRoot 'dev-release.ps1')
 
+$RepositoryRoot = (Resolve-Path -LiteralPath $RepositoryRoot).Path
+$OutputDirectory = Resolve-ReleasePath -RepositoryRoot $RepositoryRoot -Path $OutputDirectory
 Push-Location $RepositoryRoot
 try {
     $commit = & git rev-parse HEAD

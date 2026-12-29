@@ -21,11 +21,14 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
+. (Join-Path $PSScriptRoot 'dev-release.ps1')
+
 Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 
-$OutputDirectory = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(
-    $OutputDirectory)
+$RepositoryRoot = (Resolve-Path -LiteralPath $RepositoryRoot).Path
+$BuildDirectory = Resolve-ReleasePath -RepositoryRoot $RepositoryRoot -Path $BuildDirectory
+$OutputDirectory = Resolve-ReleasePath -RepositoryRoot $RepositoryRoot -Path $OutputDirectory
 $packageArguments = @{
     BuildDirectory = $BuildDirectory
     ReleaseTag = $ReleaseTag

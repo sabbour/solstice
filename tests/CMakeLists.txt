@@ -22,6 +22,13 @@ add_test(NAME solstice_build_stamp_and_dev_record
         -OutputDirectory "${CMAKE_CURRENT_BINARY_DIR}/build-stamp")
 set_tests_properties(solstice_build_stamp_and_dev_record PROPERTIES TIMEOUT 120)
 
+add_test(NAME solstice_release_paths
+    COMMAND powershell.exe
+        -NoProfile
+        -ExecutionPolicy Bypass
+        -File "${CMAKE_CURRENT_SOURCE_DIR}/release/ReleasePaths.ps1")
+set_tests_properties(solstice_release_paths PROPERTIES TIMEOUT 120)
+
 add_test(NAME solstice_native_version
     COMMAND powershell.exe
         -NoProfile
