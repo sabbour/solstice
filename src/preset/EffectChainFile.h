@@ -1,0 +1,57 @@
+#pragma once
+
+#include "Preset.h"
+
+#include <cstddef>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace solstice::preset
+{
+
+/// One unnumbered standalone parameter. The caller owns the strings and spans.
+struct ChainParameter
+{
+    AttributeValue id;
+    AttributeValue kind;
+    AttributeValue subIndex;
+    AttributeValue value;
+};
+
+/// One standalone slot. The index is zero-based. The caller owns all values and spans.
+struct ChainSlot
+{
+    std::size_t index = 0;
+    AttributeValue category;
+    AttributeValue categoryId;
+    AttributeValue enabled;
+    std::optional<AttributeValue> uuid;
+    std::vector<ChainParameter> parameters;
+};
+
+/// An immutable-by-convention standalone chain. The caller owns the bytes and all copied values.
+/// Spans refer to bytes(). Any thread can read it. No operation touches files or the audio thread.
+struct EffectChainFile
+{
+    std::string bytes;
+    AttributeValue version;
+    AttributeValue uuid;
+    AttributeValue routingKind;
+    std::vector<ChainSlot> slots;
+    std::vector<Diagnostic> diagnostics;
+
+    /// Returns true when the parser found no error. It cannot fail.
+    bool valid() const { return diagnostics.empty(); }
+};
+
+/// Parses standalone UTF-8 XML without rewriting it. Any thread can call it.
+/// The caller owns the result. Malformed input returns diagnostics and untrusted partial data.
+/// Allocation exceptions propagate. No host or filesystem state is used.
+EffectChainFile parseEffectChainFile(std::string bytes);
+
+/// Returns the exact source bytes of a valid chain, including unknown data and line endings.
+/// Any thread can call it. Invalid input returns no value. Allocation exceptions propagate.
+std::optional<std::string> emitEffectChainFile(const EffectChainFile& chain);
+
+} // namespace solstice::preset
