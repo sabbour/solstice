@@ -159,6 +159,9 @@ SynthStructure synthStructureFixture()
                               { "Keytracking Curve 3", "Curve 3", { { 0.0, 1.0 }, { 0.4, 0.6 }, { 1.0, 0.2 } }, 2 },
                               { "Keytracking Curve 4", "Curve 4",
                                 { { 0.0, 0.2 }, { 0.3, 0.3 }, { 0.7, 0.75 }, { 1.0, 0.8 } }, 3 } };
+    // The triangle that a new Equator2 preset stores for each Multi-mod.
+    structure.multiModShapes = { std::vector<GraphPoint> { { 0.0, 0.0 }, { 0.5, 1.0 }, { 1.0, 0.0 } },
+                                 std::vector<GraphPoint> { { 0.0, 0.0 }, { 0.5, 1.0 }, { 1.0, 0.0 } } };
     return structure;
 }
 

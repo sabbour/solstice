@@ -1232,12 +1232,14 @@ public:
         graphRegion_.place(graph_, rect(geometry::expandedMultiModGraph));
     }
 
-    void update(const ControlValues& values, bool enabled)
+    void update(const ControlValues& values, const std::vector<GraphPoint>& shape, bool enabled)
     {
         CurveModel model;
         model.id = section_;
         model.label = "Multi-mod curve";
         model.enabled = enabled;
+        // The stored shape is read-only. The graph shows the line that the engine plays and takes no shape edit.
+        model.trace = shape;
         for (const auto& handle : handles())
         {
             const auto* spec = catalogSpec(section_ + " " + handle.field);
@@ -3041,8 +3043,8 @@ void LowerWorkspace::Parts::update(const LowerWorkspaceModel& model, const Edito
     multiModTab2.setState(state.lfo == lfoCount + 1);
     for (auto& lfo : lfoViews)
         lfo->update(model.values, enabled, state);
-    for (auto& multiMod : multiMods)
-        multiMod->update(model.values, enabled);
+    for (std::size_t index = 0; index < multiMods.size(); ++index)
+        multiMods[index]->update(model.values, model.structure.multiModShapes[index], enabled);
 
     voiceMode.setValue(choiceText(model.values, "Voice Mode"));
     slideMode.setValue(choiceText(model.values, "Slide Absolute To Relative Mode Enabled"));

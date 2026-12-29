@@ -597,6 +597,52 @@ TEST_CASE("a loaded preset gives its stored macro names to the macro knobs")
     CHECK(structure.macroDescriptions.empty());
 }
 
+TEST_CASE("Multi-mod projection gives the line that the engine plays for each stored shape")
+{
+    app::PresetSession session;
+    auto bytes = *session.document()->bytes();
+    const auto block = bytes.find("<MM_INSTANCE2>");
+    const auto close = bytes.find("</MM_INSTANCE2>", block);
+    REQUIRE(block != std::string::npos);
+    REQUIRE(close != std::string::npos);
+    const auto shape = [&bytes, block, close](const std::string& nodes)
+    {
+        auto changed = bytes;
+        changed.replace(block, close - block,
+                        "<MM_INSTANCE2>\n    <CURVE_STATE>\n" + nodes + "    </CURVE_STATE>\n  ");
+        auto parsed = preset::parse(changed);
+        REQUIRE(parsed.valid());
+        ui::SynthStructure structure;
+        auto values = ui::documentControlValues(*parsed.document);
+        (void) app::projectStructure(*parsed.document, {}, {}, true, structure, values);
+        CHECK(*parsed.document->bytes() == changed);
+        return structure.multiModShapes;
+    };
+
+    // A bent rise, then a vertical step at the repeated X, then a straight line.
+    const auto shapes = shape("      <NODE x=\"0.0\" y=\"0.0\" coef=\"0.5\"/>\n"
+                              "      <NODE x=\"0.5\" y=\"1.0\" coef=\"0.0\"/>\n"
+                              "      <NODE x=\"0.5\" y=\"0.25\"/>\n"
+                              "      <NODE x=\"1.0\" y=\"0.75\"/>\n");
+    const std::vector<ui::GraphPoint> triangle { { 0.0, 0.0 }, { 0.5, 1.0 }, { 1.0, 0.0 } };
+    CHECK(shapes[0] == triangle);
+
+    const auto& bent = shapes[1];
+    REQUIRE(bent.size() == 35);
+    CHECK(bent.front() == ui::GraphPoint { 0.0, 0.0 });
+    const auto quarter = std::find_if(bent.begin(), bent.end(), [](const auto& point) { return point.x == 0.25; });
+    REQUIRE(quarter != bent.end());
+    CHECK(quarter->y == doctest::Approx(0.25));
+    CHECK(bent[bent.size() - 3] == ui::GraphPoint { 0.5, 1.0 });
+    CHECK(bent[bent.size() - 2] == ui::GraphPoint { 0.5, 0.25 });
+    CHECK(bent.back() == ui::GraphPoint { 1.0, 0.75 });
+
+    // The engine rejects these shapes, so the graph shows no line.
+    CHECK(shape("      <NODE x=\"0.0\" y=\"0.0\" coef=\"2e-1\"/>\n      <NODE x=\"1.0\" y=\"1.0\"/>\n")[1].empty());
+    CHECK(shape("      <NODE x=\"0.6\" y=\"0.0\"/>\n      <NODE x=\"0.4\" y=\"1.0\"/>\n")[1].empty());
+    CHECK(shape("      <NODE x=\"0.0\" y=\"0.0\"/>\n")[1].empty());
+}
+
 TEST_CASE("Keytracking projection gives the stored mode of each curve and keeps an unknown token")
 {
     app::PresetSession session;
