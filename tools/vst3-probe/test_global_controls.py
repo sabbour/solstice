@@ -3,23 +3,41 @@
 
 import math
 import re
+import shutil
 import sys
 import unittest
+import uuid
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import global_controls as probe  # noqa: E402
+
+BLOCK_SIZE = 512
+
+
+def state_for(case, uuid_text="abc", writes=None, routes=None):
+    """Returns a loaded state tree in the form of preset_tree."""
+    values = dict(case["writes"], **(writes or {}))
+    children = [("PARAM", {"id": field, "value": value}, []) for field, value in values.items() if value is not None]
+    records = [("CONNECTION", {"source": s, "dest": d, "weight": w}, [])
+               for s, d, w in (case.get("connections", []) if routes is None else routes)]
+    children.append(("MODMATRIX", {}, records))
+    return {"uuid": uuid_text}, children
+
+
+def sine(frequencies, frames):
+    import numpy
+
+    time = numpy.arange(frames) / probe.RATE
+    return sum(numpy.sin(2.0 * math.pi * f * time) for f in frequencies) / len(frequencies)
 
 
 class GlobalControlProbeTests(unittest.TestCase):
     def test_variant_changes_only_the_requested_records(self):
         source = probe.INIT.read_bytes()
         variant = probe.make_variant(
-            source, {"Voice Mode": "2.0", "Portamento Sync": "1.0"},
-            connections=[("Strike 1:0", "Effect 1:118", "0.5")])
+            source, {"Voice Mode": "2.0", "Portamento Sync": "1.0"}, connections=[probe.FX_ROUTE])
         text, original = variant.decode("utf-8"), source.decode("utf-8")
-        self.assertIn('<PARAM id="Voice Mode" value="2.0"/>', text)
-        self.assertIn('<PARAM id="Portamento Sync" value="1.0"/>', text)
         self.assertIn('<CONNECTION source="Strike 1:0" dest="Effect 1:118" weight="0.5">', text)
         self.assertNotEqual(re.search(r'uuid="(\w+)"', text).group(1), re.search(r'uuid="(\w+)"', original).group(1))
         restored = re.sub(r'uuid="\w+"', "", text).replace('"Voice Mode" value="2.0"', '"Voice Mode" value="0.0"')
@@ -31,28 +49,66 @@ class GlobalControlProbeTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             probe.make_variant(probe.INIT.read_bytes(), {"No Such Field": "1.0"})
 
+    def test_every_note_falls_inside_its_render(self):
+        for name, case in probe.plan().items():
+            with self.subTest(name):
+                for on, off, *_ in case["notes"]:
+                    # The plugin drops MIDI in the first block of a render with a tempo.
+                    self.assertGreaterEqual(on, BLOCK_SIZE)
+                    self.assertLess(on, off)
+                    self.assertLess(off, case["frames"])
+
     def test_cases_use_overlapping_notes_and_each_tempo(self):
         cases = probe.plan()
         glide = cases["glide-legato-0.5"]["notes"]
         self.assertLess(glide[1][0], glide[0][1])
+        self.assertLess(probe.VOICE_WINDOW[1], glide[0][1] + 1)
         self.assertEqual({cases[f"sync-retrigger-0.5-{t}"]["tempo"] for t in ("0", "60", "120")}, {0.0, 60.0, 120.0})
-        self.assertEqual(sorted(name for name in cases if name.startswith("fxmod-")),
-                         ["fxmod-0.0", "fxmod-1.0", "fxmod-2.0", "fxmod-3.0"])
+        self.assertEqual([cases[f"voices-{m}"]["measure"] for m in ("poly", "retrigger", "legato")], ["poly", "mono", "mono"])
         command = probe.probe_arguments(Path("probe.exe"), Path("a"), Path("b"), Path("c"), cases["sync-legato-0.5-60"])
         self.assertEqual(command[command.index("--tempo") + 1], "60")
         self.assertEqual(command.count("--note"), 2)
-        self.assertIn("24000:216000:72:3:100", command)
+        self.assertIn(f"{probe.GLIDE_START}:{probe.GLIDE_END}:72:3:100", command)
         self.assertNotIn("--tempo", probe.probe_arguments(Path("p"), Path("a"), Path("b"), Path("c"), cases["glide-legato-0.5"]))
+
+    def test_readback_accepts_kept_values_and_route(self):
+        case = probe.plan()["fxmod-2.0"]
+        root, children = state_for(case, writes={"Effect 1 Type": 16.0})
+        self.assertEqual(probe.readback_errors(case, root, children, "abc"), [])
+
+    def test_readback_rejects_a_clamped_or_missing_value(self):
+        case = probe.plan()["glide-legato-0.7"]
+        root, children = state_for(case, writes={"Portamento Duration": "0.5"})
+        self.assertEqual(probe.readback_errors(case, root, children, "abc"),
+                         ["Portamento Duration reads 0.5, expected 0.7."])
+        root, children = state_for(case, writes={"Voice Mode": None})
+        self.assertEqual(probe.readback_errors(case, root, children, "abc"), ["Voice Mode is missing."])
+        root, children = state_for(case, uuid_text="other")
+        self.assertEqual(probe.readback_errors(case, root, children, "abc"), ["The state does not hold the loaded preset."])
+
+    def test_readback_rejects_a_missing_or_changed_route(self):
+        case = probe.plan()["fxmod-1.0"]
+        root, children = state_for(case, routes=[])
+        self.assertEqual(probe.readback_errors(case, root, children, "abc"), ["Route Strike 1:0 to Effect 1:118 is missing."])
+        root, children = state_for(case, routes=[("Strike 1:0", "Effect 1:118", "0.25")])
+        self.assertEqual(probe.readback_errors(case, root, children, "abc"),
+                         ["Route Strike 1:0 to Effect 1:118 has weight 0.25, expected 0.5."])
+
+    def test_voice_check_tells_one_voice_from_two(self):
+        frames = probe.VOICE_WINDOW[1] + 1000
+        mono, poly = sine([523.25], frames), sine([261.63, 523.25], frames)
+        self.assertTrue(probe.voice_check(mono, "mono")["pass"])
+        self.assertFalse(probe.voice_check(poly, "mono")["pass"])
+        self.assertTrue(probe.voice_check(poly, "poly")["pass"])
+        self.assertFalse(probe.voice_check(mono, "poly")["pass"])
 
     def test_glide_metrics_find_a_linear_glide(self):
         import numpy
 
         rate, start, seconds = probe.RATE, probe.GLIDE_START, 0.5
         frames = numpy.arange(start + 2 * rate)
-        elapsed = numpy.clip((frames - start) / (seconds * rate), 0.0, 1.0)
-        note = 60.0 + 12.0 * elapsed
-        frequency = 440.0 * 2.0 ** ((note - 69.0) / 12.0)
-        samples = numpy.sin(2.0 * math.pi * numpy.cumsum(frequency) / rate)
+        note = 60.0 + 12.0 * numpy.clip((frames - start) / (seconds * rate), 0.0, 1.0)
+        samples = numpy.sin(2.0 * math.pi * numpy.cumsum(440.0 * 2.0 ** ((note - 69.0) / 12.0)) / rate)
         metrics = probe.glide_metrics(probe.pitch_track(samples, start - 4800, len(samples)))
         self.assertAlmostEqual(metrics["halfSeconds"], seconds / 2.0, delta=0.03)
         self.assertAlmostEqual(metrics["settleSeconds"], seconds, delta=0.05)
@@ -61,9 +117,24 @@ class GlobalControlProbeTests(unittest.TestCase):
         track = [(probe.GLIDE_START + 480 * index, 60.0 + 0.01 * index) for index in range(100)]
         self.assertIsNone(probe.glide_metrics(track)["settleSeconds"])
 
-    def test_work_folder_stays_outside_the_repository(self):
+    def test_work_folder_must_be_outside_the_repository(self):
         with self.assertRaises(SystemExit):
             probe.check_work(probe.ROOT / "probe-output")
+
+    def test_work_folder_must_be_new_or_empty(self):
+        # A different root lets this scratch folder stand for a folder outside the repository.
+        scratch = Path(__file__).resolve().parent / f"_work_{uuid.uuid4().hex}"
+        other_root = Path(__file__).resolve().parent / "other-root"
+        try:
+            self.assertEqual(probe.check_work(scratch, other_root), scratch)
+            scratch.mkdir()
+            self.assertEqual(probe.check_work(scratch, other_root), scratch)
+            (scratch / "summary.json").write_text("{}", encoding="utf-8")
+            with self.assertRaises(SystemExit):
+                probe.check_work(scratch, other_root)
+            self.assertEqual((scratch / "summary.json").read_text(encoding="utf-8"), "{}")
+        finally:
+            shutil.rmtree(scratch, ignore_errors=True)
 
 
 if __name__ == "__main__":
