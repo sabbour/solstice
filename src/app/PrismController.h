@@ -218,7 +218,10 @@ struct PrismCandidateEditor
  * pair match cancels it and rejects its late results. Unless the user
  * cancelled that match, the same match then starts again in the new mode.
  * Without a running match, a mode change starts a new
- * match of the selected stem when its notes are ready.
+ * match of the selected stem when its notes are ready. With a shown pair
+ * result, it runs Match both clips again. The shown pair result keeps its mode
+ * until the new pair result is ready, and it stays when the new match fails or
+ * stops.
  *
  * Save As in MATCH sends the candidate of an Improved result to the saver.
  * The controller checks that the editor preset generation and the selected

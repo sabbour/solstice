@@ -3677,6 +3677,66 @@ TEST_CASE("PRISM keeps the prior pair and clip results when a pair rematch fails
     CHECK(prism.matchResult().candidateDocument == clip);
 }
 
+TEST_CASE("PRISM keeps the prior pair and its mode when a pair match in the new mode fails or stops")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    TestDirectory directory;
+    const auto source = directory.path() / "lead.wav";
+    writeWav(source, 144000);
+    PairFlow flow;
+    bool cancel = false;
+    SUBCASE("the From scratch pair match fails") {}
+    SUBCASE("the user cancels the From scratch pair match") { cancel = true; }
+    std::atomic<int> scratchPairs { 0 };
+    auto matchers = flow.matchers();
+    matchers.scratchField = [](const auto&, const auto&, const auto&, const auto&, const auto&, const auto&)
+        -> std::optional<app::PrismFieldMatchResult> { return std::nullopt; };
+    matchers.scratchPair = [&](const auto&, const auto&, const auto&, const auto&,
+                               const std::function<bool()>& cancelled, const auto&)
+        -> std::optional<app::PrismPairMatchResult> {
+        ++scratchPairs;
+        while (cancel && !cancelled())
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        return std::nullopt;
+    };
+    ui::AppShell shell;
+    prepare(shell);
+    app::PrismController prism(shell, directory.path() / "cache", {}, {}, flow.separator(), flow.analyzer(),
+                               flow.presetSource(), flow.renderer(), {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {},
+                               matchers);
+    importSource(prism, source);
+    markBothClips(prism);
+    const auto& model = prism.panel().model();
+    const auto clip = prism.matchResult().candidateDocument;
+    REQUIRE(clip != nullptr);
+    prism.act({ ui::PrismActionKind::MatchBothClips, {} });
+    waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; }, slowMatchDeadline);
+    REQUIRE(model.match.pair);
+    REQUIRE_FALSE(model.match.scratch);
+    const auto candidate = prism.pairMatchResult().candidateDocument;
+    REQUIRE(candidate != nullptr);
+
+    prism.act({ ui::PrismActionKind::SelectMatchMode, "scratch" });
+    if (cancel) {
+        waitFor(prism, [&scratchPairs] { return scratchPairs.load() == 1; });
+        prism.act({ ui::PrismActionKind::Cancel, {} });
+        waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
+    } else {
+        waitFor(prism, [&model] { return model.state == ui::PrismImportState::Failed; });
+        CHECK(model.error.contains("From scratch model"));
+    }
+    CHECK(scratchPairs.load() == 1);
+    CHECK(model.matchMode == "scratch");
+    CHECK(model.match.pair);
+    CHECK_FALSE(model.match.scratch);
+    CHECK(prism.pairMatchResult().candidateDocument == candidate);
+    CHECK(prism.matchResult().candidateDocument == candidate);
+    prism.act({ ui::PrismActionKind::SelectClip, "0" });
+    CHECK_FALSE(model.match.pair);
+    prism.act({ ui::PrismActionKind::SelectClip, "1" });
+    CHECK(prism.matchResult().candidateDocument == clip);
+}
+
 TEST_CASE("PRISM rejects stale pair snapshots and cancellations and keeps a current prior pair")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;

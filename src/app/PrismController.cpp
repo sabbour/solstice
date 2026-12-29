@@ -1067,7 +1067,6 @@ void PrismController::selectMatchMode(const juce::String& id)
         }
     } else if (!busy()) {
         if (pairShown_) {
-            leavePair();
             startPairMatch();
         } else if (noteAnalysis_.status == PrismNoteAnalysisStatus::Ready && !noteAnalysis_.notes.empty()) {
             clearMatch();
@@ -2917,7 +2916,6 @@ void PrismController::applyOutcome(Outcome outcome)
     if (const auto pending = std::exchange(pendingStem_, {}); pending.isNotEmpty()) {
         selectStem(pending);
     } else if (rematch && kind == JobKind::Pair) {
-        leavePair();
         startPairMatch();
         publish();
     } else if (rematch) {
