@@ -69,10 +69,12 @@ double portamentoSyncSeconds (const double raw, const double requestedTempo) noe
     const auto unit = detail::isFinite (raw) ? std::clamp (raw, 0.0, 1.0) : 0.0;
     const auto tempo = detail::isFinite (requestedTempo) && requestedTempo > 0.0
         ? requestedTempo : 120.0;
-    if (unit == 0.0)
-        return 0.0;
-    const auto index = std::size_t {1} + static_cast<std::size_t> (
-        std::round (unit * static_cast<double> (envelopeDivisions.size() - 2)));
+    const auto position = unit * static_cast<double> (envelopeDivisions.size() - 1);
+    const auto lower = static_cast<std::size_t> (position);
+    const auto fraction = position - static_cast<double> (lower);
+    // The even index wins ties, independent of the process rounding mode.
+    const auto index = lower + (fraction > 0.5
+        || (fraction == 0.5 && (lower & 1U) != 0U) ? 1U : 0U);
     return envelopeDivisions[index] * 60.0 / tempo;
 }
 
