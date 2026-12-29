@@ -2223,6 +2223,20 @@ TEST_CASE("the parser reads Equator 1 records without changing the source bytes"
     REQUIRE(parsed.diagnostics().size() == 1);
     CHECK(parsed.diagnostics().front().code == "invalid-version");
     CHECK(*parsed.document->bytes() == bytes);
+    const std::array<solstice::preset::SourceType, 6> types {
+        solstice::preset::SourceType::Wavetable, solstice::preset::SourceType::Wavetable,
+        solstice::preset::SourceType::Wavetable, solstice::preset::SourceType::Sampler,
+        solstice::preset::SourceType::Sampler, solstice::preset::SourceType::Noise};
+    const std::array<std::string_view, 6> prefixes { "OSC 1", "OSC 2", "OSC 3", "Sampler 1", "Sampler 2", "Noise" };
+    for (int source = 1; source <= 6; ++source)
+    {
+        CHECK(solstice::preset::equator1SourceType(source) == types[static_cast<std::size_t>(source - 1)]);
+        CHECK(solstice::preset::equator1SourcePrefix(source) == prefixes[static_cast<std::size_t>(source - 1)]);
+    }
+    CHECK_FALSE(solstice::preset::equator1SourceType(0));
+    CHECK_FALSE(solstice::preset::equator1SourceType(7));
+    CHECK_FALSE(solstice::preset::equator1SourcePrefix(0));
+    CHECK_FALSE(solstice::preset::equator1SourcePrefix(7));
     REQUIRE(parsed.document->connections().size() == 1);
     CHECK(parsed.document->connections()[0].nodes.empty());
     REQUIRE(parsed.document->connections()[0].mapping);

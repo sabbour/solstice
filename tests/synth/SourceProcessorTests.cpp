@@ -11501,6 +11501,8 @@ TEST_CASE("the compiler translates an Equator 1 oscillator and mapped route in m
         "    <CONNECTION source=\"Amp Envelope:0\" dest=\"Oscillator Level:0\" weight=\"1\" mapping=\"0.25\"/>\n"
         "  </MODMATRIX>\n"
         "  <PARAM id=\"OSC 1Enabled\" value=\"1\"/>\n"
+        "  <PARAM id=\"Source 1 Type\" value=\"7\"/>\n"
+        "  <PARAM id=\"Source 4 Enabled\" value=\"1\"/>\n"
         "  <PARAM id=\"OSC 1Level\" value=\"0.8\"/>\n"
         "  <PARAM id=\"OSC 1Waveform\" value=\"7\"/>\n"
         "  <PARAM id=\"OSC 1PulseWidth\" value=\"0.3\"/>\n"
@@ -11516,7 +11518,15 @@ TEST_CASE("the compiler translates an Equator 1 oscillator and mapped route in m
     CHECK(*parsed.document->bytes() == bytes);
     CHECK(compiled.preset->sources[0].enabled);
     CHECK(compiled.preset->sources[0].config.source == SourceType::WavetableAsset);
+    CHECK_FALSE(compiled.preset->sources[1].enabled);
+    CHECK_FALSE(compiled.preset->sources[2].enabled);
+    CHECK(compiled.preset->sources[1].config.source == SourceType::WavetableAsset);
+    CHECK(compiled.preset->sources[2].config.source == SourceType::WavetableAsset);
+    CHECK_FALSE(compiled.preset->sources[3].enabled);
+    CHECK_FALSE(compiled.preset->sources[4].enabled);
     CHECK(compiled.preset->sources[3].config.source == SourceType::Sampler);
+    CHECK(compiled.preset->sources[4].config.source == SourceType::Sampler);
+    CHECK_FALSE(compiled.preset->sources[5].enabled);
     CHECK(compiled.preset->sources[5].config.source == SourceType::Noise);
     REQUIRE(compiled.preset->modulationRouteCount == 1);
     const auto& curve = compiled.preset->modulationRoutes[0].curve;
