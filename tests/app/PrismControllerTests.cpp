@@ -1705,7 +1705,7 @@ TEST_CASE("The PRISM render gives the same audio bytes for the same document and
     CHECK(sameAudio(lowFirst, app::renderPrismNotes(*parsed.document, low, {})));
 }
 
-TEST_CASE("PRISM native Noise repeats a render seed and separates distinct seeds")
+TEST_CASE("PRISM scratch probe seeds Noise but production keeps its fixed stream")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
     const auto parsed = preset::parse(preset::emitInitMpe("0123456789abcdef0123456789abcdef"));
@@ -1715,16 +1715,22 @@ TEST_CASE("PRISM native Noise repeats a render seed and separates distinct seeds
     const auto applied = preset::apply(*parsed.document, planned.plan);
     REQUIRE(applied.valid());
     app::PrismRenderRequest request { { { 0.10, 0.45, 60, 261.6256, 0.95F } }, 7, 48000, 24000 };
-    const auto first = app::renderPrismNotes(*applied.document, request, {});
-    const auto repeat = app::renderPrismNotes(*applied.document, request, {});
+    const auto production = app::renderPrismNotes(*applied.document, request, {});
+    const auto first = app::renderPrismNotesSeeded(*applied.document, request, {});
+    const auto repeat = app::renderPrismNotesSeeded(*applied.document, request, {});
+    REQUIRE(production.ok());
     REQUIRE(first.ok());
     REQUIRE(repeat.ok());
     CHECK(sameAudio(first, repeat));
     const auto saved = preset::parse(std::string(*applied.document->bytes()));
     REQUIRE(saved.valid());
-    CHECK(sameAudio(first, app::renderPrismNotes(*saved.document, request, {})));
+    CHECK(sameAudio(first, app::renderPrismNotesSeeded(*saved.document, request, {})));
     request.seed = 8;
-    const auto different = app::renderPrismNotes(*applied.document, request, {});
+    CHECK(sameAudio(production, app::renderPrismNotes(*applied.document, request, {})));
+    request.seed = 0;
+    CHECK(sameAudio(production, app::renderPrismNotesSeeded(*applied.document, request, {})));
+    request.seed = 8;
+    const auto different = app::renderPrismNotesSeeded(*applied.document, request, {});
     REQUIRE(different.ok());
     CHECK_FALSE(sameAudio(first, different));
 }

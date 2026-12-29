@@ -194,7 +194,7 @@ std::string handle(const juce::var& request)
             prismNote.endSeconds = static_cast<double>(note[2]);
             render.notes.push_back(prismNote);
         }
-    const auto audio = solstice::app::renderPrismNotes(*document, render, {});
+    const auto audio = solstice::app::renderPrismNotesSeeded(*document, render, {});
     if (! audio.ok())
         return "render: " + audio.error;
     if (save.isNotEmpty() && ! juce::File(save).replaceWithData(document->bytes()->data(), document->bytes()->size()))

@@ -444,9 +444,10 @@ PrismRenderAudio readPrismReference(
     return audio;
 }
 
-PrismRenderAudio renderPrismNotes(
+static PrismRenderAudio renderPrismNotesWithSeed(
     const preset::PresetDocument& document,
     const PrismRenderRequest& request,
+    const std::uint32_t seed,
     const std::function<bool()>& cancelled)
 {
     PrismRenderAudio result;
@@ -454,7 +455,7 @@ PrismRenderAudio renderPrismNotes(
         result.error = "The PRISM render request is invalid.";
         return result;
     }
-    auto compiled = host::compilePresetEngine(document, request.sampleRate, request.seed);
+    auto compiled = host::compilePresetEngine(document, request.sampleRate, seed);
     if (! compiled.ok()) {
         result.error = compiled.error;
         return result;
@@ -503,6 +504,22 @@ PrismRenderAudio renderPrismNotes(
     }
     compiled.engine->release();
     return result;
+}
+
+PrismRenderAudio renderPrismNotes(
+    const preset::PresetDocument& document,
+    const PrismRenderRequest& request,
+    const std::function<bool()>& cancelled)
+{
+    return renderPrismNotesWithSeed(document, request, 0, cancelled);
+}
+
+PrismRenderAudio renderPrismNotesSeeded(
+    const preset::PresetDocument& document,
+    const PrismRenderRequest& request,
+    const std::function<bool()>& cancelled)
+{
+    return renderPrismNotesWithSeed(document, request, request.seed, cancelled);
 }
 
 #ifndef SOLSTICE_PRISM_RENDER_ONLY

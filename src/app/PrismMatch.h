@@ -77,7 +77,7 @@ struct PrismMatchStepRequest {
 /** The inputs that turn detected notes into one timed offline render. */
 struct PrismRenderRequest {
     std::vector<PrismNote> notes;
-    /** Seed for native Noise source streams; zero keeps the normal stream. */
+    /** Used only by the explicit seeded scratch probe render; zero keeps the normal stream. */
     std::uint32_t seed = 0;
     std::uint32_t sampleRate = 48000;
     std::size_t frames = 0;
@@ -135,12 +135,22 @@ inline constexpr std::size_t prismMaximumMatchFrames = 4 * 48000 + 1;
 
 /**
  * Renders the timed notes of one request with the native offline engine at a
- * fixed velocity of 100 on MIDI channel 2. It compiles its own engine and
- * never touches the live audio engine. A job worker can call it. It checks
- * cancelled between 512-frame blocks. A compile failure or a cancel returns
- * audio with an error.
+ * request velocity on MIDI channel 2. It compiles its own engine and never
+ * touches the live audio engine. It keeps the fixed native Noise stream and
+ * ignores request.seed. A job worker can call it. It checks cancelled between
+ * 512-frame blocks. A compile failure or a cancel returns audio with an error.
  */
 [[nodiscard]] PrismRenderAudio renderPrismNotes(
+    const preset::PresetDocument& document,
+    const PrismRenderRequest& request,
+    const std::function<bool()>& cancelled);
+
+/**
+ * Renders as above but applies request.seed to native Noise streams for scratch
+ * data generation. Only the offline probe calls it. The caller owns the
+ * document through the call. Failure and cancellation match renderPrismNotes.
+ */
+[[nodiscard]] PrismRenderAudio renderPrismNotesSeeded(
     const preset::PresetDocument& document,
     const PrismRenderRequest& request,
     const std::function<bool()>& cancelled);
