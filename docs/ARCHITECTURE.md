@@ -13,6 +13,7 @@ src/
   plugin/      Solstice VST3 processor, state codec, plug-in editor window
   ui/          views, theme, generated controls, component gallery
   preset/      exact preset format 2.0.11 parser, schema, edit plans, canonical emitter
+  prism/       pure native matching algorithms and bounded optimization
   host/        audio devices, MIDI, VST3 adapter, and state reload
   synth/       original Solstice DSP, runtime preset compiler, and source assets
   setup/       EXE/VST3 readiness and transactional patch coordinator
@@ -21,6 +22,7 @@ src/
 
 tests/
   preset/      format, schema, preservation, UUID and generation tests
+  prism/       deterministic matching and optimization tests
   ui/          component snapshots and interaction tests
   host/         fake-host tests and real-host probes
   synth/        deterministic render, voice, source, route, modulation, and effect tests
@@ -35,6 +37,7 @@ tests/
 - `plugin` depends on `editor`, `ui`, `synth`, `preset`, and `win`. It never links `app`, `host`, `setup`, or `soundpacks`.
 - `ui` consumes typed view models and emits typed actions. It does not open files, run patch scripts, or call the VST3 directly.
 - `preset` depends only on the C++ standard library and generated schema data. It knows nothing about JUCE, Windows paths, or VST3.
+- `prism` owns reusable native matching algorithms and depends only on the C++ standard library. It receives objective values and never renders audio or edits presets.
 - `host` depends on JUCE Audio, `synth`, and small `win` utilities. It never parses editor text.
 - `synth` depends on JUCE Audio, `preset`, and small `win` path utilities. It never writes files. The audio callback never parses the preset or resolves assets.
 - `setup` and `soundpacks` own their own recovery journals. Do not create a generic transaction framework for two different operations.

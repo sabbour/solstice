@@ -1,4 +1,5 @@
 add_subdirectory(preset)
+add_subdirectory(prism)
 add_subdirectory(synth)
 add_subdirectory(plugin)
 add_subdirectory(win)
