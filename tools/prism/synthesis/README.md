@@ -167,13 +167,17 @@ factory presets, the editor document, or factory training labels.
 The tracked `tools/prism/scratch-model.json` declares each stable output ID,
 native range, choice and topology dependency. The trainer reads schema ranges
 from `preset-schema/2.0.11.field-values.json`.
+Model contract v2 adds initial wavetable position and filter drive.
+It requires matching dataset output IDs and does not train on the older vocabulary.
 
 The dataset manifest names the 200-frame, 128-band stereo mid/side features,
 960-sample hop and 2048-sample window at 48 kHz. Each shard has gzip or plain
 JSON labels and an aligned NPZ with `features`, `patches`, `plans`, `valid`
 frame counts and `valid_frames` masks. The loader requires native-validated rows.
 It checks each patch, plan and frame mask against its label and rejects a
-shuffled or mismatched shard. A patch cannot cross splits.
+shuffled or mismatched shard. It first checks the generator completion record,
+its render mode, seed, probe and all file hashes. It rejects incomplete shards.
+A patch cannot cross splits.
 Each row contains `values` and `active` maps keyed by the output IDs.
 The aliases `output_values` and `output_active` also work. Inactive outputs
 have no value. Topology outputs stay active even when they choose off.
@@ -190,8 +194,9 @@ python tools/prism/synthesis/scratch_model.py --output <local-output> --export-o
 ```
 
 The trainer writes a checkpoint, metrics and ONNX with CPU parity checks.
-The feature cache holds two shards. Each epoch saves model, optimizer and
-shuffle state. Resume uses the same dataset manifest and training settings.
+The feature cache holds two shards. Each epoch shuffles shards and their rows
+separately, then saves model, optimizer and shuffle state. Resume uses the same
+manifest, completed shard list, file hashes and training settings.
 The export manifest pins the model hash and the offset of each stable output ID.
 The input `valid_frames` masks padding. Continuous outputs are normalized from
 zero to one and decode to schema ranges. Categorical and topology logits decode
