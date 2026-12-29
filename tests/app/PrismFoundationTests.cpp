@@ -257,6 +257,7 @@ TEST_CASE("PRISM cache publishes and reads production-shaped long LocalAppData p
     REQUIRE((root / stems.front()).native().size() > 260);
     const auto published = app::publishPrismSeparationOutput(cache, stems, marker, "complete",
         [](std::size_t index) { return "stem-" + std::to_string(index); });
+    INFO(published.error);
     REQUIRE(published.status == app::PrismSeparationOutputStatus::Ready);
     for (std::size_t index = 0; index < stems.size(); ++index) {
         const auto data = cache.read(stems[index]);
@@ -313,6 +314,7 @@ TEST_CASE("PRISM cache publication failures preserve the native operation, error
 
     const auto output = app::publishPrismSeparationOutput(cache, { "stem.wav" },
         std::filesystem::path("blocked") / "complete.json", "{}", [](std::size_t) { return "stem"; });
+    INFO(output.error);
     CHECK(output.status == app::PrismSeparationOutputStatus::IoError);
     CHECK(output.error.find("create_directories failed (native ") != std::string::npos);
     CHECK(output.error.find(blocked.u8string()) != std::string::npos);

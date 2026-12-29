@@ -5092,6 +5092,7 @@ TEST_CASE("PRISM refuses cached stems with a wrong header or length before the m
         const auto output = app::publishPrismSeparationOutput(
             cache, entry.stems, entry.marker, entry.metadata,
             [&bad](std::size_t stem) { return stem == 4 ? bad : stemWav(stem, 1200); });
+        INFO(output.error);
         REQUIRE(output.status == app::PrismSeparationOutputStatus::Ready);
         const auto before = cacheFiles(cache.root());
 
