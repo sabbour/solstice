@@ -180,6 +180,7 @@ TEST_CASE("standalone XML declarations enforce their grammar and preserve the or
         "<?xml version='1.0' encoding='UTF&#45;8'?>",
         "<?xml version='1&#46;0'?>",
         "<?xml standalone='yes'?>",
+        "<?xmlversion='1.0'?>",
         "<?XML?>",
         "<?Xml version='1.0'?>",
         "<?xML?>"})
@@ -189,11 +190,11 @@ TEST_CASE("standalone XML declarations enforce their grammar and preserve the or
         CHECK_FALSE(parsed.valid());
         CHECK_FALSE(solstice::preset::emitEffectChainFile(parsed).has_value());
     }
-    for (const auto& pi : {"<?xml-stylesheet href='future'?>", "<?xmlversion='1.0'?>"})
-    {
-        const auto source = replace(chain(), "<?xml version=\"1.0\" encoding=\"UTF-8\"?>", pi);
-        CHECK(solstice::preset::parseEffectChainFile(source).valid());
-    }
+    const auto source = replace(chain(), "<?xml version=\"1.0\" encoding=\"UTF-8\"?>",
+        "<?xml-stylesheet href='future'?>");
+    const auto parsed = solstice::preset::parseEffectChainFile(source);
+    REQUIRE(parsed.valid());
+    CHECK(solstice::preset::emitEffectChainFile(parsed).value() == source);
 }
 
 TEST_CASE("standalone XML entities decode for field comparisons and retain original spans")

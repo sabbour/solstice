@@ -2952,19 +2952,20 @@ TEST_CASE("selected route curve replacement preserves unrelated bytes and repeat
     REQUIRE(changed.valid());
     const auto& nodes = changed.document->connections()[selected].nodes;
     REQUIRE(nodes.size() == 4);
-    CHECK(nodes[0].x.value == "0");
+    CHECK(nodes[0].x.value == "0.0");
     CHECK(nodes[0].y.value == "0.25");
     CHECK(nodes[0].coef->value == "0.5");
     CHECK(nodes[1].coef->value == "-0.25");
     CHECK(nodes[2].x.value == "0.5");
     CHECK(nodes[2].coef->value == "0.75");
+    CHECK(nodes[3].x.value == "1.0");
     CHECK(nodes[3].y.value == "0.5");
     CHECK(nodes[3].coef->value == "0.0");
     const std::string expectedCurve = "<CURVE_STATE>\r\n"
-        "        <NODE x=\"0\" y=\"0.25\" coef=\"0.5\"/>\r\n"
+        "        <NODE x=\"0.0\" y=\"0.25\" coef=\"0.5\"/>\r\n"
         "        <NODE x=\"0.5\" y=\"0.75\" coef=\"-0.25\"/>\r\n"
         "        <NODE x=\"0.5\" y=\"0.125\" coef=\"0.75\"/>\r\n"
-        "        <NODE x=\"1\" y=\"0.5\" coef=\"0.0\"/>\r\n"
+        "        <NODE x=\"1.0\" y=\"0.5\" coef=\"0.0\"/>\r\n"
         "      </CURVE_STATE>";
     CHECK(*changed.document->bytes() == replaceRouteCurve(fixture, selected, expectedCurve));
     for (std::size_t i = 0; i < parsed.document->connections().size(); ++i)
@@ -2979,6 +2980,9 @@ TEST_CASE("selected route curve replacement preserves unrelated bytes and repeat
                 == changed.document->bytes()->substr(after.span.start, after.span.end - after.span.start));
     }
     CHECK(planModMatrixCurveReplace(*changed.document, selected, points).plan.edits.empty());
+    const auto unchanged = applyPlan(changed.document, planModMatrixCurveReplace(*changed.document, selected, points));
+    REQUIRE(unchanged.valid());
+    CHECK(*unchanged.document->bytes() == *changed.document->bytes());
     CHECK(hasDiagnostic(apply(*changed.document, plan.plan), "stale-revision"));
 
     const auto shorter = applyPlan(changed.document, planModMatrixCurveReplace(
@@ -2987,15 +2991,15 @@ TEST_CASE("selected route curve replacement preserves unrelated bytes and repeat
     CHECK(shorter.document->connections()[selected].nodes.size() == 2);
     CHECK(*shorter.document->bytes() == replaceRouteCurve(fixture, selected,
         "<CURVE_STATE>\r\n"
-        "        <NODE x=\"0\" y=\"0.25\" coef=\"0.5\"/>\r\n"
-        "        <NODE x=\"1\" y=\"0.5\" coef=\"0.0\"/>\r\n"
+        "        <NODE x=\"0.0\" y=\"0.25\" coef=\"0.5\"/>\r\n"
+        "        <NODE x=\"1.0\" y=\"0.5\" coef=\"0.0\"/>\r\n"
         "      </CURVE_STATE>"));
     const auto reset = applyPlan(shorter.document, planModMatrixCurveReplace(
         *shorter.document, selected, {{"0.0", "0.0", "0.0"}, {"1.0", "1.0", "0.0"}}));
     REQUIRE(reset.valid());
     CHECK(*reset.document->bytes() == replaceRouteCurve(fixture, selected, "<CURVE_STATE>\r\n"
-        "        <NODE x=\"0\" y=\"0.0\" coef=\"0.0\"/>\r\n"
-        "        <NODE x=\"1\" y=\"1.0\" coef=\"0.0\"/>\r\n"
+        "        <NODE x=\"0.0\" y=\"0.0\" coef=\"0.0\"/>\r\n"
+        "        <NODE x=\"1.0\" y=\"1.0\" coef=\"0.0\"/>\r\n"
         "      </CURVE_STATE>"));
 }
 
