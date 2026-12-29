@@ -1,5 +1,6 @@
 import gzip
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -10,6 +11,31 @@ import numpy as np
 
 import lab
 import scratch_dataset as data
+
+
+def args(output, count=2, start=0, plans_only=False):
+    return SimpleNamespace(output=output, start=start, count=count, shard_size=100, seed=68,
+                           validation_fraction=.1, plans_only=plans_only, verify=False, render=False, workers=1)
+
+
+class FakeRenderer:
+    def __init__(self, capabilities=None):
+        self.value = {"seed": True} if capabilities is None else capabilities
+        self.closed = False
+
+    def capabilities(self):
+        return self.value
+
+    def close(self):
+        self.closed = True
+
+
+def fake_render(renderer, row, output, verify):
+    row["validated"] = True
+    row["document"] = "generated"
+    row["document_sha256"] = data.digest(b"generated")
+    return [(np.zeros((200, 2, 128), dtype=np.float16), np.zeros((200, 16), dtype=np.uint8),
+             np.arange(200) < 100) for _ in row["plans"]]
 
 
 class ScratchDataTests(unittest.TestCase):
@@ -132,6 +158,143 @@ class ScratchDataTests(unittest.TestCase):
         self.assertEqual(calls[0][3]["seed"], row["plans"][0]["seed"])
         self.assertEqual(calls[1][3]["seed"], row["plans"][0]["seed"])
         self.assertEqual(calls[2][0], [])
+
+    def test_feature_contract_overrides_conflicting_environment(self):
+        row = data.label(68, 0, .1)
+        document = (data.ROOT / "test-data/equator2-2.0.11/init-mpe.equatorpreset").read_text()
+        document = document.replace('<SLOT0 id="51e4c29db49544c3970d13482978978b" name="Digital"/>',
+                                    f'<SLOT0 id="{row["theta"]["wave"]}"/>')
+        document = document.replace('id="Source 1 Wavetable Unison" value="0.0"',
+                                    f'id="Source 1 Wavetable Unison" value="{(row["theta"]["unison"] - 1) / 4}"')
+        class Renderer:
+            def render(self, ops, notes, frames, **kwargs):
+                if kwargs.get("save"):
+                    kwargs["save"].write_text(document)
+                return np.full((frames, 2), .1, dtype=np.float32)
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as temporary:
+            output = Path(temporary)
+            (output / "probe").mkdir()
+            with patch.dict(os.environ, {"PRISM_FEATURE_BANDS": "64", "PRISM_FEATURE_HOP": "4800",
+                                         "PRISM_FEATURE_WINDOW": "1200"}), \
+                 patch.multiple(data.features, BANDS=64, HOP=4800, WINDOW=1200):
+                arrays = data.render(Renderer(), row, output, False)
+                metadata = data.manifest(68, .1)
+        self.assertEqual(arrays[0][0].shape, (200, 2, 128))
+        self.assertEqual(arrays[0][1].shape, (200, 16))
+        self.assertEqual(sum(arrays[0][2]), 100)
+        self.assertEqual((metadata["feature_frames"], metadata["feature_bands"],
+                          metadata["feature_hop"], metadata["feature_window"]), (200, 128, 960, 2048))
+
+    def test_render_requires_seed_capability(self):
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as temporary:
+            output = Path(temporary) / "outside"
+            renderer = FakeRenderer({"version": 1})
+            with patch.object(data, "ROOT", Path(temporary) / "repo"), \
+                 patch.object(lab, "PROBE", str(data.SCHEMA)), \
+                 patch.object(lab, "Renderer", return_value=renderer):
+                with self.assertRaisesRegex(ValueError, "seed capability"):
+                    data.generate(args(output))
+            self.assertTrue(renderer.closed)
+            self.assertFalse(list((output / "completion").glob("*.json")))
+
+    def test_probe_capability_rejects_old_reply(self):
+        class Input:
+            def write(self, line):
+                self.request = json.loads(line)
+            def flush(self):
+                pass
+        class Output:
+            def __init__(self, reply):
+                self.reply = reply
+            def readline(self):
+                return self.reply
+        for reply, expected in (("ok {\"seed\":true,\"version\":1}\n", {"seed": True, "version": 1}),
+                                ("err: frames must be between 1 and 192000\n", {})):
+            renderer = lab.Renderer.__new__(lab.Renderer)
+            renderer.procs = lab.queue.Queue()
+            input_ = Input()
+            renderer.procs.put((0, type("Process", (), {"stdin": input_, "stdout": Output(reply)})()))
+            self.assertEqual(renderer.capabilities(), expected)
+            self.assertEqual(input_.request, {"capabilities": True})
+
+    def test_each_publication_interruption_repairs_before_resume(self):
+        for target in ("npz", "documents", "model-gzip", "model-json", "completion"):
+            with self.subTest(target=target), tempfile.TemporaryDirectory(dir=Path(__file__).parent) as temporary:
+                output = Path(temporary) / "outside"
+                renderer = FakeRenderer()
+                original_write, original_replace = data.write_json, data.os.replace
+                failed = False
+                calls = []
+                def render(renderer, row, output, verify):
+                    calls.append(row["patch"])
+                    return fake_render(renderer, row, output, verify)
+                def fail(path):
+                    if target == "documents":
+                        return path.parent.name == "documents"
+                    if target == "model-gzip":
+                        return path.parent == output and path.name.endswith(".json.gz")
+                    if target == "model-json":
+                        return path.parent == output and path.name.startswith("000000") and path.suffix == ".json"
+                    return target == "completion" and path.parent.name == "completion"
+                def write(path, value):
+                    nonlocal failed
+                    if not failed and fail(path):
+                        failed = True
+                        raise RuntimeError("interrupted")
+                    return original_write(path, value)
+                def replace(source, destination):
+                    nonlocal failed
+                    if not failed and target == "npz" and str(destination).endswith(".npz"):
+                        failed = True
+                        raise RuntimeError("interrupted")
+                    return original_replace(source, destination)
+                with patch.object(data, "ROOT", Path(temporary) / "repo"), \
+                     patch.object(lab, "PROBE", str(data.SCHEMA)), patch.object(lab, "Renderer", return_value=renderer), \
+                     patch.object(lab, "LAB", lab.LAB), patch.object(data, "render", side_effect=render):
+                    with patch.object(data, "write_json", side_effect=write), \
+                         patch.object(data.os, "replace", side_effect=replace):
+                        with self.assertRaisesRegex(RuntimeError, "interrupted"):
+                            data.generate(args(output))
+                    data.generate(args(output))
+                self.assertEqual(calls, [0, 1, 0, 1])
+                prefix = data.shard(output, 0, 100)
+                self.assertTrue(data.completed(output, prefix, "render", 0, 2, 68, data.file_digest(data.SCHEMA)))
+                self.assertTrue(data.suffix(prefix, ".npz").exists())
+
+    def test_partial_shard_extension_preserves_rows_and_rebuilds_features(self):
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as temporary:
+            output = Path(temporary) / "outside"
+            renderer = FakeRenderer()
+            calls = []
+            def render(renderer, row, output, verify):
+                calls.append(row["patch"])
+                return fake_render(renderer, row, output, verify)
+            with patch.object(data, "ROOT", Path(temporary) / "repo"), \
+                 patch.object(lab, "PROBE", str(data.SCHEMA)), patch.object(lab, "Renderer", return_value=renderer), \
+                 patch.object(lab, "LAB", lab.LAB), patch.object(data, "render", side_effect=render):
+                data.generate(args(output, count=2))
+                data.generate(args(output, count=2, start=2))
+            self.assertEqual(calls, [0, 1, 0, 1, 2, 3])
+            prefix = data.shard(output, 0, 100)
+            marker = data.read_json(data.completion_path(prefix))
+            self.assertEqual((marker["start"], marker["end"]), (0, 4))
+            self.assertTrue(data.completed(output, prefix, "render", 0, 4, 68, data.file_digest(data.SCHEMA)))
+            with np.load(data.suffix(prefix, ".npz")) as archive:
+                self.assertEqual(archive["features"].shape, (12, 200, 2, 128))
+
+    def test_changed_file_identity_invalidates_completion(self):
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as temporary:
+            output = Path(temporary) / "outside"
+            with patch.object(data, "ROOT", Path(temporary) / "repo"):
+                data.generate(args(output, count=2, plans_only=True))
+                prefix = data.shard(output, 0, 100)
+                self.assertTrue(data.completed(output, prefix, "plans", 0, 2, 68))
+                labels = data.suffix(prefix, ".json.gz")
+                labels.write_bytes(labels.read_bytes() + b"changed")
+                self.assertFalse(data.completed(output, prefix, "plans", 0, 2, 68))
+                data.generate(args(output, count=4, plans_only=True))
+            self.assertTrue(data.completed(output, prefix, "plans", 0, 4, 68))
+            self.assertEqual(len(data.read_json(data.suffix(prefix, ".json.gz"))), 12)
 
 
 if __name__ == "__main__":

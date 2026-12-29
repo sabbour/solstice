@@ -19,6 +19,7 @@ VERSION = "scratch-patch-v1"
 ROOT = Path(__file__).resolve().parents[3]
 SCHEMA = ROOT / "preset-schema" / "2.0.11.document.json"
 FRAMES = 96000
+FEATURE_BANDS, FEATURE_HOP, FEATURE_WINDOW = 128, 960, 2048
 PITCHES = {"train": (48, 60, 72), "validation": (53, 65, 77)}
 VELOCITIES = {"train": (48, 80, 112), "validation": (64, 96, 104)}
 HELD_OUT_FAMILIES = ("pulse",)
@@ -276,7 +277,7 @@ def model_rows(rows):
             output.append(dict(id=f"{row['patch']:06d}-{plan['plan']}", patch_id=row["patch"],
                                patch=row["patch"], split=row["split"], family=row["family"], values=values, active=active,
                                output_values=values, output_active=active, theta=row["theta"],
-                               validated=row.get("validated", False), valid=100,
+                               validated=row.get("validated", False), valid=(FRAMES + FEATURE_HOP - 1) // FEATURE_HOP,
                                **{key: plan[key] for key in ("plan", "pitch", "velocity", "notes", "frames", "seed",
                                                               "release_tail_seconds")}))
     return output
@@ -355,11 +356,16 @@ def document_label(document):
 def manifest(seed, fraction):
     return json.loads(json.dumps(dict(version=VERSION, seed=seed, schema_sha256=digest(SCHEMA.read_bytes()),
                 schema_version="2.0.11", outputs=contract(),
-                frames=FRAMES, rate=lab.RATE, feature_frames=200, feature_bands=128,
-                feature_hop=960, feature_window=2048, feature_layout="frames,mid-side,bands",
+                frames=FRAMES, rate=lab.RATE, **feature_contract(),
                 validation_fraction=fraction, held_out_families=list(HELD_OUT_FAMILIES),
                 pitches=PITCHES, velocities=VELOCITIES, assets="built-in wavetables and noise",
                 native_unison="1..5, raw (voices-1)/4")))
+
+
+def feature_contract():
+    return dict(feature_frames=features.feature_frames(FEATURE_HOP), feature_bands=FEATURE_BANDS,
+                feature_hop=FEATURE_HOP, feature_window=FEATURE_WINDOW,
+                feature_layout="frames,mid-side,bands")
 
 
 def write_json(path, value):
@@ -385,6 +391,83 @@ def shard(output, index, size):
 
 def suffix(prefix, ending):
     return prefix.with_name(prefix.name + ending)
+
+
+def file_digest(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def shard_files(prefix, mode):
+    paths = [suffix(prefix, ".json.gz"), suffix(prefix, ".json"),
+             prefix.parent / "documents" / (prefix.name + ".json.gz")]
+    if mode == "render":
+        paths.append(suffix(prefix, ".npz"))
+    return paths
+
+
+def completion_path(prefix):
+    return prefix.parent / "completion" / (prefix.name + ".json")
+
+
+def completion(output, prefix, mode, begin, end, seed, probe=None):
+    paths = shard_files(prefix, mode)
+    return dict(version=VERSION, mode=mode, start=begin, end=end, seed=seed,
+                schema_sha256=digest(SCHEMA.read_bytes()), feature_contract=feature_contract(),
+                probe_sha256=probe, files={path.relative_to(output).as_posix(): file_digest(path)
+                                           for path in paths})
+
+
+def completed(output, prefix, mode, begin, end, seed, probe=None):
+    path = completion_path(prefix)
+    if not path.exists():
+        return False
+    try:
+        record = read_json(path)
+    except (OSError, ValueError):
+        return False
+    if not isinstance(record, dict):
+        return False
+    if record.get("version") != VERSION or record.get("seed") != seed:
+        return False
+    if record.get("mode") != mode and not (mode == "plans" and record.get("mode") == "render"):
+        return False
+    if record.get("start") != begin or record.get("end") != end:
+        return False
+    if record.get("schema_sha256") != digest(SCHEMA.read_bytes()) or record.get("feature_contract") != feature_contract():
+        return False
+    if mode == "plans" and record["mode"] == "render":
+        probe = record.get("probe_sha256")
+    if record["mode"] == "render" and record.get("probe_sha256") != probe:
+        return False
+    try:
+        expected = completion(output, prefix, record["mode"], begin, end, seed, probe)
+    except OSError:
+        return False
+    return record == expected
+
+
+def require_seed_capability(renderer):
+    try:
+        capabilities = renderer.capabilities()
+    except (AttributeError, OSError, RuntimeError, ValueError):
+        capabilities = {}
+    if not isinstance(capabilities, dict) or capabilities.get("seed") is not True:
+        raise ValueError("native probe does not report seed capability; rebuild solstice_prism_synth_probe")
+
+
+def extend_rows(rows, begin, end, seed, fraction):
+    if not rows:
+        return begin, end, [label(seed, index, fraction) for index in range(begin, end)]
+    ids = [row["patch"] for row in rows]
+    if len(ids) != len(set(ids)) or ids != list(range(ids[0], ids[-1] + 1)):
+        raise ValueError("existing shard patch IDs are not contiguous and unique")
+    if end < ids[0] or begin > ids[-1] + 1:
+        raise ValueError("shard range differs; use a new output folder for disjoint ranges")
+    begin, end = min(begin, ids[0]), max(end, ids[-1] + 1)
+    known = {row["patch"]: row for row in rows}
+    return begin, end, [known[index] if index in known else label(seed, index, fraction)
+                        for index in range(begin, end)]
 
 
 def render(renderer, row, output, verify):
@@ -417,8 +500,9 @@ def render(renderer, row, output, verify):
                 if not np.array_equal(audio, replay):
                     raise ValueError(f"native replay differs for patch {row['patch']} plan {plan['plan']}")
             plan["audio_sha256"] = digest(audio.astype("<f4").tobytes())
-            valid = np.arange(features.feature_frames()) * features.HOP < plan["frames"]
-            arrays.append((features.pooled(audio), features.note_grid(plan["notes"]), valid))
+            valid = np.arange(features.feature_frames(FEATURE_HOP)) * FEATURE_HOP < plan["frames"]
+            arrays.append((features.pooled(audio, FEATURE_BANDS, FEATURE_HOP, FEATURE_WINDOW),
+                           features.note_grid(plan["notes"], FEATURE_HOP), valid))
     finally:
         saved.unlink(missing_ok=True)
     return arrays
@@ -430,6 +514,7 @@ def generate(args):
         raise ValueError("output must be outside the repository")
     output.mkdir(parents=True, exist_ok=True)
     (output / "documents").mkdir(exist_ok=True)
+    (output / "completion").mkdir(exist_ok=True)
     if not args.plans_only and not Path(lab.PROBE).is_file():
         raise ValueError(f"native probe not found: {lab.PROBE}; use --probe or --plans-only")
     if args.plans_only and args.verify:
@@ -444,17 +529,21 @@ def generate(args):
     if not manifest_path.exists():
         write_json(manifest_path, metadata)
     renderer = None
+    probe = None
     if not args.plans_only:
         lab.LAB = str(output)
         (output / "probe").mkdir(exist_ok=True)
         renderer = lab.Renderer(args.workers)
-        metadata["probe_sha256"] = digest(Path(lab.PROBE).read_bytes())
-        binding = output / "render-contract.json"
-        if binding.exists() and read_json(binding) != metadata:
-            raise ValueError("render contract changed; use a new output folder")
-        if not binding.exists():
-            write_json(binding, metadata)
+        probe = file_digest(Path(lab.PROBE))
     try:
+        if renderer:
+            require_seed_capability(renderer)
+            metadata["probe_sha256"] = probe
+            binding = output / "render-contract.json"
+            if binding.exists() and read_json(binding) != metadata:
+                raise ValueError("render contract changed; use a new output folder")
+            if not binding.exists():
+                write_json(binding, metadata)
         for index in range(args.start // args.shard_size,
                            (args.start + args.count - 1) // args.shard_size + 1):
             first = index * args.shard_size
@@ -464,23 +553,20 @@ def generate(args):
             labels = suffix(prefix, ".json.gz")
             patch_labels = output / "documents" / (prefix.name + ".json.gz")
             archive = suffix(prefix, ".npz")
+            rows = []
             if patch_labels.exists():
-                if not args.plans_only and archive.exists():
-                    continue
                 rows = read_json(patch_labels)
-                if [row["patch"] for row in rows] != list(range(begin, end)):
-                    raise ValueError(f"shard range differs: {labels}")
-            else:
-                rows = [label(args.seed, index, args.validation_fraction) for index in range(begin, end)]
+            begin, end, rows = extend_rows(rows, begin, end, args.seed, args.validation_fraction)
+            mode = "plans" if args.plans_only else "render"
+            if completed(output, prefix, mode, begin, end, args.seed, probe):
+                continue
             for row in rows:
                 validate_ops(row["ops"], fields)
             if renderer is None:
-                if not patch_labels.exists():
-                    write_json(patch_labels, rows)
+                write_json(patch_labels, rows)
                 write_json(labels, model_rows(rows))
                 write_json(suffix(prefix, ".json"), model_rows(rows))
-                continue
-            if archive.exists():
+                write_json(completion_path(prefix), completion(output, prefix, mode, begin, end, args.seed))
                 continue
             data = [render(renderer, row, output, args.verify) for row in rows]
             arrays = dict(features=np.stack([item[0] for row in data for item in row]),
@@ -495,6 +581,7 @@ def generate(args):
             write_json(patch_labels, rows)
             write_json(labels, model_rows(rows))
             write_json(suffix(prefix, ".json"), model_rows(rows))
+            write_json(completion_path(prefix), completion(output, prefix, mode, begin, end, args.seed, probe))
     finally:
         if renderer:
             renderer.close()

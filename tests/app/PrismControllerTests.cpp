@@ -1720,6 +1720,9 @@ TEST_CASE("PRISM native Noise repeats a render seed and separates distinct seeds
     REQUIRE(first.ok());
     REQUIRE(repeat.ok());
     CHECK(sameAudio(first, repeat));
+    const auto saved = preset::parse(std::string(*applied.document->bytes()));
+    REQUIRE(saved.valid());
+    CHECK(sameAudio(first, app::renderPrismNotes(*saved.document, request, {})));
     request.seed = 8;
     const auto different = app::renderPrismNotes(*applied.document, request, {});
     REQUIRE(different.ok());

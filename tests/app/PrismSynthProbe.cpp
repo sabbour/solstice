@@ -216,6 +216,10 @@ int main()
         std::string error;
         try {
             const auto request = juce::JSON::parse(juce::String(line));
+            if (request.hasProperty("capabilities")) {
+                std::cout << "ok {\"seed\":true,\"version\":1}" << std::endl;
+                continue;
+            }
 #ifndef SOLSTICE_PRISM_RENDER_ONLY
             if (request["stem"].toString().isNotEmpty()) {
                 std::string json;
