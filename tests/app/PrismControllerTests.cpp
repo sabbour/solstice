@@ -1983,6 +1983,7 @@ TEST_CASE("PRISM rejects queued and cancelled single candidates after an editor 
     const auto& model = prism.panel().model();
     waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
     prism.act({ui::PrismActionKind::SelectStem, "bass"});
+    waitFor(prism, [&model] { return model.activity == "Matching active controls"; });
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
     while (!posted && std::chrono::steady_clock::now() < deadline)
         std::this_thread::sleep_for(std::chrono::milliseconds(2));
