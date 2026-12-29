@@ -2051,7 +2051,7 @@ ScratchHead scratchHead(const std::string& id)
         if (kind == "categorical") categorical += width;
         else topology += width;
     }
-    FAIL("Unknown scratch head: " + id);
+    FAIL("Unknown scratch head: " << id);
     return {};
 }
 
