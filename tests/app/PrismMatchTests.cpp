@@ -1263,8 +1263,10 @@ TEST_CASE("PRISM reads a cached stem as a 48 kHz stereo reference")
     }
     const auto format = app::readPrismReference(folder / "format.wav");
     CHECK_FALSE(format.ok());
-    CHECK(format.error == "PRISM cannot read the selected stem. WAV header is invalid."
-          || format.error == "PRISM cannot read the selected stem. WAV format is invalid.");
+    const bool invalidHeaderOrFormat =
+        format.error == "PRISM cannot read the selected stem. WAV header is invalid."
+        || format.error == "PRISM cannot read the selected stem. WAV format is invalid.";
+    CHECK(invalidHeaderOrFormat);
     const auto cancelled = app::readPrismReference(folder / "clip.wav", [] { return true; });
     CHECK_FALSE(cancelled.ok());
     CHECK(cancelled.error == "cancelled");
