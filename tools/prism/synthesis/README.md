@@ -159,3 +159,37 @@ Each folder holds the reference, level-matched result, predicted audio, the
 saved presets, notes, and the model and refinement evidence. The script does not
 build the probe. Set `--probe` to an existing factory probe. Set `--render-probe`
 to an existing native render-only probe when the note probe uses another architecture.
+
+## From scratch patch encoder
+
+`scratch_model.py` trains an independent absolute-patch model. It does not load
+factory presets, the editor document, or factory training labels.
+The tracked `tools/prism/scratch-model.json` declares each stable output ID,
+native range, choice and topology dependency. The trainer reads schema ranges
+from `preset-schema/2.0.11.field-values.json`.
+
+The dataset manifest names the 200-frame, 128-band stereo mid/side features,
+960-sample hop and 2048-sample window at 48 kHz. Each shard has gzip or plain
+JSON labels and an aligned NPZ with `features` and integer `valid` frame counts.
+Rows name a patch ID and `train` or `validation` split. A patch cannot cross
+splits. Each row or patch contains `values` and `active` maps keyed by the output
+IDs. The aliases `output_values` and `output_active` also work. Inactive
+outputs have no value. Topology outputs stay active even when they choose off.
+
+Run the synthetic tests and train on compatible local sanitized data:
+
+```powershell
+python -m unittest discover -s tools/prism/synthesis -p test_scratch_model.py -v
+python tools/prism/synthesis/scratch_model.py --dataset <local-dataset> --output <local-output> --epochs 1
+```
+
+The trainer writes a checkpoint, metrics and ONNX with CPU parity checks.
+The export manifest pins the model hash and the offset of each stable output ID.
+The input `valid_frames` masks padding. Continuous outputs are normalized from
+zero to one and decode to schema ranges. Categorical and topology logits decode
+with the manifest choice order. Active logits and dependencies gate outputs.
+
+The app downloads verified model weights from Hugging Face on first use.
+The installer does not bundle the weights. Training uses sanitized features and
+numeric labels. Raw or proprietary audio, factory assets, user audio, private
+label maps, and sealed listening data stay local and outside Git and cloud storage.
