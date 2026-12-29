@@ -1,0 +1,108 @@
+#!/usr/bin/env python3
+"""Portable tests for the four-choice VST3 routing state probe."""
+
+import re
+import sys
+import unittest
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import effect_routing_state as probe  # noqa: E402
+
+
+def tree(choice, uuid="abc", field="0.0"):
+    values = {probe.FIELD: choice, **{key: field for key in probe.UNRELATED}}
+    children = [("PARAM", {"id": key, "value": value}, []) for key, value in values.items()]
+    children.append(("MODMATRIX", {}, [("CONNECTION", {"source": "a", "dest": "b"}, [])]))
+    return {"uuid": uuid}, children
+
+
+class EffectRoutingStateTests(unittest.TestCase):
+    def test_copies_change_only_uuid_and_routing(self):
+        source = probe.INIT.read_bytes()
+        original = source.decode("utf-8")
+        uuids = set()
+        for choice in range(4):
+            with self.subTest(choice=choice):
+                variant = probe.case_preset(source, choice)
+                uuids.add(probe.uuid_of(variant))
+                changed = variant.decode("utf-8")
+                changed = re.sub(r'uuid="[0-9a-f]+"', 'uuid="FIXTURE"', changed)
+                changed = changed.replace(f'"{probe.FIELD}" value="{choice}.0"',
+                                          f'"{probe.FIELD}" value="0.0"')
+                self.assertEqual(changed, re.sub(r'uuid="[0-9a-f]+"', 'uuid="FIXTURE"', original))
+        self.assertEqual(len(uuids), 4)
+        self.assertNotIn(probe.uuid_of(source), uuids)
+
+    def test_rejects_unknown_choices(self):
+        for choice in (-1, 4):
+            with self.assertRaises(ValueError):
+                probe.case_preset(probe.INIT.read_bytes(), choice)
+
+    def test_restore_uses_a_fresh_process_and_baseline(self):
+        initial, restored = probe.commands(Path("probe"), Path("baseline"), Path("preset"),
+                                           Path("initial"), Path("restored"))
+        self.assertEqual(initial, ["probe", "--load-preset", "preset", "--pump-ms", "2000",
+                                   "--dump-state", "initial"])
+        self.assertEqual(restored, ["probe", "--load-preset", "baseline", "--pump-ms", "2000",
+                                    "--set-state-file", "initial", "--pump-ms", "2000",
+                                    "--dump-state", "restored"])
+
+    def test_accepts_four_choices_and_unrelated_fixture_settings(self):
+        fixture = dict(probe.fixture_params(probe.INIT.read_bytes()))
+        for choice in range(4):
+            with self.subTest(choice=choice):
+                state = tree(choice)
+                for _, properties, _ in state[1]:
+                    if properties.get("id") in fixture:
+                        properties["value"] = fixture[properties["id"]]
+                state[1][0][1]["value"] = f"{choice}.0"
+                self.assertEqual(probe.state_errors(state, choice, "abc", fixture), [])
+
+    def test_rejects_wrong_uuid_choice_or_unrelated_value(self):
+        fixture = dict(probe.fixture_params(probe.INIT.read_bytes()))
+        self.assertIn("UUID", probe.state_errors(tree("0.0", "other"), 0, "abc", fixture)[0])
+        self.assertIn(probe.FIELD, probe.state_errors(tree("1.0"), 0, "abc", fixture)[0])
+        state = tree("0.0")
+        state[1][1][1]["value"] = "0.75"
+        self.assertIn("Effect Routing Feedback", probe.state_errors(state, 0, "abc", fixture)[0])
+
+    def test_restore_rejects_any_unrelated_data_change(self):
+        initial = tree("2.0")
+        restored = tree("2.0")
+        self.assertEqual(probe.roundtrip_errors(initial, restored), [])
+        restored[1][-1][2][0][1]["dest"] = "changed"
+        self.assertEqual(probe.roundtrip_errors(initial, restored),
+                         ["The restored state changed unrelated preset data."])
+        self.assertEqual(probe.roundtrip_errors(initial, tree("2.0", "other")),
+                         ["The restored root attributes changed."])
+
+    def test_rejects_duplicate_parameters(self):
+        children = tree("0.0")[1]
+        children.append(children[0])
+        with self.assertRaisesRegex(ValueError, "Duplicate PARAM"):
+            probe.params(children)
+
+    def test_stable_output_allows_teardown_to_hang(self):
+        output, log = MagicMock(), MagicMock()
+        output.stat.return_value.st_size = 10
+        process = MagicMock()
+        process.poll.return_value = None
+        with patch.object(probe.subprocess, "Popen", return_value=process), patch.object(probe.time, "sleep"):
+            probe.invoke(["probe"], output, log)
+        process.kill.assert_called_once()
+        process.wait.assert_called_once()
+
+    def test_exited_probe_must_write_state(self):
+        output, log = MagicMock(), MagicMock()
+        output.exists.return_value = False
+        process = MagicMock()
+        process.poll.return_value = 0
+        with patch.object(probe.subprocess, "Popen", return_value=process):
+            with self.assertRaisesRegex(RuntimeError, "no state"):
+                probe.invoke(["probe"], output, log)
+
+
+if __name__ == "__main__":
+    unittest.main()

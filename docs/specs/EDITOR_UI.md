@@ -290,6 +290,8 @@ The selected effect has separate disabled load and save controls. [#710](https:/
 
 The `CONFIGURATION` selector shows the stored routing choice but does not accept edits. [#713](https://github.com/sabbour/solstice/issues/713) tracks selection and playback of the proven choices. A change must survive save and reopen and preserve unrelated preset data.
 
+The VST3 state probe checks `Mixed`, `Parallel`, `Mixed with Feedback`, and `Parallel with Feedback` at raw values `0` to `3`. Run `python tools/vst3-probe/effect_routing_state.py --work <new-empty-folder>` with a built probe. The probe copies `init MPE`, writes each choice, and restores the raw VST3 state in a fresh process. It checks the UUID, routing choice, and unrelated preset data. This checks Studio Player state only. The Equator2 selector save and reopen still need separate evidence.
+
 To change the order of the effects, drag a loaded slot to another position in either lane. The drop highlight shows the destination. A drop on an empty slot moves the effect. A drop on a loaded slot swaps the two effects. The slot menu gives the same move from the keyboard. After the move, the selection and the keyboard focus follow the effect.
 
 To change the type, click the effect name on a slot card or the type selector in the inspector. A `SELECT EFFECT TYPE` panel of tiles opens over the lanes, and the tile of the current type has the accent fill. Click a tile to load that type into the slot, or click `EMPTY` to remove the effect. From the keyboard, press Alt+Down on a focused card, or Return or Space on the inspector selector. Use the arrow keys to move between tiles and Return to choose one. Esc closes the panel and keeps the type.
