@@ -7,6 +7,9 @@ import math
 import os
 from pathlib import Path
 import re
+import tempfile
+import zipfile
+from contextlib import contextmanager
 from functools import lru_cache
 
 import numpy as np
@@ -386,14 +389,25 @@ def feature_contract():
                 feature_layout="frames,mid-side,bands")
 
 
+@contextmanager
+def temporary_file(path):
+    fd, name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
+    os.close(fd)
+    temporary = Path(name)
+    try:
+        yield temporary
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
 def write_json(path, value):
-    temporary = path.with_name(path.name + ".tmp")
-    if path.name.endswith(".gz"):
-        with gzip.open(temporary, "wt", encoding="utf-8") as stream:
-            json.dump(value, stream, separators=(",", ":"))
-    else:
-        temporary.write_text(json.dumps(value, sort_keys=True))
-    os.replace(temporary, path)
+    with temporary_file(path) as temporary:
+        if path.name.endswith(".gz"):
+            with gzip.open(temporary, "wt", encoding="utf-8") as stream:
+                json.dump(value, stream, separators=(",", ":"))
+        else:
+            temporary.write_text(json.dumps(value, sort_keys=True))
+        os.replace(temporary, path)
 
 
 def read_json(path):
@@ -426,6 +440,50 @@ def shard_files(prefix, mode):
 
 def completion_path(prefix):
     return prefix.parent / "completion" / (prefix.name + ".json")
+
+
+def shard_record(path):
+    if not path.exists():
+        return None
+    try:
+        record = read_json(path)
+    except (OSError, ValueError):
+        raise ValueError(f"unrecognized dataset file: {path}") from None
+    if not isinstance(record, dict) or record.get("version") != VERSION or not isinstance(record.get("files"), dict):
+        raise ValueError(f"unrecognized dataset file: {path}")
+    return record
+
+
+def owned_rows(rows):
+    return isinstance(rows, list) and bool(rows) and all(
+        isinstance(row, dict) and isinstance(row.get("patch"), int) and isinstance(row.get("theta"), dict)
+        and isinstance(row.get("ops"), list) and isinstance(row.get("plans"), list)
+        and isinstance(row.get("masks"), dict) and isinstance(row.get("split"), str) for row in rows)
+
+
+def owned_models(rows):
+    return isinstance(rows, list) and bool(rows) and all(
+        isinstance(row, dict) and isinstance(row.get("patch"), int) and isinstance(row.get("values"), dict)
+        and isinstance(row.get("active"), dict) and isinstance(row.get("plan"), int) for row in rows)
+
+
+def check_shard_files(output, prefix, mode):
+    marker = shard_record(completion_path(prefix))
+    known = {path for path in marker["files"]} if marker else set()
+    for path in shard_files(prefix, mode):
+        if not path.exists() or path.relative_to(output).as_posix() in known:
+            continue
+        try:
+            if path.suffix == ".npz":
+                with np.load(path, allow_pickle=False) as archive:
+                    valid = {"features", "grids", "valid", "valid_frames", "patches", "plans"} <= set(archive.files)
+            else:
+                rows = read_json(path)
+                valid = owned_rows(rows) if path.parent.name == "documents" else owned_models(rows)
+        except (OSError, ValueError, EOFError, zipfile.BadZipFile):
+            valid = False
+        if not valid:
+            raise ValueError(f"unrecognized dataset file: {path}; use a new output folder")
 
 
 def completion(output, prefix, mode, begin, end, seed, probe=None):
@@ -490,9 +548,10 @@ def extend_rows(rows, begin, end, seed, fraction):
 
 def render(renderer, row, output, verify):
     arrays = []
-    saved = output / "probe" / f"{row['patch']:06d}.equatorpreset"
-    saved.unlink(missing_ok=True)
-    try:
+    probe = output / "probe"
+    probe.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=f"{row['patch']:06d}-", dir=probe) as directory:
+        saved = Path(directory) / f"{row['patch']:06d}.equatorpreset"
         for plan in row["plans"]:
             kwargs = dict(velocity=plan["velocity"], seed=plan["seed"])
             if plan["plan"] == 0:
@@ -521,8 +580,6 @@ def render(renderer, row, output, verify):
             valid = np.arange(features.feature_frames(FEATURE_HOP)) * FEATURE_HOP < plan["frames"]
             arrays.append((features.pooled(audio, FEATURE_BANDS, FEATURE_HOP, FEATURE_WINDOW),
                            features.note_grid(plan["notes"], FEATURE_HOP), valid))
-    finally:
-        saved.unlink(missing_ok=True)
     return arrays
 
 
@@ -530,6 +587,9 @@ def generate(args):
     output = Path(args.output).resolve()
     if output == ROOT or ROOT in output.parents:
         raise ValueError("output must be outside the repository")
+    manifest_path = output / "manifest.json"
+    if output.exists() and not manifest_path.exists() and any(output.iterdir()):
+        raise ValueError(f"output folder is populated without a dataset manifest: {output}; use a new output folder")
     output.mkdir(parents=True, exist_ok=True)
     (output / "documents").mkdir(exist_ok=True)
     (output / "completion").mkdir(exist_ok=True)
@@ -541,7 +601,6 @@ def generate(args):
         raise ValueError("--plans-only and --render cannot be used together")
     fields = schema()
     metadata = manifest(args.seed, args.validation_fraction)
-    manifest_path = output / "manifest.json"
     if manifest_path.exists() and read_json(manifest_path) != metadata:
         raise ValueError("dataset manifest changed; use a new output folder")
     if not manifest_path.exists():
@@ -571,11 +630,12 @@ def generate(args):
             labels = suffix(prefix, ".json.gz")
             patch_labels = output / "documents" / (prefix.name + ".json.gz")
             archive = suffix(prefix, ".npz")
+            mode = "plans" if args.plans_only else "render"
+            check_shard_files(output, prefix, mode)
             rows = []
             if patch_labels.exists():
                 rows = read_json(patch_labels)
             begin, end, rows = extend_rows(rows, begin, end, args.seed, args.validation_fraction)
-            mode = "plans" if args.plans_only else "render"
             if completed(output, prefix, mode, begin, end, args.seed, probe):
                 continue
             for row in rows:
@@ -593,9 +653,10 @@ def generate(args):
                           valid_frames=np.stack([item[2] for row in data for item in row]),
                           patches=np.asarray([row["patch"] for row in rows for _ in row["plans"]], dtype=np.int32),
                           plans=np.asarray([p["plan"] for row in rows for p in row["plans"]], dtype=np.uint8))
-            temporary = output / f"{prefix.name}.{os.getpid()}.tmp"
-            np.savez(temporary, **arrays)
-            os.replace(str(temporary) + ".npz", archive)
+            with temporary_file(archive) as temporary:
+                with temporary.open("wb") as stream:
+                    np.savez(stream, **arrays)
+                os.replace(temporary, archive)
             write_json(patch_labels, rows)
             write_json(labels, model_rows(rows))
             write_json(suffix(prefix, ".json"), model_rows(rows))

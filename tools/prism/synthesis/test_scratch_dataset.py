@@ -189,7 +189,11 @@ class ScratchDataTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as temporary:
             output = Path(temporary)
             (output / "probe").mkdir()
+            sentinel = output / "probe" / "000000.equatorpreset"
+            sentinel.write_bytes(b"user preset")
             arrays = data.render(Renderer(), row, output, True)
+            self.assertEqual(sentinel.read_bytes(), b"user preset")
+            self.assertEqual(list((output / "probe").iterdir()), [sentinel])
         self.assertTrue(row["validated"])
         self.assertTrue(row["document_sha256"])
         self.assertEqual(len(arrays), 3)
@@ -200,6 +204,115 @@ class ScratchDataTests(unittest.TestCase):
         self.assertEqual(calls[0][3]["seed"], row["plans"][0]["seed"])
         self.assertEqual(calls[1][3]["seed"], row["plans"][0]["seed"])
         self.assertEqual(calls[2][0], [])
+
+    def test_probe_failure_preserves_sentinel_and_cleans_only_owned_files(self):
+        row = data.label(68, 0, .1)
+        class Renderer:
+            def render(self, ops, notes, frames, **kwargs):
+                saved = kwargs["save"]
+                saved.write_bytes(b"partial probe")
+                raise RuntimeError("interrupted probe")
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as temporary:
+            output = Path(temporary)
+            (output / "probe").mkdir()
+            sentinel = output / "probe" / "000000.equatorpreset"
+            sentinel.write_bytes(b"user preset")
+            with self.assertRaisesRegex(RuntimeError, "interrupted probe"):
+                data.render(Renderer(), row, output, True)
+            self.assertEqual(sentinel.read_bytes(), b"user preset")
+            self.assertEqual(list((output / "probe").iterdir()), [sentinel])
+
+    def test_fixed_json_and_archive_staging_names_never_get_overwritten(self):
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as temporary:
+            root = Path(temporary)
+            target = root / "000000.json.gz"
+            sentinel = root / "000000.json.gz.tmp"
+            sentinel.write_bytes(b"user json staging")
+            data.write_json(target, {"owned": True})
+            self.assertEqual(data.read_json(target), {"owned": True})
+            self.assertEqual(sentinel.read_bytes(), b"user json staging")
+            self.assertEqual(set(root.iterdir()), {target, sentinel})
+            plain = root / "manifest.json"
+            plain_sentinel = root / "manifest.json.tmp"
+            plain_sentinel.write_bytes(b"user manifest staging")
+            data.write_json(plain, {"owned": True})
+            self.assertEqual(data.read_json(plain), {"owned": True})
+            self.assertEqual(plain_sentinel.read_bytes(), b"user manifest staging")
+            output = root / "outside"
+            with patch.object(data, "ROOT", root / "repo"):
+                data.generate(args(output, count=2, plans_only=True))
+            for name in (f"000001.{os.getpid()}.tmp", f"000001.{os.getpid()}.tmp.npz"):
+                (output / name).write_bytes(b"user archive staging")
+            renderer = FakeRenderer()
+            with patch.object(data, "ROOT", root / "repo"), patch.object(lab, "PROBE", str(data.SCHEMA)), \
+                 patch.object(lab, "Renderer", return_value=renderer), patch.object(lab, "LAB", lab.LAB), \
+                 patch.object(data, "render", side_effect=fake_render):
+                data.generate(args(output, start=100, count=2))
+            for name in (f"000001.{os.getpid()}.tmp", f"000001.{os.getpid()}.tmp.npz"):
+                self.assertEqual((output / name).read_bytes(), b"user archive staging")
+            self.assertEqual(len(list(output.glob(".000001.npz.*.tmp"))), 0)
+
+    def test_populated_output_without_manifest_refuses_all_shard_collisions(self):
+        for name in ("000000.json", "000000.json.gz", "000000.npz", "documents/000000.json.gz", "notes.txt"):
+            with self.subTest(name=name), tempfile.TemporaryDirectory(dir=Path(__file__).parent) as temporary:
+                root = Path(temporary)
+                output = root / "outside"
+                sentinel = output / name
+                sentinel.parent.mkdir(parents=True)
+                sentinel.write_bytes(b"user data")
+                with patch.object(data, "ROOT", root / "repo"):
+                    with self.assertRaisesRegex(ValueError, "populated without a dataset manifest"):
+                        data.generate(args(output, count=2, plans_only=True))
+                self.assertEqual(sentinel.read_bytes(), b"user data")
+                self.assertFalse((output / "manifest.json").exists())
+
+    def test_known_dataset_refuses_unrelated_shard_and_preserves_resume(self):
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as temporary:
+            root = Path(temporary)
+            output = root / "outside"
+            with patch.object(data, "ROOT", root / "repo"):
+                data.generate(args(output, start=100, count=2, plans_only=True))
+                sentinel = output / "000000.json"
+                sentinel.write_bytes(b"user shard")
+                with self.assertRaisesRegex(ValueError, "unrecognized dataset file"):
+                    data.generate(args(output, count=2, plans_only=True))
+                self.assertEqual(sentinel.read_bytes(), b"user shard")
+                self.assertFalse((output / "completion" / "000000.json").exists())
+                sentinel.unlink()
+                data.generate(args(output, start=100, count=2, plans_only=True))
+                self.assertTrue(data.completed(output, data.shard(output, 100, 100), "plans", 100, 102, 68))
+
+    def test_raw_renderer_preserves_fixed_sentinel_and_removes_its_unique_file(self):
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as temporary:
+            output = Path(temporary)
+            scratch = output / "scratch"
+            scratch.mkdir()
+            sentinel = scratch / f"r{os.getpid()}-0.f32"
+            sentinel.write_bytes(b"user audio")
+            paths = []
+            class Input:
+                def write(self, line):
+                    request = json.loads(line)
+                    path = Path(request["out"])
+                    paths.append(path)
+                    path.write_bytes(np.asarray([[1, 2]], dtype=np.float32).tobytes())
+                def flush(self):
+                    pass
+            class Output:
+                def readline(self):
+                    return "ok\n"
+            renderer = lab.Renderer.__new__(lab.Renderer)
+            renderer.procs = lab.queue.Queue()
+            renderer.procs.put((0, type("Process", (), {"stdin": Input(), "stdout": Output()})()))
+            renderer.count = 0
+            renderer.lock = lab.threading.Lock()
+            with patch.object(lab, "LAB", str(output)):
+                audio = renderer.render([], [], 1)
+                second = renderer.render([], [], 1)
+            self.assertTrue(np.array_equal(audio, second))
+            self.assertEqual(sentinel.read_bytes(), b"user audio")
+            self.assertEqual(len(set(paths)), 2)
+            self.assertTrue(all(not path.exists() and path != sentinel for path in paths))
 
     def test_feature_contract_overrides_conflicting_environment(self):
         row = data.label(68, 0, .1)
