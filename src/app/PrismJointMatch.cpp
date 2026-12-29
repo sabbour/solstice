@@ -608,12 +608,6 @@ std::string lower(std::string value)
 std::shared_ptr<const preset::PresetDocument> readPreset(
     const std::filesystem::path& path, const std::string& expectedHash)
 {
-    win::HeldReadFile held(path);
-    if (! held.status().ok)
-        return {};
-    const auto digest = held.sha256();
-    if (! digest.status.ok || lower(digest.sha256) != expectedHash)
-        return {};
     std::ifstream stream(path, std::ios::binary);
     if (! stream)
         return {};
@@ -621,6 +615,9 @@ std::shared_ptr<const preset::PresetDocument> readPreset(
         std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>()
     };
     if (stream.bad())
+        return {};
+    const auto digest = win::sha256Bytes(bytes);
+    if (! digest.status.ok || lower(digest.sha256) != expectedHash)
         return {};
     const auto parsed = preset::parse(bytes);
     if (parsed.valid())
