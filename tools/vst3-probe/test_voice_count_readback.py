@@ -42,14 +42,67 @@ class VoiceCountReadbackTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "invalid Voice Count"):
                     probe.read_voice_count(path, "new")
 
-    def test_new_output_rejects_outside_and_existing_directories(self):
+    def test_new_output_rejects_the_worktree_repository_and_worktrees_root(self):
+        repository = probe.ROOT.parents[1]
+        paths = (
+            probe.ROOT,
+            probe.ROOT / "new-output",
+            repository / "new-output",
+            probe.ROOT.parent / "new-output",
+            probe.ROOT.parent / "voice-count-nonexistent-sibling" / "new-output",
+        )
         with patch.object(Path, "mkdir") as mkdir:
-            with self.assertRaises(ValueError):
-                probe.new_output(probe.ROOT.parent / "outside")
+            for path in paths:
+                with self.subTest(path=path), self.assertRaisesRegex(ValueError, "outside the repository"):
+                    probe.new_output(path)
             mkdir.assert_not_called()
-        with patch.object(Path, "mkdir", side_effect=FileExistsError):
+
+    def test_new_output_rejects_a_worktree_symlink_to_an_external_target(self):
+        path = probe.ROOT / "linked-output"
+        external = Path(probe.ROOT.anchor) / "voice-count-probe-test-output"
+        with patch.object(Path, "resolve", return_value=external), \
+             patch.object(Path, "mkdir") as mkdir:
+            with self.assertRaisesRegex(ValueError, "outside the repository"):
+                probe.new_output(path)
+            mkdir.assert_not_called()
+
+    def test_new_output_creates_only_a_new_external_directory(self):
+        external = Path(probe.ROOT.anchor) / "voice-count-probe-test-output"
+        with patch.object(Path, "mkdir") as mkdir:
+            self.assertEqual(probe.new_output(external), external.resolve())
+            mkdir.assert_called_once_with()
+
+    def test_new_output_rejects_existing_external_paths_without_deleting_them(self):
+        external = Path(probe.ROOT.anchor)
+        self.assertTrue(external.is_dir())
+        with self.assertRaises(FileExistsError):
+            probe.new_output(external)
+        self.assertTrue(external.is_dir())
+
+        path = external / "voice-count-probe-test-output"
+        with patch.object(Path, "mkdir", side_effect=FileExistsError) as mkdir, \
+             patch.object(Path, "unlink") as unlink, patch.object(Path, "rmdir") as rmdir:
             with self.assertRaises(FileExistsError):
-                probe.new_output(probe.ROOT / "already-exists")
+                probe.new_output(path)
+            mkdir.assert_called_once_with()
+            unlink.assert_not_called()
+            rmdir.assert_not_called()
+
+        with patch.object(Path, "exists", lambda candidate: candidate == path), \
+             patch.object(Path, "mkdir") as mkdir, \
+             patch.object(Path, "unlink") as unlink:
+            with self.assertRaises(FileExistsError):
+                probe.new_output(path)
+            mkdir.assert_not_called()
+            unlink.assert_not_called()
+
+    def test_new_output_rejects_an_existing_dangling_output_symlink(self):
+        path = Path(probe.ROOT.anchor) / "voice-count-probe-test-output"
+        with patch.object(Path, "is_symlink", return_value=True), \
+             patch.object(Path, "mkdir") as mkdir:
+            with self.assertRaisesRegex(FileExistsError, "already exists"):
+                probe.new_output(path)
+            mkdir.assert_not_called()
 
     def test_records_changed_load_and_reopen_values(self):
         data = b'<EQUATOR_PRESET uuid="abc"><PARAM id="Voice Count" value="7"/></EQUATOR_PRESET>'
