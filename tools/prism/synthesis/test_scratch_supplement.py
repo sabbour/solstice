@@ -672,6 +672,23 @@ class ScratchSupplementTests(unittest.TestCase):
             self.assertEqual(calls["options"]["coverage_path"], output / "coverage.json")
             self.assertEqual(model.Feature.capacity, 4)
             model.Feature.capacity = 2
+            with patch.object(model, "train", side_effect=train), patch.object(model, "export"), \
+                 patch.object(supplement, "evaluate_waveforms", return_value={}), \
+                 patch.object(sys, "argv", ["scratch_supplement.py", "train", "--dataset", str(base),
+                                            "--supplement", str(pulse), "--output", str(output),
+                                            "--family-mixed", "--max-steps", "1"]):
+                supplement.main()
+            self.assertEqual(calls["kwargs"], {"max_steps": 1, "family_mixed": True})
+            for flag in ("--stream", "--resume"):
+                with patch.object(sys, "argv", ["scratch_supplement.py", "train", "--dataset", str(base),
+                                                "--supplement", str(pulse), "--output", str(output),
+                                                "--family-mixed", flag]), patch("sys.stderr"):
+                    with self.assertRaisesRegex(SystemExit, "2"):
+                        supplement.main()
+            with patch.object(sys, "argv", ["scratch_supplement.py", "evaluate", "--dataset", str(base),
+                                            "--output", str(output), "--family-mixed"]), patch("sys.stderr"):
+                with self.assertRaisesRegex(SystemExit, "2"):
+                    supplement.main()
             unsafe = base / "new-output"
             with patch.object(model, "train") as train, patch.object(sys, "argv", [
                     "scratch_supplement.py", "train", "--dataset", str(base), "--supplement", str(pulse),
