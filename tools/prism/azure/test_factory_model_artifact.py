@@ -4,6 +4,9 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
+import subprocess
+import tempfile
 import unittest
 
 
@@ -11,6 +14,18 @@ ROOT = Path(__file__).resolve().parents[1]
 MODEL = ROOT / "model.onnx"
 PIN = ROOT / "factory-match-model.json"
 LABELS = ROOT / "factory-match-labels.json"
+PACKAGE = Path(__file__).resolve().parents[3] / "tools" / "release"
+
+
+def git(folder, *args, input=None):
+    return subprocess.check_output(["git", "-C", str(folder), *args], input=input)
+
+
+def verify_package(folder):
+    powershell = shutil.which("pwsh") or shutil.which("powershell")
+    return subprocess.run(
+        [powershell, "-NoProfile", "-File", str(PACKAGE / "verify-prism-factory-model.ps1"),
+         "-Directory", str(folder)], capture_output=True, text=True)
 
 
 def fields(data):
@@ -138,6 +153,67 @@ class FactoryModelArtifactTests(unittest.TestCase):
                          "tools/release/solstice.iss", "tools/release/test-package.ps1"):
             text = (repo / relative).read_text()
             self.assertIn("model.onnx", text)
+        package = (repo / "tools/release/package.ps1").read_text()
+        self.assertIn("verify-prism-factory-model.ps1", package)
+        self.assertIn("-Directory $prismStagePath", package)
+
+    def test_labels_checkout_is_lf_for_both_git_settings(self):
+        relative = "tools/prism/factory-match-labels.json"
+        expected = LABELS.read_bytes()
+        self.assertNotIn(b"\r", expected)
+        self.assertTrue(expected.endswith(b"\n"))
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as temporary:
+            folder = Path(temporary)
+            git(folder, "init", "-q")
+            target = folder / relative
+            target.parent.mkdir(parents=True)
+            shutil.copyfile(ROOT.parents[1] / ".gitattributes", folder / ".gitattributes")
+            target.write_bytes(expected)
+            git(folder, "-c", "core.autocrlf=true", "add", ".gitattributes", relative)
+            self.assertEqual(expected, git(folder, "show", ":" + relative))
+            for setting in ("false", "true"):
+                with self.subTest(core_autocrlf=setting):
+                    git(folder, "config", "core.autocrlf", setting)
+                    target.unlink()
+                    git(folder, "checkout-index", "-a", "-f")
+                    self.assertEqual(expected, target.read_bytes())
+                    self.assertIn(b"eol: lf", git(folder, "check-attr", "eol", "--", relative))
+                    self.assertEqual(expected, git(folder, "show", ":" + relative))
+
+    @unittest.skipUnless(shutil.which("pwsh") or shutil.which("powershell"), "requires PowerShell")
+    def test_package_verifies_both_checkouts_and_rejects_crlf(self):
+        relative = "tools/prism/factory-match-labels.json"
+        expected = LABELS.read_bytes()
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as temporary:
+            folder = Path(temporary)
+            git(folder, "init", "-q")
+            target = folder / relative
+            target.parent.mkdir(parents=True)
+            shutil.copyfile(ROOT.parents[1] / ".gitattributes", folder / ".gitattributes")
+            target.write_bytes(expected)
+            git(folder, "add", ".gitattributes", relative)
+            stage = folder / "stage"
+            stage.mkdir()
+            shutil.copyfile(PIN, stage / PIN.name)
+            shutil.copyfile(MODEL, stage / MODEL.name)
+            for setting in ("false", "true"):
+                with self.subTest(core_autocrlf=setting):
+                    git(folder, "config", "core.autocrlf", setting)
+                    target.unlink()
+                    git(folder, "checkout-index", "-a", "-f")
+                    shutil.copyfile(target, stage / LABELS.name)
+                    result = verify_package(stage)
+                    self.assertEqual(0, result.returncode, result.stderr)
+            (stage / LABELS.name).write_bytes(expected.replace(b"\n", b"\r\n"))
+            result = verify_package(stage)
+            self.assertNotEqual(0, result.returncode)
+            self.assertIn("labels must use LF line endings", result.stderr)
+            changed = expected.replace(b"Filter 1 Cutoff", b"Filter 2 Cutoff", 1)
+            self.assertNotEqual(expected, changed)
+            (stage / LABELS.name).write_bytes(changed)
+            result = verify_package(stage)
+            self.assertNotEqual(0, result.returncode)
+            self.assertIn("labels checksum does not match its pin", result.stderr)
 
     def test_model_has_no_private_strings_external_data_or_embedded_audio(self):
         data = MODEL.read_bytes()
