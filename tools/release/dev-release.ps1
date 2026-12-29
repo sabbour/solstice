@@ -387,7 +387,27 @@ function Get-DevJournal {
     if ([int64] $asset.size -ne $bytes.Length -or [string] $asset.digest -cne $digest) {
         throw 'The dev publication journal digest does not match.'
     }
-    return $text | ConvertFrom-Json
+    $journal = $text | ConvertFrom-Json
+    $commit = ($Name -split '-')[-1] -replace '\.json$', ''
+    if ([int] $journal.schema -ne 1 -or [string] $journal.commit -cne $commit `
+            -or [int64] $journal.release -ne [int64] $Release.id) {
+        throw 'The dev publication journal does not identify this release and commit.'
+    }
+    return $journal
+}
+
+function Get-DevJournals {
+    param([pscustomobject] $Release)
+
+    $assets = @($Release.assets | Where-Object {
+        $_.name -cmatch '^Solstice-dev-transaction-[0-9a-f]{40}\.json$'
+    } | Sort-Object -Property { [int64] $_.id } -Descending)
+    foreach ($asset in $assets) {
+        [pscustomobject] @{
+            name = $asset.name
+            journal = (Get-DevJournal -Release $Release -Name $asset.name)
+        }
+    }
 }
 
 function Set-DevJournal {
@@ -488,11 +508,11 @@ function Get-DevRecord {
 
 function Restore-DevTransaction {
     param([string] $RepositoryRoot, [int64] $ReleaseId, [pscustomobject] $Journal,
-        [string] $OutputDirectory)
+        [string] $StageDirectory)
 
     $release = Get-DevReleaseById -ReleaseId $ReleaseId
     if (-not (Test-DevRecord -Release $release -State $Journal.record)) {
-        $path = Join-Path $OutputDirectory 'Solstice-dev-release-notes-restore.md'
+        $path = Join-Path $StageDirectory 'Solstice-dev-release-notes-restore.md'
         Write-DevText -Path $path -Text $Journal.record.body
         $error = $null
         try { Set-DevRecord -Path $path -State $Journal.record } catch { $error = $_ }
@@ -555,7 +575,7 @@ function Restore-DevTransaction {
 }
 
 function Remove-DevJournal {
-    param([int64] $ReleaseId, [string] $Name)
+    param([int64] $ReleaseId, [string] $Name, [switch] $Required)
 
     $release = Get-DevReleaseById -ReleaseId $ReleaseId
     $asset = Get-DevAsset -Release $release -Name $Name
@@ -565,8 +585,12 @@ function Remove-DevJournal {
         if ($LASTEXITCODE -ne 0) { throw 'Cannot remove the dev publication journal.' }
     } catch { $error = $_ }
     $release = Get-DevReleaseById -ReleaseId $ReleaseId
-    if ($null -ne (Get-DevAsset -Release $release -Id $asset.id) -and $null -ne $error) {
-        Write-Warning $error.Exception.Message
+    if ($null -ne (Get-DevAsset -Release $release -Id $asset.id)) {
+        if ($Required) {
+            if ($null -ne $error) { throw $error }
+            throw 'The dev publication journal was not removed.'
+        }
+        if ($null -ne $error) { Write-Warning $error.Exception.Message }
     }
 }
 
@@ -740,13 +764,15 @@ function Publish-DevRelease {
     }
     $release = Get-DevReleaseById -ReleaseId ([int64] $release.id)
     $releaseId = [int64] $release.id
+    $stage = Join-Path $OutputDirectory ('.dev-publication-' + [Guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $stage | Out-Null
+    try {
     $journalName = "Solstice-dev-transaction-$Commit.json"
-    $journalPath = Join-Path $OutputDirectory $journalName
-    $journal = Get-DevJournal -Release $release -Name $journalName
-    if ($null -ne $journal) {
+    $journalPath = Join-Path $stage $journalName
+    foreach ($pending in @(Get-DevJournals -Release $release)) {
         Restore-DevTransaction -RepositoryRoot $RepositoryRoot -ReleaseId $releaseId `
-            -Journal $journal -OutputDirectory $OutputDirectory
-        Remove-DevJournal -ReleaseId $releaseId -Name $journalName
+            -Journal $pending.journal -StageDirectory $stage
+        Remove-DevJournal -ReleaseId $releaseId -Name $pending.name -Required
         $release = Get-DevReleaseById -ReleaseId $releaseId
     }
 
@@ -761,10 +787,8 @@ function Publish-DevRelease {
         foreach ($name in $canonicalNames) {
             $staged = $name -replace '(\.exe|\.zip)(\.sha256)?$', "-$Commit`$1`$2"
             $path = Join-Path $OutputDirectory $name
-            $stagedPath = Join-Path $OutputDirectory $staged
-            if ($path -cne $stagedPath) {
-                Copy-Item -LiteralPath $path -Destination $stagedPath -Force
-            }
+            $stagedPath = Join-Path $stage $staged
+            Copy-Item -LiteralPath $path -Destination $stagedPath
             $previous = Get-DevAssetIdentity -Asset (Get-DevAsset -Release $release -Name $name)
             [pscustomobject] @{
                 canonical = $name
@@ -795,7 +819,7 @@ function Publish-DevRelease {
             size = $installer.size
             digest = $installer.digest
         })
-    $finalNotesPath = Join-Path $OutputDirectory 'Solstice-dev-release-notes-final.md'
+    $finalNotesPath = Join-Path $stage 'Solstice-dev-release-notes-final.md'
     Write-DevText -Path $finalNotesPath -Text $finalNotes
     $finalState = [pscustomobject] @{
         body = $finalNotes
@@ -877,7 +901,7 @@ function Publish-DevRelease {
         $failure = $_
         try {
             Restore-DevTransaction -RepositoryRoot $RepositoryRoot -ReleaseId $releaseId `
-                -Journal $journal -OutputDirectory $OutputDirectory
+                -Journal $journal -StageDirectory $stage
         } catch {
             throw "Dev publication failed: $($failure.Exception.Message). Recovery failed: $($_.Exception.Message)"
         }
@@ -885,4 +909,7 @@ function Publish-DevRelease {
         throw $failure
     }
     Remove-DevJournal -ReleaseId $releaseId -Name $journalName
+    } finally {
+        Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
+    }
 }

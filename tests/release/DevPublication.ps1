@@ -21,6 +21,7 @@ $names = @(
 )
 $oldCommit = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
 $commit = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'
+$priorCommit = 'cccccccccccccccccccccccccccccccccccccccc'
 $oldRecord = 'Previous dev record'
 $output = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory)
 New-Item -ItemType Directory -Path $output -Force | Out-Null
@@ -81,6 +82,44 @@ function Read-Fixture {
     return Get-Content -Raw -LiteralPath $env:MOCK_GH_STATE_FILE | ConvertFrom-Json
 }
 
+function Add-Sentinels {
+    $paths = @(
+        'Solstice-dev-release-notes-final.md'
+        'Solstice-dev-release-notes-restore.md'
+        "Solstice-dev-transaction-$commit.json"
+        "Solstice-dev-transaction-$priorCommit.json"
+        'unrelated.txt'
+    )
+    foreach ($name in $names) {
+        $paths += $name -replace '(\.exe|\.zip)(\.sha256)?$', "-$commit`$1`$2"
+        $paths += $name -replace '(\.exe|\.zip)(\.sha256)?$', "-$priorCommit`$1`$2"
+    }
+    $script:sentinels = @{}
+    foreach ($path in $paths) {
+        $full = Join-Path $script:casePath $path
+        $text = "sentinel $path"
+        Write-DevText -Path $full -Text $text
+        $script:sentinels[$full] = $text
+    }
+    $directory = Join-Path $script:casePath '.dev-publication-sentinel'
+    New-Item -ItemType Directory -Path $directory -Force | Out-Null
+    $full = Join-Path $directory 'keep.txt'
+    Write-DevText -Path $full -Text 'keep'
+    $script:sentinels[$full] = 'keep'
+}
+
+function Assert-Sentinels {
+    foreach ($path in $script:sentinels.Keys) {
+        if (-not (Test-Path -LiteralPath $path) `
+                -or [IO.File]::ReadAllText($path) -cne $script:sentinels[$path]) {
+            throw "Publication overwrote an unrelated path: $path"
+        }
+    }
+    $leftovers = @(Get-ChildItem -LiteralPath $script:casePath -Directory -Filter '.dev-publication-*' |
+        Where-Object { $_.Name -cne '.dev-publication-sentinel' })
+    if ($leftovers.Count) { throw 'Publication left its temporary directory behind.' }
+}
+
 function Assert-Previous {
     $state = Read-Fixture
     if ($state.release.body -cne $oldRecord -or $state.release.target_commitish -cne $oldCommit `
@@ -135,10 +174,53 @@ function Invoke-Publish {
     Publish-DevRelease -RepositoryRoot $SourceDirectory -OutputDirectory $script:casePath -Commit $commit
 }
 
+function Add-PriorJournal {
+    $state = Read-Fixture
+    $journal = [pscustomobject] @{
+        schema = 1; release = 1234; commit = $priorCommit
+        tag = [pscustomobject] @{ ref = $oldCommit; commit = $oldCommit }
+        record = [pscustomobject] @{ body = $oldRecord; target = $oldCommit; title = 'Solstice dev'; prerelease = $true; draft = $false }
+        artifacts = @()
+    }
+    foreach ($name in $names) {
+        $id = 101 + [Array]::IndexOf($names, $name)
+        $old = @($state.release.assets | Where-Object { $_.id -eq $id }) | Select-Object -First 1
+        $previous = Get-DevAssetIdentity -Asset $old
+        $old.name = "$name.previous-$id"
+        $staged = $name -replace '(\.exe|\.zip)(\.sha256)?$', "-$priorCommit`$1`$2"
+        $text = "prior $name"
+        $bytes = [Text.Encoding]::UTF8.GetBytes($text)
+        $hash = [Security.Cryptography.SHA256]::Create()
+        try { $digest = 'sha256:' + [BitConverter]::ToString($hash.ComputeHash($bytes)).Replace('-', '').ToLowerInvariant() } finally { $hash.Dispose() }
+        $state.nextId = [int64] $state.nextId + 1
+        $new = [pscustomobject] @{ id = $state.nextId; name = $name; size = $bytes.Length; digest = $digest; state = 'uploaded' }
+        $state.release.assets += $new
+        $journal.artifacts += [pscustomobject] @{ canonical = $name; staged = $staged; previous = $previous; new = $new }
+    }
+    $state.release.body = 'Interrupted prior record'
+    $state.release.target_commitish = $priorCommit
+    $journalName = "Solstice-dev-transaction-$priorCommit.json"
+    $state.nextId = [int64] $state.nextId + 1
+    $journalId = $state.nextId
+    $journalAsset = [pscustomobject] @{ id = $journalId; name = $journalName; size = 0; digest = ''; state = 'uploaded' }
+    $state.release.assets += $journalAsset
+    $journalText = $journal | ConvertTo-Json -Depth 8 -Compress
+    $bytes = [Text.Encoding]::UTF8.GetBytes($journalText)
+    $hash = [Security.Cryptography.SHA256]::Create()
+    try { $digest = 'sha256:' + [BitConverter]::ToString($hash.ComputeHash($bytes)).Replace('-', '').ToLowerInvariant() } finally { $hash.Dispose() }
+    $journalAsset.size = $bytes.Length
+    $journalAsset.digest = $digest
+    $state.contents | Add-Member -NotePropertyName ([string] $journalId) -NotePropertyValue $journalText -Force
+    [IO.File]::WriteAllText($env:MOCK_GH_STATE_FILE, ($state | ConvertTo-Json -Depth 15 -Compress))
+    [IO.File]::WriteAllText($env:MOCK_GIT_STATE_FILE, (@{ main = $commit; tag = $priorCommit } | ConvertTo-Json -Compress))
+}
+
 try {
     $script:expectPrevious = $true
+    $script:sentinels = @{}
     foreach ($when in @('before', 'after')) {
         New-Fixture "rename-$when"
+        Add-Sentinels
         $env:MOCK_GH_FAILURE = "rename:$($names[3])"
         $env:MOCK_GH_FAILURE_WHEN = $when
         $failed = $false
@@ -150,21 +232,23 @@ try {
             if ($failed) { throw "An applied rename did not finish publication: $($_.Exception.Message)" }
             Assert-New
         }
-        New-Fixture 'staged-digest'
-        $env:MOCK_GH_BAD_DIGEST = $names[2] -replace '(\.zip)$', "-$commit`$1"
-        $failed = $false
-        try { Invoke-Publish } catch { $failed = $true }
-        if (-not $failed) { throw 'A mismatched staged asset digest was accepted.' }
-        Assert-Previous
-        $env:MOCK_GH_BAD_DIGEST = ''
-        Invoke-Publish
-        Assert-New
-        $log = Get-Content -LiteralPath $env:MOCK_GH_LOG
-        if (@($log | Where-Object { $_ -match '--clobber' }).Count) { throw 'Publication clobbered an asset.' }
+        Assert-Sentinels
         $env:MOCK_GH_FAILURE = ''
         Invoke-Publish
         Assert-New
+        Assert-Sentinels
     }
+    New-Fixture 'staged-digest'
+    $env:MOCK_GH_BAD_DIGEST = $names[2] -replace '(\.zip)$', "-$commit`$1"
+    $failed = $false
+    try { Invoke-Publish } catch { $failed = $true }
+    if (-not $failed) { throw 'A mismatched staged asset digest was accepted.' }
+    Assert-Previous
+    $env:MOCK_GH_BAD_DIGEST = ''
+    Invoke-Publish
+    Assert-New
+    $log = Get-Content -LiteralPath $env:MOCK_GH_LOG
+    if (@($log | Where-Object { $_ -match '--clobber' }).Count) { throw 'Publication clobbered an asset.' }
     foreach ($when in @('before', 'after')) {
         New-Fixture "tag-$when"
         $env:MOCK_GIT_FAILURE = 'push'
@@ -240,6 +324,37 @@ try {
     Assert-New
     Invoke-Publish
     Assert-New
+
+    foreach ($failurePoint in @('recovery', 'publication')) {
+        New-Fixture "prior-$failurePoint"
+        Add-Sentinels
+        Add-PriorJournal
+        $env:MOCK_GH_FAILURE = if ($failurePoint -ceq 'recovery') {
+            "rename:$($names[2])"
+        } else {
+            'edit:final'
+        }
+        $failed = $false
+        try { Invoke-Publish } catch { $failed = $true }
+        if (-not $failed) { throw "The prior journal did not stop $failurePoint failure." }
+        $state = Read-Fixture
+        $prior = @($state.release.assets | Where-Object { $_.name -ceq "Solstice-dev-transaction-$priorCommit.json" })
+        if ($failurePoint -ceq 'recovery') {
+            if ($prior.Count -ne 1) { throw 'Failed prior recovery removed its journal.' }
+            $log = Get-Content -LiteralPath $env:MOCK_GH_LOG
+            if (@($log | Where-Object { $_ -match "release upload dev .*-$commit\." }).Count) {
+                throw 'New publication staged assets before prior recovery completed.'
+            }
+        } else {
+            if ($prior.Count) { throw 'Recovered prior journal remained after new publication failed.' }
+            Assert-Previous
+        }
+        Assert-Sentinels
+        $env:MOCK_GH_FAILURE = ''
+        Invoke-Publish
+        Assert-New
+        Assert-Sentinels
+    }
 
     $script:expectPrevious = $false
     New-Fixture 'first' -First
