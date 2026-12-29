@@ -72,7 +72,9 @@ using PrismCmaEsCancellation = std::function<bool()>;
  * An empty, non-finite, inconsistent, or throwing objective returns EvaluationFailed.
  * Cancellation preserves the best completed candidate and never updates a
  * partial population. A 150–300 generation request is required. The best
- * candidate improves mean loss and does not worsen any clip.
+ * candidate improves mean loss and does not worsen any clip relative to the
+ * previous best. Cancellation observed during the last evaluation still
+ * returns Cancelled, with the completed generation count.
  */
 [[nodiscard]] PrismCmaEsResult runPrismCmaEs(
     const PrismCmaEsRequest& request,

@@ -118,6 +118,29 @@ TEST_CASE("CMA-ES never keeps a better mean that worsens another clip")
     CHECK(equal.bestValues == std::vector<double> {0.0});
 }
 
+TEST_CASE("CMA-ES compares each accepted edit to the previous best for both clips")
+{
+    auto input = request();
+    input.controls = {{"x", 0.0, 1.0, 0.0}};
+    input.population = 2;
+    input.initialLosses = {1.0, 1.0};
+    std::size_t calls = 0;
+    std::vector<double> first;
+    const auto result = runPrismCmaEs(input, [&](const auto& point) {
+        ++calls;
+        if (calls == 1) {
+            first = point;
+            return std::vector<double> {0.8, 1.0};
+        }
+        return std::vector<double> {0.9, 0.6};
+    }, [&]() { return calls >= 2; });
+    CHECK(result.status == PrismCmaEsStatus::Cancelled);
+    CHECK(result.generations == 1);
+    CHECK(result.evaluations == 2);
+    CHECK(result.bestValues == first);
+    CHECK(result.bestLosses == std::vector<double> {0.8, 1.0});
+}
+
 TEST_CASE("CMA-ES cancellation preserves the best completed candidate and partial populations")
 {
     auto input = request();
@@ -164,6 +187,29 @@ TEST_CASE("CMA-ES cancellation preserves the best completed candidate and partia
     CHECK(duringBaseline.status == PrismCmaEsStatus::Cancelled);
     CHECK(duringBaseline.evaluations == 1);
     CHECK(duringBaseline.bestValues == std::vector<double> {-2.0, 11.0});
+}
+
+TEST_CASE("CMA-ES reports cancellation in the last objective at full budget")
+{
+    auto input = request();
+    input.population = 2;
+    input.initialLosses = quadratic({-2.0, 11.0});
+    const auto total = input.generations * input.population;
+    std::size_t calls = 0;
+    std::vector<double> last;
+    const auto result = runPrismCmaEs(input, [&](const auto& point) {
+        ++calls;
+        if (calls == total) {
+            last = point;
+            return std::vector<double> {0.0};
+        }
+        return quadratic(point);
+    }, [&]() { return calls >= total; });
+    CHECK(result.status == PrismCmaEsStatus::Cancelled);
+    CHECK(result.generations == input.generations);
+    CHECK(result.evaluations == total);
+    CHECK(result.bestValues == last);
+    CHECK(result.bestLosses == std::vector<double> {0.0});
 }
 
 TEST_CASE("CMA-ES rejects invalid requests and objective results without fallback")
