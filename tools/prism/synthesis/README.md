@@ -288,9 +288,10 @@ The export manifest includes this coverage when it exists.
 The Solstice installer bundles the trained model and its pinned metadata. The
 app loads the installed model offline on the CPU. It never downloads match
 weights or uses the user model cache. Factory weights never go to Hugging Face.
-Training uses sanitized features and numeric labels. Raw or proprietary audio,
-factory assets, user audio, private label maps, and sealed listening data stay
-local and outside Git and cloud storage.
+Training uses sanitized features and numeric labels. The user approved temporary
+synthetic scratch renders on Azure. Delete those WAVs after feature extraction.
+User audio and assets, Factory audio and assets, proprietary audio and assets, private
+label maps, and sealed listening data stay local. ACA input stays numeric only.
 
 After training, export `model.onnx` and `manifest.json` with CPU parity. Create
 the delivery files from that real export without changing the training output:
@@ -300,7 +301,8 @@ python tools/prism/scratch_delivery.py pin --source <trained-output> --output <e
 python tools/prism/scratch_delivery.py verify --directory <empty-folder>
 ```
 
-Copy `scratch-model.onnx`, `scratch-match-manifest.json`, and
+The delivery tool writes the copied manifest with LF before it hashes it. It
+preserves the original export, including CRLF. Copy `scratch-model.onnx`, `scratch-match-manifest.json`, and
 `scratch-match-model.json` from that folder into `tools/prism/`. Commit only
 these three files, not the checkpoint, coverage, training data, or raw audio.
 The package and installer include them when the pin exists. The C++ scratch
