@@ -45,12 +45,31 @@ constexpr std::size_t kMaximumLabelsBytes = 2 * 1024 * 1024;
 std::string text(const juce::var& value);
 std::string lower(std::string value);
 bool shapeEquals(const juce::var& value, const std::vector<juce::var>& expected);
+bool scratchOutputs(const juce::var& metadata);
+bool tensorMatches(Ort::Session& session, bool input, std::size_t index, const char* name,
+                   ONNXTensorElementDataType type, const std::vector<std::int64_t>& expected,
+                   bool requireDynamic = false);
 
 bool hashText(const std::string& value)
 {
     return value.size() == 64 && std::all_of(value.begin(), value.end(), [](const char character) {
         return (character >= '0' && character <= '9') || (character >= 'a' && character <= 'f');
     });
+}
+
+bool scratchSchemaHash(std::string_view key, const std::string& value)
+{
+    // The trainer hashes checkout bytes; both LF and Windows CRLF remain supported.
+    if (key == "schema_sha256")
+        return value == "dfc57be12d6d64747d76d764067cc0a176d2f85f80eb9c24e2bc5291f1a4ed35"
+            || value == "7afc88518c311ec357edaf89509c3ade34c1b6edc04d6929e3d481e51b3dd425";
+    if (key == "field_schema_sha256")
+        return value == "580fe263e3915ebf8ea438f8e12ce255d8e38877fb5eed0e774634d459708c29"
+            || value == "f28f4f503f3e195749d995195a144d6d3071c5ed76c754585fd5d9ecd4898bfe";
+    if (key == "vocabulary_sha256")
+        return value == "abefeb20d1ea73e5dcf25304c1c1e8f224adf518b781eeeb5ec256c3a65fc3c2"
+            || value == "e670a22ded073766d9de32add776a66d22d42336110ce1030ebfc535dc22ab49";
+    return false;
 }
 
 std::string assetIdentity(const std::filesystem::path& path, const std::string& kind)
@@ -583,8 +602,10 @@ PrismJointModel ensurePrismScratchModel(
     if (metadata.getDynamicObject() == nullptr || tensors.getDynamicObject() == nullptr
         || text(metadata["version"]) != version || text(metadata["checkpoint_sha256"]) != checkpoint
         || text(metadata["schema_version"]) != "2.0.11"
-        || !hashText(text(metadata["schema_sha256"])) || !hashText(text(metadata["field_schema_sha256"]))
-        || !hashText(text(metadata["vocabulary_sha256"]))
+        || !scratchSchemaHash("schema_sha256", text(metadata["schema_sha256"]))
+        || !scratchSchemaHash("field_schema_sha256", text(metadata["field_schema_sha256"]))
+        || !scratchSchemaHash("vocabulary_sha256", text(metadata["vocabulary_sha256"]))
+        || version != "prism-scratch-model-v2"
         || static_cast<int>(metadata["feature_frames"]) != 200
         || static_cast<int>(metadata["feature_bands"]) != 128
         || static_cast<int>(metadata["feature_hop"]) != 960
@@ -597,7 +618,12 @@ PrismJointModel ensurePrismScratchModel(
         || ! tensors["outputs"].hasProperty("continuous") || ! tensors["outputs"].hasProperty("categorical_logits")
         || ! tensors["outputs"].hasProperty("topology_logits") || ! tensors["outputs"].hasProperty("active_logits")
         || ! shapeEquals(tensors["inputs"]["features"], { "batch", 200, 2, 128 })
-        || ! shapeEquals(tensors["inputs"]["valid_frames"], { "batch" }))
+        || ! shapeEquals(tensors["inputs"]["valid_frames"], { "batch" })
+        || ! shapeEquals(tensors["outputs"]["continuous"], { 40 })
+        || ! shapeEquals(tensors["outputs"]["categorical_logits"], { 42 })
+        || ! shapeEquals(tensors["outputs"]["topology_logits"], { 20 })
+        || ! shapeEquals(tensors["outputs"]["active_logits"], { 58 })
+        || ! scratchOutputs(metadata))
         return fail("metadata contract differs");
     std::error_code error;
     if (! std::filesystem::is_regular_file(model, error))
@@ -607,6 +633,28 @@ PrismJointModel ensurePrismScratchModel(
     const auto digest = win::sha256File(model);
     if (! digest.status.ok || lower(digest.sha256) != hash)
         return fail("checksum differs");
+    try {
+        if (Ort::GetVersionString() != "1.32.0")
+            return fail("ONNX Runtime version is incompatible");
+        Ort::Env environment(ORT_LOGGING_LEVEL_WARNING, "solstice-prism-scratch");
+        Ort::SessionOptions options;
+        options.SetIntraOpNumThreads(2);
+        options.SetInterOpNumThreads(1);
+        options.SetExecutionMode(ORT_SEQUENTIAL);
+        options.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_EXTENDED);
+        options.DisableMemPattern();
+        Ort::Session session(environment, model.c_str(), options);
+        if (session.GetInputCount() != 2 || session.GetOutputCount() != 4
+            || ! tensorMatches(session, true, 0, "features", ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT, { -1, 200, 2, 128 }, true)
+            || ! tensorMatches(session, true, 1, "valid_frames", ONNX_TENSOR_ELEMENT_DATA_TYPE_INT64, { -1 }, true)
+            || ! tensorMatches(session, false, 0, "continuous", ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT, { -1, 40 }, true)
+            || ! tensorMatches(session, false, 1, "categorical_logits", ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT, { -1, 42 }, true)
+            || ! tensorMatches(session, false, 2, "topology_logits", ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT, { -1, 20 }, true)
+            || ! tensorMatches(session, false, 3, "active_logits", ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT, { -1, 58 }, true))
+            return fail("ONNX tensor contract differs");
+    } catch (const std::exception&) {
+        return fail("ONNX tensor contract is unreadable");
+    }
     if (stopped(cancelled))
         return { {}, {}, "The PRISM From scratch model load stopped." };
     return { model, metadataPath, {} };
@@ -790,6 +838,89 @@ bool shapeEquals(const juce::var& value, const std::vector<juce::var>& expected)
             [](const juce::var& left, const juce::var& right) { return left == right; });
 }
 
+bool scratchOutputs(const juce::var& metadata)
+{
+    static constexpr std::array<std::pair<std::string_view, int>, 58> expected {{
+        {"Source 1 Wavetable Asset", 6}, {"Source 1 Type", 2}, {"Source 1 Enabled", 2},
+        {"Source 2 Type", 2}, {"Source 2 Enabled", 2}, {"Source 1 Wavetable Unison", 5},
+        {"Source 1 Coarse", 0}, {"Source 1 Level", 0}, {"Filter 1 Enabled", 2}, {"Filter 1 Type", 15},
+        {"Source 1 Wavetable Detune", 0}, {"Source 2 Level", 0}, {"Source 1 Wavetable Position", 0},
+        {"Filter 1 Drive", 0}, {"Filter 1 Cutoff", 0}, {"Filter 1 Resonance", 0},
+        {"Amp Envelope Attack", 0}, {"Amp Envelope Decay", 0}, {"Amp Envelope Sustain", 0},
+        {"Amp Envelope Release", 0}, {"Envelope 2 Decay", 0}, {"LFO 1 Frequency", 0},
+        {"Source 1 Wavetable Stereo Spread", 0}, {"route:enabled:Envelope 2:0->Filter 1:0", 2},
+        {"Envelope 2:0->Filter 1:0", 0}, {"route:enabled:LFO 1:0->Source 1:2", 2},
+        {"LFO 1:0->Source 1:2", 0}, {"route:enabled:LFO 1:0->Filter 1:0", 2},
+        {"LFO 1:0->Filter 1:0", 0}, {"route:enabled:LFO 1:0->Source 1:0", 2},
+        {"LFO 1:0->Source 1:0", 0}, {"Effect 1 Enabled", 2}, {"Effect 1 Type", 4},
+        {"Effect 1 Chorus Dry / Wet", 0}, {"Effect 1 Simple Delay Left Wet", 0},
+        {"Effect 1 Simple Delay Right Wet", 0}, {"Effect 1 Delay Left Length", 0},
+        {"Effect 1 Delay Right Length", 0}, {"Effect 1 Room Reverb Dry / Wet", 0},
+        {"Effect 1 Room Reverb Size", 0}, {"Effect 2 Enabled", 2}, {"Effect 2 Type", 4},
+        {"Effect 2 Chorus Dry / Wet", 0}, {"Effect 2 Simple Delay Left Wet", 0},
+        {"Effect 2 Simple Delay Right Wet", 0}, {"Effect 2 Delay Left Length", 0},
+        {"Effect 2 Delay Right Length", 0}, {"Effect 2 Room Reverb Dry / Wet", 0},
+        {"Effect 2 Room Reverb Size", 0}, {"Effect 3 Enabled", 2}, {"Effect 3 Type", 4},
+        {"Effect 3 Chorus Dry / Wet", 0}, {"Effect 3 Simple Delay Left Wet", 0},
+        {"Effect 3 Simple Delay Right Wet", 0}, {"Effect 3 Delay Left Length", 0},
+        {"Effect 3 Delay Right Length", 0}, {"Effect 3 Room Reverb Dry / Wet", 0},
+        {"Effect 3 Room Reverb Size", 0}
+    }};
+    const auto* outputs = metadata["outputs"].getArray();
+    const auto positions = metadata["model"]["positions"];
+    const auto* positionObject = positions.getDynamicObject();
+    if (outputs == nullptr || outputs->size() != static_cast<int>(expected.size())
+        || positionObject == nullptr || positionObject->getProperties().size() != expected.size())
+        return false;
+    int continuous = 0, categorical = 0, topology = 0;
+    for (std::size_t index = 0; index < expected.size(); ++index) {
+        const auto [id, width] = expected[index];
+        const auto& output = (*outputs)[static_cast<int>(index)];
+        const std::string_view kind = width == 0 ? "continuous"
+            : (id.find("Enabled") != std::string_view::npos || id.rfind("route:enabled:", 0) == 0
+               ? "topology" : "categorical");
+        if (text(output["id"]) != std::string(id) || text(output["kind"]) != std::string(kind))
+            return false;
+        const auto* choices = output["choices"].getArray();
+        if (width == 0 ? choices != nullptr : choices == nullptr || choices->size() != width)
+            return false;
+        if (width > 0) {
+            std::vector<std::string> values;
+            if (id == "Source 1 Wavetable Asset")
+                values = { "sine", "triangle", "square", "pulse", "sawtooth", "scratch-morph" };
+            else if (id == "Source 1 Type" || id == "Source 2 Type")
+                values = { "0", "2" };
+            else if (id == "Source 1 Wavetable Unison")
+                values = { "1", "2", "3", "4", "5" };
+            else if (id == "Filter 1 Type")
+                for (int choice = 0; choice < 15; ++choice) values.push_back(std::to_string(choice));
+            else if (width == 4)
+                values = { "0", "4", "5", "8" };
+            else
+                values = { "0", "1" };
+            for (int choice = 0; choice < width; ++choice) {
+                const auto& item = (*choices)[choice];
+                if (id == "Source 1 Wavetable Unison") {
+                    if (text(item["id"]) != values[static_cast<std::size_t>(choice)]
+                        || static_cast<double>(item["value"]) != choice * 0.25)
+                        return false;
+                } else if (text(item) != values[static_cast<std::size_t>(choice)])
+                    return false;
+            }
+        }
+        const auto position = positions[std::string(id).c_str()];
+        const auto offset = width == 0 ? continuous : (kind == "topology" ? topology : categorical);
+        if (text(position["kind"]) != std::string(kind) || ! position["active_index"].isInt()
+            || ! position["offset"].isInt() || static_cast<int>(position["active_index"]) != static_cast<int>(index)
+            || static_cast<int>(position["offset"]) != offset)
+            return false;
+        if (width == 0) ++continuous;
+        else if (kind == "topology") topology += width;
+        else categorical += width;
+    }
+    return continuous == 40 && categorical == 42 && topology == 20;
+}
+
 std::optional<ModelLabels> parseLabels(const std::filesystem::path& path)
 {
     const auto bytes = readBytes(path);
@@ -903,29 +1034,37 @@ bool modelMatches(const PrismJointModel& model, const ModelLabels& labels)
     return digest.status.ok && lower(digest.sha256) == lower(labels.modelHash);
 }
 
-bool modelContract(Ort::Session& session, const ModelLabels& labels)
+bool tensorMatches(Ort::Session& session, const bool input, const std::size_t index,
+                   const char* name, const ONNXTensorElementDataType type,
+                   const std::vector<std::int64_t>& expected, const bool requireDynamic)
 {
     Ort::AllocatorWithDefaultOptions allocator;
+    const auto actualName = input
+        ? session.GetInputNameAllocated(index, allocator)
+        : session.GetOutputNameAllocated(index, allocator);
+    if (std::string(actualName.get()) != name)
+        return false;
+    const auto typeInfo = input ? session.GetInputTypeInfo(index)
+                                : session.GetOutputTypeInfo(index);
+    const auto info = typeInfo.GetTensorTypeAndShapeInfo();
+    if (info.GetElementType() != type)
+        return false;
+    const auto dimensions = info.GetShape();
+    if (dimensions.size() != expected.size())
+        return false;
+    for (std::size_t axis = 0; axis < expected.size(); ++axis)
+        if (expected[axis] >= 0 ? dimensions[axis] != expected[axis]
+                               : requireDynamic && dimensions[axis] >= 0)
+            return false;
+    return true;
+}
+
+bool modelContract(Ort::Session& session, const ModelLabels& labels)
+{
     const auto shape = [&](const bool input, const std::size_t index,
                            const char* name, const ONNXTensorElementDataType type,
                            const std::vector<std::int64_t>& expected) {
-        const auto actualName = input
-            ? session.GetInputNameAllocated(index, allocator)
-            : session.GetOutputNameAllocated(index, allocator);
-        if (std::string(actualName.get()) != name)
-            return false;
-        const auto typeInfo = input ? session.GetInputTypeInfo(index)
-                                    : session.GetOutputTypeInfo(index);
-        const auto info = typeInfo.GetTensorTypeAndShapeInfo();
-        if (info.GetElementType() != type)
-            return false;
-        const auto dimensions = info.GetShape();
-        if (dimensions.size() != expected.size())
-            return false;
-        for (std::size_t axis = 0; axis < expected.size(); ++axis)
-            if (expected[axis] >= 0 && dimensions[axis] != expected[axis])
-                return false;
-        return true;
+        return tensorMatches(session, input, index, name, type, expected);
     };
     return session.GetInputCount() == 3 && session.GetOutputCount() == 5
         && shape(true, 0, "features", ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT,

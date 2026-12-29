@@ -302,7 +302,9 @@ python tools/prism/scratch_delivery.py verify --directory <empty-folder>
 ```
 
 The delivery tool writes the copied manifest with LF before it hashes it. It
-preserves the original export, including CRLF. Copy `scratch-model.onnx`, `scratch-match-manifest.json`, and
+preserves the original export, including CRLF. It accepts the supported LF and
+Windows CRLF source hashes and checks the actual ONNX tensor contract without
+an extra package. Copy `scratch-model.onnx`, `scratch-match-manifest.json`, and
 `scratch-match-model.json` from that folder into `tools/prism/`. Commit only
 these three files, not the checkpoint, coverage, training data, or raw audio.
 The package and installer include them when the pin exists. The C++ scratch

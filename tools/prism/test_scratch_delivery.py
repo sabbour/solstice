@@ -1,6 +1,9 @@
 import hashlib
+import importlib.util
 import json
+import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
@@ -14,6 +17,46 @@ ROOT = Path(__file__).resolve().parents[2]
 
 def git(folder, *args):
     return subprocess.check_output(["git", "-C", str(folder), *args])
+
+
+def metadata(weights):
+    vocabulary = json.loads((ROOT / "tools" / "prism" / "scratch-model.json").read_bytes())
+    for key, path in delivery.SCHEMA_FILES.items():
+        vocabulary[key] = delivery.digest(ROOT / path)
+    vocabulary["checkpoint_sha256"] = hashlib.sha256(b"test checkpoint").hexdigest()
+    schema = {item["id"]: item for item in json.loads(
+        (ROOT / "preset-schema" / "2.0.11.field-values.json").read_bytes())["fields"]}
+    offsets = {"continuous": 0, "categorical": 0, "topology": 0}
+    positions = {}
+    for index, item in enumerate(vocabulary["outputs"]):
+        kind = item["kind"]
+        positions[item["id"]] = {"kind": kind, "active_index": index, "offset": offsets[kind]}
+        offsets[kind] += len(item["choices"]) if kind != "continuous" else 1
+        if kind == "continuous":
+            field = schema.get(item["id"], {})
+            for key, source in (("min", "rawMin"), ("max", "rawMax"), ("default", "default")):
+                if key not in item and field.get(source) is not None:
+                    item[key] = field[source]
+    vocabulary["model"] = {
+        "format": "onnx", "opset": 17, "file": "model.onnx", "sha256": delivery.digest(weights),
+        "bytes": weights.stat().st_size, "positions": positions,
+        "inputs": {"features": ["batch", 200, 2, 128], "valid_frames": ["batch"]},
+        "outputs": {"continuous": [offsets["continuous"]], "categorical_logits": [offsets["categorical"]],
+                    "topology_logits": [offsets["topology"]], "active_logits": [len(positions)]}}
+    return vocabulary
+
+
+def git_manifest(repository, output, canonical):
+    shutil.copyfile(ROOT / ".gitattributes", repository / ".gitattributes")
+    git(repository, "init", "-q")
+    relative = "tools/prism/" + delivery.MANIFEST
+    git(repository, "add", ".gitattributes", relative)
+    if (output / delivery.PIN).exists():
+        git(repository, "add", "tools/prism/" + delivery.PIN)
+    assert canonical == git(repository, "show", ":" + relative)
+    git(repository, "-c", "user.name=Test", "-c", "user.email=test@example.com",
+        "commit", "-qm", "fixture")
+    assert canonical == git(repository, "show", "HEAD:" + relative)
 
 
 class ScratchDeliveryTests(unittest.TestCase):
@@ -39,27 +82,9 @@ class ScratchDeliveryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "metadata hashes"):
             delivery.check_manifest(vocabulary)
 
-    def test_crlf_export_manifest_keeps_its_pin_after_git_commit_and_checkout(self):
-        vocabulary = json.loads((ROOT / "tools" / "prism" / "scratch-model.json").read_bytes())
-        vocabulary["schema_sha256"] = "a" * 64
-        vocabulary["field_schema_sha256"] = "b" * 64
-        vocabulary["vocabulary_sha256"] = "c" * 64
-        vocabulary["checkpoint_sha256"] = "d" * 64
-        # The tracked model is a local byte fixture; Git in this test records only the manifest and pin.
-        weights = ROOT / "tools" / "prism" / "model.onnx"
-        offsets = {"continuous": 0, "categorical": 0, "topology": 0}
-        positions = {}
-        for index, item in enumerate(vocabulary["outputs"]):
-            kind = item["kind"]
-            positions[item["id"]] = {"kind": kind, "active_index": index, "offset": offsets[kind]}
-            offsets[kind] += len(item["choices"]) if kind != "continuous" else 1
-        vocabulary["model"] = {
-            "format": "onnx", "opset": 17, "file": "model.onnx", "sha256": delivery.digest(weights),
-            "bytes": weights.stat().st_size, "positions": positions,
-            "inputs": {"features": ["batch", 200, 2, 128], "valid_frames": ["batch"]},
-            "outputs": {"continuous": [offsets["continuous"]], "categorical_logits": [offsets["categorical"]],
-                        "topology_logits": [offsets["topology"]], "active_logits": [len(positions)]}}
-        original = json.dumps(vocabulary, indent=2).replace("\n", "\r\n").encode("utf-8")
+    def test_crlf_manifest_bytes_survive_git_commit_and_checkout(self):
+        original = (ROOT / "tools" / "prism" / "scratch-model.json").read_bytes()
+        original = original.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
         canonical = original.replace(b"\r\n", b"\n")
         with tempfile.TemporaryDirectory(dir=ROOT / "tools" / "prism") as folder:
             base = Path(folder)
@@ -67,28 +92,107 @@ class ScratchDeliveryTests(unittest.TestCase):
             source.mkdir()
             repository.mkdir()
             (source / "manifest.json").write_bytes(original)
-            shutil.copyfile(weights, source / "model.onnx")
             output = repository / "tools" / "prism"
-            pin = delivery.pin(source, output)
+            output.mkdir(parents=True)
+            (output / delivery.MANIFEST).write_bytes(delivery.canonical_manifest(source / "manifest.json"))
             self.assertEqual(original, (source / "manifest.json").read_bytes())
             self.assertEqual(canonical, (output / delivery.MANIFEST).read_bytes())
-            self.assertNotEqual(hashlib.sha256(original).hexdigest(), pin["manifest_sha256"])
-            self.assertEqual(hashlib.sha256(canonical).hexdigest(), pin["manifest_sha256"])
-            shutil.copyfile(ROOT / ".gitattributes", repository / ".gitattributes")
-            git(repository, "init", "-q")
-            relative = "tools/prism/" + delivery.MANIFEST
-            git(repository, "add", ".gitattributes", relative, "tools/prism/" + delivery.PIN)
-            self.assertEqual(canonical, git(repository, "show", ":" + relative))
-            git(repository, "-c", "user.name=Test", "-c", "user.email=test@example.com",
-                "commit", "-qm", "fixture")
-            self.assertEqual(canonical, git(repository, "show", "HEAD:" + relative))
+            git_manifest(repository, output, canonical)
             for setting in ("false", "true"):
                 checkout = base / ("checkout-" + setting)
                 git(base, "-c", "core.autocrlf=" + setting, "clone", "-q", "--no-hardlinks",
                     str(repository), str(checkout))
                 folder = checkout / "tools" / "prism"
                 self.assertEqual(canonical, (folder / delivery.MANIFEST).read_bytes())
-                shutil.copyfile(weights, folder / delivery.MODEL)
+
+    def test_rejects_wrong_schema_and_vocabulary_with_valid_looking_hashes(self):
+        weights = ROOT / "tools" / "prism" / "model.onnx"
+        data = metadata(weights)
+        delivery.check_manifest(data)
+        for key in delivery.SCHEMA_FILES:
+            changed = dict(data, **{key: "0" * 64})
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, "unsupported"):
+                delivery.check_manifest(changed)
+        changed = json.loads(json.dumps(data))
+        changed["outputs"][0]["choices"][0] = "unsupported"
+        with self.assertRaisesRegex(ValueError, "vocabulary differs"):
+            delivery.check_manifest(changed)
+
+    def test_native_contract_keeps_both_checkout_hashes_and_vocabulary_order(self):
+        native = (ROOT / "src" / "app" / "PrismJointMatch.cpp").read_text()
+        helper = native.split("bool scratchSchemaHash", 1)[1].split("std::string assetIdentity", 1)[0]
+        actual = set(re.findall(r"[0-9a-f]{64}", helper))
+        self.assertEqual(actual, set().union(*(delivery.supported_hashes(path)
+                                               for path in delivery.SCHEMA_FILES.values())))
+        array = native.split("std::array<std::pair<std::string_view, int>, 58>", 1)[1].split("}};", 1)[0]
+        actual = [(key, int(width)) for key, width in re.findall(r'\{"([^"]+)", (\d+)\}', array)]
+        vocabulary = json.loads((ROOT / "tools" / "prism" / "scratch-model.json").read_bytes())
+        self.assertEqual(actual, [(item["id"], len(item.get("choices", []))) for item in vocabulary["outputs"]])
+
+    def test_rejects_factory_model_even_when_scratch_metadata_hash_matches(self):
+        weights = ROOT / "tools" / "prism" / "model.onnx"
+        data = metadata(weights)
+        with tempfile.TemporaryDirectory(dir=ROOT / "tools" / "prism") as folder:
+            base = Path(folder)
+            source, output = base / "source", base / "output"
+            source.mkdir()
+            (source / "manifest.json").write_text(json.dumps(data))
+            shutil.copyfile(weights, source / "model.onnx")
+            with self.assertRaisesRegex(ValueError, "ONNX tensor contract differs"):
+                delivery.pin(source, output)
+            self.assertFalse(output.exists())
+            output.mkdir()
+            manifest = (source / "manifest.json").read_bytes()
+            (output / delivery.MANIFEST).write_bytes(manifest)
+            shutil.copyfile(weights, output / delivery.MODEL)
+            pin = {"schemaVersion": 1, "id": "prism-scratch-match", "version": data["version"],
+                   "delivery": "bundled", "fileName": delivery.MODEL, "sha256": data["model"]["sha256"],
+                   "sizeBytes": data["model"]["bytes"], "manifest": delivery.MANIFEST,
+                   "manifest_sha256": hashlib.sha256(manifest).hexdigest(),
+                   "checkpoint_sha256": data["checkpoint_sha256"]}
+            (output / delivery.PIN).write_text(json.dumps(pin))
+            with self.assertRaisesRegex(ValueError, "ONNX tensor contract differs"):
+                delivery.verify(output)
+
+    @unittest.skipUnless(os.environ.get("SOLSTICE_PRISM_SCRATCH_PILOT"), "requires a real scratch pilot export")
+    def test_real_scratch_pilot_and_crlf_pin_survive_git_checkout(self):
+        pilot = Path(os.environ["SOLSTICE_PRISM_SCRATCH_PILOT"])
+        data = json.loads((pilot / "manifest.json").read_bytes())
+        delivery.check_manifest(data)
+        delivery.check_onnx(pilot / "model.onnx")
+        if importlib.util.find_spec("onnxruntime"):
+            import numpy as np
+            import onnxruntime as ort
+            options = ort.SessionOptions()
+            options.intra_op_num_threads = 2
+            session = ort.InferenceSession(str(pilot / "model.onnx"), options, providers=["CPUExecutionProvider"])
+            result = session.run(None, {"features": np.zeros((1, 200, 2, 128), dtype=np.float32),
+                                        "valid_frames": np.array([200], dtype=np.int64)})
+            self.assertEqual(["CPUExecutionProvider"], session.get_providers())
+            self.assertEqual([(1, 40), (1, 42), (1, 20), (1, 58)], [value.shape for value in result])
+            self.assertTrue(all(np.isfinite(value).all() for value in result))
+        with tempfile.TemporaryDirectory(dir=ROOT / "tools" / "prism") as folder:
+            base = Path(folder)
+            source, repository = base / "source", base / "repo"
+            source.mkdir()
+            repository.mkdir()
+            original = (pilot / "manifest.json").read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
+            canonical = original.replace(b"\r\n", b"\n")
+            (source / "manifest.json").write_bytes(original)
+            shutil.copyfile(pilot / "model.onnx", source / "model.onnx")
+            output = repository / "tools" / "prism"
+            pin = delivery.pin(source, output)
+            self.assertEqual(original, (source / "manifest.json").read_bytes())
+            self.assertEqual(canonical, (output / delivery.MANIFEST).read_bytes())
+            self.assertNotEqual(hashlib.sha256(original).hexdigest(), pin["manifest_sha256"])
+            git_manifest(repository, output, canonical)
+            for setting in ("false", "true"):
+                checkout = base / ("checkout-" + setting)
+                git(base, "-c", "core.autocrlf=" + setting, "clone", "-q", "--no-hardlinks",
+                    str(repository), str(checkout))
+                folder = checkout / "tools" / "prism"
+                shutil.copyfile(pilot / "model.onnx", folder / delivery.MODEL)
+                self.assertEqual(canonical, (folder / delivery.MANIFEST).read_bytes())
                 self.assertEqual(pin, delivery.verify(folder))
                 (folder / delivery.MANIFEST).write_bytes(original)
                 with self.assertRaisesRegex(ValueError, "must use LF"):
