@@ -1,4 +1,5 @@
 #include "PrismHeadless.h"
+#include "Preset.h"
 #include "Win.h"
 
 #include <doctest/doctest.h>

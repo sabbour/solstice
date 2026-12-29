@@ -2010,6 +2010,9 @@ TEST_CASE("PRISM From scratch feature extraction uses training FP16 and stereo m
     CHECK(std::all_of(side.begin(), side.begin() + 128, [](const float value) { return value == -11.515625F; }));
     CHECK(std::any_of(side.begin() + 128, side.begin() + 256, [](const float value) { return value > -11.515625F; }));
     CHECK(std::all_of(side.begin() + 50 * 256, side.end(), [](const float value) { return value == -11.515625F; }));
+    const auto longTone = spectralAudio(192000, [](const auto frame, const auto) { return spectralTone(frame, 440.0); });
+    const auto capped = app::prismScratchFeatures(longTone);
+    CHECK(std::all_of(capped.begin() + 175 * 256, capped.end(), [](const float value) { return value == -11.515625F; }));
     auto invalid = mono;
     invalid.samples[0] = std::numeric_limits<float>::infinity();
     CHECK(app::prismScratchFeatures(invalid).empty());
