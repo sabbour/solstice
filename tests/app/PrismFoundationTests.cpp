@@ -1,6 +1,7 @@
 #include "PrismCache.h"
 #include "PrismJobRunner.h"
 #include "PrismSeparationOutput.h"
+#include "Win.h"
 
 #include <doctest/doctest.h>
 
@@ -176,6 +177,50 @@ TEST_CASE("PRISM cache publishes completed entries and removes staging files")
     CHECK_FALSE(std::filesystem::exists(staging));
     CHECK(cache.publish("..\\outside.bin", "bad").state
           == app::PrismCacheWrite::InvalidPath);
+}
+
+TEST_CASE("PRISM cache publishes and reads production-shaped long LocalAppData paths")
+{
+    TestDirectory directory;
+    auto root = directory.path();
+    for (int index = 0; index < 3; ++index)
+        root /= std::wstring(65, static_cast<wchar_t>(L'a' + index));
+    root /= "Solstice";
+    root /= "prism";
+    const auto native = solstice::win::extendedPath(root);
+    REQUIRE(std::filesystem::create_directories(native));
+    app::PrismCache cache(root);
+    const auto sourceId = std::string(64, 'A');
+    const auto folder = std::filesystem::path("sources") / sourceId / "clips" / "0-44100-123456789abc-v1";
+    const std::vector<std::filesystem::path> stems {
+        folder / "drums.wav", folder / "bass.wav", folder / "other.wav",
+        folder / "vocals.wav", folder / "guitar.wav", folder / "piano.wav"
+    };
+    const auto marker = folder / "complete.json";
+    REQUIRE((root / stems.front()).native().size() > 260);
+    const auto published = app::publishPrismSeparationOutput(cache, stems, marker, "complete",
+        [](std::size_t index) { return "stem-" + std::to_string(index); });
+    REQUIRE(published.status == app::PrismSeparationOutputStatus::Ready);
+    for (std::size_t index = 0; index < stems.size(); ++index) {
+        const auto data = cache.read(stems[index]);
+        REQUIRE(data.found);
+        CHECK_FALSE(data.error);
+        CHECK(std::string(reinterpret_cast<const char*>(data.bytes.data()), data.bytes.size())
+              == "stem-" + std::to_string(index));
+        CHECK(std::filesystem::is_regular_file(cache.root() / stems[index]));
+    }
+    CHECK(cache.read(marker).found);
+    CHECK(cache.publish(stems.front(), "changed").state == app::PrismCacheWrite::Existing);
+    const auto kept = cache.read(stems.front());
+    REQUIRE(kept.found);
+    CHECK(std::string(reinterpret_cast<const char*>(kept.bytes.data()), kept.bytes.size()) == "stem-0");
+    const auto missing = cache.read(folder / "missing.wav");
+    CHECK_FALSE(missing.found);
+    CHECK_FALSE(missing.error);
+    CHECK(cache.removeStagingFiles() == 0);
+    CHECK(cache.removeSource(sourceId) == app::PrismCacheRemove::Removed);
+    CHECK_FALSE(cache.read(marker).found);
+    std::filesystem::remove_all(solstice::win::extendedPath(directory.path() / std::wstring(65, L'a')));
 }
 
 TEST_CASE("PRISM cache publication failures preserve the native operation, error, and paths")

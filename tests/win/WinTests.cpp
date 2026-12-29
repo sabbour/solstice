@@ -62,6 +62,44 @@ TEST_CASE("durable writes and replacements do not leave temporary files")
     std::filesystem::remove_all(directory);
 }
 
+TEST_CASE("Windows extended paths publish and clean up without a long-path manifest")
+{
+    const auto directory = tempDirectory("long-path");
+    auto deep = directory;
+    for (int index = 0; index < 4; ++index)
+        deep /= std::wstring(55, static_cast<wchar_t>(L'a' + index));
+    const auto native = solstice::win::extendedPath(deep);
+    REQUIRE(std::filesystem::create_directories(native));
+    const auto target = deep / "stem.wav";
+    REQUIRE(target.native().size() > 260);
+    CHECK(native.wstring().rfind(L"\\\\?\\", 0) == 0);
+    CHECK(solstice::win::extendedPath(native) == native);
+    CHECK(solstice::win::extendedPath(directory) == directory);
+    CHECK(solstice::win::extendedPath(L"\\\\.\\C:\\test") == L"\\\\.\\C:\\test");
+    const std::filesystem::path unc = L"\\\\server\\share\\" + std::wstring(260, L'x');
+    CHECK(solstice::win::extendedPath(unc) == L"\\\\?\\UNC\\server\\share\\" + std::wstring(260, L'x'));
+
+    const auto temp = solstice::win::writeTempFile(target, bytes("first"));
+    REQUIRE(temp.status.ok);
+    REQUIRE(solstice::win::publishNewFile(temp.path, target).ok);
+    CHECK_FALSE(std::filesystem::exists(solstice::win::extendedPath(temp.path)));
+    const auto existing = solstice::win::writeTempFile(target, bytes("second"));
+    REQUIRE(existing.status.ok);
+    const auto duplicate = solstice::win::publishNewFile(existing.path, target);
+    CHECK_FALSE(duplicate.ok);
+    CHECK((duplicate.error == ERROR_FILE_EXISTS || duplicate.error == ERROR_ALREADY_EXISTS));
+    CHECK(solstice::win::removeCreatedTemp(existing.path).ok);
+    CHECK(solstice::win::sha256File(target).sha256 == solstice::win::sha256Bytes("first").sha256);
+    const auto copy = solstice::win::copyFileToTemp(target, deep / "copy.wav");
+    REQUIRE(copy.status.ok);
+    CHECK(solstice::win::replaceFile(copy.path, target).ok);
+    CHECK(solstice::win::HeldReadFile(target).status().ok);
+    CHECK(solstice::win::writeFileDurable(target, bytes("replacement")).ok);
+    CHECK(solstice::win::sha256File(target).sha256 == solstice::win::sha256Bytes("replacement").sha256);
+    std::filesystem::remove_all(native);
+    std::filesystem::remove_all(directory);
+}
+
 TEST_CASE("file writes continue after successful short chunks and keep native failures")
 {
     std::string output;

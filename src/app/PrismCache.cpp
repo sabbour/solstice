@@ -45,7 +45,7 @@ std::string pathFailure(std::string_view operation, const std::filesystem::path&
 } // namespace
 
 PrismCache::PrismCache(std::filesystem::path root)
-    : root_(std::move(root))
+    : root_(win::extendedPath(root))
 {
 }
 

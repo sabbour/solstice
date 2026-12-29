@@ -1,6 +1,8 @@
 #include "PrismCache.h"
 #include "PrismJobRunner.h"
 #include "PrismLocalImport.h"
+#include "PrismMatch.h"
+#include "PrismSeparation.h"
 #include "PrismSeparationInput.h"
 #include "Win.h"
 
@@ -108,6 +110,65 @@ app::PrismLocalImportResult waitForResult(
 }
 
 } // namespace
+
+TEST_CASE("PRISM imports and separates a clip under a deep LocalAppData path")
+{
+    TestDirectory directory;
+    const auto sourcePath = directory.path() / "tone.wav";
+    writeWav(sourcePath);
+    auto root = directory.path();
+    for (int index = 0; index < 3; ++index)
+        root /= std::wstring(65, static_cast<wchar_t>(L'a' + index));
+    root /= "Solstice";
+    root /= "prism";
+    REQUIRE(std::filesystem::create_directories(solstice::win::extendedPath(root)));
+    app::PrismCache cache(root);
+    auto imported = app::importPrismWavFile(cache, sourcePath, "tone.wav");
+    REQUIRE(imported.status == app::PrismLocalImportStatus::Ready);
+    REQUIRE(imported.source != nullptr);
+    const auto sourceId = imported.source->sourceId;
+    CHECK(imported.source->audioPath.wstring().rfind(L"\\\\?\\", 0) == 0);
+    CHECK(imported.source->audioPath.native().size() > 260);
+    CHECK(std::filesystem::is_regular_file(imported.source->audioPath));
+    const auto reopened = app::readPrismCachedSource(cache, sourceId);
+    REQUIRE(reopened.status == app::PrismLocalImportStatus::Ready);
+    CHECK(reopened.source->audioPath == imported.source->audioPath);
+
+    const std::string model(64, 'A');
+    const std::vector<std::string> names { "drums", "bass", "other", "vocals", "guitar", "piano" };
+    const auto prepare = [](const std::function<bool()>&) {
+        return app::PrismSeparationResult { app::PrismSeparationStatus::Ready, {}, "model", {} };
+    };
+    const auto infer = [](const std::filesystem::path&, const app::PrismSeparationInput& input,
+                          std::vector<juce::AudioBuffer<float>>& stems, const std::function<bool()>&) {
+        for (auto& stem : stems) {
+            stem.setSize(2, input.audio.getNumSamples());
+            stem.clear(0, 0, stem.getNumSamples());
+            stem.clear(1, 0, stem.getNumSamples());
+        }
+        return app::PrismSeparationResult { app::PrismSeparationStatus::Ready, {}, {}, {} };
+    };
+    auto result = app::separatePrismClipWith(cache, model, names, sourceId, { 0, 6 }, prepare, infer);
+    INFO(result.error);
+    REQUIRE(result.status == app::PrismSeparationStatus::Ready);
+    REQUIRE(result.stems.size() == names.size());
+    for (const auto& path : result.stems) {
+        CHECK(path.wstring().rfind(L"\\\\?\\", 0) == 0);
+        CHECK(std::filesystem::is_regular_file(path));
+        const auto reference = app::readPrismReference(path);
+        REQUIRE(reference.ok());
+        CHECK(reference.frames == 6);
+        CHECK(reference.channels == 2);
+    }
+    const auto unexpected = [](const std::function<bool()>&) {
+        FAIL("A complete clip must not prepare its model.");
+        return app::PrismSeparationResult {};
+    };
+    result = app::separatePrismClipWith(cache, model, names, sourceId, { 0, 6 }, unexpected, infer);
+    CHECK(result.status == app::PrismSeparationStatus::Ready);
+    CHECK(result.modelPath.empty());
+    std::filesystem::remove_all(solstice::win::extendedPath(directory.path() / std::wstring(65, L'a')));
+}
 
 TEST_CASE("PRISM imports local WAV and reopens its cache")
 {
