@@ -7,7 +7,8 @@ param(
     [string]$RunId = '',
     [string]$ResourceGroup = 'rg-solstice-prism-train',
     [int]$Epochs = 40,
-    [int]$BatchSize = 8
+    [int]$BatchSize = 8,
+    [switch]$Resume
 )
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
@@ -42,6 +43,7 @@ if ($Action -eq 'upload') {
     exit
 }
 if (-not $RunId -or -not $Code -or -not $Package) { throw 'launch requires -RunId, -Code and -Package.' }
+$resumeArgs = if ($Resume) { ' --resume' } else { '' }
 & (Join-Path $PSScriptRoot 'run.ps1') -DataFolder $Package -CodeFolder $Code -Entry 'tools/prism/synthesis/scratch_model.py' `
-    -DatasetPrefix $Prefix -LabelMap (Join-Path $Package 'transfer.json') -RunId $RunId -ResourceGroup $ResourceGroup -Scratch `
-    -Arguments "--dataset {data} --output {out} --device cuda --stream --epochs $Epochs --batch-size $BatchSize"
+    -DatasetPrefix $Prefix -LabelMap (Join-Path $Package 'transfer.json') -RunId $RunId -ResourceGroup $ResourceGroup -Scratch -Resume:$Resume `
+    -Arguments "--dataset {data} --output {out} --device cuda --stream --epochs $Epochs --batch-size $BatchSize$resumeArgs"

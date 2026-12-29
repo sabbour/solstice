@@ -63,3 +63,5 @@ The launch overrides the command to load the public runner from the code prefix.
 It reuses the existing image and does not update the shared job definition.
 Use the same immutable prefix and run ID to resume; use a new run ID for a
 different frozen dataset. The 7,500-patch run is not full-corpus proof.
+Add `-Resume` to the launch command to restore the checkpoint and metrics from
+the same run ID.

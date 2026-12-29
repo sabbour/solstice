@@ -11,7 +11,8 @@ param(
     # Reuse a marked sanitized dataset that an earlier run uploaded.
     [string]$DatasetPrefix = '',
     [string]$LabelMap = '',
-    [switch]$Scratch
+    [switch]$Scratch,
+    [switch]$Resume
 )
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
@@ -163,6 +164,7 @@ az storage blob upload --account-name $storage --auth-mode login -c code -n "$co
 }
 # A start override replaces the container env, so pass the fixed values too.
 $stream = if ($Scratch) { '1' } else { '0' }
+$resumeValue = if ($Scratch -and $Resume) { '1' } else { '0' }
 $startup = @()
 if ($Scratch) {
     $bootstrap = 'import os,runpy; from pathlib import Path; from azure.identity import ManagedIdentityCredential; from azure.storage.blob import BlobServiceClient; c=BlobServiceClient("https://"+os.environ["PRISM_STORAGE_ACCOUNT"]+".blob.core.windows.net",credential=ManagedIdentityCredential(client_id=os.environ["AZURE_CLIENT_ID"])); p=Path("/work/runner.py"); p.parent.mkdir(parents=True,exist_ok=True); p.write_bytes(c.get_blob_client("code",os.environ["PRISM_CODE"]+"/tools/prism/azure/runner.py").download_blob().readall()); runpy.run_path(str(p),run_name="__main__")'
@@ -171,7 +173,7 @@ if ($Scratch) {
 $execution = az containerapp job start -g $ResourceGroup -n $job --image $container.image `
     --cpu $container.resources.cpu --memory $container.resources.memory `
     --env-vars "AZURE_CLIENT_ID=$clientId" "PRISM_STORAGE_ACCOUNT=$storage" "PRISM_RUN_ID=$RunId" `
-    "PRISM_DATASET=$dataPrefix" "PRISM_CODE=$codePrefix" "PRISM_ENTRY=$Entry" "PRISM_ARGS=$Arguments" "PRISM_STREAM=$stream" `
+    "PRISM_DATASET=$dataPrefix" "PRISM_CODE=$codePrefix" "PRISM_ENTRY=$Entry" "PRISM_ARGS=$Arguments" "PRISM_STREAM=$stream" "PRISM_RESUME=$resumeValue" `
     @startup --query name -o tsv
 Write-Host "Started $execution. Outputs go to models/$RunId in $storage."
 Write-Host "Follow: az containerapp job logs show -g $ResourceGroup -n $job --execution $execution --container $($container.name) --follow"

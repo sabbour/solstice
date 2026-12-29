@@ -72,6 +72,18 @@ def download_metadata(client, prefix, target):
             container.download_blob(blob.name, max_concurrency=8).readinto(stream)
 
 
+def download_resume(client, run_id, target):
+    container = client.get_container_client("models")
+    names = ("checkpoint.pt", "coverage.json", "metrics.jsonl", "model.onnx", "manifest.json")
+    present = {blob.name for blob in container.list_blobs(name_starts_with=run_id + "/")}
+    if run_id + "/checkpoint.pt" not in present:
+        raise ValueError("scratch resume requires a cloud checkpoint")
+    for name in names:
+        if run_id + "/" + name in present:
+            with (target / name).open("wb") as stream:
+                container.download_blob(run_id + "/" + name, max_concurrency=8).readinto(stream)
+
+
 uploaded = {}
 upload_lock = threading.Lock()
 
@@ -113,6 +125,8 @@ def main():
     download(client, "code", os.environ["PRISM_CODE"], CODE)
     if os.environ.get("PRISM_STREAM") == "1":
         download_metadata(client, os.environ["PRISM_DATASET"], DATA)
+        if os.environ.get("PRISM_RESUME") == "1":
+            download_resume(client, run_id, OUT)
     else:
         download(client, "data", os.environ["PRISM_DATASET"], DATA)
 

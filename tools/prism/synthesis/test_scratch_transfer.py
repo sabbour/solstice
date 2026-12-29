@@ -5,6 +5,7 @@ from pathlib import Path
 import shutil
 import tempfile
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import numpy as np
@@ -120,6 +121,44 @@ class TransferTests(unittest.TestCase):
                                   checkpoint_path=root / "run" / "checkpoint.pt")
             self.assertEqual(result["model"]["file"], "model.onnx")
             self.assertTrue((root / "run" / "model.onnx").is_file())
+
+    @unittest.skipUnless(importlib.util.find_spec("azure"), "requires Azure SDK")
+    def test_runner_downloads_only_metadata_and_resume_artifacts(self):
+        path = Path(__file__).resolve().parents[1] / "azure" / "runner.py"
+        spec = importlib.util.spec_from_file_location("scratch_runner", path)
+        runner = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(runner)
+        class Blob:
+            def readinto(self, stream):
+                stream.write(b"safe")
+        class Container:
+            def __init__(self):
+                self.names = []
+            def list_blobs(self, name_starts_with):
+                names = ["manifest.json", "transfer.json", "000000.json.gz", "000000.npz",
+                         "completion/000000.json", "contracts/2.0.11.document.json", "private.txt"]
+                return [SimpleNamespace(name=name_starts_with + name) for name in names]
+            def download_blob(self, name, max_concurrency):
+                self.names.append(name)
+                return Blob()
+        class Client:
+            def __init__(self):
+                self.container = Container()
+            def get_container_client(self, name):
+                return self.container
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as folder:
+            root = Path(folder)
+            client = Client()
+            runner.download_metadata(client, "frozen", root)
+            self.assertEqual(client.container.names, [
+                "frozen/manifest.json", "frozen/transfer.json", "frozen/000000.json.gz",
+                "frozen/completion/000000.json", "frozen/contracts/2.0.11.document.json"])
+            client.container.list_blobs = lambda name_starts_with: [
+                SimpleNamespace(name=name_starts_with + name) for name in
+                ("checkpoint.pt", "coverage.json", "private.txt")]
+            client.container.names.clear()
+            runner.download_resume(client, "run", root)
+            self.assertEqual(client.container.names, ["run/checkpoint.pt", "run/coverage.json"])
 
 
 if __name__ == "__main__":
