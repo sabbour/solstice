@@ -29,6 +29,8 @@ struct PrismLaunchArguments
     std::filesystem::path candidate;
     std::uint64_t start = 0;
     std::uint64_t end = 0;
+    /** Optional match deadline in whole seconds. Zero keeps the default search. */
+    std::uint64_t matchDeadlineSeconds = 0;
     bool offline = false;
     bool help = false;
 };

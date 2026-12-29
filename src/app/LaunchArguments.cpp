@@ -83,7 +83,7 @@ void parsePrism(const juce::StringArray& arguments, int index, PrismLaunchArgume
             && option != "--separator" && option != "--stem" && option != "--preset"
             && option != "--factory-root" && option != "--cache-root" && option != "--output"
             && option != "--candidate" && option != "--pin" && option != "--mode"
-            && option != "--scratch-model") {
+            && option != "--scratch-model" && option != "--match-deadline-seconds") {
             fail("Unknown PRISM option: " + option);
             continue;
         }
@@ -126,6 +126,10 @@ void parsePrism(const juce::StringArray& arguments, int index, PrismLaunchArgume
             command.candidate = absoluteArgument(value);
         else if (option == "--pin")
             command.pins.push_back(value);
+        else if (option == "--match-deadline-seconds") {
+            if (!frames(value, command.matchDeadlineSeconds) || command.matchDeadlineSeconds == 0)
+                fail("The match deadline must be a positive whole number of seconds.");
+        }
     }
     if (command.help)
         return;
@@ -139,6 +143,8 @@ void parsePrism(const juce::StringArray& arguments, int index, PrismLaunchArgume
         fail("The match mode must be factory or scratch.");
     if (command.action != "match" && (!command.scratchModel.empty() || command.mode != "factory"))
         fail("--mode and --scratch-model need the match action.");
+    if (command.action != "match" && command.matchDeadlineSeconds != 0)
+        fail("--match-deadline-seconds needs the match action.");
     if (!command.stem.empty() && (command.stem.find_first_not_of("abcdefghijklmnopqrstuvwxyz_") != std::string::npos))
         fail("The stem must be a lowercase stem ID.");
     if (command.action != "match" && (!command.preset.empty() || !command.factoryRoot.empty()

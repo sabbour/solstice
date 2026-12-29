@@ -8,6 +8,7 @@
 #include <juce_data_structures/juce_data_structures.h>
 
 #include <algorithm>
+#include <cmath>
 #include <fstream>
 #include <iterator>
 #include <system_error>
@@ -99,6 +100,34 @@ std::string statusName(PrismFieldMatchStatus status)
 bool cancelledNow(const std::function<bool()>& cancelled)
 {
     return cancelled && cancelled();
+}
+
+bool scored(const std::shared_ptr<const preset::PresetDocument>& document, const PrismAudioScore& score)
+{
+    return document && document->valid() && score.valid && std::isfinite(score.loss) && std::isfinite(score.score);
+}
+
+bool better(const PrismAudioScore& score, const std::optional<PrismPairMatchResult>& latest)
+{
+    return !latest || score.loss < latest->after.loss;
+}
+
+PrismFieldMatchResult fromSnapshot(const PrismPairMatchResult& snapshot)
+{
+    PrismFieldMatchResult result;
+    result.status = PrismFieldMatchStatus::Cancelled;
+    result.fieldId = snapshot.fieldId;
+    result.startValue = snapshot.startValue;
+    result.value = snapshot.value;
+    result.changes = snapshot.changes;
+    result.before = snapshot.before;
+    result.after = snapshot.after;
+    result.renders = snapshot.renders;
+    result.candidateDocument = snapshot.candidateDocument;
+    result.render = snapshot.render[0];
+    result.startingDocument = snapshot.startingDocument;
+    result.refinementIncomplete = snapshot.refinementIncomplete;
+    return result;
 }
 
 PrismHeadlessResult failure(Object& object, const std::string& stage, const std::string& status,
@@ -260,9 +289,10 @@ std::string prismHeadlessHelp()
            "  --factory-root <folder> Factory Library root for match.\n"
            "  --cache-root <folder>   PRISM cache root; default: Windows LocalAppData.\n"
            "  --candidate <file>      Write an improved match to a new preset.\n"
+           "  --match-deadline-seconds <n>  Positive whole seconds of cooperative matching; default: no deadline.\n"
            "  --output <file>         Write JSON to a new file; existing files stay unchanged.\n"
            "  --offline               Refuse model downloads; reuse a complete cache.\n"
-           "Exit: 0 success, 1 workflow error, 2 arguments, 3 cancellation.\n";
+           "Exit: 0 success, 1 workflow error, 2 arguments, 3 cancellation or match deadline.\n";
 }
 
 bool prismHeadlessOutputConflicts(const PrismLaunchArguments& command, const std::filesystem::path& root)
@@ -276,7 +306,7 @@ bool prismHeadlessOutputConflicts(const PrismLaunchArguments& command, const std
 
 PrismHeadlessResult runPrismHeadless(
     const PrismLaunchArguments& command, PrismCache& cache, const PrismHeadlessServices& services,
-    const std::function<bool()>& cancelled)
+    const std::function<bool()>& cancelled, const std::function<std::chrono::steady_clock::time_point()>& clock)
 {
     Object::Ptr owned = new Object();
     auto& object = *owned;
@@ -293,7 +323,12 @@ PrismHeadlessResult runPrismHeadless(
                        "The output and candidate must not replace an input or PRISM cache content.", 2);
     if (command.help)
         return { 0, prismHeadlessHelp() };
-    const auto stopped = [&] {
+    bool deadlineHit = false;
+    const auto stopped = [&](bool deadline = false) {
+        if (deadline) {
+            set(object, "refinementIncomplete", true);
+            return failure(object, "match", "deadline_exceeded", "The PRISM match deadline was reached.", 3);
+        }
         return failure(object, "cancelled", "cancelled", "The PRISM command was cancelled.", 3);
     };
     if (cancelledNow(cancelled))
@@ -389,68 +424,112 @@ PrismHeadlessResult runPrismHeadless(
         ? nullptr : readPreset(command.preset, presetError);
     if (!document && !presetError.empty())
         return failure(object, "preset", "invalid_input", presetError);
+    const auto started = command.matchDeadlineSeconds != 0 ? (clock ? clock() : std::chrono::steady_clock::now())
+                                                           : std::chrono::steady_clock::time_point {};
+    const auto deadline = [&] {
+        if (command.matchDeadlineSeconds == 0)
+            return false;
+        if (!deadlineHit) {
+            const auto now = clock ? clock() : std::chrono::steady_clock::now();
+            if (now >= started) {
+                const auto elapsed = std::chrono::duration_cast<std::chrono::seconds>(now - started);
+                deadlineHit = static_cast<std::uint64_t>(elapsed.count()) >= command.matchDeadlineSeconds;
+            }
+        }
+        return deadlineHit;
+    };
+    const auto stop = [&] { return cancelledNow(cancelled) || deadline(); };
     const auto scratch = command.mode == "scratch";
     if (scratch ? !services.scratchModel || !services.scratch : !services.model || !services.match.field || !services.factory)
         return failure(object, "match", "runtime_error", scratch ? "The PRISM From scratch matcher is unavailable."
                                                                  : "The PRISM factory matcher is unavailable.");
-    const auto model = (scratch ? services.scratchModel : services.model)(cancelled);
+    if (stop())
+        return stopped(deadline() && !cancelledNow(cancelled));
+    const auto model = (scratch ? services.scratchModel : services.model)(stop);
     if (cancelledNow(cancelled))
         return stopped();
+    if (deadline())
+        return stopped(true);
     if (!model.error.empty())
         return failure(object, "match", "model_unavailable", model.error);
     const auto factory = scratch ? std::vector<std::filesystem::path> {} : services.factory(command.factoryRoot);
+    if (stop())
+        return stopped(deadline() && !cancelledNow(cancelled));
     if (!scratch && factory.empty())
         return failure(object, "match", "model_unavailable", "PRISM cannot find a usable factory preset. Restore the Factory Library.");
     PrismFieldMatchRequest request;
     request.document = std::move(document);
     request.notes = notes.notes;
     request.pinned = command.pins;
-    request.reference = readPrismReference(stemPath, cancelled);
+    request.reference = readPrismReference(stemPath, stop);
     if (cancelledNow(cancelled))
         return stopped();
+    if (deadline())
+        return stopped(true);
     if (!request.reference.ok())
         return failure(object, "reference", "invalid_input", request.reference.error);
     const auto current = [] { return true; };
     std::optional<PrismPairMatchResult> latest;
     const PrismMatchProgress update = [&](const PrismPairMatchResult& snapshot) {
-            if (snapshot.candidateDocument)
-                latest = snapshot;
+        if (scored(snapshot.candidateDocument, snapshot.after) && better(snapshot.after, latest))
+            latest = snapshot;
     };
-    auto match = scratch ? services.scratch(request, model, renderPrismNotes, current, cancelled, update)
-                         : services.match.field(request, factory, renderPrismNotes, current, cancelled, update);
-    const bool interrupted = cancelledNow(cancelled) || (match && match->status == PrismFieldMatchStatus::Cancelled);
-    if (interrupted && (!match || !match->candidateDocument) && latest && latest->candidateDocument) {
-        PrismFieldMatchResult fallback;
+    auto match = scratch ? services.scratch(request, model, renderPrismNotes, current, stop, update)
+                         : services.match.field(request, factory, renderPrismNotes, current, stop, update);
+    const bool failed = match && (match->status == PrismFieldMatchStatus::InvalidInput
+        || match->status == PrismFieldMatchStatus::RenderFailed || match->status == PrismFieldMatchStatus::Stale
+        || match->status == PrismFieldMatchStatus::FieldInactive);
+    if (match && scored(match->candidateDocument, match->after) && better(match->after, latest)) {
+        latest = PrismPairMatchResult {};
+        auto& snapshot = *latest;
+        snapshot.fieldId = match->fieldId;
+        snapshot.startValue = match->startValue;
+        snapshot.value = match->value;
+        snapshot.changes = match->changes;
+        snapshot.before = match->before;
+        snapshot.after = match->after;
+        snapshot.renders = match->renders;
+        snapshot.candidateDocument = match->candidateDocument;
+        snapshot.render[0] = match->render;
+        snapshot.startingDocument = match->startingDocument;
+        snapshot.refinementIncomplete = match->refinementIncomplete;
+    }
+    if (failed) {
+        if (latest && match->status == PrismFieldMatchStatus::RenderFailed) {
+            set(object, "refinementIncomplete", true);
+            if (!command.candidate.empty()) {
+                const auto saved = solstice::editor::saveCandidateAs(
+                    latest->candidateDocument, command.factoryRoot, command.candidate, {}, nullptr);
+                if (saved.ok)
+                    set(object, "candidate", pathText(command.candidate));
+            }
+        }
+        return failure(object, "match", statusName(match->status), match->error);
+    }
+    const bool external = cancelledNow(cancelled);
+    const bool interrupted = external || deadline() || (match && match->status == PrismFieldMatchStatus::Cancelled);
+    if (interrupted && latest) {
+        auto fallback = fromSnapshot(*latest);
         fallback.status = PrismFieldMatchStatus::Cancelled;
-        fallback.fieldId = latest->fieldId;
-        fallback.startValue = latest->startValue;
-        fallback.value = latest->value;
-        fallback.changes = latest->changes;
-        fallback.before = latest->before;
-        fallback.after = latest->after;
-        fallback.renders = latest->renders;
-        fallback.candidateDocument = latest->candidateDocument;
-        fallback.render = latest->render[0];
-        fallback.startingDocument = latest->startingDocument;
-        fallback.refinementIncomplete = latest->refinementIncomplete;
+        fallback.refinementIncomplete = true;
         match = std::move(fallback);
     }
-    if (interrupted && (!match || !match->candidateDocument))
-        return stopped();
+    if (interrupted && (!match || !scored(match->candidateDocument, match->after)))
+        return stopped(deadline() && !external);
     if (!match)
         return failure(object, "match", "model_unavailable", scratch ? "PRISM cannot create a usable From scratch candidate."
                                                                    : "PRISM cannot find a usable factory candidate.");
-    if (match->status == PrismFieldMatchStatus::InvalidInput || match->status == PrismFieldMatchStatus::RenderFailed
-        || match->status == PrismFieldMatchStatus::Stale || match->status == PrismFieldMatchStatus::FieldInactive)
-        return failure(object, "match", statusName(match->status), match->error);
+    if (match->status == PrismFieldMatchStatus::Improved && !scored(match->candidateDocument, match->after))
+        return failure(object, "match", "invalid_input", "The PRISM matcher returned no valid candidate score.");
     set(object, "stage", "match");
-    set(object, "status", text(statusName(interrupted ? PrismFieldMatchStatus::Cancelled : match->status)));
+    const bool timedOut = interrupted && deadline() && !external;
+    set(object, "status", text(timedOut ? "deadline_exceeded" : statusName(interrupted ? PrismFieldMatchStatus::Cancelled : match->status)));
     set(object, "beforeScore", match->before.score);
     set(object, "score", match->after.score);
     set(object, "renders", static_cast<juce::int64>(match->renders));
     set(object, "changes", changesJson(match->changes));
     set(object, "refinementIncomplete", match->refinementIncomplete);
-    if (!command.candidate.empty() && match->candidateDocument
+    if (!command.candidate.empty() && scored(match->candidateDocument, match->after)
         && (match->status == PrismFieldMatchStatus::Improved || interrupted
             || (scratch && match->status == PrismFieldMatchStatus::NoImprovement))) {
         const auto saved = solstice::editor::saveCandidateAs(
@@ -461,7 +540,7 @@ PrismHeadlessResult runPrismHeadless(
     }
     set(object, "ok", !interrupted);
     if (interrupted)
-        set(object, "error", "The PRISM command was cancelled.");
+        set(object, "error", timedOut ? "The PRISM match deadline was reached." : "The PRISM command was cancelled.");
     return { interrupted ? 3 : 0, encode(object) };
 }
 

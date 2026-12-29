@@ -20,7 +20,9 @@ The command writes one JSON result to standard output and to `--output` when sup
 
 The command refuses `--output` and `--candidate` paths inside the PRISM cache, including path aliases that resolve inside it. This rule also applies to error reports.
 
-Matching reports `refinementIncomplete` when the native search stops before 150 generations. If cancellation follows a usable candidate, the command reports that candidate and returns exit 3. `--candidate` can save that candidate to a new file.
+Matching keeps the full 150-generation default. `--match-deadline-seconds <n>` opts into a cooperative deadline of positive whole seconds. It starts after note analysis and preset reads, before model loading. It includes model loading, Factory scan, reference reading and matching. It excludes import, separation, stem choice and notes. The deadline is reached at or after exactly `n` seconds. The command checks between stages and at the matcher's cancellation points. It does not interrupt a render or protect against a hard kill. The command keeps progress in memory and publishes JSON only after it returns.
+
+When the deadline is reached, the command reports `status: "deadline_exceeded"`, `refinementIncomplete: true`, and exit 3. It saves the best valid scored candidate when `--candidate` names a new file. It saves nothing before a valid scored candidate exists. An external cancellation keeps its `cancelled` status and exit 3. A later render failure keeps its original error and exit 1. If a valid snapshot exists, the command can save it to an explicit candidate path and reports `refinementIncomplete: true`. It never replaces an input or an existing output.
 
 ### Open PRISM and choose audio
 
