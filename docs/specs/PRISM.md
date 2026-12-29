@@ -18,6 +18,8 @@ Use `--input <wav>` or `--source-id <id>` and `--clip <start>:<end>` in source f
 
 The command writes one JSON result to standard output and to `--output` when supplied. The result reports the action, source ID, selected clip and separator, cache reuse, and each stage that ran. Separation reports the stem paths and its cache-hit status. Matching reports notes and the candidate score and changes. `--prism help` shows plain text usage. Exit codes are 0 for success, 1 for a workflow error, 2 for invalid arguments, and 3 for cancellation. The command never prompts. It starts independently of an open Solstice window.
 
+The command refuses `--output` and `--candidate` paths inside the PRISM cache, including aliases to cached files. This rule also applies to error reports.
+
 ### Open PRISM and choose audio
 
 The **PRISM** entry in the top bar opens PRISM as a full page, like **SYNTH**, **SEABOARD**, and **INSTALL**. The entry shows a badge with the number of running PRISM jobs. The PRISM page uses the full editor canvas, so the editor pages keep their full width when you go back to them. At the normal width, the page has two areas. The source column at the left holds the audio drop target, YouTube, and **RECENT SOURCES**. The work area beside it shows the waveform and the clip chips above two columns: the stems and notes, and the match. Below the narrow breakpoint, the page shows one column in the order of the work. To leave PRISM, select an editor tab, **INSTALL**, or the preset name. **PRESETS** keeps PRISM as the page to go back to, so PRISM shows again when **PRESETS** closes. When a page replaces PRISM, the keyboard focus goes to the **PRISM** entry.

@@ -6,8 +6,11 @@
 #include <juce_data_structures/juce_data_structures.h>
 
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <memory>
 #include <string>
+#include <system_error>
 
 namespace
 {
@@ -16,15 +19,27 @@ namespace app = solstice::app;
 class HeadlessDirectory final
 {
 public:
-    HeadlessDirectory() : path(std::filesystem::current_path() / "prism-headless-tests")
+    HeadlessDirectory()
     {
-        std::filesystem::remove_all(path);
-        std::filesystem::create_directories(path);
+        for (int attempt = 0; attempt < 10; ++attempt) {
+            const auto candidate = std::filesystem::current_path()
+                / ("prism-headless-tests-" + juce::Uuid().toString().toStdString());
+            std::error_code error;
+            if (std::filesystem::create_directory(candidate, error)) {
+                path = candidate;
+                return;
+            }
+            if (error && std::filesystem::exists(candidate, error))
+                continue;
+            REQUIRE_FALSE(error);
+        }
+        FAIL("The headless test directory was not created.");
     }
     ~HeadlessDirectory()
     {
         std::error_code error;
-        std::filesystem::remove_all(solstice::win::extendedPath(path, true), error);
+        if (!path.empty())
+            std::filesystem::remove_all(solstice::win::extendedPath(path, true), error);
     }
     std::filesystem::path path;
 };
@@ -48,6 +63,13 @@ juce::var json(const app::PrismHeadlessResult& result)
     return juce::JSON::parse(juce::String(result.json));
 }
 
+std::string bytes(const std::filesystem::path& path)
+{
+    std::ifstream stream(solstice::win::extendedPath(path), std::ios::binary);
+    REQUIRE(stream);
+    return { std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>() };
+}
+
 app::PrismHeadlessServices separator()
 {
     app::PrismHeadlessServices services;
@@ -69,6 +91,17 @@ app::PrismHeadlessServices separator()
     return services;
 }
 } // namespace
+
+TEST_CASE("Headless PRISM test directories exclusively own their paths")
+{
+    HeadlessDirectory first;
+    const auto sentinel = first.path / "sentinel";
+    std::ofstream(sentinel) << "keep";
+    HeadlessDirectory second;
+    CHECK(first.path != second.path);
+    CHECK(first.path.filename() != "prism-headless-tests");
+    CHECK(bytes(sentinel) == "keep");
+}
 
 TEST_CASE("Headless PRISM publishes and reopens real deep cache entries without the original WAV")
 {
@@ -103,6 +136,59 @@ TEST_CASE("Headless PRISM publishes and reopens real deep cache entries without 
     const auto outside = app::runPrismHeadless(command, cache, separator());
     CHECK(outside.code == 1);
     CHECK(json(outside)["stage"].toString() == "clip");
+}
+
+TEST_CASE("Headless PRISM refuses output and candidate paths that replace cache content")
+{
+    HeadlessDirectory directory;
+    const auto input = directory.path / "input.wav";
+    wav(input);
+    const auto root = directory.path / "cache";
+    app::PrismCache cache(root);
+    app::PrismLaunchArguments command;
+    command.input = input;
+    command.end = 8;
+    const auto initial = app::runPrismHeadless(command, cache, separator());
+    REQUIRE(initial.code == 0);
+    command.sourceId = json(initial)["sourceId"].toString().toStdString();
+    command.input.clear();
+    const auto source = cache.path(std::filesystem::path("sources") / command.sourceId / "audio" / "source.wav");
+    const auto stem = std::filesystem::path(json(initial)["stems"][0]["path"].toString().toWideCharPointer());
+    const auto record = cache.path(std::filesystem::path("sources") / command.sourceId / "source.json");
+    const auto sourceBytes = bytes(source);
+    const auto stemBytes = bytes(stem);
+    const auto recordBytes = bytes(record);
+    for (const auto& target : { source, stem, record, root, root / "sources" / "missing.json",
+                                root / ".." / "cache" / "sources" / command.sourceId / "source.json" }) {
+        command.output = target;
+        command.candidate.clear();
+        CHECK(app::prismHeadlessOutputConflicts(command, root));
+        const auto invalid = app::runPrismHeadless(command, cache, separator());
+        CHECK(invalid.code == 2);
+        CHECK(json(invalid)["stage"].toString() == "arguments");
+        command.output.clear();
+        command.candidate = target;
+        CHECK(app::prismHeadlessOutputConflicts(command, root));
+        CHECK(app::runPrismHeadless(command, cache, separator()).code == 2);
+        command.candidate.clear();
+    }
+    const auto alias = directory.path / "source-alias.wav";
+    std::error_code error;
+    std::filesystem::create_hard_link(solstice::win::extendedPath(source), alias, error);
+    REQUIRE_FALSE(error);
+    command.output = alias;
+    CHECK(app::prismHeadlessOutputConflicts(command, root));
+    CHECK(app::publishPrismHeadless({ 0, "{}\n" }, alias, root) == 2);
+    CHECK(bytes(alias) == sourceBytes);
+    command.output = source;
+    CHECK(app::publishPrismHeadless({ 1, "{}\n" }, source, root) == 2);
+    command.error = "Invalid argument.";
+    const auto argumentError = app::runPrismHeadless(command, cache, separator());
+    CHECK(argumentError.code == 2);
+    CHECK(app::publishPrismHeadless(argumentError, source, root) == 2);
+    CHECK(bytes(source) == sourceBytes);
+    CHECK(bytes(stem) == stemBytes);
+    CHECK(bytes(record) == recordBytes);
 }
 
 TEST_CASE("Headless PRISM reports a model boundary and cancellation with deterministic output")

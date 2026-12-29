@@ -30,8 +30,9 @@ struct PrismHeadlessResult
 /** Reads the help text. Any thread can call it; it cannot fail. */
 [[nodiscard]] std::string prismHeadlessHelp();
 
-/** Returns true when an output would replace another command input. Any thread can call it. */
-[[nodiscard]] bool prismHeadlessOutputConflicts(const PrismLaunchArguments& command);
+/** Returns true when an output would replace an input or cache content. Any thread can call it. */
+[[nodiscard]] bool prismHeadlessOutputConflicts(
+    const PrismLaunchArguments& command, const std::filesystem::path& cacheRoot = {});
 
 /** Scans the production factory preset library on a worker. The caller owns the paths; missing roots return no paths. */
 [[nodiscard]] std::vector<std::filesystem::path> prismHeadlessFactory(const std::filesystem::path& root);
@@ -47,7 +48,8 @@ struct PrismHeadlessResult
 
 /**
  * Writes the owned JSON to stdout and, if supplied, to the output file. The message thread can call it.
- * A failed output write returns 1; it never replaces an input file.
+ * A failed output write returns 1; a cache target returns 2 and writes only to stdout. It never replaces an input file.
  */
-[[nodiscard]] int publishPrismHeadless(const PrismHeadlessResult& result, const std::filesystem::path& output);
+[[nodiscard]] int publishPrismHeadless(const PrismHeadlessResult& result, const std::filesystem::path& output,
+                                       const std::filesystem::path& cacheRoot = {});
 } // namespace solstice::app

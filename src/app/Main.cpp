@@ -1166,23 +1166,25 @@ public:
             const auto command = *launch.prism;
             if (!command.cacheRoot.empty())
                 headlessCache_ = app::PrismCache(command.cacheRoot);
-            if (app::prismHeadlessOutputConflicts(command)) {
+            if (app::prismHeadlessOutputConflicts(command, headlessCache_.root())) {
                 auto safe = command;
-                safe.error = "The output and candidate must not replace an input.";
-                safe.output.clear();
+                safe.error = "The output and candidate must not replace an input or PRISM cache content.";
                 safe.candidate.clear();
+                const auto output = app::prismHeadlessOutputConflicts(safe, headlessCache_.root())
+                    ? std::filesystem::path() : command.output;
+                safe.output.clear();
                 const auto result = app::runPrismHeadless(safe, headlessCache_, {});
-                setApplicationReturnValue(app::publishPrismHeadless(result, {}));
+                setApplicationReturnValue(app::publishPrismHeadless(result, output, headlessCache_.root()));
                 systemRequestedQuit();
                 return;
             }
             if (!command.error.empty() || command.help) {
                 if (command.help) {
                     app::PrismHeadlessResult result { 0, app::prismHeadlessHelp() };
-                    setApplicationReturnValue(app::publishPrismHeadless(result, command.output));
+                    setApplicationReturnValue(app::publishPrismHeadless(result, command.output, headlessCache_.root()));
                 } else {
                     const auto result = app::runPrismHeadless(command, headlessCache_, {});
-                    setApplicationReturnValue(app::publishPrismHeadless(result, command.output));
+                    setApplicationReturnValue(app::publishPrismHeadless(result, command.output, headlessCache_.root()));
                 }
                 systemRequestedQuit();
                 return;
@@ -1193,7 +1195,7 @@ public:
                 const auto result = app::runPrismHeadless(command, headlessCache_, services,
                     [] { return headlessCancelled.load(); });
                 juce::MessageManager::callAsync([this, result] {
-                    setApplicationReturnValue(app::publishPrismHeadless(result, headlessOutput_));
+                    setApplicationReturnValue(app::publishPrismHeadless(result, headlessOutput_, headlessCache_.root()));
                     systemRequestedQuit();
                 });
             });

@@ -12,6 +12,7 @@
 #include <iterator>
 #include <system_error>
 #include <utility>
+#include <vector>
 
 #include <windows.h>
 
@@ -132,18 +133,103 @@ std::shared_ptr<const preset::PresetDocument> readPreset(const std::filesystem::
     return parsed.document;
 }
 
+std::filesystem::path resolvedPath(const std::filesystem::path& path, unsigned depth = 0)
+{
+    if (path.empty() || depth > 40)
+        return {};
+    std::error_code error;
+    auto current = std::filesystem::absolute(path, error);
+    if (error)
+        return {};
+    current = current.lexically_normal();
+    std::vector<std::filesystem::path> suffix;
+    while (!current.empty()) {
+        const auto native = solstice::win::extendedPath(current);
+        const auto status = std::filesystem::symlink_status(native, error);
+        if (!error && std::filesystem::is_symlink(status)) {
+            auto target = std::filesystem::read_symlink(native, error);
+            if (!error) {
+                if (target.is_relative())
+                    target = current.parent_path() / target;
+                auto resolved = resolvedPath(target, depth + 1);
+                if (!resolved.empty()) {
+                    for (auto part = suffix.rbegin(); part != suffix.rend(); ++part)
+                        resolved /= *part;
+                    return resolved.lexically_normal();
+                }
+            }
+        }
+        const auto final = solstice::win::resolveFinalPath(native);
+        if (final.status.ok) {
+            auto resolved = final.path;
+            for (auto part = suffix.rbegin(); part != suffix.rend(); ++part)
+                resolved /= *part;
+            return resolved.lexically_normal();
+        }
+        const auto parent = current.parent_path();
+        if (parent == current)
+            break;
+        suffix.push_back(current.filename());
+        current = parent;
+    }
+    std::error_code finalError;
+    return std::filesystem::absolute(path, finalError).lexically_normal();
+}
+
 bool sameFile(const std::filesystem::path& left, const std::filesystem::path& right)
 {
-    if (left.empty() || right.empty())
+    const auto first = resolvedPath(left);
+    const auto second = resolvedPath(right);
+    if (first.empty() || second.empty())
         return false;
-    if (juce::String(left.lexically_normal().wstring().c_str())
-            .compareIgnoreCase(juce::String(right.lexically_normal().wstring().c_str())) == 0)
+    if (juce::String(first.wstring().c_str()).compareIgnoreCase(juce::String(second.wstring().c_str())) == 0)
         return true;
-    const auto a = solstice::win::resolveFinalPath(left);
-    const auto b = solstice::win::resolveFinalPath(right);
-    const auto first = a.status.ok ? a.path : left.lexically_normal();
-    const auto second = b.status.ok ? b.path : right.lexically_normal();
-    return juce::String(first.wstring().c_str()).compareIgnoreCase(juce::String(second.wstring().c_str())) == 0;
+    std::error_code error;
+    return std::filesystem::equivalent(solstice::win::extendedPath(first),
+                                       solstice::win::extendedPath(second), error) && !error;
+}
+
+bool inside(const std::filesystem::path& root, const std::filesystem::path& path)
+{
+    if (root.empty() || path.empty())
+        return false;
+    auto base = root.begin();
+    auto part = path.begin();
+    for (; base != root.end() && part != path.end(); ++base, ++part)
+        if (juce::String(base->wstring().c_str()).compareIgnoreCase(juce::String(part->wstring().c_str())) != 0)
+            return false;
+    return base == root.end();
+}
+
+bool inCache(const std::filesystem::path& path, const std::filesystem::path& root)
+{
+    if (path.empty() || root.empty())
+        return false;
+    const auto resolved = resolvedPath(path);
+    const auto base = resolvedPath(root);
+    if (inside(base, resolved))
+        return true;
+    std::error_code error;
+    const auto native = solstice::win::extendedPath(resolved);
+    if (std::filesystem::hard_link_count(native, error) <= 1 || error)
+        return false;
+    const auto directory = solstice::win::extendedPath(base, true);
+    for (std::filesystem::recursive_directory_iterator item(directory, std::filesystem::directory_options::skip_permission_denied, error), end;
+         item != end && !error; item.increment(error)) {
+        std::error_code fileError;
+        if (item->is_regular_file(fileError) && !fileError
+            && std::filesystem::equivalent(native, item->path(), fileError) && !fileError)
+            return true;
+    }
+    return false;
+}
+
+std::filesystem::path cacheRoot(const std::filesystem::path& explicitRoot)
+{
+    if (!explicitRoot.empty())
+        return explicitRoot;
+    const auto local = solstice::win::knownFolder(solstice::win::KnownFolder::LocalAppData);
+    return local.status.ok ? local.path / "Solstice" / "prism" : std::filesystem::path();
 }
 
 juce::var notesJson(const std::vector<PrismNote>& notes)
@@ -193,9 +279,11 @@ std::string prismHeadlessHelp()
            "Exit: 0 success, 1 workflow error, 2 arguments, 3 cancellation.\n";
 }
 
-bool prismHeadlessOutputConflicts(const PrismLaunchArguments& command)
+bool prismHeadlessOutputConflicts(const PrismLaunchArguments& command, const std::filesystem::path& root)
 {
-    return sameFile(command.output, command.input) || sameFile(command.output, command.preset)
+    const auto base = cacheRoot(root.empty() ? command.cacheRoot : root);
+    return inCache(command.output, base) || inCache(command.candidate, base)
+        || sameFile(command.output, command.input) || sameFile(command.output, command.preset)
         || sameFile(command.output, command.candidate) || sameFile(command.candidate, command.input)
         || sameFile(command.candidate, command.preset);
 }
@@ -213,8 +301,9 @@ PrismHeadlessResult runPrismHeadless(
     set(object, "cacheRoot", pathText(cache.root()));
     if (!command.error.empty())
         return failure(object, "arguments", "invalid_arguments", command.error, 2);
-    if (prismHeadlessOutputConflicts(command))
-        return failure(object, "arguments", "invalid_arguments", "The output and candidate must not replace an input.", 2);
+    if (prismHeadlessOutputConflicts(command, cache.root()))
+        return failure(object, "arguments", "invalid_arguments",
+                       "The output and candidate must not replace an input or PRISM cache content.", 2);
     if (command.help)
         return { 0, prismHeadlessHelp() };
     const auto stopped = [&] {
@@ -374,11 +463,22 @@ std::vector<std::filesystem::path> prismHeadlessFactory(const std::filesystem::p
     return paths;
 }
 
-int publishPrismHeadless(const PrismHeadlessResult& result, const std::filesystem::path& output)
+int publishPrismHeadless(const PrismHeadlessResult& result, const std::filesystem::path& output,
+                         const std::filesystem::path& root)
 {
     auto json = result.json;
     auto code = result.code;
-    if (!output.empty()) {
+    const bool protectedOutput = inCache(output, cacheRoot(root));
+    if (protectedOutput) {
+        Object::Ptr object = new Object();
+        set(*object, "ok", false);
+        set(*object, "stage", "output");
+        set(*object, "status", "invalid_arguments");
+        set(*object, "error", "The output must not replace PRISM cache content.");
+        json = encode(*object);
+        code = 2;
+    }
+    if (!output.empty() && !protectedOutput) {
         const auto target = solstice::win::extendedPath(output);
         std::error_code error;
         if (!target.parent_path().empty())
