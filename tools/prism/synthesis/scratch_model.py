@@ -494,9 +494,10 @@ def verified_export(output, contract, checkpoint_hash):
         return False
     if not model.is_file() or not manifest.is_file() or not checkpoint_hash:
         raise ValueError("incomplete or unrelated export artifacts")
+    hashes = {checkpoint_hash} if isinstance(checkpoint_hash, str) else set(checkpoint_hash)
     try:
         record = read_json(manifest)
-        valid = (record.get("checkpoint_sha256") == checkpoint_hash and
+        valid = (record.get("checkpoint_sha256") in hashes and
                  record.get("model", {}).get("file") == model.name and
                  record.get("model", {}).get("sha256") == digest(model) and
                  record.get("model", {}).get("bytes") == model.stat().st_size and
@@ -510,13 +511,30 @@ def verified_export(output, contract, checkpoint_hash):
     return True
 
 
+def checkpoint_hashes(path, contract):
+    path = Path(path)
+    state = load_checkpoint(path, contract)
+    history = state.get("checkpoint_history", [])
+    if not isinstance(history, list) or any(not isinstance(item, str) or
+                                             not re.fullmatch("[0-9a-f]{64}", item) for item in history):
+        raise ValueError("invalid checkpoint history")
+    return [digest(path)] + history
+
+
 def checkpoint(path, model, optimizer, generator, contract, epoch, metrics, settings):
     import torch
     path = Path(path)
+    history = []
+    if path.exists():
+        previous = load_checkpoint(path, contract, settings)
+        history = checkpoint_hashes(path, contract)
+        if previous.get("epoch") != epoch - 1:
+            raise ValueError("checkpoint epoch differs")
     state = {"model": model.state_dict(), "optimizer": optimizer.state_dict(),
              "contract": contract, "epoch": epoch, "metrics": metrics,
              "settings": settings, "generator": generator.get_state(),
-             "torch_rng": torch.get_rng_state(), "dataset_binding": settings.get("dataset_binding")}
+             "torch_rng": torch.get_rng_state(), "dataset_binding": settings.get("dataset_binding"),
+             "checkpoint_history": history}
     with tempfile.TemporaryDirectory(dir=path.parent, prefix=".scratch-checkpoint-") as temporary:
         staged = Path(temporary) / path.name
         torch.save(state, staged)
@@ -559,9 +577,9 @@ def resume_output(output, contract, settings, examples):
             metrics = [json.loads(line) for line in (output / "metrics.jsonl").read_text().splitlines() if line]
         except ValueError:
             raise ValueError("metrics artifacts do not match the checkpoint run") from None
-        if metrics != state["metrics"]:
+        if metrics != state["metrics"][:len(metrics)]:
             raise ValueError("metrics artifacts do not match the checkpoint run")
-    verified_export(output, contract, digest(output / "checkpoint.pt"))
+    verified_export(output, contract, checkpoint_hashes(output / "checkpoint.pt", contract))
     return state
 
 
@@ -791,11 +809,15 @@ def publish_pair(stage, output, replace):
         raise
 
 
-def export(model, contract, output, check=True, checkpoint_path=None, replace_hash=None, coverage_path=None):
-    output = known_output(output)
+def export(model, contract, output, check=True, checkpoint_path=None, replace_hash=None, coverage_path=None,
+           allow_unrelated=False):
+    output = Path(output) if allow_unrelated else known_output(output)
     output = output_directory(output)
     if (output / "model.onnx").exists() or (output / "manifest.json").exists():
-        if not replace_hash or not verified_export(output, contract, replace_hash):
+        if not checkpoint_path or not replace_hash:
+            raise ValueError("export artifact already exists or does not match the checkpoint")
+        hashes = checkpoint_hashes(checkpoint_path, contract)
+        if replace_hash not in hashes or not verified_export(output, contract, hashes):
             raise ValueError("export artifact already exists or does not match the checkpoint")
     with tempfile.TemporaryDirectory(dir=output, prefix=".scratch-export-") as temporary:
         stage = Path(temporary)
@@ -898,14 +920,16 @@ def main():
         if not (args.output / "checkpoint.pt").is_file():
             parser.error("--resume requires a matching checkpoint")
     destination = args.export_output or args.output
-    known_output(destination)
+    if not args.resume or destination != args.output:
+        known_output(destination)
     prior_hash = digest(args.output / "checkpoint.pt") if args.resume else None
     examples = rows(args.dataset, contract)
     model = train(examples, contract, args.output, args.epochs, args.batch_size,
                   args.learning_rate, args.seed, args.device, args.resume, examples.binding)
     export(model, contract, destination, checkpoint_path=args.output / "checkpoint.pt",
            replace_hash=prior_hash if destination == args.output else None,
-           coverage_path=args.output / "coverage.json")
+           coverage_path=args.output / "coverage.json",
+           allow_unrelated=args.resume and destination == args.output)
 
 
 if __name__ == "__main__":

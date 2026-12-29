@@ -487,6 +487,93 @@ class ScratchModelTests(unittest.TestCase):
             self.assertEqual(checkpoint.read_bytes(), b"user checkpoint")
 
     @unittest.skipUnless(importlib.util.find_spec("torch"), "requires PyTorch")
+    def test_interrupted_metrics_recover_from_checkpoint_prefix(self):
+        import torch
+        data = contract()
+        examples = [(row(i, "train" if i < 2 else "validation"), np.zeros((200, 2, 128)), 100)
+                    for i in range(4)]
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as folder:
+            root = Path(folder)
+            run = root / "run"
+            scratch.train(examples, data, run, epochs=1, batch_size=2)
+            sentinel = run / "sentinel.txt"
+            sentinel.write_bytes(b"user data")
+            original = scratch.atomic_text
+            def interrupt(path, text):
+                if path.name == "metrics.jsonl" and len(text.splitlines()) == 2:
+                    raise RuntimeError("interrupted metrics publication")
+                return original(path, text)
+            with patch.object(scratch, "atomic_text", side_effect=interrupt):
+                with self.assertRaisesRegex(RuntimeError, "interrupted metrics"):
+                    scratch.train(examples, data, run, epochs=2, batch_size=2, resume=True)
+            state = torch.load(run / "checkpoint.pt", weights_only=True)
+            self.assertEqual(state["epoch"], 2)
+            self.assertEqual(len((run / "metrics.jsonl").read_text().splitlines()), 1)
+            resumed = scratch.train(examples, data, run, epochs=3, batch_size=2, resume=True)
+            complete = scratch.train(examples, data, root / "complete", epochs=3, batch_size=2)
+            for key, value in complete.state_dict().items():
+                torch.testing.assert_close(value, resumed.state_dict()[key])
+            self.assertEqual(len((run / "metrics.jsonl").read_text().splitlines()), 3)
+            self.assertEqual(sentinel.read_bytes(), b"user data")
+
+    @unittest.skipUnless(importlib.util.find_spec("torch"), "requires PyTorch")
+    def test_prior_verified_export_allows_resume_after_checkpoint_advances(self):
+        import torch
+        data = contract()
+        examples = [(row(i, "train" if i < 2 else "validation"), np.zeros((200, 2, 128)), 100)
+                    for i in range(4)]
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as folder:
+            run = Path(folder)
+            model = scratch.train(examples, data, run, epochs=1, batch_size=2)
+            checkpoint = run / "checkpoint.pt"
+            first_hash = scratch.digest(checkpoint)
+            scratch.export(model, data, run, check=False, checkpoint_path=checkpoint)
+            old = {name: (run / name).read_bytes() for name in scratch.EXPORT_ARTIFACTS}
+            sentinel = run / "sentinel.txt"
+            sentinel.write_bytes(b"user data")
+            scratch.train(examples, data, run, epochs=2, batch_size=2, resume=True)
+            self.assertNotEqual(first_hash, scratch.digest(checkpoint))
+            self.assertIn(first_hash, scratch.checkpoint_hashes(checkpoint, data))
+            self.assertEqual({name: (run / name).read_bytes() for name in scratch.EXPORT_ARTIFACTS}, old)
+            model = scratch.train(examples, data, run, epochs=3, batch_size=2, resume=True)
+            self.assertEqual(sentinel.read_bytes(), b"user data")
+            scratch.export(model, data, run, check=False, checkpoint_path=checkpoint, replace_hash=first_hash,
+                           allow_unrelated=True)
+            manifest = scratch.read_json(run / "manifest.json")
+            self.assertEqual(manifest["checkpoint_sha256"], scratch.digest(checkpoint))
+            manifest["checkpoint_sha256"] = "0" * 64
+            (run / "manifest.json").write_text(json.dumps(manifest))
+            with self.assertRaisesRegex(ValueError, "export artifacts do not match"):
+                scratch.train(examples, data, run, epochs=4, batch_size=2, resume=True)
+            self.assertEqual(sentinel.read_bytes(), b"user data")
+
+    @unittest.skipUnless(importlib.util.find_spec("torch"), "requires PyTorch")
+    def test_cli_resume_reexports_verified_prior_pair_and_keeps_unrelated_files(self):
+        data = contract()
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as folder:
+            root = Path(folder)
+            dataset(root / "data")
+            examples = scratch.rows(root / "data", data)
+            run = root / "run"
+            model = scratch.train(examples, data, run, epochs=1, batch_size=2, dataset_hash=examples.binding)
+            checkpoint = run / "checkpoint.pt"
+            previous = scratch.digest(checkpoint)
+            scratch.export(model, data, run, check=False, checkpoint_path=checkpoint)
+            sentinel = run / "sentinel.txt"
+            sentinel.write_bytes(b"user data")
+            original = scratch.export
+            def fast_export(*args, **kwargs):
+                return original(*args, **kwargs, check=False)
+            with patch.object(scratch, "export", side_effect=fast_export):
+                with patch.object(sys, "argv", ["scratch_model.py", "--dataset", str(root / "data"),
+                                                "--output", str(run), "--epochs", "2", "--batch-size", "2",
+                                                "--resume"]):
+                    scratch.main()
+            self.assertNotEqual(previous, scratch.digest(checkpoint))
+            self.assertEqual(scratch.read_json(run / "manifest.json")["checkpoint_sha256"], scratch.digest(checkpoint))
+            self.assertEqual(sentinel.read_bytes(), b"user data")
+
+    @unittest.skipUnless(importlib.util.find_spec("torch"), "requires PyTorch")
     def test_export_refuses_sentinels_and_cleans_failed_staging(self):
         import torch
         data = contract()
