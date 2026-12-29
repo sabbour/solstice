@@ -178,6 +178,38 @@ TEST_CASE("PRISM cache publishes completed entries and removes staging files")
           == app::PrismCacheWrite::InvalidPath);
 }
 
+TEST_CASE("PRISM cache publication failures preserve the native operation, error, and paths")
+{
+    TestDirectory directory;
+    app::PrismCache cache(directory.path());
+    const auto blocked = directory.path() / "blocked";
+    std::ofstream(blocked) << "file";
+
+    const auto directoryFailure = cache.publish(std::filesystem::path("blocked") / "stem.wav", "stem");
+    CHECK(directoryFailure.state == app::PrismCacheWrite::IoError);
+    CHECK(directoryFailure.nativeError != 0);
+    CHECK(directoryFailure.error.find("create_directories failed (native ") != std::string::npos);
+    CHECK(directoryFailure.error.find(blocked.u8string()) != std::string::npos);
+    CHECK(directoryFailure.error.find("Path (" + std::to_string(blocked.native().size()) + ")") != std::string::npos);
+
+    const std::filesystem::path tooLong = std::string(300, 's') + ".wav";
+    const auto target = directory.path() / tooLong;
+    const auto moveFailure = cache.publish(tooLong, "stem");
+    CHECK(moveFailure.state == app::PrismCacheWrite::IoError);
+    CHECK(moveFailure.nativeError != 0);
+    CHECK(moveFailure.error.find("MoveFileExW failed (native ") != std::string::npos);
+    CHECK(moveFailure.error.find(target.u8string()) != std::string::npos);
+    CHECK(moveFailure.error.find("Path (" + std::to_string(target.native().size()) + ")") != std::string::npos);
+    CHECK(moveFailure.error.find("Staged (") != std::string::npos);
+    CHECK(cache.removeStagingFiles() == 0);
+
+    const auto output = app::publishPrismSeparationOutput(cache, { "stem.wav" },
+        std::filesystem::path("blocked") / "complete.json", "{}", [](std::size_t) { return "stem"; });
+    CHECK(output.status == app::PrismSeparationOutputStatus::IoError);
+    CHECK(output.error.find("create_directories failed (native ") != std::string::npos);
+    CHECK(output.error.find(blocked.u8string()) != std::string::npos);
+}
+
 TEST_CASE("PRISM separation output stops at a cancel between stems and before the completion marker")
 {
     TestDirectory directory;

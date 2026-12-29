@@ -17,11 +17,15 @@ enum class PrismCacheWrite {
     Cancelled
 };
 
-/** The caller owns the result. Code on any worker thread can call. */
+/**
+ * The caller owns the result. Any worker can read it. I/O errors name the
+ * operation, native error, and path lengths. nativeError is zero without an error.
+ */
 struct PrismCacheWriteResult {
     PrismCacheWrite state = PrismCacheWrite::IoError;
     std::filesystem::path path;
     std::string error;
+    unsigned long nativeError = 0;
 };
 
 enum class PrismCacheRemove {

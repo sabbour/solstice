@@ -35,6 +35,13 @@ std::vector<std::byte> asBytes(std::string_view text)
     return result;
 }
 
+std::string pathFailure(std::string_view operation, const std::filesystem::path& path,
+                        int error, const std::string& message)
+{
+    return std::string(operation) + " failed (native " + std::to_string(error) + "): " + message
+        + " Path (" + std::to_string(path.native().size()) + "): " + path.u8string();
+}
+
 } // namespace
 
 PrismCache::PrismCache(std::filesystem::path root)
@@ -61,20 +68,29 @@ PrismCacheWriteResult PrismCache::publish(
     std::error_code error;
     std::filesystem::create_directories(target.parent_path(), error);
     if (error)
-        return { PrismCacheWrite::IoError, target, error.message() };
+        return { PrismCacheWrite::IoError, target,
+                 pathFailure("create_directories", target.parent_path(), error.value(), error.message())
+                     + " Target (" + std::to_string(target.native().size()) + "): " + target.u8string(),
+                 static_cast<unsigned long>(error.value()) };
 
     auto staged = win::writeTempFile(target, asBytes(bytes));
     if (! staged.status.ok)
-        return { PrismCacheWrite::IoError, target, staged.status.message };
+        return { PrismCacheWrite::IoError, target, staged.status.message
+                 + " Target (" + std::to_string(target.native().size()) + "): " + target.u8string(),
+                 staged.status.error };
 
     const auto published = win::publishNewFile(staged.path, target);
     if (published.ok)
         return { PrismCacheWrite::Published, target, {} };
 
     const auto removed = win::removeCreatedTemp(staged.path);
+    const auto publishError = pathFailure("MoveFileExW", target, static_cast<int>(published.error), published.message)
+        + " Staged (" + std::to_string(staged.path.native().size()) + "): " + staged.path.u8string();
     if (published.error == ERROR_FILE_EXISTS || published.error == ERROR_ALREADY_EXISTS)
-        return { PrismCacheWrite::Existing, target, removed.ok ? std::string {} : removed.message };
-    return { PrismCacheWrite::IoError, target, published.message };
+        return { PrismCacheWrite::Existing, target, removed.ok ? std::string {}
+            : pathFailure("DeleteFileW", staged.path, static_cast<int>(removed.error), removed.message),
+            removed.ok ? 0UL : removed.error };
+    return { PrismCacheWrite::IoError, target, publishError, published.error };
 }
 
 PrismCacheReadResult PrismCache::read(

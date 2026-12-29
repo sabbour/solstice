@@ -115,7 +115,7 @@ PathResult resolveFinalPath(const std::filesystem::path& path);
 
 // Creates a flushed `.solstice-*.tmp` in the target directory. The caller owns the
 // returned temp and must publish or remove it. Code on any thread can call. Failure removes
-// a partial temp and returns its error.
+// a partial temp and returns its native error, operation, path, and path length.
 PathResult writeTempFile(const std::filesystem::path& target,
                          const std::vector<std::byte>& bytes);
 // Copies and flushes source to a new temp beside target. The caller owns the temp.

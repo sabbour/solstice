@@ -32,8 +32,10 @@ PrismSeparationOutputResult publishPrismSeparationOutput(
     }
     if (cancelled())
         return { PrismSeparationOutputStatus::Cancelled, {} };
-    if (! written(cache.publish(completed, metadata)))
-        return { PrismSeparationOutputStatus::IoError, "The separated PRISM clip cannot be marked complete." };
+    const auto published = cache.publish(completed, metadata);
+    if (! written(published))
+        return { PrismSeparationOutputStatus::IoError,
+                 "The separated PRISM clip cannot be marked complete. " + published.error };
     return { PrismSeparationOutputStatus::Ready, {} };
 }
 
