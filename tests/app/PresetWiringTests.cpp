@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -636,6 +637,23 @@ TEST_CASE("Multi-mod projection gives the line that the engine plays for each st
     CHECK(bent[bent.size() - 3] == ui::GraphPoint { 0.5, 1.0 });
     CHECK(bent[bent.size() - 2] == ui::GraphPoint { 0.5, 0.25 });
     CHECK(bent.back() == ui::GraphPoint { 1.0, 0.75 });
+
+    // Interior ends: the engine holds the first Y before the first X and the last Y after the last X. The step at each
+    // repeated end X and the bend between them stay.
+    const auto inner = shape("      <NODE x=\"0.25\" y=\"0.1\"/>\n"
+                             "      <NODE x=\"0.25\" y=\"0.9\" coef=\"-0.5\"/>\n"
+                             "      <NODE x=\"0.75\" y=\"0.2\"/>\n"
+                             "      <NODE x=\"0.75\" y=\"0.6\"/>\n")[1];
+    REQUIRE(inner.size() == 37);
+    CHECK(inner[0] == ui::GraphPoint { 0.0, 0.1f });
+    CHECK(inner[1] == ui::GraphPoint { 0.25, 0.1f });
+    CHECK(inner[2] == ui::GraphPoint { 0.25, 0.9f });
+    const auto middle = std::find_if(inner.begin(), inner.end(), [](const auto& point) { return point.x == 0.5; });
+    REQUIRE(middle != inner.end());
+    CHECK(middle->y == doctest::Approx(0.9 + std::sqrt(0.5) * (0.2 - 0.9)).epsilon(0.0001));
+    CHECK(inner[inner.size() - 3] == ui::GraphPoint { 0.75, 0.2f });
+    CHECK(inner[inner.size() - 2] == ui::GraphPoint { 0.75, 0.6f });
+    CHECK(inner.back() == ui::GraphPoint { 1.0, 0.6f });
 
     // The engine rejects these shapes, so the graph shows no line.
     CHECK(shape("      <NODE x=\"0.0\" y=\"0.0\" coef=\"2e-1\"/>\n      <NODE x=\"1.0\" y=\"1.0\"/>\n")[1].empty());
