@@ -1689,15 +1689,19 @@ void PrismController::playNote(const juce::String& semitones)
 
 bool PrismController::candidateCurrent() const
 {
-    return match_.status == PrismFieldMatchStatus::Improved && match_.candidateDocument != nullptr
-        && model_.match.state == ui::PrismMatchState::Improved && presetSource_
+    return (match_.status == PrismFieldMatchStatus::Improved
+            || match_.status == PrismFieldMatchStatus::NoImprovement)
+        && match_.candidateDocument != nullptr
+        && (model_.match.state == ui::PrismMatchState::Improved
+            || model_.match.state == ui::PrismMatchState::NoImprovement) && presetSource_
         && presetSource_().generation == matchStart_.generation && !matchStem_.empty()
         && selectedStemPath() == matchStem_ && (!pairShown_ || pairCurrent());
 }
 
 void PrismController::saveCandidate()
 {
-    if (!saver_ || model_.match.state != ui::PrismMatchState::Improved)
+    if (!saver_ || (model_.match.state != ui::PrismMatchState::Improved
+                    && model_.match.state != ui::PrismMatchState::NoImprovement))
         return;
     if (!candidateCurrent()) {
         dropStaleMatch();
@@ -1735,7 +1739,9 @@ void PrismController::saveCandidate()
 void PrismController::openCandidate()
 {
     // A pair result never opens in the editor in this step.
-    if (!editor_.open || busy() || pairShown_ || model_.match.state != ui::PrismMatchState::Improved)
+    if (!editor_.open || busy() || pairShown_
+        || (model_.match.state != ui::PrismMatchState::Improved
+            && model_.match.state != ui::PrismMatchState::NoImprovement))
         return;
     if (!candidateCurrent()) {
         dropStaleMatch();
@@ -1840,7 +1846,9 @@ void PrismController::startMatch()
             }
             outcome.match = *proposed;
             // A/B needs the candidate audio. The match keeps only scores, so the job renders the candidate once more.
-            if (audition && outcome.match.status == PrismFieldMatchStatus::Improved) {
+            if (audition && outcome.match.candidateDocument != nullptr
+                && (outcome.match.status == PrismFieldMatchStatus::Improved
+                    || outcome.match.status == PrismFieldMatchStatus::NoImprovement)) {
                 auto candidate = renderer(*outcome.match.candidateDocument, outcome.match.render, cancelled);
                 if (cancelled()) {
                     outcome.cancelled = true;
@@ -2023,7 +2031,9 @@ void PrismController::startPairMatch()
             }
             outcome.pair = *proposed;
             // A/B plays the clip that was selected at the start, so the job renders the candidate for that clip.
-            if (audition && outcome.pair.status == PrismFieldMatchStatus::Improved) {
+            if (audition && outcome.pair.candidateDocument != nullptr
+                && (outcome.pair.status == PrismFieldMatchStatus::Improved
+                    || outcome.pair.status == PrismFieldMatchStatus::NoImprovement)) {
                 auto candidate = renderer(*outcome.pair.candidateDocument, outcome.pair.render[launch], cancelled);
                 if (cancelled()) {
                     outcome.cancelled = true;
@@ -2083,6 +2093,7 @@ void PrismController::showPair(PrismPairMatchResult result, std::shared_ptr<cons
     match_.renders = pair_.renders;
     match_.candidateDocument = pair_.candidateDocument;
     match_.render = pair_.render[launch];
+    match_.startingDocument = pair_.startingDocument;
     matchStart_ = pairStart_.preset;
     matchStem_ = pairStart_.clips[launch].stem;
     referenceAudio_ = std::move(reference);
@@ -2120,19 +2131,26 @@ void PrismController::showMatch(const PrismStartingPreset& start)
 {
     auto& match = model_.match;
     const auto* spec = ui::findControl(match_.fieldId);
-    if (spec == nullptr || start.document == nullptr)
+    if (start.document == nullptr)
         return;
     match.state = match_.status == PrismFieldMatchStatus::Improved        ? ui::PrismMatchState::Improved
                   : match_.status == PrismFieldMatchStatus::FieldInactive ? ui::PrismMatchState::FieldOff
                                                                           : ui::PrismMatchState::NoImprovement;
     match.beforeScore = static_cast<int>(match_.before.score);
     match.afterScore = static_cast<int>(match_.after.score);
-    match.control = fromUtf8(std::string(spec->schemaId));
-    // The owner is the first two words of the field ID, for example "Filter 1".
-    match.owner = match.control.upToLastOccurrenceOf(" ", false, false);
-    match.before = fromUtf8(ui::formatDisplayValue(*start.document, *spec, match_.startValue));
+    const auto& before = match_.startingDocument != nullptr
+        ? *match_.startingDocument : *start.document;
     const auto& after = match_.candidateDocument != nullptr ? *match_.candidateDocument : *start.document;
-    match.after = fromUtf8(ui::formatDisplayValue(after, *spec, match_.value));
+    match.control.clear();
+    match.owner.clear();
+    match.before.clear();
+    match.after.clear();
+    if (spec != nullptr) {
+        match.control = fromUtf8(std::string(spec->schemaId));
+        match.owner = match.control.upToLastOccurrenceOf(" ", false, false);
+        match.before = fromUtf8(ui::formatDisplayValue(before, *spec, match_.startValue));
+        match.after = fromUtf8(ui::formatDisplayValue(after, *spec, match_.value));
+    }
     match.changes.clear();
     for (const auto& change : match_.changes)
     {
@@ -2142,7 +2160,7 @@ void PrismController::showMatch(const PrismStartingPreset& start)
         ui::PrismChangeRow row;
         row.fieldId = fromUtf8(change.fieldId);
         row.control = fromUtf8(std::string(changeSpec->schemaId));
-        row.before = fromUtf8(ui::formatDisplayValue(*start.document, *changeSpec, change.startValue));
+        row.before = fromUtf8(ui::formatDisplayValue(before, *changeSpec, change.startValue));
         row.after = fromUtf8(ui::formatDisplayValue(after, *changeSpec, change.value));
         row.reason = fromUtf8(change.reason);
         row.clear = change.clear;

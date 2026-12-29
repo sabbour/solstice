@@ -65,14 +65,17 @@ struct PrismMatchProposal
     std::vector<std::string> searchFields;
     std::vector<PrismFieldChange> changes;
     std::string source;
+    int classId = -1;
+    bool original = false;
 };
 
 /**
  * Runs a bounded joint search from complete proposals.
  *
- * It renders the current document and every proposal, chooses from complete
- * audio only, then refines the selected document. Each move keeps pins and
- * every clip must improve. Model confidence is not an input.
+ * It renders factory originals and proposals, chooses from complete audio,
+ * then refines the selected document. The open document supplies pinned
+ * values and is not a starting candidate. Each edit keeps pins and cannot
+ * worsen a clip against its factory original.
  */
 struct PrismProposalMatchRequest
 {

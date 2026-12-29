@@ -1866,15 +1866,18 @@ TEST_CASE("PRISM shows a successful match with no improvement")
     const auto source = directory.path() / "lead.wav";
     writeWav(source, MatchFlow::frames);
     MatchFlow flow;
+    const auto factory = filterPreset(0.62);
+    bool saved = false;
     app::PrismJointMatchers matchers;
-    matchers.field = [](const auto&, const auto&, const auto&,
-                        const auto&, const auto&)
+    matchers.field = [factory](const auto&, const auto&, const auto&,
+                               const auto&, const auto&)
         -> std::optional<app::PrismFieldMatchResult> {
         app::PrismFieldMatchResult result;
         result.status = app::PrismFieldMatchStatus::NoImprovement;
-        result.fieldId = "Filter 1 Cutoff";
         result.before = { true, 0.1, 90 };
         result.after = result.before;
+        result.startingDocument = factory;
+        result.candidateDocument = factory;
         return result;
     };
     ui::AppShell shell;
@@ -1882,7 +1885,10 @@ TEST_CASE("PRISM shows a successful match with no improvement")
     app::PrismController prism(shell, directory.path() / "cache", {}, {},
                                flow.separator(), flow.analyzer(),
                                flow.presetSource(), flow.renderer(),
-                               {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, matchers);
+                               [&saved, factory](app::CandidateSaveAs request) {
+                                   saved = request.document == factory;
+                               },
+                               {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, matchers);
     importSource(prism, source);
     markAndSeparate(prism, "0-57600");
     const auto& model = prism.panel().model();
@@ -1891,6 +1897,9 @@ TEST_CASE("PRISM shows a successful match with no improvement")
     waitForMatch(prism);
     CHECK(model.match.state == ui::PrismMatchState::NoImprovement);
     CHECK(model.error.isEmpty());
+    CHECK(prism.panel().saveCandidateButton().isVisible());
+    prism.act({ ui::PrismActionKind::SaveCandidate, {} });
+    CHECK(saved);
     CHECK(*flow.live->bytes() == flow.liveBytes);
 }
 

@@ -60,9 +60,15 @@ PRISM offers two initialization modes. **Factory** selects installed factory pre
 
 The installer ships pinned metadata for each match model, not the model weights. On first use of each model, Solstice downloads its ONNX weights from Hugging Face. It checks the pinned size and hash and the model and metadata tensor contract before it caches the model atomically. Later matches use the verified cache without a network connection. Solstice runs the selected mode and renders candidates on your computer. It ranks complete renders against the reference, then refines the best candidate through 150 to 300 search generations.
 
+The open preset is not a starting candidate. Pinned controls keep their user-set values.
+
+Factory mode plays up to four starting sounds and their predicted changes. If the clip ends at note-off, PRISM marks the release as uncertain.
+
 If a model is missing, its download fails, or its size, hash, contract, asset, or candidate fails validation, the page reports the error and offers **Retry**. The error names the model and the cause. Before a valid candidate exists, an error leaves the current document and its edits intact. After a candidate exists, an error leaves that candidate and its edits intact. PRISM never switches modes or substitutes the open preset or another match method. If PRISM cannot follow one consistent sound, it asks you to select a clearer clip or another stem.
 
-**Match both clips** finds one preset for both passages. PRISM renders each clip separately and gives each clip equal weight. The page shows each score beside the combined result. A refinement must improve the combined result without a loss on either clip.
+If the match model is missing or invalid, PRISM shows an error. It also shows an error when the model finds no usable factory preset. The editor preset stays unchanged. PRISM does not switch to another matcher.
+
+**Match both clips** finds one preset for both passages. PRISM renders each clip separately and gives each clip equal weight. The page shows each score beside the combined result. A refinement must improve the combined result without a loss on either clip. If no edit helps, PRISM keeps a copy of the closest starting sound.
 
 The match column shows a score from 0 to 100. A higher score means a lower audio distance. Listening decides whether the sounds match. PRISM keeps the candidate with the lowest mean distance. It uses a fixed order to break ties.
 
