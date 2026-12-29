@@ -194,6 +194,8 @@ The canonical emitter supplies format 2.0.11 required fields and opaque sections
 
 The scaffold keeps its default MPE and amp-envelope routes. The scratch topology choice owns each predicted route; its continuous weight tensor supplies the amount. The duplicate route-weight active logit does not remove an explicitly enabled route. A disabled route stays absent, and malformed or incomplete tensors still reject the prediction.
 
+For Sources 1 and 2, Filter 1, and Effects 1 to 3, the parent Enabled topology choice owns the Type choice. A negative duplicate active logit cannot hide an enabled Type. The Type logits still select the choice, and a pin replaces that choice. A disabled parent still masks its Type. The separate active head still controls other fields, including the Source 1 wavetable asset. The native and Python decoders apply the same Type rule.
+
 The headless From scratch path uses the bundled CPU model and the shared native refinement. It resolves categorical and topology choices after equal-weight averaging of each clip output. It applies the neutral scaffold, source and effect planners, modulation routes, and absolute field values before native compilation. The open preset supplies only pinned fields. The path never scans Factory in scratch mode. A local model folder override supports development evaluation without changing the installed pin. The UI mode selector remains separate.
 
 The scratch vocabulary supports Sources 1 and 2. A pin that enables Source 3 through 6 returns an explicit error. A pin that keeps one of those sources off stays valid.

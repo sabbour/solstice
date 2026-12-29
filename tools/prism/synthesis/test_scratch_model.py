@@ -1010,6 +1010,40 @@ class ScratchModelTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "missing active route weight"):
             scratch.decode(*missing_outputs, missing)
 
+    def test_enabled_parents_own_type_choices_even_when_duplicate_active_logits_are_off(self):
+        data = contract()
+        offsets = {"continuous": 0, "categorical": 0, "topology": 0}
+        heads = {}
+        for position, output in enumerate(data["outputs"]):
+            kind = output["kind"]
+            offset = offsets[kind]
+            heads[output["id"]] = (position, offset, len(output.get("choices", [])))
+            offsets[kind] += len(output["choices"]) if kind != "continuous" else 1
+        tensors = [np.full(offsets[kind], .5 if kind == "continuous" else -10, dtype=np.float32)
+                   for kind in scratch.KINDS]
+        tensors.append(np.full(len(data["outputs"]), -10, dtype=np.float32))
+        def select(ident, choice):
+            _, offset, width = heads[ident]
+            kind = 1 if ident.endswith(" Type") else 2
+            tensors[kind][offset:offset+width] = -10
+            tensors[kind][offset+choice] = 10
+        for ident, choice, expected in (("Source 1 Type", 0, 0), ("Source 2 Type", 1, 2),
+                                         ("Filter 1 Type", 2, 2), ("Effect 1 Type", 1, 4),
+                                         ("Effect 2 Type", 2, 5), ("Effect 3 Type", 3, 8)):
+            with self.subTest(ident=ident):
+                parent = ident[:-5] + " Enabled"
+                select(parent, 1)
+                select(ident, choice)
+                tensors[3][heads[ident][0]] = -10
+                values, masks = scratch.decode(*tensors, data)
+                self.assertTrue(masks[ident])
+                self.assertEqual(values[ident], expected)
+                tensors[3][heads[ident][0]] = 10
+                select(parent, 0)
+                values, masks = scratch.decode(*tensors, data)
+                self.assertFalse(masks[ident])
+                self.assertNotIn(ident, values)
+
     @unittest.skipUnless(importlib.util.find_spec("torch") and importlib.util.find_spec("onnx") and
                          importlib.util.find_spec("onnxruntime"), "requires PyTorch, ONNX and ONNX Runtime")
     def test_export_and_cpu_onnx_parity(self):

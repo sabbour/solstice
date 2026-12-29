@@ -2237,6 +2237,15 @@ PrismScratchDecoded scratchDecode(const std::filesystem::path& vocabulary, const
             active["route:enabled:" + pin] = true;
         }
     }
+    for (const auto& output : *outputs) {
+        if (output.kind != "categorical" || ! endsWith(output.id, " Type"))
+            continue;
+        const auto parent = output.id.substr(0, output.id.size() - 5) + " Enabled";
+        const auto choice = choices.find(parent);
+        // The parent owns Type; its separate active head is redundant.
+        if (choice != choices.end() && choice->second == "1")
+            active[output.id] = true;
+    }
     for (std::size_t pass = 0; pass < outputs->size(); ++pass)
         for (const auto& output : *outputs)
             if (! scratchDependencies(output, *outputs, choices, active))
