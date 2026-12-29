@@ -85,7 +85,117 @@ bool equal(const app::PrismRenderAudio& left, const app::PrismRenderAudio& right
         && left.frames == right.frames && left.samples == right.samples;
 }
 
+std::shared_ptr<const preset::PresetDocument> multiModDocument()
+{
+    auto current = document();
+    const auto wavetable = preset::planWavetableChoice(*current, 1, "sine", std::string("Sine"));
+    REQUIRE(wavetable.valid());
+    const auto applied = preset::apply(*current, wavetable.plan);
+    REQUIRE(applied.valid());
+    current = applied.document;
+    current = set(current, "Amp Envelope Attack", "0.0");
+    current = set(current, "Source 1 Level", "1.0");
+    current = set(current, "Multi-mod 1 Mode", "2.0");
+    current = set(current, "Multi-mod 1 Trigger Enabled", "1.0");
+    current = set(current, "Multi-mod 1 Frequency", "0.05");
+    current = set(current, "Multi-mod 1 Level", "0.5");
+    current = set(current, "Multi-mod 1 Loop Start Position", "0.5");
+    current = set(current, "Multi-mod 1 Loop End Position", "0.5000001");
+    for (const auto& route : std::vector<std::pair<std::string, std::string>> {
+             {"Slide 1:0", "Multi-mod 1:1"}, {"Multi-mod 1:0", "Source 1:0"}}) {
+        const auto plan = preset::planModMatrixAdd(*current, route.first, route.second);
+        REQUIRE(plan.valid());
+        const auto routed = preset::apply(*current, plan.plan);
+        REQUIRE(routed.valid());
+        current = routed.document;
+    }
+    return current;
+}
+
+bool crossed(const preset::PresetDocument& doc)
+{
+    return static_cast<float>(field(doc, "Multi-mod 1 Loop Start Position"))
+        >= static_cast<float>(field(doc, "Multi-mod 1 Loop End Position"));
+}
+
 } // namespace
+
+TEST_CASE("PRISM refinement keeps near-adjacent Multi-mod bounds valid for a native Slide route")
+{
+    auto input = request();
+    input.document = multiModDocument();
+    input.controls = {"Multi-mod 1 Level", "Multi-mod 1 Loop Start Position", "Multi-mod 1 Loop End Position"};
+    input.population = 2;
+    input.seed = 2; // The first independent proposal crosses the loop bounds.
+    const auto target = set(input.document, "Multi-mod 1 Level", "0.9");
+    const app::PrismRenderRequest render {input.clips[0].clip.notes, 0, 48000, input.clips[0].clip.reference.frames};
+    input.clips[0].clip.reference = app::renderPrismNotes(*target, render, {});
+    REQUIRE(input.clips[0].clip.reference.ok());
+    const auto baseline = app::renderPrismNotes(*input.document, render, {});
+    REQUIRE(baseline.ok());
+    CHECK(std::any_of(baseline.samples.begin(), baseline.samples.end(),
+                      [](const float sample) { return std::abs(sample) > 0.0001F; }));
+    CHECK_FALSE(crossed(*input.document));
+
+    std::size_t calls = 0;
+    const auto result = app::runPrismRefinement(input,
+        [&](const preset::PresetDocument& doc, const app::PrismRenderRequest& trial,
+            const std::function<bool()>& cancelled) {
+            ++calls;
+            CHECK_FALSE(crossed(doc));
+            return app::renderPrismNotes(doc, trial, cancelled);
+        });
+    REQUIRE(result.status == app::PrismRefinementStatus::Completed);
+    CHECK(result.generations == 150);
+    CHECK(result.evaluations == 301);
+    CHECK(calls == 301);
+    CHECK(result.controls == std::vector<std::string> {
+        "Multi-mod 1 Level", "Multi-mod 1 Loop End Position", "Multi-mod 1 Loop Start Position"});
+    CHECK(equal(result.initial.audio.front(), baseline));
+    CHECK(equal(result.best.audio.front(), app::renderPrismNotes(*result.best.document, render, {})));
+    CHECK_FALSE(crossed(*result.best.document));
+}
+
+TEST_CASE("PRISM refinement keeps a pinned Multi-mod endpoint and preserves invalid baseline failures")
+{
+    auto input = request();
+    input.document = multiModDocument();
+    input.controls = {"Multi-mod 1 Level", "Multi-mod 1 Loop Start Position", "Multi-mod 1 Loop End Position"};
+    input.population = 2;
+    input.seed = 2;
+    for (const auto& pinned : {"Multi-mod 1 Loop Start Position", "Multi-mod 1 Loop End Position"}) {
+        input.pinned = {pinned};
+        const auto before = field(*input.document, pinned);
+        const auto result = app::runPrismRefinement(input,
+            [&](const preset::PresetDocument& doc, const app::PrismRenderRequest& trial,
+                const std::function<bool()>& cancelled) {
+                CHECK(field(doc, pinned) == before);
+                CHECK_FALSE(crossed(doc));
+                return fake()(doc, trial, cancelled);
+            });
+        REQUIRE(result.status == app::PrismRefinementStatus::Completed);
+        CHECK(result.generations == 150);
+        CHECK(field(*result.best.document, pinned) == before);
+        CHECK(std::find(result.controls.begin(), result.controls.end(), pinned) == result.controls.end());
+    }
+    input.pinned.clear();
+    input.controls = {"Multi-mod 1 Level"};
+    input.document = set(input.document, "Multi-mod 1 Loop Start Position", "0.75");
+    const auto result = app::runPrismRefinement(input, app::renderPrismNotes);
+    CHECK(result.status == app::PrismRefinementStatus::EvaluationFailed);
+    CHECK(result.error.find("Slide 1:0 to Multi-mod 1:1") != std::string::npos);
+    CHECK(result.error.find("unsupported source shape or setting") != std::string::npos);
+    CHECK(result.renders == 1);
+    CHECK_FALSE(result.best.document);
+    input.document = set(input.document, "Multi-mod 1 Loop Start Position", "0.50000001");
+    input.document = set(input.document, "Multi-mod 1 Loop End Position", "0.50000002");
+    CHECK(crossed(*input.document));
+    const auto equalFloat = app::runPrismRefinement(input, app::renderPrismNotes);
+    CHECK(equalFloat.status == app::PrismRefinementStatus::EvaluationFailed);
+    CHECK(equalFloat.error.find("unsupported source shape or setting") != std::string::npos);
+    CHECK(equalFloat.renders == 1);
+    CHECK_FALSE(equalFloat.best.document);
+}
 
 TEST_CASE("PRISM refinement runs native CMA-ES generations and replays the exact snapshots")
 {

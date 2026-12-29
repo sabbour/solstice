@@ -90,6 +90,8 @@ If the match model is missing or invalid, PRISM shows an error. It also shows an
 
 **Match both clips** finds one preset for both passages. PRISM renders each clip separately and gives each clip equal weight. The page shows each score beside the combined result. A refinement must improve the combined result without a loss on either clip. If no edit helps, PRISM keeps a copy of the closest starting sound.
 
+Refinement keeps Multi-mod loop start before loop end, including when both values are close. It keeps pinned endpoints unchanged.
+
 The match column shows a score from 0 to 100. A higher score means a lower audio distance. Listening decides whether the sounds match. PRISM keeps the candidate with the lowest mean distance. It uses a fixed order to break ties.
 
 While you play a candidate in A/B or audition, Solstice pauses live preview so it does not play over the candidate. The page explains the pause. Live preview resumes when candidate playback stops.

@@ -253,6 +253,39 @@ std::vector<Control> controls(const PrismRefinementRequest& request)
         if (found)
             result.push_back(*found);
     }
+    for (int index = 1; index <= 2; ++index) {
+        const auto part = "Multi-mod " + std::to_string(index) + " Loop ";
+        const auto start = field(*request.document, part + "Start Position");
+        const auto end = field(*request.document, part + "End Position");
+        if (! start || ! end || *start < 0.0 || *start > 1.0 || *end < 0.0 || *end > 1.0
+            || static_cast<float>(*start) >= static_cast<float>(*end))
+            continue;
+        auto startMaximum = *start;
+        auto endMinimum = *end;
+        const auto startFloat = static_cast<float>(*start);
+        const auto endFloat = static_cast<float>(*end);
+        const auto next = std::nextafter(startFloat, endFloat);
+        // Split the float gap so independent trials cannot cross. With no interior float, only expand outward.
+        if (next < endFloat) {
+            auto middle = static_cast<float>(*start + (*end - *start) / 2.0);
+            if (middle <= startFloat)
+                middle = next;
+            if (middle >= endFloat)
+                middle = std::nextafter(endFloat, startFloat);
+            startMaximum = std::max(*start, static_cast<double>(middle));
+            endMinimum = std::min(*end, static_cast<double>(std::nextafter(middle, endFloat)));
+        }
+        if (startMaximum == 0.0)
+            startMaximum = static_cast<double>(endFloat) / 2.0;
+        if (endMinimum == 1.0)
+            endMinimum = std::nextafter(1.0, 0.0);
+        for (auto& item : result) {
+            if (item.coordinate.id == part + "Start Position")
+                item.coordinate.maximum = startMaximum;
+            if (item.coordinate.id == part + "End Position")
+                item.coordinate.minimum = endMinimum;
+        }
+    }
     return result;
 }
 
