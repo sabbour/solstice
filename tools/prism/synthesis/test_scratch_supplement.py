@@ -686,6 +686,13 @@ class ScratchSupplementTests(unittest.TestCase):
                      patch("sys.stderr"):
                     with self.assertRaisesRegex(SystemExit, "2"):
                         supplement.main()
+            output = root / "insufficient"
+            with patch.object(sys, "argv", ["scratch_supplement.py", "train", "--dataset", str(base),
+                                            "--supplement", str(pulse), "--output", str(output),
+                                            "--max-steps", "1000"]):
+                with self.assertRaisesRegex(ValueError, "max-steps 1000 exceeds 1 epoch"):
+                    supplement.main()
+            self.assertFalse(output.exists())
 
     def test_stream_cli_passes_only_baseline_store_to_existing_trainer(self):
         import scratch_model as model

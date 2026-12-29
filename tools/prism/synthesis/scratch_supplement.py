@@ -569,9 +569,9 @@ def training_output(dataset, pulse, output, bases=()):
 def run_training(dataset, pulse, output, contract, args):
     import scratch_model as model
     output = training_output(dataset, pulse, output, args.base)
-    if not args.resume:
+    if not args.resume and args.max_steps is None:
         model.new_output(output)
-    elif not (output / "checkpoint.pt").is_file():
+    elif args.resume and not (output / "checkpoint.pt").is_file():
         raise ValueError("resume requires a matching checkpoint")
     destination = args.export_output or output
     if not args.resume or destination != output:

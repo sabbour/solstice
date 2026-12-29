@@ -96,8 +96,8 @@ optimizer updates. Set the same seed and batch size and give each arm its own
 empty output folder:
 
 ```powershell
-python tools/prism/synthesis/scratch_model.py --dataset <frozen-7500> --output <baseline-output> --epochs 40 --batch-size 8 --seed 68 --device cuda --max-steps 90000
-python tools/prism/synthesis/scratch_supplement.py train --dataset <frozen-7500> --supplement <pulse-package> --base <native-frozen-7500> --output <pulse-output> --epochs 40 --batch-size 8 --seed 68 --device cuda --max-steps 90000
+python tools/prism/synthesis/scratch_model.py --dataset <frozen-7500> --output <baseline-output> --epochs 40 --batch-size 8 --seed 68 --device cuda --max-steps 80000
+python tools/prism/synthesis/scratch_supplement.py train --dataset <frozen-7500> --supplement <pulse-package> --base <native-frozen-7500> --output <pulse-output> --epochs 40 --batch-size 8 --seed 68 --device cuda --max-steps 80000
 ```
 
 Omit `--base` when the baseline is native. For a packaged baseline, repeat
@@ -107,7 +107,8 @@ each epoch and at the cap, then writes the checkpoint and exports ONNX.
 The last `metrics.jsonl` record and `checkpoint.pt` report `optimizer_steps`.
 `epoch_steps` and `train_examples` report the updates and rows in that epoch.
 The training loss averages only those rows, including a short final batch.
-If `--epochs` ends first, the run reports fewer steps than the cap.
+The trainer rejects a cap that `--epochs` cannot reach before it creates the
+output folder. It counts each shard's batches separately, including short batches.
 The pilot cap does not support resume. Use a new output folder for a new run.
 If the baseline is a transfer package, pass `--base <native-baseline>` for
 each native root that covers its shards. The trainer checks the native

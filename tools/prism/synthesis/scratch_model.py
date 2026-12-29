@@ -517,13 +517,18 @@ def coverage(examples, contract):
     return result
 
 
-def training_order(examples, generator):
-    import torch
+def training_shards(examples):
     shards = {}
     for index, (_, feature, _) in enumerate(examples):
         key = feature.path if isinstance(feature, Feature) else None
         shards.setdefault(key, []).append(index)
-    keys = list(shards)
+    return list(shards.values())
+
+
+def training_order(examples, generator):
+    import torch
+    shards = training_shards(examples)
+    keys = list(range(len(shards)))
     keys = [keys[index] for index in torch.randperm(len(keys), generator=generator).tolist()]
     return [[shards[key][index] for index in torch.randperm(len(shards[key]), generator=generator).tolist()]
             for key in keys]
@@ -923,13 +928,20 @@ def train(examples, contract, output, epochs=1, batch_size=8, learning_rate=.001
         raise ValueError("max-steps does not support resume")
     if any(row.get("validated") is not True for row, _, _ in examples):
         raise ValueError("training requires native-validated rows")
-    torch.manual_seed(seed)
-    model = model_setup(contract).to(device)
-    optimizer = torch.optim.Adam(model.parameters(), lr=learning_rate)
     train_rows = [row for row in examples if row[0]["split"] == "train"]
     valid_rows = [row for row in examples if row[0]["split"] == "validation"]
     if not train_rows or not valid_rows:
         raise ValueError("training and validation rows required")
+    if max_steps is not None:
+        per_epoch = sum((len(shard) + batch_size - 1) // batch_size for shard in training_shards(train_rows))
+        capacity = epochs * per_epoch
+        if max_steps > capacity:
+            raise ValueError(f"max-steps {max_steps} exceeds {epochs} epoch{'s' if epochs != 1 else ''}: "
+                             f"{capacity} optimizer updates available "
+                             f"({per_epoch} per epoch); increase --epochs")
+    torch.manual_seed(seed)
+    model = model_setup(contract).to(device)
+    optimizer = torch.optim.Adam(model.parameters(), lr=learning_rate)
     generator = torch.Generator().manual_seed(seed)
     output = Path(output)
     if isinstance(dataset_hash, dict):
@@ -1156,9 +1168,9 @@ def main():
         return
     if not args.dataset:
         parser.error("--dataset is required unless --export-only is used")
-    if not args.resume:
+    if not args.resume and args.max_steps is None:
         new_output(args.output)
-    else:
+    elif args.resume:
         if not (args.output / "checkpoint.pt").is_file():
             parser.error("--resume requires a matching checkpoint")
     destination = args.export_output or args.output
