@@ -376,7 +376,7 @@ PrismCmaEsResult runPrismCmaEs(
             return result;
         }
         ++result.generations;
-        if (stopped(cancelled)) {
+        if (result.generations < request.generations && stopped(cancelled)) {
             result.status = PrismCmaEsStatus::Cancelled;
             return result;
         }
