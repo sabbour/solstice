@@ -20,6 +20,31 @@ function Invoke-MockGh {
             Set-Content -LiteralPath $marker -Value 'failed'
             return $true
         }
+        $transport = {
+            param($Operation, $Key)
+            if (-not $env:MOCK_GH_TRANSPORT) { return $null }
+            $rules = @($env:MOCK_GH_TRANSPORT | ConvertFrom-Json)
+            for ($index = 0; $index -lt $rules.Count; ++$index) {
+                $rule = $rules[$index]
+                if ($rule.operation -cne $Operation -or $rule.key -cne $Key) { continue }
+                if ($rule.PSObject.Properties.Name -contains 'after') {
+                    $log = @(Get-Content -LiteralPath $env:MOCK_GH_LOG)
+                    if (-not @($log | Where-Object { $_ -match $rule.after }).Count) { continue }
+                }
+                $marker = "$statePath.transport-$index"
+                $count = if (Test-Path -LiteralPath $marker) { [int] (Get-Content -LiteralPath $marker) } else { 0 }
+                if ($count -ge $rule.count) { continue }
+                Set-Content -LiteralPath $marker -Value ($count + 1)
+                return $rule
+            }
+            return $null
+        }
+        $transportError = {
+            param($Rule)
+            if ($null -eq $Rule) { return }
+            Write-Output $Rule.message
+            $global:LASTEXITCODE = 1
+        }
         $asset = {
             param($Name)
             $matches = @($state.release.assets | Where-Object { $_.name -ceq $Name })
@@ -56,6 +81,8 @@ function Invoke-MockGh {
         }
         if ($Arguments.Count -eq 2 -and $Arguments[0] -ceq 'api' `
                 -and $Arguments[1] -match 'repos/sabbour/solstice/releases/\d+$') {
+            $rule = & $transport 'get' 'release'
+            if ($null -ne $rule) { & $transportError $rule; return }
             Write-Output ($state.release | ConvertTo-Json -Depth 12 -Compress)
             return
         }
@@ -83,13 +110,22 @@ function Invoke-MockGh {
             }
             $name = ($Arguments | Where-Object { $_ -like 'name=*' }) -replace '^name=', ''
             $fail = & $failure 'rename' $name
+            $rule = & $transport 'rename' $name
+            if ($null -ne $rule -and $rule.when -ceq 'before') {
+                & $transportError $rule
+                return
+            }
             if ($fail -and $env:MOCK_GH_FAILURE_WHEN -ceq 'before') {
                 $global:LASTEXITCODE = 91
                 return
             }
+            if ($null -ne $rule -and $rule.PSObject.Properties.Name -contains 'resultName') {
+                $name = $rule.resultName
+            }
             if ($null -ne (& $asset $name)) { throw "Fake asset already exists: $name" }
             $item.name = $name
             & $save
+            if ($null -ne $rule) { & $transportError $rule; return }
             if ($fail) { $global:LASTEXITCODE = 91; return }
             Write-Output ($item | ConvertTo-Json -Compress)
             return
@@ -110,11 +146,14 @@ function Invoke-MockGh {
             $path = $Arguments[3]
             $name = Split-Path -Leaf $path
             $fail = & $failure 'upload' $name
+            $rule = & $transport 'upload' $name
+            if ($null -ne $rule -and $rule.when -ceq 'before') { & $transportError $rule; return }
             if ($fail -and $env:MOCK_GH_FAILURE_WHEN -ceq 'before') {
                 $global:LASTEXITCODE = 92
                 return
             }
             & $addAsset $path
+            if ($null -ne $rule) { & $transportError $rule; return }
             if ($fail) { $global:LASTEXITCODE = 92 }
             return
         }
@@ -123,6 +162,8 @@ function Invoke-MockGh {
             $notes = $Arguments[[Array]::IndexOf($Arguments, '--notes-file') + 1]
             $key = if ($notes -match 'restore') { 'restore' } else { 'final' }
             $fail = & $failure 'edit' $key
+            $rule = & $transport 'edit' $key
+            if ($null -ne $rule -and $rule.when -ceq 'before') { & $transportError $rule; return }
             if ($fail -and $env:MOCK_GH_FAILURE_WHEN -ceq 'before') {
                 $global:LASTEXITCODE = 93
                 return
@@ -135,6 +176,7 @@ function Invoke-MockGh {
             $state.release.draft = $draft -ceq '--draft=true'
             $state.release.prerelease = $Arguments -notcontains '--prerelease=false'
             & $save
+            if ($null -ne $rule) { & $transportError $rule; return }
             if ($fail) { $global:LASTEXITCODE = 93 }
             return
         }

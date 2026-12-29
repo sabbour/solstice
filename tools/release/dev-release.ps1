@@ -191,6 +191,42 @@ function Assert-RemoteTagCommit {
     }
 }
 
+function Test-DevTransportFailure {
+    param([string] $Message)
+
+    if ($Message -match '(?i)\bHTTP\s+(401|403|404|409|422|429)\b') { return $false }
+    return $Message -match '(?i)(\bEOF\b|connection (was )?(reset|aborted|closed|refused|timed out)|forcibly closed|broken pipe|i/o timeout|TLS handshake timeout|context deadline exceeded|request (timeout|timed out)|operation timed out|temporarily unavailable|\bHTTP\s+(408|502|503|504)\b)'
+}
+
+function Invoke-DevGithubApi {
+    param([string[]] $Arguments, [string] $Failure, [switch] $RetryTransport)
+
+    $PSNativeCommandUseErrorActionPreference = $false
+    $attempts = if ($RetryTransport) { 3 } else { 1 }
+    for ($attempt = 1; $attempt -le $attempts; ++$attempt) {
+        $output = @()
+        $error = $null
+        try {
+            $output = @(& gh @Arguments 2>&1)
+            $code = $LASTEXITCODE
+        } catch {
+            $error = $_
+            $code = $LASTEXITCODE
+        }
+        if ($code -eq 0 -and $null -eq $error) {
+            return $output | Where-Object { $_ -is [string] }
+        }
+        $message = (@($output | ForEach-Object { [string] $_ }) -join "`n").Trim()
+        if ($null -ne $error -and $message -notmatch [regex]::Escape($error.Exception.Message)) {
+            $message = (@($message, $error.Exception.Message) | Where-Object { $_ }) -join "`n"
+        }
+        $detail = if ($message) { ": $message" } else { " (exit code $code)." }
+        $failure = "$Failure$detail"
+        if ($attempt -lt $attempts -and (Test-DevTransportFailure -Message $message)) { continue }
+        throw $failure
+    }
+}
+
 function Rename-ReleaseAsset {
     param(
         [Parameter(Mandatory)]
@@ -200,12 +236,10 @@ function Rename-ReleaseAsset {
         [string] $Name
     )
 
-    $response = & gh api --method PATCH `
-        "repos/sabbour/solstice/releases/assets/$AssetId" -f "name=$Name"
-    if ($LASTEXITCODE -ne 0) {
-        throw "Cannot rename release asset $AssetId to '$Name'."
-    }
-    $renamed = $response | ConvertFrom-Json
+    $response = Invoke-DevGithubApi -Arguments @('api', '--method', 'PATCH',
+        "repos/sabbour/solstice/releases/assets/$AssetId", '-f', "name=$Name") `
+        -Failure "Cannot rename release asset $AssetId to '$Name'"
+    $renamed = $response -join "`n" | ConvertFrom-Json
     if ([string] $renamed.name -cne $Name) {
         throw "Release asset $AssetId was not renamed to '$Name'."
     }
@@ -259,11 +293,9 @@ function Get-DevRelease {
 function Get-DevReleaseById {
     param([Parameter(Mandatory)][int64] $ReleaseId)
 
-    $response = & gh api "repos/sabbour/solstice/releases/$ReleaseId"
-    if ($LASTEXITCODE -ne 0) {
-        throw "Cannot read dev release $ReleaseId (exit code $LASTEXITCODE)."
-    }
-    return $response | ConvertFrom-Json
+    $response = Invoke-DevGithubApi -Arguments @('api', "repos/sabbour/solstice/releases/$ReleaseId") `
+        -Failure "Cannot read dev release $ReleaseId" -RetryTransport
+    return $response -join "`n" | ConvertFrom-Json
 }
 
 function Get-DevTag {
@@ -344,21 +376,41 @@ function Set-DevAssetName {
     if ($null -eq $current) { throw "Dev asset $($Asset.id) is missing." }
     Assert-DevAssetIdentity -Asset $current -Expected $Asset
     if ($current.name -ceq $Name) { return }
+    $originalName = [string] $current.name
     $occupied = Get-DevAsset -Release $release -Name $Name
     if ($null -ne $occupied) { throw "Dev asset name '$Name' is occupied." }
-    $renameError = $null
-    try {
-        Rename-ReleaseAsset -AssetId $Asset.id -Name $Name
-    } catch {
-        $renameError = $_
+    for ($attempt = 1; $attempt -le 3; ++$attempt) {
+        $renameError = $null
+        try {
+            Rename-ReleaseAsset -AssetId $Asset.id -Name $Name
+        } catch {
+            $renameError = $_
+        }
+        try {
+            $release = Get-DevReleaseById -ReleaseId $ReleaseId
+            $current = Get-DevAsset -Release $release -Id $Asset.id
+            $occupied = Get-DevAsset -Release $release -Name $Name
+        } catch {
+            if ($null -ne $renameError) { throw $renameError }
+            throw
+        }
+        if ($null -eq $current) {
+            if ($null -ne $renameError) { throw $renameError }
+            throw "Dev asset $($Asset.id) is missing."
+        }
+        if ($current.name -ceq $Name) {
+            Assert-DevAssetIdentity -Asset $current -Expected $Asset
+            return
+        }
+        if ($null -ne $occupied) { throw "Dev asset name '$Name' is occupied." }
+        if ($current.name -cne $originalName) {
+            throw "Dev asset $($Asset.id) changed to an unexpected name '$($current.name)'."
+        }
+        if ($null -eq $renameError) { throw "Dev asset $($Asset.id) was not renamed to '$Name'." }
+        if ($attempt -eq 3 -or -not (Test-DevTransportFailure -Message $renameError.Exception.Message)) {
+            throw $renameError
+        }
     }
-    $release = Get-DevReleaseById -ReleaseId $ReleaseId
-    $current = Get-DevAsset -Release $release -Id $Asset.id
-    if ($null -eq $current -or $current.name -cne $Name) {
-        if ($null -ne $renameError) { throw $renameError }
-        throw "Dev asset $($Asset.id) was not renamed to '$Name'."
-    }
-    Assert-DevAssetIdentity -Asset $current -Expected $Asset
 }
 
 function Write-DevText {

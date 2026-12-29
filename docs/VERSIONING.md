@@ -118,6 +118,11 @@ If a mutation fails, the publisher reads GitHub and Git again. It finishes a ver
 The previous asset IDs and bytes remain available. The publisher removes the journal after it verifies the result.
 If journal cleanup fails after publication, a retry keeps the completed release and removes the journal before it starts a newer commit.
 
+The publisher retries explicit transport failures for release reads and asset renames, up to three attempts each.
+After an ambiguous rename, it reads the exact asset ID and target name before it repeats the rename.
+It accepts an exact committed name and stops on conflicts, unknown names, or nontransport errors. It keeps the original rename error if the read fails.
+If rollback cannot recover, it keeps the journal for the next run. The five canonical names change in separate GitHub requests, so a short transition remains unavoidable.
+
 ## Prerelease versions
 
 Keep all initial work under the GitHub `0.1.0` milestone. The app and ZIP name can show sequential prerelease versions:
