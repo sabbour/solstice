@@ -114,6 +114,8 @@ class ScratchModelTests(unittest.TestCase):
         data = contract()
         self.assertEqual(len(data["outputs"]), 58)
         outputs = {item["id"]: item for item in data["outputs"]}
+        self.assertEqual(data["outputs"][12]["id"], "Source 1 Wavetable Position")
+        self.assertEqual(data["outputs"][13]["id"], "Filter 1 Drive")
         self.assertEqual(outputs["Source 1 Coarse"]["min"], -1)
         self.assertEqual(outputs["Amp Envelope Attack"]["max"], 1)
         self.assertEqual(outputs["LFO 1:0->Filter 1:0"]["min"], -2)
@@ -391,7 +393,7 @@ class ScratchModelTests(unittest.TestCase):
             coverage = json.loads((Path(folder) / "coverage.json").read_text())
             self.assertEqual(coverage["Effect 2 Type"]["missing"]["train"], ["0", "4", "5", "8"])
             state = torch.load(Path(folder) / "checkpoint.pt", weights_only=False)
-            self.assertEqual(state["contract"]["outputs"][0]["id"], "Source 1 Enabled")
+            self.assertEqual(state["contract"]["outputs"][0]["id"], "Source 1 Wavetable Asset")
             self.assertIsNotNone(trained)
 
     @unittest.skipUnless(importlib.util.find_spec("torch"), "requires PyTorch")
@@ -482,7 +484,7 @@ class ScratchModelTests(unittest.TestCase):
             with patch.object(sys, "argv", ["scratch_model.py", "--output", folder, "--export-only"]):
                 scratch.main()
             manifest = json.loads((Path(folder) / "manifest.json").read_text())
-            self.assertEqual(manifest["model"]["positions"]["Source 1 Enabled"]["active_index"], 0)
+            self.assertEqual(manifest["model"]["positions"]["Source 1 Enabled"]["active_index"], 2)
             self.assertEqual(manifest["model"]["positions"]["Source 1 Type"]["kind"], "categorical")
             self.assertEqual(len(manifest["model"]["sha256"]), 64)
             self.assertEqual(manifest["model"]["outputs"]["continuous"], [len(scratch.groups(data)["continuous"])])
