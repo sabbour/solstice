@@ -1098,10 +1098,8 @@ std::shared_ptr<const preset::PresetDocument> readPreset(
     const auto parsed = preset::parse(bytes);
     if (parsed.valid())
         return parsed.document;
-    if (! parsed.document || ! preset::playable(*parsed.document))
+    if (! parsed.document)
         return {};
-    if (! preset::canUpgradeTo2011(*parsed.document))
-        return parsed.document;
     const auto upgraded = preset::upgradeTo2011(*parsed.document);
     return upgraded.valid() ? upgraded.document : nullptr;
 }
@@ -1710,7 +1708,7 @@ std::optional<std::vector<PrismMatchProposal>> propose(
         const auto factoryIndex =
             indexPrismFactoryPresets(factoryPresets, cancellation);
         if (! factoryIndex || factoryIndex->empty()) {
-            error = "PRISM cannot find a usable factory preset. Restore the factory library.";
+            error = "PRISM cannot find an editable factory preset. Restore the factory library.";
             return std::nullopt;
         }
         if (Ort::GetVersionString() != "1.32.0") {
@@ -1855,7 +1853,7 @@ std::optional<std::vector<PrismMatchProposal>> propose(
             }
         }
         if (proposals.empty()) {
-            error = "PRISM cannot find a usable factory preset. Restore the factory library.";
+            error = "PRISM cannot find an editable factory preset. Choose a preset that Solstice can edit.";
             return std::nullopt;
         }
         return std::move(proposals);
