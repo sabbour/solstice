@@ -82,6 +82,9 @@ def validate_arrays(data, rows, contract):
         if arrays["features"].dtype != np.float16 or not np.isfinite(arrays["features"]).all() or arrays["features"].shape != (
                 len(rows), contract["feature_frames"], 2, contract["feature_bands"]):
             raise ValueError("cloud feature array differs")
+        if any(arrays[key].shape != (len(rows),) or not np.issubdtype(arrays[key].dtype, np.integer)
+               for key in ("patches", "plans", "valid")):
+            raise ValueError("cloud numeric metadata has invalid shape or type")
         if arrays["valid_frames"].dtype != np.bool_ or arrays["valid_frames"].shape != (len(rows), contract["feature_frames"]):
             raise ValueError("cloud frame masks differ")
         for index, row in enumerate(rows):

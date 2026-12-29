@@ -55,6 +55,50 @@ class CombineTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "identities"):
                 combine.validate_arrays(path.read_bytes(), rows, fixture.contract())
 
+    def test_cloud_numeric_metadata_rejects_fractional_and_noninteger_types(self):
+        rows = [dict(patch=0, plan=0, valid=100)]
+        for key, value in (("patches", 0), ("plans", 0), ("valid", 100)):
+            for bad in (np.array([value + .5]), np.array([value], dtype=float),
+                        np.array([bool(value)]), np.array([str(value)])):
+                with self.subTest(key=key, dtype=bad.dtype):
+                    arrays = dict(features=np.zeros((1, 200, 2, 128), dtype=np.float16),
+                                  patches=np.array([0]), plans=np.array([0]), valid=np.array([100]),
+                                  valid_frames=np.arange(200)[None, :] < 100)
+                    arrays[key] = bad
+                    with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as folder:
+                        path = Path(folder) / "cloud.npz"
+                        np.savez(path, **arrays)
+                        with self.assertRaisesRegex(ValueError, "numeric metadata"):
+                            combine.validate_arrays(path.read_bytes(), rows, fixture.contract())
+
+    def test_cloud_numeric_metadata_requires_exact_shape(self):
+        rows = [dict(patch=0, plan=0, valid=100)]
+        for key, value in (("patches", 0), ("plans", 0), ("valid", 100)):
+            for bad in (np.array(value), np.array([[value]]), np.array([], dtype=int),
+                        np.array([value, value])):
+                with self.subTest(key=key, shape=bad.shape):
+                    arrays = dict(features=np.zeros((1, 200, 2, 128), dtype=np.float16),
+                                  patches=np.array([0]), plans=np.array([0]), valid=np.array([100]),
+                                  valid_frames=np.arange(200)[None, :] < 100)
+                    arrays[key] = bad
+                    with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as folder:
+                        path = Path(folder) / "cloud.npz"
+                        np.savez(path, **arrays)
+                        with self.assertRaisesRegex(ValueError, "numeric metadata"):
+                            combine.validate_arrays(path.read_bytes(), rows, fixture.contract())
+
+    def test_cloud_numeric_metadata_accepts_signed_and_unsigned_integers(self):
+        rows = [dict(patch=0, plan=0, valid=100)]
+        for dtype in (np.int32, np.uint64):
+            with self.subTest(dtype=dtype):
+                arrays = dict(features=np.zeros((1, 200, 2, 128), dtype=np.float16),
+                              patches=np.array([0], dtype=dtype), plans=np.array([0], dtype=dtype),
+                              valid=np.array([100], dtype=dtype), valid_frames=np.arange(200)[None, :] < 100)
+                with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as folder:
+                    path = Path(folder) / "cloud.npz"
+                    np.savez(path, **arrays)
+                    combine.validate_arrays(path.read_bytes(), rows, fixture.contract())
+
     def test_finalization_rejects_gaps_and_overlaps(self):
         class Target:
             def get_blob_client(self, container, name):
