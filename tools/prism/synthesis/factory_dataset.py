@@ -129,15 +129,15 @@ def pooled(audio, bands=None, hop=None, window=None):
     window = WINDOW if window is None else window
     if audio.ndim != 2 or audio.shape[1] != 2 or not np.isfinite(audio).all():
         raise ValueError("invalid stereo render")
-    valid = min(len(audio), FRAMES)
-    x = np.zeros((FRAMES, 2))
+    frames = feature_frames(hop)
+    valid = min(len(audio), frames * hop)
+    x = np.zeros((max(FRAMES, valid), 2))
     x[:valid] = audio[:valid]
     mid, side = (x[:, 0] + x[:, 1]) / 2, (x[:, 0] - x[:, 1]) / 2
     fft_hop = min(480, hop)
     steps = max(1, int(round(hop / fft_hop)))
-    frames = feature_frames(hop)
     idx = np.arange(window)[None, :] + fft_hop * np.arange(frames * steps)[:, None]
-    padded = np.pad(np.column_stack((mid, side)), ((0, max(0, int(idx[-1, -1])+1-FRAMES)), (0, 0)))
+    padded = np.pad(np.column_stack((mid, side)), ((0, max(0, int(idx[-1, -1])+1-len(x))), (0, 0)))
     bank = mel_bank(window, bands)
     result = []
     for channel in range(2):

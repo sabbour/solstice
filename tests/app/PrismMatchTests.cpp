@@ -1866,6 +1866,22 @@ TEST_CASE("PRISM From scratch rejects unsupported active topology and invalid pi
     CHECK_FALSE(app::decodePrismScratchPrediction(vocabulary, prediction, pin, {"Not a control"}).document);
 }
 
+TEST_CASE("PRISM From scratch rejects enabled source pins outside its topology and preserves disabled pins")
+{
+    const auto vocabulary = std::filesystem::path(SOLSTICE_SOURCE_DIR) / "tools" / "prism" / "scratch-model.json";
+    const auto prediction = scratchFixture();
+    for (int slot = 3; slot <= 6; ++slot) {
+        const auto id = "Source " + std::to_string(slot) + " Enabled";
+        const auto enabled = setValue(parseFixture(), id, "1.0");
+        const auto rejected = app::decodePrismScratchPrediction(vocabulary, prediction, enabled, {id});
+        CHECK_FALSE(rejected.document);
+        CHECK(rejected.error.find("does not support an enabled source pin: " + id) != std::string::npos);
+        const auto disabled = app::decodePrismScratchPrediction(vocabulary, prediction, parseFixture(), {id});
+        REQUIRE(disabled.document);
+        CHECK(value(*disabled.document, id) == "0.0");
+    }
+}
+
 TEST_CASE("PRISM From scratch feature extraction uses training FP16 and stereo mid and side")
 {
     const auto silence = spectralAudio(48000);
@@ -1884,8 +1900,22 @@ TEST_CASE("PRISM From scratch feature extraction uses training FP16 and stereo m
     CHECK(std::any_of(side.begin() + 128, side.begin() + 256, [](const float value) { return value > -11.515625F; }));
     CHECK(std::all_of(side.begin() + 50 * 256, side.end(), [](const float value) { return value == -11.515625F; }));
     const auto longTone = spectralAudio(192000, [](const auto frame, const auto) { return spectralTone(frame, 440.0); });
-    const auto capped = app::prismScratchFeatures(longTone);
-    CHECK(std::all_of(capped.begin() + 175 * 256, capped.end(), [](const float value) { return value == -11.515625F; }));
+    const auto full = app::prismScratchFeatures(longTone);
+    for (const auto frame : { 174, 175, 199 })
+        CHECK(std::any_of(full.begin() + frame * 256, full.begin() + (frame + 1) * 256,
+                          [](const float value) { return value > -11.515625F; }));
+    auto extra = longTone;
+    extra.frames = 192001;
+    extra.samples.push_back(1.0F);
+    extra.samples.push_back(1.0F);
+    CHECK(app::prismScratchFeatures(extra) == full);
+    CHECK(app::prismScratchValidFrames(0) == 0);
+    CHECK(app::prismScratchValidFrames(96000) == 100);
+    CHECK(app::prismScratchValidFrames(167999) == 175);
+    CHECK(app::prismScratchValidFrames(168000) == 175);
+    CHECK(app::prismScratchValidFrames(168001) == 176);
+    CHECK(app::prismScratchValidFrames(192000) == 200);
+    CHECK(app::prismScratchValidFrames(192001) == 200);
     auto invalid = mono;
     invalid.samples[0] = std::numeric_limits<float>::infinity();
     CHECK(app::prismScratchFeatures(invalid).empty());

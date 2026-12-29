@@ -86,6 +86,9 @@ struct PrismScratchDecoded
  */
 [[nodiscard]] std::vector<float> prismScratchFeatures(const PrismRenderAudio& audio);
 
+/** Returns the scratch feature prefix count for a reference frame length. Any thread can call it; zero returns zero. */
+[[nodiscard]] std::int64_t prismScratchValidFrames(std::size_t frames);
+
 /**
  * Materializes actual model tensors in the supplied vocabulary order. The worker owns the
  * inputs through the call. It validates dependencies, pins and the native engine. Invalid
