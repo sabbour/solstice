@@ -49,6 +49,57 @@ python tools/prism/synthesis/scratch_dataset.py --output C:\Users\asabbour\Solst
 python -m unittest discover -s tools/prism/synthesis -p test_scratch_dataset.py -v
 ```
 
+Generate the versioned, train-only Pulse supplement in a separate folder:
+
+```powershell
+python tools/prism/synthesis/scratch_dataset.py --output <outside-repository>/pulse-v1 --supplement pulse-v1 --plans-only
+python tools/prism/synthesis/scratch_dataset.py --output <outside-repository>/pulse-v1 --supplement pulse-v1 --workers 8
+python tools/prism/synthesis/scratch_supplement.py check --dataset <outside-repository>/pulse-v1 --base <outside-repository>/frozen-7500 --base <outside-repository>/frozen-200k
+python tools/prism/synthesis/scratch_supplement.py package --dataset <outside-repository>/pulse-v1 --start 500000 --end 501200 --output <new-folder>
+python tools/prism/synthesis/scratch_supplement.py train --dataset <outside-repository>/frozen-200k --supplement <outside-repository>/pulse-v1 --output <new-output> --epochs 40
+python tools/prism/synthesis/scratch_supplement.py evaluate --dataset <outside-repository>/frozen-200k --supplement <outside-repository>/pulse-v1 --output <training-output>
+python -m unittest discover -s tools/prism/synthesis -p test_scratch_supplement.py -v
+```
+
+`pulse-v1` reserves 1,200 patches in `[500000,501200)`. The future base corpus
+reserves `[0,500000)`. The current base generator still ends at 199,999.
+The supplement uses the exact training pitches, velocities, and one-note pattern.
+It never relabels frozen base patches or validation plans. The base Pulse family
+stays in validation. Every supplement patch is Pulse and train-only, including
+energy-gate redraws. Use an empty folder, not a base corpus folder.
+
+`manifest.json` records the supplement identity and range. `supplement.json`
+repeats that metadata for transfer. The native generator keeps the same dataset
+version, feature contract, and energy gates. The package command selects explicit
+shard ranges without renumbering IDs. Its transfer manifest keeps the existing
+numeric transfer format and its sidecars preserve the native manifest and
+supplement identity. The check and package command reject missing or mismatched
+native supplement metadata. The check compares patch IDs and canonical parameter
+fingerprints against supplied base folders. It excludes the wavetable from the
+fingerprint so identical parameter combinations cannot hide behind a waveform
+change. It does not read raw audio or change base files.
+New supplement packages add `parameter-fingerprints.json`. Older supplement
+packages without that sidecar cannot train. Use the native supplement or make
+a new package for parameter comparison.
+
+The optional `train` action combines a frozen baseline and a train-only
+supplement in a temporary view. It uses the existing trainer, checkpoint,
+resume and ONNX export. It accepts native or packaged inputs. It leaves the
+baseline and supplement unchanged and refuses output inside either dataset.
+The baseline keeps its own training and validation rows, including Pulse in
+validation. The supplement adds only Pulse training rows. The action rejects
+overlapping IDs or incompatible contracts. It reports waveform precision and
+recall by split as JSON. The `evaluate` action reports the same metrics from
+an existing checkpoint. Omit `--supplement` to evaluate a baseline alone.
+If the baseline is a transfer package, pass `--base <native-baseline>` for
+each native root that covers its shards. The trainer checks the native
+completion, document and label hashes against the transfer provenance. It
+requires every packaged baseline patch and rejects parameter overlap.
+Resume requires a checkpoint from the same combined dataset binding. It does
+not extend a baseline-only checkpoint.
+Use local shards for supplement training. The regular trainer and the live
+200k baseline keep their existing command and cloud prefix.
+
 Use a unique output folder for each corpus. The default count is 50,000 and the
 maximum patch index is 199,999. Start with `--count 4 --verify` before a large run.
 Set `--probe` to an existing native `solstice_prism_synth_probe.exe` when it is

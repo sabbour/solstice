@@ -27,3 +27,6 @@ Read `docs/ARCHITECTURE.md`, `docs/specs/README.md` and the feature spec that yo
 - Write designs and specs for a human reader. Explain what the work delivers, the problem, and the reason for each decision in connected paragraphs. Do not stitch rule-compliant sentences into a list. Start from `docs/specs/TEMPLATE.md` or `docs/design/TEMPLATE.md`.
 
 Validate the smallest relevant build and test target. For design changes, update the matching `.impeccable/mocks` image and design spec.
+
+Batch related builds and tests across open Solstice issues when they share targets.
+Update each issue with its results. Close an issue only after its full acceptance criteria pass.

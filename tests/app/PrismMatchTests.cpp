@@ -1739,6 +1739,133 @@ TEST_CASE("PRISM indexes factory presets by content and stops on cancellation")
         { known }, [] { return true; }).has_value());
 }
 
+TEST_CASE("PRISM factory ranking skips Equator 1 and uneditable presets before the four-start limit")
+{
+    const auto folder = std::filesystem::current_path()
+        / ("prism-factory-editability-" + std::to_string(
+              std::chrono::steady_clock::now().time_since_epoch().count()));
+    REQUIRE(std::filesystem::create_directory(folder));
+    struct Cleanup {
+        std::filesystem::path path;
+        ~Cleanup() { std::error_code error; std::filesystem::remove_all(path, error); }
+    } cleanup { folder };
+
+    const auto bundled = std::filesystem::path(SOLSTICE_SOURCE_DIR) / "tools" / "prism";
+    const auto model = app::ensurePrismJointModel(bundled / "factory-match-model.json");
+    REQUIRE(model.error.empty());
+    const auto reference = spectralAudio(96000, [](const auto frame, const auto) {
+        return spectralTone(frame, 220.0);
+    });
+    const auto probe = app::probePrismJointModel(model, reference);
+    REQUIRE(probe.has_value());
+    std::vector<std::pair<float, int>> ranked;
+    for (std::size_t index = 0; index < probe->classLogits.size(); ++index)
+        ranked.emplace_back(probe->classLogits[index], static_cast<int>(index));
+    std::sort(ranked.begin(), ranked.end(), [](const auto& left, const auto& right) {
+        return left.first > right.first;
+    });
+    REQUIRE(ranked.size() >= 6);
+    REQUIRE(ranked[3].first > ranked[4].first);
+    REQUIRE(ranked[4].first > ranked[5].first);
+
+    std::vector<std::string> sourceBytes;
+    std::vector<std::filesystem::path> paths;
+    const std::array<std::string, 4> unsupported { "1.9.0", "1.12.1", "1.8.0", "2.0.5" };
+    for (std::size_t index = 0; index < 6; ++index) {
+        const auto uuid = std::string(31, '0') + std::to_string(index + 1);
+        auto bytes = preset::emitInitMpe(uuid);
+        if (index < 4 || index == 5) {
+            const auto version = bytes.find("2.0.11");
+            REQUIRE(version != std::string::npos);
+            bytes.replace(version, 6, index < 4 ? unsupported[index] : "2.0.9");
+        }
+        const auto parsed = preset::parse(bytes);
+        REQUIRE(parsed.document != nullptr);
+        if (index < 4) {
+            CHECK_FALSE(parsed.valid());
+            CHECK(preset::playable(*parsed.document));
+            CHECK_FALSE(preset::canUpgradeTo2011(*parsed.document));
+            CHECK(preset::isEquator1Version(parsed.document->version().value) == (index < 2));
+        } else if (index == 5) {
+            CHECK_FALSE(parsed.valid());
+            CHECK(preset::canUpgradeTo2011(*parsed.document));
+        } else {
+            CHECK(parsed.valid());
+        }
+        const auto path = folder / (std::to_string(index) + ".equatorpreset");
+        { std::ofstream file(path, std::ios::binary); file << bytes; }
+        paths.push_back(path);
+        sourceBytes.push_back(std::move(bytes));
+    }
+
+    std::ifstream labelsFile(model.labels, std::ios::binary);
+    REQUIRE(labelsFile.good());
+    const std::string labelsBytes {
+        std::istreambuf_iterator<char>(labelsFile), std::istreambuf_iterator<char>()
+    };
+    const auto labels = juce::JSON::parse(labelsBytes);
+    REQUIRE(labels.getDynamicObject() != nullptr);
+    const auto labelsPath = folder / "labels.json";
+    const auto writeLabels = [&](const std::size_t count) {
+        juce::var presets = new juce::DynamicObject();
+        for (std::size_t index = 0; index < count; ++index) {
+            juce::var row = new juce::DynamicObject();
+            row.getDynamicObject()->setProperty("sha256",
+                juce::String(solstice::win::sha256Bytes(sourceBytes[index]).sha256));
+            presets.getDynamicObject()->setProperty(std::to_string(ranked[index].second).c_str(), row);
+        }
+        labels.getDynamicObject()->setProperty("presets", presets);
+        std::ofstream(labelsPath, std::ios::binary) << juce::JSON::toString(labels).toStdString();
+    };
+    writeLabels(paths.size());
+    const app::PrismJointModel fixtureModel { model.onnx, labelsPath, {} };
+
+    app::PrismFieldMatchRequest request;
+    request.document = proofDocument(0.65);
+    request.reference = reference;
+    request.notes = {{0.10, 0.80, 57, 220.0, 0.95F}};
+    request.pinned = {"Filter 1 Cutoff"};
+    bool cancel = false;
+    std::vector<std::string> rendered;
+    const auto renderer = [&](const preset::PresetDocument& document,
+                              const app::PrismRenderRequest&,
+                              const std::function<bool()>&) {
+        rendered.push_back(document.uuid().value);
+        CHECK(document.valid());
+        CHECK(document.version().value == "2.0.11");
+        CHECK(std::stod(value(document, "Filter 1 Cutoff")) == doctest::Approx(0.65));
+        return reference;
+    };
+    const auto result = app::runPrismJointFieldMatch(request, paths, fixtureModel, renderer,
+        [] { return true; }, [&] { return cancel; },
+        [&](const app::PrismPairMatchResult&) { cancel = true; });
+    REQUIRE(result.has_value());
+    CHECK(result->status == app::PrismFieldMatchStatus::Cancelled);
+    REQUIRE(result->candidateDocument != nullptr);
+    CHECK(result->candidateDocument->uuid().value == std::string(31, '0') + "5");
+    CHECK(result->candidateDocument->valid());
+    CHECK(std::find(rendered.begin(), rendered.end(), std::string(31, '0') + "6") != rendered.end());
+    for (std::size_t index = 0; index < 4; ++index)
+        CHECK(std::find(rendered.begin(), rendered.end(), std::string(31, '0')
+            + std::to_string(index + 1)) == rendered.end());
+
+    writeLabels(3);
+    rendered.clear();
+    const auto none = app::runPrismJointFieldMatch(request,
+        {paths.begin(), paths.begin() + 3}, fixtureModel, renderer, [] { return true; });
+    REQUIRE(none.has_value());
+    CHECK(none->status == app::PrismFieldMatchStatus::InvalidInput);
+    CHECK(none->error.find("editable factory preset") != std::string::npos);
+    CHECK(none->error.find("Equator2") != std::string::npos);
+    CHECK(none->candidateDocument == nullptr);
+    CHECK(rendered.empty());
+    for (std::size_t index = 0; index < paths.size(); ++index) {
+        std::ifstream file(paths[index], std::ios::binary);
+        const std::string actual { std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>() };
+        CHECK(actual == sourceBytes[index]);
+    }
+}
+
 TEST_CASE("PRISM factory model reports a missing manifest and preserves explicit errors")
 {
     const auto folder = std::filesystem::current_path()

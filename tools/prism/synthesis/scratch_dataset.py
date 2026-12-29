@@ -29,6 +29,9 @@ MAX_DRAW_ATTEMPTS = ENERGY_POLICY["max_draw_attempts"]
 PITCHES = {"train": (48, 60, 72), "validation": (53, 65, 77)}
 VELOCITIES = {"train": (48, 80, 112), "validation": (64, 96, 104)}
 HELD_OUT_FAMILIES = ("pulse",)
+BASE_END = 500000
+SUPPLEMENTS = {"pulse-v1": dict(family="pulse", split="train", start=500000, end=501200,
+                               fingerprint_version=1)}
 WAVES = lab.WAVES + ["scratch-morph"]
 DRIVE_FILTERS = {"LP12", "LP24", "HP12", "HP24", "SATURATION", "WAVEFOLDER"}
 EFFECTS = {"Chorus": 1, "SimpleDelay": 2, "RoomReverb": 3}
@@ -97,7 +100,7 @@ def validate_ops(ops, fields):
             raise ValueError(f"unsupported operation: {op}")
 
 
-def patch(seed, index, attempt=0):
+def patch(seed, index, attempt=0, supplement=None):
     draw_seed = seed if attempt == 0 else int(digest(f"{seed}:{index}:draw:{attempt}".encode())[:8], 16)
     theta = lab.instrument(draw_seed, index)
     rng = np.random.default_rng(np.random.SeedSequence([seed, index, attempt + 1]))
@@ -127,11 +130,13 @@ def patch(seed, index, attempt=0):
     theta["lfo_shape"] = 3
     if rng.random() < .2:
         theta["wave"] = "scratch-morph"
+    if supplement:
+        theta["wave"] = SUPPLEMENTS[supplement]["family"]
     if attempt:
-        held_out = patch(seed, index)["wave"] == "pulse"
+        held_out = not supplement and patch(seed, index)["wave"] == "pulse"
         if held_out:
             theta["wave"] = "pulse"
-        elif theta["wave"] == "pulse":
+        elif not supplement and theta["wave"] == "pulse":
             theta["wave"] = str(rng.choice([wave for wave in WAVES if wave != "pulse"]))
     theta["position"] = float(rng.uniform(0, 1)) if theta["wave"] == "scratch-morph" else 0.0
     theta["drive"] = float(rng.uniform(0, 1)) if theta["filter"] in DRIVE_FILTERS else 0.0
@@ -167,7 +172,9 @@ def operations(theta):
     return ops
 
 
-def split(seed, index, theta, validation_fraction):
+def split(seed, index, theta, validation_fraction, supplement=None):
+    if supplement:
+        return SUPPLEMENTS[supplement]["split"]
     if theta["wave"] in HELD_OUT_FAMILIES:
         return "validation"
     value = int(digest(f"{seed}:{index}:split".encode())[:8], 16) / 2**32
@@ -322,12 +329,34 @@ def plans(seed, index, group):
     return rows
 
 
-def label(seed, index, fraction, attempt=0):
-    theta = patch(seed, index, attempt)
-    group = split(seed, index, theta, fraction)
+def parameter_fingerprint(ops):
+    parameters = []
+    for op in ops:
+        if op[0] == "wavetable":
+            continue
+        if op[0] == "param":
+            parameters.append([op[0], op[1], float(op[2])])
+        elif op[0] == "route":
+            parameters.append([op[0], op[1], op[2], float(op[3])])
+        else:
+            parameters.append(op)
+    return digest(json.dumps(sorted(parameters, key=lambda value: json.dumps(value)),
+                             separators=(",", ":")).encode())
+
+
+def label(seed, index, fraction, attempt=0, supplement=None):
+    if supplement:
+        if supplement not in SUPPLEMENTS:
+            raise ValueError("unknown scratch supplement: " + supplement)
+        if not SUPPLEMENTS[supplement]["start"] <= index < SUPPLEMENTS[supplement]["end"]:
+            raise ValueError("patch ID is outside the scratch supplement range")
+    theta = patch(seed, index, attempt, supplement)
+    group = split(seed, index, theta, fraction, supplement)
     row = dict(patch=index, split=group, family=f"wavetable:{theta['wave']}",
                theta=theta, ops=operations(theta), masks=masks(theta), plans=plans(seed, index, group),
                validated=False, draw_attempt=attempt, draw_rejections=[])
+    if supplement:
+        row["parameter_fingerprint"] = parameter_fingerprint(row["ops"])
     row["values"], row["active"] = model_values(row)
     return row
 
@@ -384,8 +413,8 @@ def document_label(document):
     return theta, {name: fields[name] for name in names if name in fields}
 
 
-def manifest(seed, fraction):
-    return json.loads(json.dumps(dict(version=VERSION, seed=seed, schema_sha256=digest(SCHEMA.read_bytes()),
+def manifest(seed, fraction, supplement=None):
+    result = dict(version=VERSION, seed=seed, schema_sha256=digest(SCHEMA.read_bytes()),
                 schema_version="2.0.11", outputs=contract(),
                 frames=FRAMES, rate=lab.RATE, **feature_contract(),
                 energy_policy=ENERGY_POLICY,
@@ -393,7 +422,20 @@ def manifest(seed, fraction):
                 pitches=PITCHES, velocities=VELOCITIES, assets="built-in wavetables and noise",
                 native_unison="1..5, raw (voices-1)/4",
                 wavetable_position="scratch-morph only; 8 cycles; Morph fixed on",
-                filter_drive="LP12, LP24, HP12, HP24, SATURATION, WAVEFOLDER")))
+                filter_drive="LP12, LP24, HP12, HP24, SATURATION, WAVEFOLDER")
+    if supplement:
+        if supplement not in SUPPLEMENTS:
+            raise ValueError("unknown scratch supplement: " + supplement)
+        result["supplement"] = supplement_manifest(supplement)
+    return json.loads(json.dumps(result))
+
+
+def supplement_manifest(supplement):
+    if supplement not in SUPPLEMENTS:
+        raise ValueError("unknown scratch supplement: " + supplement)
+    return dict(SUPPLEMENTS[supplement], name=supplement, base_reserved=[0, BASE_END],
+                fingerprint="canonical requested operations; wavetable excluded",
+                held_out_base_families=list(HELD_OUT_FAMILIES))
 
 
 def feature_contract():
@@ -619,9 +661,9 @@ def require_seed_capability(renderer):
         raise ValueError("native probe does not report seed capability; rebuild solstice_prism_synth_probe")
 
 
-def extend_rows(rows, begin, end, seed, fraction):
+def extend_rows(rows, begin, end, seed, fraction, supplement=None):
     if not rows:
-        return begin, end, [label(seed, index, fraction) for index in range(begin, end)]
+        return begin, end, [label(seed, index, fraction, supplement=supplement) for index in range(begin, end)]
     ids = [row["patch"] for row in rows]
     if len(ids) != len(set(ids)) or ids != list(range(ids[0], ids[-1] + 1)):
         raise ValueError("existing shard patch IDs are not contiguous and unique")
@@ -629,7 +671,7 @@ def extend_rows(rows, begin, end, seed, fraction):
         raise ValueError("shard range differs; use a new output folder for disjoint ranges")
     begin, end = min(begin, ids[0]), max(end, ids[-1] + 1)
     known = {row["patch"]: row for row in rows}
-    return begin, end, [known[index] if index in known else label(seed, index, fraction)
+    return begin, end, [known[index] if index in known else label(seed, index, fraction, supplement=supplement)
                         for index in range(begin, end)]
 
 
@@ -762,16 +804,19 @@ def render(renderer, row, output, verify):
     return arrays
 
 
-def render_patch(renderer, row, output, verify, seed, fraction, max_attempts=MAX_DRAW_ATTEMPTS):
+def render_patch(renderer, row, output, verify, seed, fraction, max_attempts=MAX_DRAW_ATTEMPTS, supplement=None):
     if max_attempts < 1:
         raise ValueError("draw attempts must be positive")
     attempt = row.get("draw_attempt", 0)
     rejections = list(row.get("draw_rejections", []))
     while attempt < max_attempts:
-        candidate = row if attempt == row.get("draw_attempt", 0) else label(seed, row["patch"], fraction, attempt)
+        candidate = row if attempt == row.get("draw_attempt", 0) else label(seed, row["patch"], fraction, attempt, supplement)
         candidate["draw_rejections"] = list(rejections)
         try:
-            return candidate, render(renderer, candidate, output, verify)
+            arrays = render(renderer, candidate, output, verify)
+            if supplement and candidate.get("parameter_fingerprint") != parameter_fingerprint(candidate["ops"]):
+                raise ValueError("supplement parameter fingerprint changed")
+            return candidate, arrays
         except UnusableAudio as error:
             rejections.append(dict(attempt=attempt, plan=error.plan, reason=error.reason,
                                    peak=error.peak, note_rms=error.rms))
@@ -783,6 +828,19 @@ def generate(args):
     output = Path(args.output).resolve()
     if output == ROOT or ROOT in output.parents:
         raise ValueError("output must be outside the repository")
+    supplement = getattr(args, "supplement", None)
+    if supplement:
+        if supplement not in SUPPLEMENTS:
+            raise ValueError("unknown scratch supplement: " + supplement)
+        bounds = SUPPLEMENTS[supplement]
+        if not bounds["start"] <= args.start < bounds["end"] or not 1 <= args.count <= bounds["end"] - args.start:
+            raise ValueError(f"patch range must fit in {bounds['start']}..{bounds['end'] - 1}")
+    elif not 0 <= args.start < 200000 or not 1 <= args.count <= 200000 - args.start:
+        raise ValueError("patch range must fit in 0..199999")
+    if not 1 <= args.shard_size <= 1000 or getattr(args, "workers", 1) < 1:
+        raise ValueError("shard size must be 1..1000 and workers must be positive")
+    if not 0 <= args.validation_fraction <= 1 or not math.isfinite(args.validation_fraction):
+        raise ValueError("validation fraction must be 0..1")
     manifest_path = output / "manifest.json"
     if output.exists() and not manifest_path.exists() and any(output.iterdir()):
         raise ValueError(f"output folder is populated without a dataset manifest: {output}; use a new output folder")
@@ -796,20 +854,27 @@ def generate(args):
     if args.plans_only and args.render:
         raise ValueError("--plans-only and --render cannot be used together")
     fields = schema()
-    metadata = manifest(args.seed, args.validation_fraction)
+    metadata = manifest(args.seed, args.validation_fraction, supplement)
     if manifest_path.exists():
         existing = read_json(manifest_path)
         validate_policy(existing.get("energy_policy"))
         if existing != metadata:
             raise ValueError("dataset manifest changed; use a new output folder")
+    sidecar = output / "supplement.json"
+    if supplement and sidecar.exists() and read_json(sidecar) != supplement_manifest(supplement):
+        raise ValueError("scratch supplement manifest changed; use a new output folder")
+    if not supplement and sidecar.exists():
+        raise ValueError("output belongs to a scratch supplement; use a new output folder")
     if not manifest_path.exists():
         write_json(manifest_path, metadata)
+    if supplement and not sidecar.exists():
+        write_json(sidecar, supplement_manifest(supplement))
     renderer = None
     probe = None
     if not args.plans_only:
         lab.LAB = str(output)
         (output / "probe").mkdir(exist_ok=True)
-        renderer = lab.Renderer(args.workers)
+        renderer = lab.Renderer(getattr(args, "workers", 1))
         probe = file_digest(Path(lab.PROBE))
     try:
         if renderer:
@@ -833,7 +898,13 @@ def generate(args):
             if patch_labels.exists():
                 rows = read_json(patch_labels)
             validate_rendered_rows(rows, required=bool(marker and marker.get("mode") == "render"))
-            begin, end, rows = extend_rows(rows, begin, end, args.seed, args.validation_fraction)
+            begin, end, rows = extend_rows(rows, begin, end, args.seed, args.validation_fraction, supplement)
+            if supplement:
+                for row in rows:
+                    if (row["split"] != "train" or row["theta"]["wave"] != "pulse" or
+                            row["family"] != "wavetable:pulse" or
+                            row.get("parameter_fingerprint") != parameter_fingerprint(row["ops"])):
+                        raise ValueError("invalid train-only Pulse supplement row: " + str(row["patch"]))
             if completed(output, prefix, mode, begin, end, args.seed, probe):
                 continue
             if transaction:
@@ -847,7 +918,8 @@ def generate(args):
                 transaction = stage_transaction(output, prefix, mode, rows, None, begin, end, args.seed, probe, marker)
                 publish_transaction(output, prefix, transaction)
                 continue
-            rendered = [render_patch(renderer, row, output, args.verify, args.seed, args.validation_fraction)
+            rendered = [render_patch(renderer, row, output, args.verify, args.seed, args.validation_fraction,
+                                     supplement=supplement)
                         for row in rows]
             rows = [item[0] for item in rendered]
             data = [item[1] for item in rendered]
@@ -869,19 +941,33 @@ def generate(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--count", type=int, default=50000)
-    parser.add_argument("--start", type=int, default=0)
+    parser.add_argument("--count", type=int)
+    parser.add_argument("--start", type=int)
     parser.add_argument("--seed", type=int, default=68)
     parser.add_argument("--validation-fraction", type=float, default=.1)
     parser.add_argument("--shard-size", type=int, default=100)
+    parser.add_argument("--supplement", choices=SUPPLEMENTS)
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--probe", type=Path)
     parser.add_argument("--plans-only", action="store_true")
     parser.add_argument("--render", action="store_true", help="render and validate (default)")
     parser.add_argument("--verify", action="store_true")
     args = parser.parse_args()
-    if not 0 <= args.start < 200000 or not 1 <= args.count <= 200000 - args.start:
-        parser.error("patch range must fit in 0..199999")
+    if args.supplement:
+        bounds = SUPPLEMENTS[args.supplement]
+        if args.start is None:
+            args.start = bounds["start"]
+        if args.count is None:
+            args.count = bounds["end"] - args.start
+        if not bounds["start"] <= args.start < bounds["end"] or not 1 <= args.count <= bounds["end"] - args.start:
+            parser.error(f"patch range must fit in {bounds['start']}..{bounds['end'] - 1}")
+    else:
+        if args.start is None:
+            args.start = 0
+        if args.count is None:
+            args.count = 50000
+        if not 0 <= args.start < 200000 or not 1 <= args.count <= 200000 - args.start:
+            parser.error("patch range must fit in 0..199999")
     if not 1 <= args.shard_size <= 1000 or args.workers < 1:
         parser.error("shard size must be 1..1000 and workers must be positive")
     if not 0 <= args.validation_fraction <= 1 or not math.isfinite(args.validation_fraction):

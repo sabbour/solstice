@@ -1,0 +1,599 @@
+"""Check, package and train with an explicit range of train-only PRISM Pulse patches."""
+
+import argparse
+from contextlib import contextmanager
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import tempfile
+
+import scratch_dataset as data
+
+
+def read(path):
+    return data.read_json(path)
+
+
+def write(path, value):
+    path.write_text(json.dumps(value, sort_keys=True), encoding="utf-8")
+
+
+def supplement(dataset):
+    dataset = Path(dataset)
+    manifest = dataset / "manifest.json"
+    if not manifest.is_file():
+        raise ValueError("missing scratch dataset manifest")
+    metadata = read(manifest)
+    sidecar = dataset / "supplement.json"
+    if not sidecar.is_file():
+        raise ValueError("missing scratch supplement manifest")
+    value = read(sidecar)
+    if not isinstance(value, dict):
+        raise ValueError("invalid scratch supplement manifest")
+    name = value.get("name")
+    if not isinstance(name, str) or name not in data.SUPPLEMENTS or value != data.supplement_manifest(name):
+        raise ValueError("invalid scratch supplement manifest")
+    if not isinstance(metadata, dict) or "supplement" not in metadata:
+        raise ValueError("missing native scratch supplement metadata")
+    if metadata["supplement"] != value:
+        raise ValueError("scratch supplement manifests differ")
+    return metadata, value
+
+
+def training_identity(dataset, contract):
+    import scratch_model as model
+    dataset = Path(dataset)
+    if (dataset / "transfer.json").is_file():
+        native = dataset / "supplement-native-manifest.json"
+        if not native.is_file():
+            raise ValueError("missing native scratch supplement metadata")
+        metadata = read(native)
+        manifest = read(dataset / "manifest.json")
+        if not isinstance(metadata, dict) or "supplement" not in metadata or manifest != {
+                key: value for key, value in metadata.items() if key != "supplement"}:
+            raise ValueError("scratch supplement manifests differ")
+        sidecar = dataset / "supplement.json"
+        if not sidecar.is_file():
+            raise ValueError("missing scratch supplement manifest")
+        identity = read(sidecar)
+        if not isinstance(identity, dict) or identity.get("name") not in data.SUPPLEMENTS or (
+                identity != data.supplement_manifest(identity["name"]) or metadata["supplement"] != identity):
+            raise ValueError("invalid scratch supplement manifest")
+    else:
+        metadata, identity = supplement(dataset)
+    model.compatible(metadata, contract)
+    return metadata, identity
+
+
+def rows(dataset):
+    dataset = Path(dataset)
+    for path in sorted((dataset / "documents").glob("[0-9]*.json.gz")):
+        for row in read(path):
+            yield row
+
+
+def check(dataset, bases=()):
+    metadata, spec = supplement(dataset)
+    seen, fingerprints = set(), {}
+    for row in rows(dataset):
+        ident = row["patch"]
+        if ident in seen or not spec["start"] <= ident < spec["end"]:
+            raise ValueError("duplicate or out-of-range supplement patch: " + str(ident))
+        seen.add(ident)
+        if (row["split"] != "train" or row["family"] != "wavetable:" + spec["family"] or
+                row["theta"]["wave"] != spec["family"] or
+                row["values"].get("Source 1 Wavetable Asset") != spec["family"]):
+            raise ValueError("supplement patch is not train-only Pulse: " + str(ident))
+        if row["plans"] != data.plans(metadata["seed"], ident, "train"):
+            plans = [{key: plan[key] for key in ("plan", "pitch", "velocity", "notes", "frames", "seed",
+                                                   "release_tail_seconds")} for plan in row["plans"]]
+            if plans != data.plans(metadata["seed"], ident, "train"):
+                raise ValueError("supplement patch does not use training plans: " + str(ident))
+        fingerprint = data.parameter_fingerprint(row["ops"])
+        if row.get("parameter_fingerprint") != fingerprint:
+            raise ValueError("supplement parameter fingerprint differs: " + str(ident))
+        if fingerprint in fingerprints:
+            raise ValueError(f"duplicate supplement parameters: {fingerprints[fingerprint]} and {ident}")
+        fingerprints[fingerprint] = ident
+    if not seen:
+        raise ValueError("no supplement patches")
+    for base in bases:
+        if not (Path(base) / "documents").is_dir() or not any((Path(base) / "documents").glob("[0-9]*.json.gz")):
+            raise ValueError("base dataset has no native document shards: " + str(base))
+        for row in rows(base):
+            ident = row["patch"]
+            if ident in seen or not 0 <= ident < data.BASE_END:
+                raise ValueError("base and supplement patch IDs overlap: " + str(ident))
+            if row["theta"]["wave"] == "pulse" and row["split"] != "validation":
+                raise ValueError("frozen base Pulse patch is not validation: " + str(ident))
+            fingerprint = data.parameter_fingerprint(row["ops"])
+            if fingerprint in fingerprints:
+                raise ValueError(f"base and supplement parameters overlap: {ident} and {fingerprints[fingerprint]}")
+    return {"patches": len(seen), "start": min(seen), "end": max(seen) + 1,
+            "parameter_fingerprints": len(fingerprints), "split": "train", "family": spec["family"]}
+
+
+def selected(dataset, start, end, size):
+    if not 0 <= start < end or not 1 <= size <= 1000:
+        raise ValueError("invalid patch range or shard size")
+    result = []
+    for index in range(start // size, (end - 1) // size + 1):
+        prefix = f"{index:06d}"
+        path = dataset / "completion" / (prefix + ".json")
+        if not path.is_file():
+            raise ValueError("missing selected shard completion: " + prefix)
+        marker = read(path)
+        if marker["start"] != max(start, index * size) or marker["end"] != min(end, (index + 1) * size):
+            raise ValueError("selected range cuts through a completed shard: " + prefix)
+        result.append(prefix)
+    return result
+
+
+def link(source, target):
+    target.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        os.link(source, target)
+    except OSError:
+        shutil.copy2(source, target)
+
+
+def package(dataset, target, contract, start, end, size=100):
+    import scratch_transfer as transfer
+    dataset, target = Path(dataset), Path(target)
+    if target.exists():
+        raise ValueError("scratch supplement package output already exists")
+    prefixes = selected(dataset, start, end, size)
+    native = dataset / "manifest.json"
+    metadata, spec = supplement(dataset)
+    if not spec["start"] <= start < end <= spec["end"]:
+        raise ValueError("package range is outside the supplement")
+    check(dataset)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.mkdir()
+    try:
+        view = target / ".source"
+        view.mkdir()
+        if "supplement" in metadata:
+            sanitized = {key: value for key, value in metadata.items() if key != "supplement"}
+            write(view / "manifest.json", sanitized)
+            link(native, target / "supplement-native-manifest.json")
+            link(dataset / "supplement.json", target / "supplement.json")
+        else:
+            link(native, view / "manifest.json")
+        fingerprints = {}
+        for prefix in prefixes:
+            for row in read(dataset / "documents" / (prefix + ".json.gz")):
+                if start <= row["patch"] < end:
+                    ident = row["patch"]
+                    if ident in fingerprints or row.get("parameter_fingerprint") != data.parameter_fingerprint(row["ops"]):
+                        raise ValueError("supplement parameter fingerprint differs: " + str(ident))
+                    fingerprints[ident] = row["parameter_fingerprint"]
+        write(target / "parameter-fingerprints.json", fingerprints)
+        if (dataset / "render-contract.json").is_file():
+            link(dataset / "render-contract.json", view / "render-contract.json")
+        for prefix in prefixes:
+            for name in (prefix + ".json", prefix + ".json.gz", prefix + ".npz",
+                         "completion/" + prefix + ".json", "documents/" + prefix + ".json.gz"):
+                link(dataset / name, view / name)
+        packaged = target / ".package"
+        result = transfer.package(view, packaged, contract, shard_size=size)
+        for path in packaged.iterdir():
+            path.rename(target / path.name)
+        packaged.rmdir()
+        shutil.rmtree(view)
+        return result
+    except BaseException:
+        shutil.rmtree(target)
+        raise
+
+
+def training_fingerprints(dataset, bases, baseline=None):
+    dataset = Path(dataset)
+    path = dataset / "parameter-fingerprints.json"
+    if path.is_file():
+        value = read(path)
+        if not isinstance(value, dict):
+            raise ValueError("invalid supplement parameter fingerprints")
+        fingerprints = {}
+        for ident, fingerprint in value.items():
+            if not isinstance(ident, str) or not ident.isdigit() or not isinstance(fingerprint, str) or not re.fullmatch("[0-9a-f]{64}", fingerprint):
+                raise ValueError("invalid supplement parameter fingerprint")
+            ident = int(ident)
+            if ident in fingerprints or fingerprint in fingerprints.values():
+                raise ValueError("duplicate supplement parameter fingerprint: " + str(ident))
+            fingerprints[ident] = fingerprint
+    else:
+        if (dataset / "transfer.json").is_file() and not (dataset / "documents").is_dir():
+            raise ValueError("packaged supplement has no parameter fingerprints; use the native supplement or a package with fingerprints")
+        fingerprints = {}
+        for row in rows(dataset):
+            ident = row["patch"]
+            fingerprint = data.parameter_fingerprint(row["ops"])
+            if ident in fingerprints or row.get("parameter_fingerprint") != fingerprint or fingerprint in fingerprints.values():
+                raise ValueError("duplicate or invalid supplement parameter fingerprint: " + str(ident))
+            fingerprints[ident] = fingerprint
+    if baseline is not None:
+        for ident, fingerprint in baseline.items():
+            if ident in fingerprints or not 0 <= ident < data.BASE_END:
+                raise ValueError("base and supplement patch IDs overlap: " + str(ident))
+            if fingerprint in fingerprints.values():
+                other = next(key for key, value in fingerprints.items() if value == fingerprint)
+                raise ValueError(f"base and supplement parameters overlap: {ident} and {other}")
+    for base in bases:
+        if not (Path(base) / "documents").is_dir() or not any((Path(base) / "documents").glob("[0-9]*.json.gz")):
+            raise ValueError("base dataset has no native document shards: " + str(base))
+        for row in rows(base):
+            ident = row["patch"]
+            if ident in fingerprints or not 0 <= ident < data.BASE_END:
+                raise ValueError("base and supplement patch IDs overlap: " + str(ident))
+            if row["theta"]["wave"] == "pulse" and row["split"] != "validation":
+                raise ValueError("frozen base Pulse patch is not validation: " + str(ident))
+            fingerprint = data.parameter_fingerprint(row["ops"])
+            if fingerprint in fingerprints.values():
+                other = next(key for key, value in fingerprints.items() if value == fingerprint)
+                raise ValueError(f"base and supplement parameters overlap: {ident} and {other}")
+    return fingerprints
+
+
+def baseline_fingerprints(dataset, bases):
+    import scratch_model as model
+    if not bases:
+        raise ValueError("packaged baseline requires --base native document shards for parameter disjointness")
+    dataset = Path(dataset)
+    shards = read(dataset / "transfer.json")["shards"]
+    manifest = read(dataset / "manifest.json")
+    found, fingerprints = set(), {}
+    for base in bases:
+        base = Path(base)
+        if (base / "transfer.json").is_file() or not (base / "documents").is_dir():
+            raise ValueError("base dataset has no native document shards: " + str(base))
+        for path in sorted((base / "documents").glob("[0-9]*.json.gz")):
+            prefix = path.name.split(".")[0]
+            if prefix not in shards:
+                continue
+            shard = shards[prefix]
+            if prefix in found:
+                raise ValueError("duplicate native baseline shard: " + prefix)
+            native = shard.get("native", {})
+            source = shard.get("source", {})
+            marker = base / "completion" / (prefix + ".json")
+            if not marker.is_file():
+                raise ValueError("missing native baseline completion: " + prefix)
+            relative = "documents/" + prefix + ".json.gz"
+            if (not native and not source or native and not {relative, prefix + ".json.gz"} <= set(native) or
+                    source and not {"source_completion_sha256", "labels_sha256"} <= set(source)):
+                raise ValueError("baseline transfer has no native fingerprint provenance: " + prefix)
+            if native and model.digest(marker) != shard["completion_sha256"]:
+                raise ValueError("native baseline completion differs from transfer: " + prefix)
+            if source and model.digest(marker) != source["source_completion_sha256"]:
+                raise ValueError("native baseline completion differs from transfer: " + prefix)
+            record = read(marker)
+            if (not isinstance(record, dict) or not isinstance(record.get("files"), dict) or
+                    record.get("start") != shard["start"] or record.get("end") != shard["end"] or
+                    record.get("seed") != manifest["seed"] or
+                    record.get("schema_sha256") != manifest["schema_sha256"] or
+                    record.get("mode") != "render" or relative not in record["files"]):
+                raise ValueError("native baseline completion contract differs: " + prefix)
+            doc_hash = model.digest(path)
+            if doc_hash != record["files"][relative] or native and doc_hash != native[relative]:
+                raise ValueError("native baseline document hash differs from transfer: " + prefix)
+            labels = base / (prefix + ".json.gz")
+            expected = native.get(prefix + ".json.gz") if native else source["labels_sha256"]
+            if not labels.is_file() or model.digest(labels) != expected or (
+                    record["files"].get(prefix + ".json.gz") != expected):
+                raise ValueError("native baseline labels differ from transfer: " + prefix)
+            found.add(prefix)
+            ids = set()
+            for row in read(path):
+                ident = row["patch"]
+                if ident in ids or ident in fingerprints or not shard["start"] <= ident < shard["end"]:
+                    raise ValueError("native baseline patch IDs differ from transfer: " + prefix)
+                ids.add(ident)
+                if row.get("theta", {}).get("wave") == "pulse" and row["split"] != "validation":
+                    raise ValueError("frozen base Pulse patch is not validation: " + str(ident))
+                fingerprint = data.parameter_fingerprint(row["ops"])
+                if "parameter_fingerprint" in row and row["parameter_fingerprint"] != fingerprint:
+                    raise ValueError("baseline parameter fingerprint differs: " + str(ident))
+                fingerprints[ident] = fingerprint
+            if ids != set(range(shard["start"], shard["end"])):
+                raise ValueError("native baseline patch IDs differ from transfer: " + prefix)
+    if found != set(shards):
+        raise ValueError("native baseline does not cover packaged baseline shards: " + ", ".join(sorted(set(shards) - found)))
+    return fingerprints
+
+
+def native_view(dataset, target, selected=None):
+    dataset, target = Path(dataset), Path(target)
+    target.mkdir()
+    manifest = read(dataset / "manifest.json")
+    if "supplement" in manifest:
+        manifest = {key: value for key, value in manifest.items() if key != "supplement"}
+        write(target / "manifest.json", manifest)
+    else:
+        link(dataset / "manifest.json", target / "manifest.json")
+    if (dataset / "render-contract.json").is_file():
+        link(dataset / "render-contract.json", target / "render-contract.json")
+    for prefix in selected if selected is not None else sorted(
+            path.stem for path in (dataset / "completion").glob("[0-9]*.json")):
+        for name in (prefix + ".json", prefix + ".json.gz", prefix + ".npz",
+                     "completion/" + prefix + ".json", "documents/" + prefix + ".json.gz"):
+            link(dataset / name, target / name)
+
+
+def merge_training(dataset, pulse, target, contract, bases=()):
+    import scratch_model as model
+    import scratch_transfer as transfer
+    dataset, pulse, target = Path(dataset), Path(pulse), Path(target)
+    _, spec = training_identity(pulse, contract)
+    base_manifest = read(dataset / "manifest.json")
+    model.compatible(base_manifest, contract)
+    if "supplement" in base_manifest:
+        raise ValueError("training baseline cannot be a supplement")
+    native_base = not (dataset / "transfer.json").is_file()
+    native_pulse = not (pulse / "transfer.json").is_file()
+    baseline = None if native_base else baseline_fingerprints(dataset, bases)
+    if native_pulse:
+        if native_base:
+            check(pulse, [dataset, *bases])
+        else:
+            check(pulse)
+    compare_base = native_base and not native_pulse
+    fingerprints = training_fingerprints(pulse, [dataset, *bases] if compare_base else bases if native_base else (),
+                                         baseline)
+    target.mkdir()
+    if native_base and native_pulse:
+        base = {path.stem for path in (dataset / "completion").glob("[0-9]*.json")}
+        extra = {path.stem for path in (pulse / "completion").glob("[0-9]*.json")}
+        if not base or not extra:
+            raise ValueError("no scratch dataset shards")
+        if base & extra:
+            raise ValueError("base and supplement shard IDs overlap")
+        ranges = [(source, prefixes) for source, prefixes in ((dataset, base), (pulse, extra))]
+        for source, prefixes in ranges:
+            for prefix in prefixes:
+                record = read(source / "completion" / (prefix + ".json"))
+                if source == dataset and not 0 <= record["start"] < record["end"] <= data.BASE_END:
+                    raise ValueError("base patch IDs enter the supplement range: " + prefix)
+                if source == pulse and not spec["start"] <= record["start"] < record["end"] <= spec["end"]:
+                    raise ValueError("supplement patch IDs are outside the reserved range: " + prefix)
+        for source, prefixes in ((dataset, base), (pulse, extra)):
+            native_view(source, target / ("base" if source == dataset else "pulse"), prefixes)
+        for name in ("manifest.json", "render-contract.json"):
+            path = target / "base" / name
+            if path.is_file():
+                path.rename(target / name)
+        for part in ("base", "pulse"):
+            for path in (target / part).rglob("*"):
+                if path.is_file() and path.name not in ("manifest.json", "render-contract.json"):
+                    relative = path.relative_to(target / part)
+                    destination = target / relative
+                    if destination.exists():
+                        raise ValueError("base and supplement files overlap: " + str(relative))
+                    link(path, destination)
+            shutil.rmtree(target / part)
+    else:
+        def packaged(source, name):
+            if (source / "transfer.json").is_file():
+                return source
+            view = target / (name + "-native")
+            native_view(source, view)
+            result = target / name
+            transfer.package(view, result, contract)
+            shutil.rmtree(view)
+            return result
+        base_path, pulse_path = packaged(dataset, "base"), packaged(pulse, "pulse")
+        base, extra = read(base_path / "transfer.json"), read(pulse_path / "transfer.json")
+        left, right = base["native_manifest"], extra["native_manifest"]
+        model.compatible(left, contract)
+        model.compatible(right, contract)
+        if any(left[key] != right[key] for key in ("seed", "schema_sha256", "schema_version", "version",
+                "energy_policy", "held_out_families", "pitches", "velocities", *model.FEATURE_KEYS)
+               if key in left and key in right) or base["schemas"] != extra["schemas"] or (
+                base["vocabulary_sha256"] != extra["vocabulary_sha256"]):
+            raise ValueError("base and supplement contracts differ")
+        if set(base["shards"]) & set(extra["shards"]):
+            raise ValueError("base and supplement shard IDs overlap")
+        for manifest, bounds in ((base, (0, data.BASE_END)), (extra, (spec["start"], spec["end"]))):
+            for prefix, shard in manifest["shards"].items():
+                if not bounds[0] <= shard["start"] < shard["end"] <= bounds[1]:
+                    raise ValueError("base and supplement patch ranges overlap: " + prefix)
+        for source, manifest in ((base_path, base), (pulse_path, extra)):
+            for name in ("manifest.json", "contracts/2.0.11.document.json", "contracts/2.0.11.field-values.json",
+                         "contracts/scratch-model.json"):
+                destination = target / name
+                if not destination.exists():
+                    link(source / name, destination)
+            for prefix in manifest["shards"]:
+                for name in (prefix + ".json.gz", prefix + ".npz", "completion/" + prefix + ".json"):
+                    destination = target / name
+                    if (source / name).is_file():
+                        link(source / name, destination)
+        combined = dict(base, shards=dict(base["shards"], **extra["shards"]))
+        formats = {base["format"], extra["format"]}
+        if formats - {"prism-scratch-transfer-v1", "prism-scratch-transfer-v2"}:
+            raise ValueError("base and supplement transfer formats differ")
+        if "prism-scratch-transfer-v2" in formats:
+            combined["format"] = "prism-scratch-transfer-v2"
+        write(target / "transfer.json", combined)
+        for part in ("base", "pulse"):
+            if (target / part).is_dir():
+                shutil.rmtree(target / part)
+    training = model.rows(target, contract)
+    pulse_ids = set()
+    for row, _, _ in training:
+        ident = row["patch"]
+        if ident >= data.BASE_END:
+            if not spec["start"] <= ident < spec["end"] or row["split"] != "train" or (
+                    row.get("family") != "wavetable:" + spec["family"] or
+                    model.values_for(row, contract)[0].get("Source 1 Wavetable Asset") != spec["family"]):
+                raise ValueError("supplement patch is not train-only Pulse: " + str(ident))
+            pulse_ids.add(ident)
+        elif (row.get("family") == "wavetable:pulse" or
+              model.values_for(row, contract)[0].get("Source 1 Wavetable Asset") == "pulse") and row["split"] != "validation":
+            raise ValueError("frozen base Pulse patch is not validation: " + str(ident))
+    if not pulse_ids or pulse_ids != set(fingerprints):
+        raise ValueError("supplement patch IDs and fingerprints differ")
+    if {row["split"] for row, _, _ in training} != {"train", "validation"}:
+        raise ValueError("training and validation rows required")
+    return training
+
+
+def waveform_results(examples, predictions, contract):
+    import scratch_model as model
+    asset = next(item for item in contract["outputs"] if item["id"] == "Source 1 Wavetable Asset")
+    choices = [model.choice_id(choice) for choice in asset["choices"]]
+    if len(examples) != len(predictions) or any(value not in choices for value in predictions):
+        raise ValueError("waveform predictions differ from rows or vocabulary")
+    result = {split: {choice: {"actual": 0, "predicted": 0, "correct": 0} for choice in choices}
+              for split in ("train", "validation")}
+    for (row, _, _), prediction in zip(examples, predictions):
+        actual = model.values_for(row, contract)[0][asset["id"]]
+        counts = result[row["split"]]
+        counts[actual]["actual"] += 1
+        counts[prediction]["predicted"] += 1
+        if actual == prediction:
+            counts[actual]["correct"] += 1
+    for counts in result.values():
+        for value in counts.values():
+            value["precision"] = value["correct"] / value["predicted"] if value["predicted"] else None
+            value["recall"] = value["correct"] / value["actual"] if value["actual"] else None
+    return result
+
+
+def evaluate_waveforms(examples, contract, trained, batch_size=8, device="cpu"):
+    import torch
+    import scratch_model as model
+    asset = next(item for item in contract["outputs"] if item["id"] == "Source 1 Wavetable Asset")
+    position = next(index for index, item in enumerate(model.groups(contract)["categorical"])
+                    if item["id"] == asset["id"])
+    trained.to(device).eval()
+    predictions = []
+    with torch.no_grad():
+        for start in range(0, len(examples), batch_size):
+            features, valid, _, _ = model.tensors(model.batch(examples[start:start+batch_size], contract), device)
+            logits = model.split_heads(trained(features, valid)[1], contract, "categorical")[:, position]
+            predictions.extend(model.choice_id(asset["choices"][index]) for index in logits.argmax(1).cpu().tolist())
+    return waveform_results(examples, predictions, contract)
+
+
+def training_output(dataset, pulse, output, bases=()):
+    output = Path(output)
+    paths = [Path(dataset), Path(pulse), *map(Path, bases)]
+    if any(output.resolve().is_relative_to(path.resolve()) for path in paths):
+        raise ValueError("training output must stay outside source datasets")
+    return output
+
+
+def run_training(dataset, pulse, output, contract, args):
+    import scratch_model as model
+    output = training_output(dataset, pulse, output, args.base)
+    if not args.resume:
+        model.new_output(output)
+    elif not (output / "checkpoint.pt").is_file():
+        raise ValueError("resume requires a matching checkpoint")
+    destination = args.export_output or output
+    if not args.resume or destination != output:
+        model.known_output(destination)
+    prior = model.digest(output / "checkpoint.pt") if args.resume else None
+    with training_view(dataset, pulse, output, contract, args.base) as view:
+        examples = view
+        trained = model.train(examples, contract, output, args.epochs, args.batch_size,
+                              args.learning_rate, args.seed, args.device, args.resume, examples.binding)
+        print(json.dumps(evaluate_waveforms(examples, contract, trained, args.batch_size, args.device)), flush=True)
+        model.export(trained, contract, destination, checkpoint_path=output / "checkpoint.pt",
+                     replace_hash=prior if destination == output else None,
+                     coverage_path=output / "coverage.json",
+                     allow_unrelated=args.resume and destination == output)
+
+
+@contextmanager
+def training_view(dataset, pulse, output, contract, bases=()):
+    output = training_output(dataset, pulse, output, bases)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=output.parent, prefix=".scratch-training-") as temporary:
+        target = Path(temporary) / "dataset"
+        examples = merge_training(dataset, pulse, target, contract, bases)
+        try:
+            yield examples
+        finally:
+            import scratch_model as model
+            for path in list(model.Feature.cache):
+                if path.is_relative_to(target):
+                    model.Feature.cache.pop(path)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action", choices=("check", "package", "train", "evaluate"))
+    parser.add_argument("--dataset", type=Path, required=True)
+    parser.add_argument("--base", type=Path, action="append", default=[],
+                        help="repeat for each frozen base corpus")
+    parser.add_argument("--supplement", type=Path, help="train-only Pulse package or native dataset")
+    parser.add_argument("--output", type=Path)
+    parser.add_argument("--start", type=int)
+    parser.add_argument("--end", type=int)
+    parser.add_argument("--shard-size", type=int, default=100)
+    parser.add_argument("--epochs", type=int, default=1)
+    parser.add_argument("--batch-size", type=int, default=8)
+    parser.add_argument("--learning-rate", type=float, default=.001)
+    parser.add_argument("--seed", type=int, default=68)
+    parser.add_argument("--device", default="cpu")
+    parser.add_argument("--shard-cache", type=int)
+    parser.add_argument("--vocabulary", type=Path)
+    parser.add_argument("--resume", action="store_true")
+    parser.add_argument("--export-output", type=Path)
+    parser.add_argument("--checkpoint", type=Path)
+    args, extra = parser.parse_known_args()
+    if args.action == "evaluate":
+        if extra or not args.output:
+            parser.error("evaluate requires --output and no trainer arguments")
+        import scratch_model
+        contract = scratch_model.vocabulary(args.vocabulary or scratch_model.VOCABULARY)
+        if args.supplement:
+            with training_view(args.dataset, args.supplement, args.output, contract, args.base) as examples:
+                trained = scratch_model.model_setup(contract).to(args.device)
+                checkpoint = args.checkpoint or args.output / "checkpoint.pt"
+                trained.load_state_dict(scratch_model.load_checkpoint(checkpoint, contract)["model"])
+                print(json.dumps(evaluate_waveforms(examples, contract, trained, args.batch_size, args.device)))
+        else:
+            examples = scratch_model.rows(args.dataset, contract)
+            trained = scratch_model.model_setup(contract).to(args.device)
+            checkpoint = args.checkpoint or args.output / "checkpoint.pt"
+            trained.load_state_dict(scratch_model.load_checkpoint(checkpoint, contract)["model"])
+            print(json.dumps(evaluate_waveforms(examples, contract, trained, args.batch_size, args.device)))
+        return
+    if args.action == "train":
+        if not args.supplement or not args.output:
+            parser.error("train requires --supplement and --output")
+        if "--stream" in extra:
+            parser.error("supplement training requires local shards; use the regular trainer for a combined cloud prefix")
+        if extra:
+            parser.error("unrecognized arguments: " + " ".join(extra))
+        import scratch_model
+        if min(args.epochs, args.batch_size, args.learning_rate) <= 0:
+            parser.error("epochs, batch size and learning rate must be positive")
+        if args.shard_cache is not None:
+            if args.shard_cache <= 0:
+                parser.error("shard cache must be positive")
+            scratch_model.Feature.capacity = args.shard_cache
+        contract = scratch_model.vocabulary(args.vocabulary or scratch_model.VOCABULARY)
+        run_training(args.dataset, args.supplement, args.output, contract, args)
+        return
+    if extra:
+        parser.error("unrecognized arguments: " + " ".join(extra))
+    if args.action == "check":
+        result = check(args.dataset, args.base)
+    else:
+        if not args.output or args.start is None or args.end is None:
+            parser.error("package requires --output, --start and --end")
+        import scratch_model
+        result = package(args.dataset, args.output, scratch_model.vocabulary(),
+                         args.start, args.end, args.shard_size)
+        result = {"shards": len(result["shards"]), "start": args.start, "end": args.end}
+    print(json.dumps(result))
+
+
+if __name__ == "__main__":
+    main()
