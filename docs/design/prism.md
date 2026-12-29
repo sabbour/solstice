@@ -260,11 +260,13 @@ The `baseline_coverage_complete` field covers only the current 200k base `[0,200
 It does not claim present or future pulse-v2 completeness. The check reports that scope and the supplied native coverage separately.
 It rejects incomplete or changed provenance in a supplied shard. It does not treat a transfer package as native proof.
 The separate #852 pulse-v2 draft is checked when supplied as a native baseline.
+Each supplied native shard needs its validated document and matching document hash. It does not need a feature archive.
 
 For the first 60, render the local pilot with `--verify`. Require 60 completed native patches, 180 plans, and 10 patches per family.
 Each plan must pass the existing energy gate and exact replay. The holdout records each replay digest beside its audio digest.
 `--check` requires exact requested IDs, native render completion and file hashes, and matching replay digests.
 It rejects plans-only proposals and missing or changed proof. An explicit smaller `--start` and `--count` checks that exact range.
+Recovery rerenders an unverified shard when the next command requests `--verify`. The pilot and acceptance use separate output folders.
 Keep the pilot artifacts local. Do not select or tune a model on the pilot.
 
 Acceptance measures 6,000 native patches and 18,000 plans. It reports waveform precision and recall for all six families, plus macro averages.

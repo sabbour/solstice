@@ -143,6 +143,7 @@ class ScratchDataTests(unittest.TestCase):
             (native / "completion").mkdir()
             row = data.label(68, 1, .1)
             row["validated"] = True
+            row.update(document="native baseline", document_sha256=data.digest(b"native baseline"))
             data.write_json(native / "documents" / "000000.json.gz", [row])
             document = native / "documents" / "000000.json.gz"
             marker = dict(version=data.VERSION, mode="render", start=1, end=2, seed=68,
@@ -164,6 +165,41 @@ class ScratchDataTests(unittest.TestCase):
             (native / "completion" / "000000.json").unlink()
             with self.assertRaisesRegex(ValueError, "missing native baseline completion"):
                 data.check_holdout(output, [native], native=False, exact=False)
+
+    def test_native_baseline_fingerprints_require_document_proof_without_feature_archive(self):
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as temporary:
+            root = Path(temporary)
+            native = root / "native"
+            (native / "documents").mkdir(parents=True)
+            (native / "completion").mkdir()
+            data.write_json(native / "manifest.json", data.manifest(68, .1))
+            row = data.label(68, 1, .1)
+            row["validated"] = True
+            row.update(document="native baseline", document_sha256=data.digest(b"native baseline"))
+            document = native / "documents" / "000000.json.gz"
+            marker = native / "completion" / "000000.json"
+            def write():
+                data.write_json(document, [row])
+                data.write_json(marker, dict(version=data.VERSION, mode="render", start=1, end=2, seed=68,
+                    schema_sha256=data.manifest(68, .1)["schema_sha256"], feature_contract=data.feature_contract(),
+                    probe_sha256="a" * 64, files={"documents/000000.json.gz": data.file_digest(document)}))
+            write()
+            self.assertEqual(data.native_fingerprints(native), {1: data.parameter_fingerprint(row["ops"])})
+            self.assertFalse((native / "000000.npz").exists())
+            row.pop("document")
+            write()
+            with self.assertRaisesRegex(ValueError, "native document hash differs"):
+                data.native_fingerprints(native)
+            row["document"] = "native baseline"
+            row["document_sha256"] = "f" * 64
+            write()
+            with self.assertRaisesRegex(ValueError, "native document hash differs"):
+                data.native_fingerprints(native)
+            row["document_sha256"] = data.digest(b"native baseline")
+            row["validated"] = False
+            write()
+            with self.assertRaisesRegex(ValueError, "native document is not validated"):
+                data.native_fingerprints(native)
 
     def test_holdout_native_replay_and_render_shards_keep_evaluation(self):
         with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as temporary:
@@ -271,6 +307,61 @@ class ScratchDataTests(unittest.TestCase):
                     data.check_holdout(output, start=600000, end=600001)
                 data.generate(args(output, start=600000, count=1, holdout=data.HOLDOUT_VERSION, verify=True))
             self.assertEqual(calls, [False, True])
+            self.assertEqual(data.check_holdout(output, start=600000, end=600001)["patches"], 1)
+
+    def test_recovered_holdout_transaction_renders_replay_before_reporting_verified(self):
+        for initial_mode in ("plans", "render", "verified"):
+            with self.subTest(mode=initial_mode), tempfile.TemporaryDirectory(dir=Path(__file__).parent) as temporary:
+                root = Path(temporary)
+                output = root / "holdout"
+                calls = []
+                def render(renderer, row, output, verify):
+                    calls.append(verify)
+                    return fake_render(renderer, row, output, verify)
+                with patch.object(data, "ROOT", root / "repo"), patch.object(lab, "PROBE", str(data.SCHEMA)), \
+                     patch.object(lab, "Renderer", return_value=FakeRenderer()), patch.object(lab, "LAB", lab.LAB), \
+                     patch.object(data, "render", side_effect=render):
+                    options = args(output, start=600000, count=1, plans_only=initial_mode == "plans",
+                                   holdout=data.HOLDOUT_VERSION, verify=initial_mode == "verified")
+                    with patch.object(data, "publish_transaction", side_effect=RuntimeError("interrupted")):
+                        with self.assertRaisesRegex(RuntimeError, "interrupted"):
+                            data.generate(options)
+                    prefix = output / "006000"
+                    self.assertTrue(data.transaction_path(prefix).exists())
+                    staged = data.read_json(data.transaction_path(prefix))
+                    self.assertEqual(staged["completion"]["mode"], "plans" if initial_mode == "plans" else "render")
+                    if initial_mode != "plans":
+                        staged_rows = data.read_json(output / "transactions" / staged["directory"] / "documents" / "006000.json.gz")
+                        self.assertTrue(all(("replay_sha256" in plan) == (initial_mode == "verified")
+                                            for row in staged_rows for plan in row["plans"]))
+                    result = data.generate(args(output, start=600000, count=1, holdout=data.HOLDOUT_VERSION, verify=True))
+                self.assertTrue(result["verified"])
+                self.assertEqual(calls, [False, True] if initial_mode == "render" else [True])
+                self.assertFalse(data.transaction_path(prefix).exists())
+                self.assertEqual(data.check_holdout(output, start=600000, end=600001)["patches"], 1)
+                self.assertTrue(all(plan["audio_sha256"] == plan["replay_sha256"]
+                                    for row in data.read_json(output / "documents" / "006000.json.gz") for plan in row["plans"]))
+
+    def test_opposite_holdout_part_is_rejected_before_any_publish(self):
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as temporary:
+            root = Path(temporary)
+            output = root / "holdout"
+            with patch.object(data, "ROOT", root / "repo"), patch.object(lab, "PROBE", str(data.SCHEMA)), \
+                 patch.object(lab, "Renderer", return_value=FakeRenderer()), patch.object(lab, "LAB", lab.LAB), \
+                 patch.object(data, "render", side_effect=fake_render):
+                data.generate(args(output, start=600000, count=1, holdout=data.HOLDOUT_VERSION, verify=True))
+            def snapshot():
+                return {path.relative_to(output).as_posix(): path.read_bytes() for path in output.rglob("*") if path.is_file()}
+            before = snapshot()
+            for plans_only in (True, False):
+                with self.subTest(plans_only=plans_only), patch.object(data, "ROOT", root / "repo"), \
+                     patch.object(data, "publish_transaction") as publish, patch.object(lab, "Renderer") as renderer:
+                    with self.assertRaisesRegex(ValueError, "parts require separate output folders"):
+                        data.generate(args(output, start=601000, count=1, plans_only=plans_only,
+                                           part="acceptance", holdout=data.HOLDOUT_VERSION))
+                    publish.assert_not_called()
+                    renderer.assert_not_called()
+                self.assertEqual(snapshot(), before)
             self.assertEqual(data.check_holdout(output, start=600000, end=600001)["patches"], 1)
 
     def test_four_second_features_and_training_mask_keep_the_last_frames(self):
