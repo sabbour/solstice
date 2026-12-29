@@ -389,7 +389,7 @@ The full end-to-end metric set contains 0 baseline source misses.
 The stochastic window metrics use pooled render windows. The test does not treat those windows as independent repeats.
 <!-- END GENERATED CHORUS EVIDENCE -->
 
-## Binary Ninja observations
+## Binary analysis observations
 
 The Equator2 PE view has Bitcrusher and Grain Delay parameter strings. It also has the Mixed with Feedback and Parallel with Feedback labels. Symbols identify the effect lane, routing, and effect editor views. Function cross-reference lookup did not identify a DSP routine from the parameter strings. These observations give control names, not DSP equations or feedback timing. The fixed renders establish the Mixed routing behavior.
 

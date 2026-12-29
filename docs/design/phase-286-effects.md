@@ -67,7 +67,7 @@ For each family, the dry path carries the slot input beside the wet processor. C
 
 ### Phaser
 
-The Binary Ninja and CDB findings for Equator2 2.5.2 correct the sweep model in [#306](https://github.com/sabbour/solstice/pull/306). A stationary sweep needs `Depth` 0.5, not zero. The Phaser advances the sweep and updates targets every 64 frames. At 48 kHz the coefficient ramp takes 63 samples. A split inside that interval must preserve the ramp position and the sweep clock.
+The binary analysis and CDB findings for Equator2 2.5.2 correct the sweep model in [#306](https://github.com/sabbour/solstice/pull/306). A stationary sweep needs `Depth` 0.5, not zero. The Phaser advances the sweep and updates targets every 64 frames. At 48 kHz the coefficient ramp takes 63 samples. A split inside that interval must preserve the ramp position and the sweep clock.
 
 The local candidate `cdd8c08c` adds the nine compiler mappings, slot state, reset and family selectors. Its triangular sweep uses a center of `20 × 1000^Pitch` Hz and a signed range of `48 × Depth − 24` octaves. The right sweep adds `Phase Offset` in cycles. Each channel applies the feedback sign to the input and return before soft clipping. The signal then passes through 4, 6, 8 or 12 allpass sections. The return removes a low-pass component.
 
