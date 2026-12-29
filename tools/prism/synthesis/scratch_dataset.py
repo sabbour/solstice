@@ -15,16 +15,17 @@ import numpy as np
 
 import factory_dataset as features
 import lab
+from scratch_energy import DATASET_VERSION, ENERGY_POLICY, validate_energy, validate_policy
 
 
-VERSION = "scratch-patch-v2"
+VERSION = DATASET_VERSION
 ROOT = Path(__file__).resolve().parents[3]
 SCHEMA = ROOT / "preset-schema" / "2.0.11.document.json"
 FRAMES = 96000
 FEATURE_BANDS, FEATURE_HOP, FEATURE_WINDOW = 128, 960, 2048
-MIN_PEAK = 1e-6
-MIN_NOTE_RMS = 1e-4
-MAX_DRAW_ATTEMPTS = 8
+MIN_PEAK = ENERGY_POLICY["peak_exclusive"]
+MIN_NOTE_RMS = ENERGY_POLICY["note_rms_min"]
+MAX_DRAW_ATTEMPTS = ENERGY_POLICY["max_draw_attempts"]
 PITCHES = {"train": (48, 60, 72), "validation": (53, 65, 77)}
 VELOCITIES = {"train": (48, 80, 112), "validation": (64, 96, 104)}
 HELD_OUT_FAMILIES = ("pulse",)
@@ -387,6 +388,7 @@ def manifest(seed, fraction):
     return json.loads(json.dumps(dict(version=VERSION, seed=seed, schema_sha256=digest(SCHEMA.read_bytes()),
                 schema_version="2.0.11", outputs=contract(),
                 frames=FRAMES, rate=lab.RATE, **feature_contract(),
+                energy_policy=ENERGY_POLICY,
                 validation_fraction=fraction, held_out_families=list(HELD_OUT_FAMILIES),
                 pitches=PITCHES, velocities=VELOCITIES, assets="built-in wavetables and noise",
                 native_unison="1..5, raw (voices-1)/4",
@@ -464,8 +466,10 @@ def shard_record(path):
         record = read_json(path)
     except (OSError, ValueError):
         raise ValueError(f"unrecognized dataset file: {path}") from None
-    if not isinstance(record, dict) or record.get("version") != VERSION or not isinstance(record.get("files"), dict):
+    if not isinstance(record, dict) or not isinstance(record.get("files"), dict):
         raise ValueError(f"unrecognized dataset file: {path}")
+    if record.get("version") != VERSION:
+        raise ValueError("legacy or incompatible scratch shard completion; use a new output folder")
     return record
 
 
@@ -590,7 +594,20 @@ def completed(output, prefix, mode, begin, end, seed, probe=None):
         expected = completion(output, prefix, record["mode"], begin, end, seed, probe)
     except OSError:
         return False
-    return record == expected
+    if record != expected:
+        return False
+    if record["mode"] == "render":
+        validate_rendered_rows(read_json(output / "documents" / (prefix.name + ".json.gz")), required=True)
+    return True
+
+
+def validate_rendered_rows(rows, required=False):
+    for row in rows:
+        if required and row.get("validated") is not True:
+            raise ValueError(f"unvalidated rendered patch {row.get('patch', '?')}; use a new output folder")
+        if row.get("validated") is True:
+            for plan in row["plans"]:
+                validate_energy(dict(plan, patch=row["patch"]))
 
 
 def require_seed_capability(renderer):
@@ -641,6 +658,8 @@ def publish_transaction(output, prefix, transaction):
 
 
 def stage_transaction(output, prefix, mode, rows, arrays, begin, end, seed, probe, marker):
+    if mode == "render":
+        validate_rendered_rows(rows, required=True)
     root = transaction_path(prefix).parent
     if root.is_symlink():
         raise ValueError(f"unrecognized dataset transaction folder: {root}")
@@ -778,8 +797,11 @@ def generate(args):
         raise ValueError("--plans-only and --render cannot be used together")
     fields = schema()
     metadata = manifest(args.seed, args.validation_fraction)
-    if manifest_path.exists() and read_json(manifest_path) != metadata:
-        raise ValueError("dataset manifest changed; use a new output folder")
+    if manifest_path.exists():
+        existing = read_json(manifest_path)
+        validate_policy(existing.get("energy_policy"))
+        if existing != metadata:
+            raise ValueError("dataset manifest changed; use a new output folder")
     if not manifest_path.exists():
         write_json(manifest_path, metadata)
     renderer = None
@@ -810,6 +832,7 @@ def generate(args):
             rows = []
             if patch_labels.exists():
                 rows = read_json(patch_labels)
+            validate_rendered_rows(rows, required=bool(marker and marker.get("mode") == "render"))
             begin, end, rows = extend_rows(rows, begin, end, args.seed, args.validation_fraction)
             if completed(output, prefix, mode, begin, end, args.seed, probe):
                 continue

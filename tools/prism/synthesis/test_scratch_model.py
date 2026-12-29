@@ -39,20 +39,22 @@ def row(patch, split="train", plan=0, valid=100):
         else:
             active[ident] = False
     return dict(id=f"{patch:06d}-{plan}", patch=patch, patch_id=patch, plan=plan, split=split,
-                validated=True, valid=valid, values=values, active=active)
+                validated=True, valid=valid, values=values, active=active, audio_peak=.1, audio_note_rms=.05)
 
 
 def dataset(root, gzip_labels=False, nested=False):
     root.mkdir()
     data = contract()
     (root / "manifest.json").write_text(json.dumps({
-        "version": "scratch-patch-v2", "schema_version": data["schema_version"], "seed": 68,
+        "version": "scratch-patch-v3", "schema_version": data["schema_version"], "seed": 68,
+        "energy_policy": scratch.ENERGY_POLICY,
         **{key: data[key] for key in scratch.FEATURE_KEYS},
         "outputs": [{"id": item["id"]} for item in reversed(data["outputs"])]}))
     labels = [row(0, valid=200), row(1, valid=79),
               row(2, "validation", valid=200), row(3, "validation", valid=125)]
     if nested:
-        labels = [dict(item, plans=[{"plan": 0}]) for item in labels]
+        labels = [dict(item, plans=[{"plan": 0, "audio_peak": item["audio_peak"],
+                                     "audio_note_rms": item["audio_note_rms"]}]) for item in labels]
     shard(root, "000000", labels, [200, 79, 200, 125])
 
 
@@ -86,7 +88,7 @@ def refresh_completion(root, prefix="000000"):
     else:
         start = min(item["patch"] for item in scratch.read_json(root / (prefix + ".json.gz")))
         end = max(item["patch"] for item in scratch.read_json(root / (prefix + ".json.gz"))) + 1
-    marker.write_text(json.dumps(dict(version="scratch-patch-v2", mode="render", start=start, end=end,
+    marker.write_text(json.dumps(dict(version="scratch-patch-v3", mode="render", start=start, end=end,
         seed=68, schema_sha256=data["schema_sha256"],
         feature_contract={key: data[key] for key in scratch.FEATURE_KEYS},
         probe_sha256="a" * 64, files={name: scratch.digest(root / name) for name in files})))
@@ -182,6 +184,45 @@ class ScratchModelTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "output IDs differ"):
                 scratch.rows(root, contract())
 
+    def test_loader_rejects_legacy_energy_policy_and_unmeasured_rows(self):
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as folder:
+            root = Path(folder) / "dataset"
+            dataset(root)
+            manifest = scratch.read_json(root / "manifest.json")
+            manifest.pop("energy_policy")
+            (root / "manifest.json").write_text(json.dumps(manifest))
+            with self.assertRaisesRegex(ValueError, "legacy or incompatible scratch energy policy; use a new output folder"):
+                scratch.rows(root, contract())
+            manifest["energy_policy"] = dict(scratch.ENERGY_POLICY)
+            manifest["version"] = "scratch-patch-v2"
+            (root / "manifest.json").write_text(json.dumps(manifest))
+            with self.assertRaisesRegex(ValueError, "legacy or incompatible scratch dataset version; use a new output folder"):
+                scratch.rows(root, contract())
+            manifest["version"] = scratch.DATASET_VERSION
+            (root / "manifest.json").write_text(json.dumps(manifest))
+            labels = scratch.read_json(root / "000000.json")
+            labels[0].pop("audio_note_rms")
+            write_labels(root, labels)
+            with self.assertRaisesRegex(ValueError, "missing or invalid audio_note_rms.*use a new output folder"):
+                scratch.rows(root, contract())
+            labels[0]["audio_note_rms"] = 1e-5
+            write_labels(root, labels)
+            with self.assertRaisesRegex(ValueError, "energy gate failed.*use a new output folder"):
+                scratch.rows(root, contract())
+            labels[0]["audio_note_rms"] = .05
+            write_labels(root, labels)
+            self.assertEqual(len(scratch.rows(root, contract())), 4)
+
+    def test_nested_loader_rejects_missing_plan_energy(self):
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as folder:
+            root = Path(folder) / "dataset"
+            dataset(root, nested=True)
+            labels = scratch.read_json(root / "000000.json")
+            labels[0]["plans"][0].pop("audio_peak")
+            write_labels(root, labels)
+            with self.assertRaisesRegex(ValueError, "missing or invalid audio_peak.*use a new output folder"):
+                scratch.rows(root, contract())
+
     def test_dataset_rejects_unvalidated_rows_and_shuffled_identities(self):
         with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as folder:
             root = Path(folder) / "dataset"
@@ -254,6 +295,7 @@ class ScratchModelTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "missing shard completion: 000001"):
                 scratch.rows(root, contract())
 
+    @unittest.skipUnless(importlib.util.find_spec("torch"), "requires PyTorch")
     def test_shuffled_rows_keep_each_shard_contiguous(self):
         import torch
         scratch.Feature.cache.clear()

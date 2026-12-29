@@ -88,6 +88,9 @@ the accepted draw attempt and stops after a bounded number of attempts.
 The peak must exceed `1e-6`, and the RMS over the note intervals must reach `1e-4`.
 The generator tries eight draws, including draw zero. It records rejected draws
 and the accepted plan peaks and RMS values. It never normalizes the audio.
+The `scratch-patch-v3` manifest records this energy policy. The generator and
+model loader reject legacy datasets or rendered rows without valid measurements.
+Use a new output folder for gated data; do not resume the peak-only v2 corpus.
 
 The first slice varies five built-in wavetable choices and the synthetic eight-cycle
 `scratch-morph` table, optional Noise in source 2, all 15 native filter types,

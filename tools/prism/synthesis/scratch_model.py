@@ -14,6 +14,8 @@ import tempfile
 
 import numpy as np
 
+from scratch_energy import DATASET_VERSION, ENERGY_POLICY, validate_energy, validate_policy
+
 
 ROOT = Path(__file__).resolve().parents[3]
 VOCABULARY = Path(__file__).resolve().parents[1] / "scratch-model.json"
@@ -134,6 +136,9 @@ def compatible(dataset, contract):
             for key in ("min", "max"):
                 if key in item and item[key] != output.get(key):
                     raise ValueError("dataset output range differs: " + item["id"])
+    validate_policy(dataset.get("energy_policy"))
+    if dataset.get("version") != DATASET_VERSION:
+        raise ValueError("legacy or incompatible scratch dataset version; use a new output folder")
 
 
 def active_for(row, contract):
@@ -271,7 +276,7 @@ def validated_shards(dataset, manifest, contract):
                 "feature_contract", "probe_sha256", "files"}:
             raise ValueError("invalid shard completion: " + prefix)
         if record["version"] != manifest.get("version"):
-            raise ValueError("shard completion version differs: " + prefix)
+            raise ValueError("shard completion version differs: " + prefix + "; use a new output folder")
         if record["mode"] != "render":
             raise ValueError("shard completion is not native rendered: " + prefix)
         if not integer(record["start"]) or not integer(record["end"]) or record["end"] <= record["start"]:
@@ -316,9 +321,11 @@ def rows(dataset, contract):
         if isinstance(labels, dict):
             labels = labels["rows"]
         if labels and isinstance(labels[0].get("plans"), list) and "split" in labels[0]:
-            labels = [dict(patch, split=patch.get("split", plan.get("split")), plan=plan["plan"],
+            labels = [dict({key: value for key, value in patch.items() if key not in ("audio_peak", "audio_note_rms")},
+                           split=patch.get("split", plan.get("split")), plan=plan["plan"],
                            valid=plan.get("valid", patch.get("valid")),
-                           validated=patch.get("validated", plan.get("validated")))
+                           validated=patch.get("validated", plan.get("validated")),
+                           **{key: plan[key] for key in ("audio_peak", "audio_note_rms") if key in plan})
                       for patch in labels for plan in patch["plans"]]
             for row in labels:
                 row.pop("plans", None)
@@ -339,6 +346,7 @@ def rows(dataset, contract):
                     raise ValueError("invalid patch, plan or split: " + str(path))
                 if row.get("validated") is not True:
                     raise ValueError("unvalidated row: " + str(path))
+                validate_energy(row, ENERGY_POLICY)
                 if not integer(row.get("valid")) or int(valid[index]) != row["valid"]:
                     raise ValueError("valid frame count differs: " + str(path))
                 if "patch_id" in row and row["patch_id"] != row["patch"]:
