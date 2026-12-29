@@ -70,6 +70,15 @@ struct ModMatrixNode
     ByteSpan span;
 };
 
+/// One input point for a selected route curve replacement. Values own decimal tokens.
+/// An absent coefficient means zero. The input is independent of any document.
+struct ModMatrixCurvePoint
+{
+    std::string x;
+    std::string y;
+    std::optional<std::string> coef;
+};
+
 /// One modulation connection with its weight and ordered curve nodes.
 /// Equator 1 stores a transfer coefficient in optional mapping and no curve nodes.
 struct ModMatrixConnection
@@ -428,6 +437,14 @@ PlanResult planModMatrixNodeRemove(const PresetDocument& document, std::size_t c
 /// nodes, or a node that shares its line return blocked-plan.
 /// Pure function. Any thread can call it. Allocation can throw an exception.
 PlanResult planModMatrixCurveReset(const PresetDocument& document, std::size_t connectionIndex);
+/// Replaces only the selected route curve in one plan. Accepts 2 to 16 ordered points.
+/// X and Y are decimal tokens in [0,1]; X may repeat. Coefficients are in [-1,1].
+/// It preserves equal stored tokens and unrelated bytes. Unknown target content and
+/// unsafe point-line changes return blocked-plan; invalid input returns invalid-number.
+/// The plan owns its edits and does not retain the input or document. Any thread can call it.
+/// Allocation can throw an exception.
+PlanResult planModMatrixCurveReplace(const PresetDocument& document, std::size_t connectionIndex,
+    const std::vector<ModMatrixCurvePoint>& points);
 /// Plans one exact effect type change. Routes to removed settings stay in place.
 /// A missing-destination warning names those routes. Slot numbers are one-based.
 /// The plan owns all replacements and returns unsupported-format errors.

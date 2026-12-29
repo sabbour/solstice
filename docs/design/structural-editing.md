@@ -80,6 +80,8 @@ To remove a route, the planner finds the connection by its position in the curre
 
 A new destination for a route uses the same writers as a new source: the app adds the new pair, removes the old connection, and writes the old weight on the new one. The new connection starts with the default curve of the fixture. A transfer function node move is a value edit, not a structural edit. The source connections pop-up writes the `y` value of the node through `planModMatrixNodeY`, and for an inner node also its `x` value through `planModMatrixNodeX`. The end nodes keep their stored `x`, because Equator2 fixes the curve range at the ends. The app joins the two replacements in byte order into one plan, so the release of one drag is one undo step and one audition reload. A node that the connection does not have, a stale revision, or a read-only preset returns an error and keeps the bytes.
 
+The selected-route curve replacement uses the same ownership checks as reset. It accepts ordered synthetic points without a file parser. The plan keeps the route endpoints and weight, and it preserves equal stored tokens and absent zero coefficients. It changes only node values and adds or removes owned node lines when the point count changes. An unknown tag, attribute, or shared line that prevents a safe change rejects the plan. The standalone curve file parser is separate from this transaction.
+
 ### Switch the source type
 
 Each of the six sources has a `Source N Type` record, which selects Wavetable, Sampler, Noise, or Granular. A switch between Wavetable and Noise replaces that one value. The new type can need settings that the preset does not have. If the fixture shows those settings, the plan adds them with their defaults.
