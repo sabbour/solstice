@@ -107,6 +107,7 @@ struct PrismMatchStepRequest {
 /** The inputs that turn detected notes into one timed offline render. */
 struct PrismRenderRequest {
     std::vector<PrismNote> notes;
+    /** Seed for native Noise source streams; zero keeps the normal stream. */
     std::uint32_t seed = 0;
     std::uint32_t sampleRate = 48000;
     std::size_t frames = 0;

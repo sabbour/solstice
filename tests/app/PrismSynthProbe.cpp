@@ -177,6 +177,12 @@ std::string handle(const juce::var& request)
     render.frames = static_cast<std::size_t>(static_cast<juce::int64>(request["frames"]));
     if (request.hasProperty("velocity"))
         render.velocity = static_cast<juce::uint8>(static_cast<int>(request["velocity"]));
+    if (request.hasProperty("seed")) {
+        const auto seed = static_cast<juce::int64>(request["seed"]);
+        if (seed < 0 || seed > 4294967295LL)
+            return "seed must be between 0 and 4294967295";
+        render.seed = static_cast<std::uint32_t>(seed);
+    }
     if (render.frames == 0 || render.frames > 192000)
         return "frames must be between 1 and 192000";
     if (const auto* notes = request["notes"].getArray())

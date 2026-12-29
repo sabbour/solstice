@@ -450,7 +450,8 @@ LiveAudioEngineResult compileWithResolver (
     const preset::PresetDocument& document,
     const double sampleRate,
     std::unique_ptr<synth::LocalAssetResolver> resolver,
-    std::vector<std::string>* missingAssets = nullptr)
+    std::vector<std::string>* missingAssets = nullptr,
+    std::uint32_t seed = 0)
 {
     try
     {
@@ -464,6 +465,9 @@ LiveAudioEngineResult compileWithResolver (
                         missingAssets->push_back (diagnostic.assetId);
             return {nullptr, compiled.errorMessage (document)};
         }
+        if (seed != 0)
+            for (auto& source : compiled.preset->sources)
+                source.config.noiseSeedSalt ^= seed;
         return {
             std::make_unique<PresetProcessorEngine> (
                 std::move (resolver), std::move (*compiled.preset), sampleRate),
@@ -512,6 +516,14 @@ LiveAudioEngineResult compilePresetEngine (
     const preset::PresetDocument& document,
     const double sampleRate)
 {
+    return compilePresetEngine (document, sampleRate, 0);
+}
+
+LiveAudioEngineResult compilePresetEngine (
+    const preset::PresetDocument& document,
+    const double sampleRate,
+    const std::uint32_t seed)
+{
     try
     {
         auto& shared = sharedCatalog();
@@ -525,7 +537,7 @@ LiveAudioEngineResult compilePresetEngine (
         std::vector<std::string> missing;
         auto result = compileWithResolver (
             document, sampleRate,
-            std::make_unique<synth::LocalAssetResolver> (catalog), &missing);
+            std::make_unique<synth::LocalAssetResolver> (catalog), &missing, seed);
         if (result.ok() || missing.empty())
             return result;
 
@@ -538,7 +550,7 @@ LiveAudioEngineResult compilePresetEngine (
         }
         return compileWithResolver (
             document, sampleRate,
-            std::make_unique<synth::LocalAssetResolver> (std::move (catalog)));
+            std::make_unique<synth::LocalAssetResolver> (std::move (catalog)), nullptr, seed);
     }
     catch (const std::exception& exception)
     {

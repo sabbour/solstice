@@ -297,7 +297,7 @@ class Renderer:
         self.count = 0
         self.lock = threading.Lock()
 
-    def render(self, ops, notes, frames, save=None, preset=None, velocity=100):
+    def render(self, ops, notes, frames, save=None, preset=None, velocity=100, seed=None):
         index, proc = self.procs.get()
         try:
             out = os.path.join(LAB, "scratch", "r%d-%d.f32" % (os.getpid(), index))
@@ -307,6 +307,8 @@ class Renderer:
                 request["save"] = str(save)
             if preset:
                 request["preset"] = str(preset)
+            if seed is not None:
+                request["seed"] = int(seed)
             proc.stdin.write(json.dumps(request) + "\n")
             proc.stdin.flush()
             reply = proc.stdout.readline().strip()
