@@ -7,6 +7,7 @@ Run from any directory:
 NEW_DIR must be a new directory inside this worktree. The script writes copied
 init presets, state dumps, logs, and a JSON report there. VST3 state readback
 does not establish Equator2 menu choices or Equator2 preset save behavior.
+Run the plugin in a disposable Windows profile after checking its file access.
 """
 
 import argparse
@@ -14,7 +15,7 @@ import hashlib
 import json
 import re
 import subprocess
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 from effect_readback import ROOT, SOURCES, loaded_preset, make_preset
@@ -35,7 +36,14 @@ def read_voice_count(path, expected_uuid):
     values = [value for field, value in params if field == "Voice Count"]
     if len(values) != 1:
         raise ValueError(f"{path}: expected one Voice Count record, got {len(values)}.")
-    return str(values[0])
+    value = str(values[0])
+    try:
+        numeric = Decimal(value)
+    except InvalidOperation as error:
+        raise ValueError(f"{path}: invalid Voice Count value {value!r}.") from error
+    if not numeric.is_finite():
+        raise ValueError(f"{path}: invalid Voice Count value {value!r}.")
+    return value
 
 
 def run_probe(probe, work, candidates):
