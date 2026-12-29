@@ -1497,6 +1497,42 @@ TEST_CASE("PRISM joint search chooses the complete audio proposal")
     CHECK(result.renders == 4);
 }
 
+TEST_CASE("PRISM joint search keeps clip order from changing seeds or the candidate")
+{
+    PairFixture fixture;
+    const auto pair = fixture.request();
+    app::PrismProposalMatchRequest request;
+    request.document = fixture.starting;
+    request.clipCount = 2;
+    request.maximumRenders = 4;
+    request.proposals = { { fixture.target, {}, {}, {} } };
+    const auto run = [&](const bool swapped) {
+        request.clips = pair.clips;
+        if (swapped)
+            std::swap(request.clips[0], request.clips[1]);
+        std::vector<std::uint32_t> seeds;
+        const auto result = app::runPrismProposalMatch(
+            request,
+            [&](const preset::PresetDocument& document,
+                const app::PrismRenderRequest& render,
+                const std::function<bool()>& cancelled) {
+                seeds.push_back(render.seed);
+                return renderNative(document, render, cancelled);
+            },
+            [] { return true; });
+        REQUIRE_MESSAGE(result.status == app::PrismFieldMatchStatus::Improved, result.error);
+        REQUIRE(result.candidateDocument != nullptr);
+        CHECK(seeds == std::vector<std::uint32_t>{0, 0, 0, 0});
+        CHECK(result.render[0].seed == 0);
+        CHECK(result.render[1].seed == 0);
+        return result;
+    };
+    const auto forward = run(false);
+    const auto reversed = run(true);
+    CHECK(*forward.candidateDocument->bytes() == *reversed.candidateDocument->bytes());
+    CHECK(forward.after.loss == doctest::Approx(reversed.after.loss));
+}
+
 TEST_CASE("PRISM joint search keeps a pinned control")
 {
     const auto starting = proofDocument(0.25, 0.01);

@@ -407,9 +407,6 @@ PrismPairMatchResult runPrismProposalMatch(
                 "The PRISM joint match clip is invalid.");
         clips.push_back(std::move(clip));
     }
-    for (std::size_t index = 0; index < request.clipCount; ++index)
-        clips[index].render.seed = static_cast<std::uint32_t>(index);
-
     Search search(
         clips, renderer, current, cancelled, request.maximumRenders);
     ScoredDocument baseline;
