@@ -1,4 +1,5 @@
 #include "Win.h"
+#include "FileWrite.h"
 
 #include <doctest/doctest.h>
 #include <Windows.h>
@@ -6,6 +7,7 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -58,6 +60,34 @@ TEST_CASE("durable writes and replacements do not leave temporary files")
     for (const auto& entry : std::filesystem::directory_iterator(directory))
         CHECK(entry.path().filename().wstring().find(L".solstice-") != 0);
     std::filesystem::remove_all(directory);
+}
+
+TEST_CASE("file writes continue after successful short chunks and keep native failures")
+{
+    std::string output;
+    const std::string data = "abcdef";
+    std::vector<std::pair<std::size_t, DWORD>> requests;
+    SetLastError(ERROR_PATH_NOT_FOUND);
+    const auto result = solstice::win::detail::writeFileChunks(
+        data.size(), [&](std::size_t offset, DWORD length, DWORD& written) {
+            requests.emplace_back(offset, length);
+            written = length > 2 ? 2 : length;
+            output.append(data, offset, written);
+            return ERROR_SUCCESS;
+        });
+    CHECK(result == ERROR_SUCCESS);
+    CHECK(output == data);
+    CHECK(requests == std::vector<std::pair<std::size_t, DWORD>> { { 0, 6 }, { 2, 4 }, { 4, 2 } });
+    CHECK(GetLastError() == ERROR_PATH_NOT_FOUND);
+
+    CHECK(solstice::win::detail::writeFileChunks(
+        3, [](std::size_t, DWORD, DWORD& written) { written = 0; return ERROR_SUCCESS; }) == ERROR_WRITE_FAULT);
+    CHECK(solstice::win::detail::writeFileChunks(
+        3, [](std::size_t, DWORD length, DWORD& written) { written = length + 1; return ERROR_SUCCESS; })
+        == ERROR_WRITE_FAULT);
+    CHECK(solstice::win::detail::writeFileChunks(
+        3, [](std::size_t, DWORD, DWORD& written) { written = 1; return ERROR_ACCESS_DENIED; })
+        == ERROR_ACCESS_DENIED);
 }
 
 TEST_CASE("reparse detection walks every path component")
