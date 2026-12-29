@@ -192,8 +192,8 @@ class Feature:
     cache = OrderedDict()
     capacity = 2
 
-    def __init__(self, path, index):
-        self.path, self.index = path, index
+    def __init__(self, path, index, store=None):
+        self.path, self.index, self.store = path, index, store
 
     @classmethod
     def remember(cls, path, features):
@@ -208,8 +208,14 @@ class Feature:
         if self.path in self.cache:
             self.cache.move_to_end(self.path)
         else:
-            with np.load(self.path, allow_pickle=False) as archive:
-                self.remember(self.path, archive["features"])
+            path = self.store.get(self.path) if self.store else self.path
+            with np.load(path, allow_pickle=False) as archive:
+                features = archive["features"]
+                if self.store and (features.dtype != np.float16 or not np.isfinite(features).all()):
+                    raise ValueError("scratch shard features must be finite FP16")
+                if self.store and list(features.shape) != self.store.transfer["shards"][self.path.name.split(".")[0]]["feature_shape"]:
+                    raise ValueError("scratch blob feature shape differs")
+                self.remember(self.path, features)
         return self.cache[self.path][self.index]
 
 
@@ -251,15 +257,25 @@ def shard_prefix(path):
     return name if name.isdigit() else None
 
 
-def validated_shards(dataset, manifest, contract):
+def validated_shards(dataset, manifest, contract, selected=None):
     dataset = Path(dataset)
     prefixes = set()
+    if selected is not None:
+        prefixes = set(selected)
+        if any(not (dataset / "completion" / (prefix + ".json")).is_file() for prefix in prefixes):
+            raise ValueError("missing selected shard completion")
+        for prefix in prefixes:
+            for name in (prefix + ".json", prefix + ".json.gz", prefix + ".npz",
+                         "documents/" + prefix + ".json.gz"):
+                if not (dataset / name).is_file():
+                    raise ValueError("missing selected shard file: " + name)
+        selected = set(prefixes)
     for folder, patterns in ((dataset, ("[0-9]*.json", "[0-9]*.json.gz", "[0-9]*.npz")),
                              (dataset / "completion", ("[0-9]*.json",)),
                              (dataset / "documents", ("[0-9]*.json.gz",))):
         for pattern in patterns:
             for path in folder.glob(pattern):
-                if (prefix := shard_prefix(path)) is not None:
+                if (prefix := shard_prefix(path)) is not None and (selected is None or prefix in selected):
                     prefixes.add(prefix)
     if not prefixes:
         raise ValueError("no scratch dataset shards")
@@ -308,11 +324,25 @@ def validated_shards(dataset, manifest, contract):
     return binding
 
 
-def rows(dataset, contract):
+def rows(dataset, contract, store=None):
+    import scratch_transfer as transfer
     dataset = Path(dataset)
     manifest = read_json(dataset / "manifest.json")
     compatible(manifest, contract)
-    binding = validated_shards(dataset, manifest, contract)
+    packaged = (dataset / "transfer.json").is_file()
+    if packaged:
+        metadata = transfer.read_transfer(dataset, contract)
+        binding = {"manifest": metadata["manifest_sha256"], "shards": {}}
+        for prefix, shard in metadata["shards"].items():
+            record = read_json(dataset / "completion" / (prefix + ".json"))
+            binding["shards"][prefix] = {
+                "completion": shard["completion_sha256"], "files": shard["native"],
+                "start": shard["start"], "end": shard["end"],
+                "probe_sha256": record["probe_sha256"]}
+        if store is None and not all((dataset / (prefix + ".npz")).is_file() for prefix in binding["shards"]):
+            raise ValueError("scratch transfer requires --stream or local FP16 shards")
+    else:
+        binding = validated_shards(dataset, manifest, contract)
     out, patches, row_ids, patch_shards = DatasetRows(binding), {}, set(), {}
     for prefix, shard in binding["shards"].items():
         path = dataset / (prefix + ".json.gz")
@@ -329,6 +359,39 @@ def rows(dataset, contract):
                       for patch in labels for plan in patch["plans"]]
             for row in labels:
                 row.pop("plans", None)
+        if packaged and len(labels) != metadata["shards"][prefix]["rows"]:
+            raise ValueError("scratch transfer row count differs: " + prefix)
+        if packaged and store:
+            for index, row in enumerate(labels):
+                row = transfer.decode_row(row, contract)
+                labels[index] = row
+                if not integer(row.get("patch")) or not integer(row.get("plan")) or row.get("split") not in ("train", "validation"):
+                    raise ValueError("invalid patch, plan or split: " + str(path))
+                if row.get("validated") is not True:
+                    raise ValueError("unvalidated row: " + str(path))
+                validate_energy(row, ENERGY_POLICY)
+                if not integer(row.get("valid")) or not 0 < row["valid"] <= contract["feature_frames"]:
+                    raise ValueError("invalid frame mask: " + str(path))
+                if "frames" in row and (not integer(row["frames"]) or row["frames"] == 0 or
+                        row["valid"] != min(contract["feature_frames"], math.ceil(row["frames"] / contract["feature_hop"]))):
+                    raise ValueError("render frames differ from valid_frames: " + str(path))
+                ident = (row["patch"], row["plan"])
+                if ident in row_ids:
+                    raise ValueError("duplicate row ID: " + str(ident))
+                row_ids.add(ident)
+                if patches.setdefault(row["patch"], row["split"]) != row["split"]:
+                    raise ValueError("patch crosses train/validation: " + str(row["patch"]))
+                if patch_shards.setdefault(row["patch"], prefix) != prefix:
+                    raise ValueError("patch appears in multiple shards: " + str(row["patch"]))
+                values_for(row, contract)
+                out.append((row, Feature(archive, index, store), row["valid"]))
+            if sorted({row["patch"] for row in labels}) != list(range(shard["start"], shard["end"])):
+                raise ValueError("shard patch range differs: " + prefix)
+            continue
+        if packaged:
+            labels = [transfer.decode_row(row, contract) for row in labels]
+            if digest(archive) != metadata["shards"][prefix]["npz_sha256"]:
+                raise ValueError("scratch transfer shard hash differs: " + prefix)
         with np.load(archive, allow_pickle=False) as data:
             if not {"features", "valid", "patches", "plans", "valid_frames"} <= set(data.files):
                 raise ValueError("missing features, identities or valid frames: " + str(archive))
@@ -380,7 +443,7 @@ def rows(dataset, contract):
             features = data["features"]
             if features.shape != (len(labels), contract["feature_frames"], 2, contract["feature_bands"]):
                 raise ValueError("feature shape differs: " + str(archive))
-            if features.dtype not in (np.float16, np.float32) or not np.isfinite(features).all():
+            if (features.dtype != np.float16 if packaged else features.dtype not in (np.float16, np.float32)) or not np.isfinite(features).all():
                 raise ValueError("nonfinite or invalid feature type: " + str(archive))
             for index, row in enumerate(labels):
                 out.append((row, Feature(archive, index), int(valid[index])))
@@ -1024,6 +1087,7 @@ def main():
     parser.add_argument("--learning-rate", type=float, default=.001)
     parser.add_argument("--seed", type=int, default=68)
     parser.add_argument("--device", default="cpu")
+    parser.add_argument("--stream", action="store_true", help="stream packaged FP16 shards from Azure")
     parser.add_argument("--vocabulary", type=Path, default=VOCABULARY)
     parser.add_argument("--resume", action="store_true")
     parser.add_argument("--export-only", action="store_true")
@@ -1056,7 +1120,20 @@ def main():
     if not args.resume or destination != args.output:
         known_output(destination)
     prior_hash = digest(args.output / "checkpoint.pt") if args.resume else None
-    examples = rows(args.dataset, contract)
+    store = None
+    if args.stream:
+        import scratch_transfer as transfer
+        from azure.identity import ManagedIdentityCredential
+        from azure.storage.blob import BlobServiceClient
+        if not (args.dataset / "transfer.json").is_file():
+            parser.error("--stream requires a packaged scratch dataset")
+        metadata = transfer.read_transfer(args.dataset, contract)
+        account = os.environ["PRISM_STORAGE_ACCOUNT"]
+        client = BlobServiceClient(f"https://{account}.blob.core.windows.net",
+                                   credential=ManagedIdentityCredential(client_id=os.environ["AZURE_CLIENT_ID"]))
+        store = transfer.BlobStore(client, "data", os.environ["PRISM_DATASET"], metadata,
+                                   args.output.parent / ".scratch-shards")
+    examples = rows(args.dataset, contract, store)
     model = train(examples, contract, args.output, args.epochs, args.batch_size,
                   args.learning_rate, args.seed, args.device, args.resume, examples.binding)
     export(model, contract, destination, checkpoint_path=args.output / "checkpoint.pt",
