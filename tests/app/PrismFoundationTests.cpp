@@ -300,7 +300,7 @@ TEST_CASE("PRISM cache publication failures preserve the native operation, error
     MESSAGE(directoryFailure.error);
 
     const std::filesystem::path tooLong = std::string(300, 's') + ".wav";
-    const auto target = directory.path() / tooLong;
+    const auto target = cache.path(tooLong);
     const auto moveFailure = cache.publish(tooLong, "stem");
     CHECK(moveFailure.state == app::PrismCacheWrite::IoError);
     CHECK(moveFailure.nativeError != 0);
