@@ -1657,6 +1657,57 @@ TEST_CASE("PRISM indexes factory presets by content and stops on cancellation")
         { known }, [] { return true; }).has_value());
 }
 
+TEST_CASE("PRISM factory model reports a missing manifest and preserves explicit errors")
+{
+    const auto folder = std::filesystem::current_path()
+        / ("prism-model-manifest-" + std::to_string(
+              std::chrono::steady_clock::now().time_since_epoch().count()));
+    REQUIRE(std::filesystem::create_directory(folder));
+    struct Cleanup {
+        std::filesystem::path path;
+        ~Cleanup() { std::error_code error; std::filesystem::remove_all(path, error); }
+    } cleanup { folder };
+    const auto manifest = folder / "factory-match-model.json";
+    const auto model = app::ensurePrismJointModel(folder / "cache", manifest);
+    CHECK(model.error.find("manifest") != std::string::npos);
+    app::PrismFieldMatchRequest request;
+    const auto result = app::runPrismJointFieldMatch(
+        request, {}, model, {}, [] { return true; });
+    REQUIRE(result.has_value());
+    CHECK(result->status == app::PrismFieldMatchStatus::InvalidInput);
+    CHECK(result->error == model.error);
+    CHECK(result->candidateDocument == nullptr);
+}
+
+TEST_CASE("PRISM factory model reuses its verified Hugging Face cache offline")
+{
+    const auto folder = std::filesystem::current_path()
+        / ("prism-model-cache-" + std::to_string(
+              std::chrono::steady_clock::now().time_since_epoch().count()));
+    REQUIRE(std::filesystem::create_directory(folder));
+    struct Cleanup {
+        std::filesystem::path path;
+        ~Cleanup() { std::error_code error; std::filesystem::remove_all(path, error); }
+    } cleanup { folder };
+    const auto manifest = folder / "factory-match-model.json";
+    const auto labels = folder / "factory-match-labels.json";
+    const std::string hash =
+        "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881";
+    std::ofstream(manifest) << "{\"schemaVersion\":1,\"id\":\"prism-factory-match\","
+        "\"version\":\"test-v1\",\"fileName\":\"model.onnx\","
+        "\"url\":\"https://huggingface.co/sabbour/solstice-prism-factory/resolve/main/model.onnx\","
+        "\"sha256\":\"" << hash << "\",\"sizeBytes\":1,\"labels\":\"factory-match-labels.json\"}";
+    std::ofstream(labels) << "{\"model_version\":\"test-v1\",\"model_sha256\":\""
+        << hash << "\",\"model_size\":1}";
+    const auto cached = folder / "cache" / "models" / "prism-factory-match" / "test-v1" / "model.onnx";
+    std::filesystem::create_directories(cached.parent_path());
+    std::ofstream(cached, std::ios::binary) << "x";
+    const auto model = app::ensurePrismJointModel(folder / "cache", manifest);
+    CHECK(model.error.empty());
+    CHECK(model.onnx == cached);
+    CHECK(model.labels == labels);
+}
+
 TEST_CASE("PRISM local matcher model renders a complete proposal")
 {
     const auto model = app::findPrismJointModel({});
