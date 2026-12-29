@@ -700,9 +700,9 @@ std::optional<ModelLabels> parseLabels(const std::filesystem::path& path)
             return std::nullopt;
         const auto index = static_cast<int>(property.value);
         const auto key = property.name.toString().toStdString();
+        const auto assetKind = startsWith(key, "wavetable:") || startsWith(key, "sampler:");
         if (index < 0
-            || (key != "keep" && ((!startsWith(key, "wavetable:") && !startsWith(key, "sampler:"))
-                || !hashText(key.substr(key.find(':') + 1)))))
+            || (key != "keep" && (!assetKind || !hashText(key.substr(key.find(':') + 1))))
             || ! labels.assets.emplace(index, key).second)
             return std::nullopt;
     }
