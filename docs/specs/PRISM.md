@@ -79,7 +79,7 @@ From scratch rejects unsupported schema or vocabulary hashes and incompatible ON
 The open preset is not a starting candidate. Pinned controls keep their user-set values.
 An open candidate keeps structural edits when a new match is ready. Save or discard those edits before replacing it.
 
-Factory mode plays up to four starting sounds and their predicted changes. If the clip ends at note-off, PRISM marks the release as uncertain.
+Factory mode plays up to four editable starting sounds and their predicted changes. It skips presets that Solstice cannot edit or upgrade in memory. It reports an error if none remain. It keeps playable legacy presets available in the preset library. If the clip ends at note-off, PRISM marks the release as uncertain.
 Factory matching keeps the sound and selected candidate the same in either clip order.
 If a new pair match fails or stops, the previous pair result and each clip's own result stay available.
 
