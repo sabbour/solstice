@@ -513,7 +513,7 @@ class ScratchSupplementTests(unittest.TestCase):
                                     model.read_json(output / "metrics.jsonl")))
                 if store:
                     self.assertEqual(store.names, ["baseline/000000.npz"])
-                    self.assertEqual(store.store.capacity, 12)
+                    self.assertEqual(store.store.capacity, 2)
             for left, right in zip(results[0][:3], results[1][:3]):
                 self.assertEqual(left, right)
             for key, value in results[0][3].items():

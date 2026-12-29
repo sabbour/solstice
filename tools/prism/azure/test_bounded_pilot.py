@@ -251,6 +251,29 @@ for ($i = 0; $i -lt $values.Count; $i++) {
         args = next(value for value in start if value.startswith("PRISM_ARGS="))
         self.assertEqual(1, args.count("--max-steps"))
         self.assertIn("--max-steps 2500", args)
+        self.assertNotIn("--family-mixed", args)
+
+    def test_family_mixed_pilot_forwards_once_and_rejects_nonpilot(self):
+        result = self.pilot(["-FamilyMixed"])
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        start = next(call for call in self.calls() if call[:3] == ["containerapp", "job", "start"])
+        args = next(value for value in start if value.startswith("PRISM_ARGS="))
+        self.assertEqual("PRISM_ARGS=--dataset {data} --output {out} --device cuda --stream --epochs 40 "
+                         "--batch-size 8 --family-mixed --max-steps 2500", args)
+        self.assertEqual(1, args.split().count("--family-mixed"))
+        self.assertEqual(1, args.split().count("--max-steps"))
+        self.assertNotIn("--resume", args)
+        for action, extra in (("launch", ["-FamilyMixed"]), ("code", ["-FamilyMixed"]), ("upload", ["-FamilyMixed"])):
+            with self.subTest(action=action):
+                self.log.unlink(missing_ok=True)
+                result = self.invoke(action, extra)
+                self.assertNotEqual(0, result.returncode)
+                self.assertIn("FamilyMixed requires -Action launch with -Pilot", result.stdout + result.stderr)
+                self.assertEqual([], self.calls())
+        result = self.pilot(["-FamilyMixed", "-Resume"])
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("no Resume", result.stdout + result.stderr)
+        self.assertFalse(any(call[:3] == ["containerapp", "job", "start"] for call in self.calls()))
 
     def test_two_accounts_never_fall_back_or_write_to_the_first(self):
         env = {"FAKE_ACCOUNTS": "firststorage,approvedstorage", "FAKE_JOB_STORAGE": "approvedstorage"}
@@ -310,8 +333,17 @@ for ($i = 0; $i -lt $values.Count; $i++) {
         self.assertEqual("job-prism-train", start[start.index("-n") + 1])
         self.assertNotIn("PRISM_PILOT=1", start)
         self.assertNotIn("--max-steps", " ".join(start))
+        self.assertNotIn("--family-mixed", " ".join(start))
         self.assertTrue(any(call[:3] == ["storage", "account", "list"] and
                             call[call.index("--query") + 1] == "[0].name" for call in self.calls()))
+        self.log.unlink()
+        result = self.invoke("launch", ["-Resume"], FAKE_LEGACY="1")
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        start = next(call for call in self.calls() if call[:3] == ["containerapp", "job", "start"])
+        args = next(value for value in start if value.startswith("PRISM_ARGS="))
+        self.assertEqual(1, args.split().count("--resume"))
+        self.assertNotIn("--family-mixed", args)
+        self.assertNotIn("--max-steps", args)
 
 
 if __name__ == "__main__":

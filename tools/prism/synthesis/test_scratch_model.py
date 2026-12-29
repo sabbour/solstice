@@ -478,8 +478,29 @@ class ScratchModelTests(unittest.TestCase):
             self.assertEqual((root / "local" / "coverage.json").read_bytes(),
                              (root / "streamed" / "coverage.json").read_bytes())
             self.assertEqual(sorted(store.calls), [f"{shard:06d}.npz" for shard in range(4)])
-            self.assertEqual(store.capacity, 12)
+            self.assertEqual(store.capacity, 2)
             self.assertEqual(scratch.Feature.capacity, 2)
+            self.assertLessEqual(len(scratch.Feature.cache), 2)
+
+    def test_mixed_stream_cache_restores_and_trims_after_failure(self):
+        class Store:
+            capacity = 3
+        store = Store()
+        scratch.Feature.cache.clear()
+        self.addCleanup(scratch.Feature.cache.clear)
+        examples = [(row(0), scratch.Feature(Path("000000.npz"), 0, store), 100)]
+        def fail(*args):
+            self.assertEqual(scratch.Feature.capacity, 12)
+            self.assertEqual(store.capacity, 12)
+            for index in range(4):
+                scratch.Feature.cache[Path(f"{index}.npz")] = index
+            raise RuntimeError("training failed")
+        with patch.object(scratch, "_train", side_effect=fail):
+            with self.assertRaisesRegex(RuntimeError, "training failed"):
+                scratch.train(examples, contract(), Path("unused"), family_mixed=True)
+        self.assertEqual(scratch.Feature.capacity, 2)
+        self.assertEqual(store.capacity, 3)
+        self.assertEqual(list(scratch.Feature.cache.values()), [2, 3])
 
     @unittest.skipUnless(importlib.util.find_spec("torch"), "requires PyTorch")
     def test_family_mixed_keeps_default_rows_across_epochs_and_capped_partial_epoch(self):
@@ -535,6 +556,13 @@ class ScratchModelTests(unittest.TestCase):
                 np.savez(root / f"{index}.npz", features=np.full((1, 2, 2, 2), index))
             for index in range(3):
                 self.assertEqual(scratch.Feature(root / f"{index}.npz", 0).get()[0, 0, 0], index)
+            self.assertEqual(len(scratch.Feature.cache), 2)
+            self.assertNotIn(root / "0.npz", scratch.Feature.cache)
+            scratch.Feature.capacity = 3
+            for index in range(3):
+                scratch.Feature.remember(root / f"{index}.npz", np.zeros((1, 2, 2, 2)))
+            scratch.Feature.capacity = 2
+            scratch.Feature.remember(root / "2.npz", np.zeros((1, 2, 2, 2)))
             self.assertEqual(len(scratch.Feature.cache), 2)
             self.assertNotIn(root / "0.npz", scratch.Feature.cache)
 

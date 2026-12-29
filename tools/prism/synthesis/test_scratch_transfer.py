@@ -107,6 +107,37 @@ class TransferTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "shard hash differs"):
                 model.rows(target, fixture.contract())
 
+    def test_blob_cache_trims_on_capacity_restore_and_next_eviction(self):
+        class Blob:
+            def __init__(self, payload):
+                self.payload = payload
+            def readinto(self, stream):
+                stream.write(self.payload)
+        class Client:
+            def __init__(self):
+                self.names = []
+            def get_container_client(self, name):
+                return self
+            def download_blob(self, name, max_concurrency):
+                self.names.append(name)
+                return Blob(name.encode())
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as folder:
+            root = Path(folder)
+            client = Client()
+            prefixes = [f"{index:06d}" for index in range(4)]
+            metadata = {"shards": {prefix: {"npz_sha256": transfer.hash_bytes(("data/" + prefix + ".npz").encode())}
+                                   for prefix in prefixes}}
+            store = transfer.BlobStore(client, "data", "data", metadata, root / "cache", capacity=3)
+            for prefix in prefixes[:3]:
+                store.get(root / (prefix + ".npz"))
+            self.assertEqual(len(list((root / "cache").iterdir())), 3)
+            store.capacity = 2
+            self.assertEqual(list(store.cache), prefixes[1:3])
+            self.assertEqual(sorted(path.stem for path in (root / "cache").iterdir()), prefixes[1:3])
+            store.get(root / (prefixes[3] + ".npz"))
+            self.assertEqual(list(store.cache), prefixes[2:])
+            self.assertEqual(sorted(path.stem for path in (root / "cache").iterdir()), prefixes[2:])
+
     @unittest.skipUnless(all(importlib.util.find_spec(name) for name in ("torch", "onnx", "onnxruntime")), "requires PyTorch and ONNX")
     def test_synthetic_training_and_export_from_package(self):
         with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as folder:

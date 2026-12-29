@@ -203,10 +203,13 @@ class Feature:
     def remember(cls, path, features):
         if path in cls.cache:
             cls.cache.move_to_end(path)
-        else:
-            while len(cls.cache) >= cls.capacity:
-                cls.cache.popitem(last=False)
         cls.cache[path] = features
+        cls.trim(cls.capacity)
+
+    @classmethod
+    def trim(cls, capacity):
+        while len(cls.cache) > capacity:
+            cls.cache.popitem(last=False)
 
     def get(self):
         if self.path in self.cache:
@@ -988,16 +991,23 @@ def train(examples, contract, output, epochs=1, batch_size=8, learning_rate=.001
           resume=False, dataset_hash=None, max_steps=None, family_mixed=False):
     capacity, stores = mixed_stream_capacity(examples, contract) if family_mixed and not resume else (None, ())
     previous = Feature.capacity
-    if capacity is not None:
-        Feature.capacity = capacity
-        for store in stores:
-            if getattr(store, "capacity", None) is not None:
-                store.capacity = max(store.capacity, capacity)
+    store_capacities = []
     try:
+        if capacity is not None:
+            Feature.capacity = capacity
+            for store in stores:
+                old = getattr(store, "capacity", None)
+                if old is not None:
+                    store_capacities.append((store, old))
+                    store.capacity = max(old, capacity)
         return _train(examples, contract, output, epochs, batch_size, learning_rate, seed, device,
                       resume, dataset_hash, max_steps, family_mixed)
     finally:
+        for store, old in store_capacities:
+            store.capacity = old
         Feature.capacity = previous
+        if capacity is not None:
+            Feature.trim(previous)
 
 
 def _train(examples, contract, output, epochs, batch_size, learning_rate, seed, device,
