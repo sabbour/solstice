@@ -948,7 +948,7 @@ The expand icon of the envelope group changes the lower workspace into the `ENVE
 - **Regions:** top bar, FILTER 1, FILTER 2, LFOS 1-5 tab, MULTI-MOD 1 tab, MULTI-MOD 2 tab, collapse, LFO 1-5, wave selector, SYNC, TRIGGER, POLARITY, Fade, Freq, Level, Multi-mod mode, RELEASE, node graph, LOOP START, SUSTAIN, LOOP END, info panel, KEYTRACKING piano
 - **States:** LFO overview, LFO 1 selected as source, Multi-mod expanded, Loop, selected node with focus ring
 
-The sheet shows the two states of the expanded LFO and Multi-mod panel, one above the other. The expanded panel has the tabs `LFOS 1-5`, `MULTI-MOD 1`, and `MULTI-MOD 2`. In the upper state, `LFOS 1-5` is selected. Five columns show every LFO without its graph: the `Sine` wave selector, `SYNC`, `TRIGGER`, `UNI` and `BI` under `POLARITY`, and `Fade` at `0 ms`, `Freq` at `4.00 Hz`, and `Level` at `100 %`. In the lower state, `MULTI-MOD 1` is selected. The controls are at the left, and the node graph uses the rest of the panel width. The graph shows the `LOOP START`, `SUSTAIN`, and `LOOP END` markers, with the loop region shaded and one node selected. The collapse icon returns to the tabbed view.
+The sheet shows the two states of the expanded LFO and Multi-mod panel, one above the other. The expanded panel has the tabs `LFOS 1-5`, `MULTI-MOD 1`, and `MULTI-MOD 2`. In the upper state, `LFOS 1-5` is selected. Five columns show every LFO without its graph: the `Sine` wave selector, `SYNC`, `TRIGGER`, `UNI` and `BI` under `POLARITY`, and `Fade` at `0 ms`, `Freq` at `4.00 Hz`, and `Level` at `100 %`. In the lower state, `MULTI-MOD 1` is selected. The controls are at the left, and the node graph uses the rest of the panel width. The graph shows the stored triangle shape and the `LOOP START`, `SUSTAIN`, and `LOOP END` markers, with the loop region shaded and one node selected. The collapse icon returns to the tabbed view.
 
 <a id="multi-mod-tab"></a>
 ## MULTI-MOD tab
@@ -961,7 +961,7 @@ The sheet shows the two states of the expanded LFO and Multi-mod panel, one abov
 - **Regions:** top bar, sources 1-3, expanded source, sources 4-6 mirrored, FILTER 1, FILTER 2, MACROS, MOD PANELS, MATH 1-4, RANDOM, AMP ENV, ENV 2-5, LFO 1-5 tabs, MULTI-MOD 1 tab, MULTI-MOD 2 tab, expand, Multi-mod mode, SYNC, TRIGGER, RELEASE, POLARITY, Freq, Level, node graph, LOOP START, SUSTAIN, LOOP END, info panel, KEYTRACKING piano
 - **States:** MULTI-MOD 1 selected, Loop, TRIGGER on, UNI selected
 
-`MULTI-MOD 1` is selected in the LFO and Multi-mod group. The Multi-mod controls replace the LFO wave selector: the mode selector at `Loop`, which is the default, then `SYNC`, `TRIGGER`, `RELEASE`, and `UNI` and `BI` under `POLARITY`. The `Freq` and `Level` knobs are below. The node graph shows the `LOOP START`, `SUSTAIN`, and `LOOP END` markers. The mode menu lists `One-Shot`, `Sustain`, `Loop`, `Manual`, and `Node Step Seq`.
+`MULTI-MOD 1` is selected in the LFO and Multi-mod group. The Multi-mod controls replace the LFO wave selector: the mode selector at `Loop`, which is the default, then `SYNC`, `TRIGGER`, `RELEASE`, and `UNI` and `BI` under `POLARITY`. The `Freq` and `Level` knobs are below. The node graph shows the stored triangle shape and the `LOOP START`, `SUSTAIN`, and `LOOP END` markers. The shape is read-only. The mode menu lists `One-Shot`, `Sustain`, `Loop`, `Manual`, and `Node Step Seq`.
 
 <a id="analyzer"></a>
 ## Waveform and spectrum analyzer
