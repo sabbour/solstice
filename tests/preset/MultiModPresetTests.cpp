@@ -123,6 +123,66 @@ TEST_CASE("standalone Multi-mod keeps unknown records and optional attributes op
     CHECK(solstice::preset::emitMultiModPreset(noBom) == bytes.substr(3));
 }
 
+TEST_CASE("standalone Multi-mod validates complete XML declarations and preserves unknown instructions")
+{
+    const auto bytes = fixture();
+    const std::string original = "<?xml version='1.0' encoding='UTF-8'?>";
+    const auto parse = [&](const std::string& declaration) {
+        return solstice::preset::parseMultiModPreset(replace(bytes, original, declaration));
+    };
+    const char* valid[] = {
+        "<?xml version='1.0'?>",
+        "<?xml version=\"1.0\" encoding=\"utf-8\" standalone=\"yes\"?>",
+        "<?xml version='1.1' standalone='no' ?>",
+        "<?xml version='1.0' encoding='future-8'?>",
+        "<?xml-stylesheet bogus?>",
+        "<?future arbitrary content < & unquoted ?>",
+    };
+    for (const auto* declaration : valid)
+    {
+        const auto input = replace(bytes, original, declaration);
+        const auto document = parse(declaration);
+        REQUIRE(document.valid());
+        CHECK(solstice::preset::emitMultiModPreset(document) == input);
+    }
+    const char* invalid[] = {
+        "<?xml version='1.0' bogus?>",
+        "<?xml version='1.0' encoding=bogus?>",
+        "<?xml version='1.0' encoding='UTF-8' bogus?>",
+        "<?xml version='1.0' encoding='UTF-8' standalone='yes' bogus?>",
+        "<?xml version='1.0' encoding='UTF-8' encoding='UTF-8'?>",
+        "<?xml version='1.0' standalone='no' encoding='UTF-8'?>",
+        "<?xml version='1.0' standalone='YES'?>",
+        "<?xml version='1.0' standalone=''?>",
+        "<?xml version='1.0' encoding=''?>",
+        "<?xml version='1.0' encoding='UTF 8'?>",
+        "<?xml version='1.0' encoding='&amp;'?>",
+        "<?xml version='1.0' version='1.0'?>",
+        "<?xml version='1.0'encoding='UTF-8'?>",
+        "<?xml version='1.0' trailing='unknown'?>",
+        "<?xml version='1.0' /?>",
+        "<?xml version='1.0' >?>",
+        "<?xml version='1.0' ?><?xml version='1.0'?>",
+    };
+    for (const auto* declaration : invalid)
+    {
+        const auto input = replace(bytes, original, declaration);
+        const auto document = parse(declaration);
+        CHECK_FALSE(document.valid());
+        CHECK(diagnostic(document, "malformed-tag"));
+        CHECK(document.bytes == input);
+        CHECK_FALSE(solstice::preset::emitMultiModPreset(document));
+    }
+    const auto late = solstice::preset::parseMultiModPreset(
+        replace(bytes, "<!---->", "<!----><?xml version='1.0'?>"));
+    CHECK_FALSE(late.valid());
+    CHECK(diagnostic(late, "malformed-tag"));
+    const auto leading = solstice::preset::parseMultiModPreset(
+        replace(bytes, original, " " + original));
+    CHECK_FALSE(leading.valid());
+    CHECK(diagnostic(leading, "malformed-tag"));
+}
+
 TEST_CASE("standalone Multi-mod rejects malformed input without emitting it")
 {
     const auto bytes = fixture();

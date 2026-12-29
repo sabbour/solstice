@@ -203,29 +203,8 @@ public:
                 const auto target = std::string_view(result.bytes).substr(offset + 2, targetEnd - offset - 2);
                 if (target == "xml")
                 {
-                    auto cursor = targetEnd;
-                    while (cursor < end && space(result.bytes[cursor]))
-                        ++cursor;
-                    bool version = cursor < end && result.bytes.compare(cursor, 7, "version") == 0;
-                    cursor += 7;
-                    while (version && cursor < end && space(result.bytes[cursor]))
-                        ++cursor;
-                    version = version && cursor < end && result.bytes[cursor++] == '=';
-                    while (version && cursor < end && space(result.bytes[cursor]))
-                        ++cursor;
-                    if (version && cursor < end && (result.bytes[cursor] == '"' || result.bytes[cursor] == '\''))
-                    {
-                        const char quote = result.bytes[cursor++];
-                        version = cursor + 2 < end && result.bytes[cursor] == '1' && result.bytes[cursor + 1] == '.';
-                        cursor += 2;
-                        const auto digits = cursor;
-                        while (version && cursor < end && result.bytes[cursor] >= '0' && result.bytes[cursor] <= '9')
-                            ++cursor;
-                        version = version && cursor > digits && cursor < end && result.bytes[cursor] == quote;
-                    }
-                    else
-                        version = false;
-                    if (seenRoot || seenDeclaration || !stack.empty() || !version)
+                    // The full-preset scanner skips processing instructions; standalone XML must validate this declaration.
+                    if (seenRoot || seenDeclaration || !stack.empty() || !declaration(targetEnd, end, offset))
                     {
                         fail("malformed-tag", "The XML declaration is invalid.", offset);
                         break;
@@ -341,6 +320,44 @@ private:
             result.diagnostics.push_back({std::string(code), std::string(message), offset});
     }
 
+    bool declaration(std::size_t cursor, std::size_t end, std::size_t start)
+    {
+        if (start != (result.bytes.compare(0, 3, "\xEF\xBB\xBF") == 0 ? 3U : 0U))
+            return false;
+        Tag tag;
+        std::size_t error = start;
+        if (cursor == end || !space(result.bytes[cursor])
+            || !scanAttributes(cursor, end, tag, error) || cursor != end || tag.attributes.empty()
+            || tag.attributes[0].name != "version")
+            return false;
+        const auto version = std::string_view(tag.attributes[0].value.value);
+        if (version.size() < 3 || version[0] != '1' || version[1] != '.'
+            || !std::all_of(version.begin() + 2, version.end(), [](char c) { return c >= '0' && c <= '9'; }))
+            return false;
+        int previous = 0;
+        for (std::size_t i = 1; i < tag.attributes.size(); ++i)
+        {
+            const auto& item = tag.attributes[i];
+            const auto value = std::string_view(item.value.value);
+            if (item.name == "encoding" && previous < 1)
+            {
+                previous = 1;
+                if (value.empty() || !((value[0] >= 'A' && value[0] <= 'Z')
+                    || (value[0] >= 'a' && value[0] <= 'z'))
+                    || !std::all_of(value.begin() + 1, value.end(), [](char c) {
+                        return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')
+                            || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-';
+                    }))
+                    return false;
+            }
+            else if (item.name == "standalone" && previous < 2 && (value == "yes" || value == "no"))
+                previous = 2;
+            else
+                return false;
+        }
+        return true;
+    }
+
     bool scan(std::size_t start, Tag& tag, std::size_t& error)
     {
         const auto& bytes = result.bytes;
@@ -364,24 +381,42 @@ private:
             tag.end = i + 1;
             return true;
         }
-        while (i < bytes.size() && bytes[i] != '>' && bytes[i] != '/')
+        if (!scanAttributes(i, bytes.size(), tag, error))
+            return false;
+        if (i < bytes.size() && bytes[i] == '/')
+        {
+            tag.empty = true;
+            ++i;
+        }
+        if (i == bytes.size() || bytes[i] != '>')
+            return false;
+        tag.end = i + 1;
+        return true;
+    }
+
+    bool scanAttributes(std::size_t& i, std::size_t end, Tag& tag, std::size_t& error)
+    {
+        const auto& bytes = result.bytes;
+        while (i < end && space(bytes[i]))
+            ++i;
+        while (i < end && bytes[i] != '>' && bytes[i] != '/')
         {
             const auto attrStart = i;
             if (!nameStartByte(bytes[i]))
                 return false;
-            while (++i < bytes.size() && namePart(static_cast<unsigned char>(bytes[i]))) {}
+            while (++i < end && namePart(static_cast<unsigned char>(bytes[i]))) {}
             std::string name = bytes.substr(attrStart, i - attrStart);
-            while (i < bytes.size() && space(bytes[i]))
+            while (i < end && space(bytes[i]))
                 ++i;
-            if (i == bytes.size() || bytes[i++] != '=')
+            if (i == end || bytes[i++] != '=')
                 return false;
-            while (i < bytes.size() && space(bytes[i]))
+            while (i < end && space(bytes[i]))
                 ++i;
-            if (i == bytes.size() || (bytes[i] != '"' && bytes[i] != '\''))
+            if (i == end || (bytes[i] != '"' && bytes[i] != '\''))
                 return false;
             const char quote = bytes[i++];
             const auto valueStart = i;
-            while (i < bytes.size() && bytes[i] != quote)
+            while (i < end && bytes[i] != quote)
             {
                 if (bytes[i] == '<')
                 {
@@ -391,7 +426,7 @@ private:
                 if (bytes[i] == '&')
                 {
                     const auto entityStart = i;
-                    if (!entity(bytes, i))
+                    if (!entity(std::string_view(bytes).substr(0, end), i))
                     {
                         error = entityStart;
                         return false;
@@ -400,7 +435,7 @@ private:
                 else
                     ++i;
             }
-            if (i == bytes.size())
+            if (i == end)
                 return false;
             if (std::any_of(tag.attributes.begin(), tag.attributes.end(),
                 [&name](const Attribute& item) { return item.name == name; }))
@@ -410,19 +445,11 @@ private:
             }
             tag.attributes.push_back({std::move(name), {bytes.substr(valueStart, i - valueStart), {valueStart, i}}});
             ++i;
-            if (i < bytes.size() && !space(bytes[i]) && bytes[i] != '>' && bytes[i] != '/')
+            if (i < end && !space(bytes[i]) && bytes[i] != '>' && bytes[i] != '/')
                 return false;
-            while (i < bytes.size() && space(bytes[i]))
+            while (i < end && space(bytes[i]))
                 ++i;
         }
-        if (i < bytes.size() && bytes[i] == '/')
-        {
-            tag.empty = true;
-            ++i;
-        }
-        if (i == bytes.size() || bytes[i] != '>')
-            return false;
-        tag.end = i + 1;
         return true;
     }
 

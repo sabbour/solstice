@@ -123,6 +123,16 @@ TEST_CASE("parser reads exact preset structure")
     CHECK(result.document->blocks()[0].name == "MODMATRIX");
 }
 
+TEST_CASE("full preset keeps processing instructions opaque without standalone XML validation")
+{
+    const auto bytes = replaceOnce(readFixture(),
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>", "<?xml version=\"1.0\" bogus?>");
+    const auto parsed = solstice::preset::parse(bytes);
+    REQUIRE(parsed.valid());
+    CHECK(*parsed.document->bytes() == bytes);
+    CHECK(parsed.document->version().value == "2.0.11");
+}
+
 TEST_CASE("parser exposes Keytracking and Multi-mod data without changing bytes")
 {
     const auto fixture = readFixture();
