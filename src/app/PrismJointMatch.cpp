@@ -708,8 +708,9 @@ bool modelContract(Ort::Session& session, const ModelLabels& labels)
             : session.GetOutputNameAllocated(index, allocator);
         if (std::string(actualName.get()) != name)
             return false;
-        const auto info = input ? session.GetInputTypeInfo(index).GetTensorTypeAndShapeInfo()
-                                : session.GetOutputTypeInfo(index).GetTensorTypeAndShapeInfo();
+        const auto typeInfo = input ? session.GetInputTypeInfo(index)
+                                    : session.GetOutputTypeInfo(index);
+        const auto info = typeInfo.GetTensorTypeAndShapeInfo();
         if (info.GetElementType() != type)
             return false;
         const auto dimensions = info.GetShape();
