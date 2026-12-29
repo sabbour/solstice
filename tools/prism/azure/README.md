@@ -60,7 +60,8 @@ It downloads FP16 shards on demand and verifies each blob hash before loading.
 The cache keeps two shards on disk and two in memory. The job writes
 `checkpoint.pt`, `metrics.jsonl`, `coverage.json`, `model.onnx` and `manifest.json`.
 The launch overrides the command to load the public runner from the code prefix.
-It reuses the existing image and does not update the shared job definition.
+Build a unique image tag from this folder, then pass `-Image` to the launch.
+It does not update the shared job definition.
 Use the same immutable prefix and run ID to resume; use a new run ID for a
 different frozen dataset. The 7,500-patch run is not full-corpus proof.
 Add `-Resume` to the launch command to restore the checkpoint and metrics from

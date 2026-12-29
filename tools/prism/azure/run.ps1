@@ -12,7 +12,8 @@ param(
     [string]$DatasetPrefix = '',
     [string]$LabelMap = '',
     [switch]$Scratch,
-    [switch]$Resume
+    [switch]$Resume,
+    [string]$Image = ''
 )
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
@@ -167,10 +168,10 @@ $stream = if ($Scratch) { '1' } else { '0' }
 $resumeValue = if ($Scratch -and $Resume) { '1' } else { '0' }
 $startup = @()
 if ($Scratch) {
-    $bootstrap = 'import os,runpy; from pathlib import Path; from azure.identity import ManagedIdentityCredential; from azure.storage.blob import BlobServiceClient; c=BlobServiceClient("https://"+os.environ["PRISM_STORAGE_ACCOUNT"]+".blob.core.windows.net",credential=ManagedIdentityCredential(client_id=os.environ["AZURE_CLIENT_ID"])); p=Path("/work/runner.py"); p.parent.mkdir(parents=True,exist_ok=True); p.write_bytes(c.get_blob_client("code",os.environ["PRISM_CODE"]+"/tools/prism/azure/runner.py").download_blob().readall()); runpy.run_path(str(p),run_name="__main__")'
-    $startup = @('--command', 'python', '--args', '-c', $bootstrap)
+    $startup = @('--command', 'python', '--args', '/opt/prism/scratch_bootstrap.py')
 }
-$execution = az containerapp job start -g $ResourceGroup -n $job --image $container.image `
+if (-not $Image) { $Image = $container.image }
+$execution = az containerapp job start -g $ResourceGroup -n $job --image $Image `
     --cpu $container.resources.cpu --memory $container.resources.memory `
     --env-vars "AZURE_CLIENT_ID=$clientId" "PRISM_STORAGE_ACCOUNT=$storage" "PRISM_RUN_ID=$RunId" `
     "PRISM_DATASET=$dataPrefix" "PRISM_CODE=$codePrefix" "PRISM_ENTRY=$Entry" "PRISM_ARGS=$Arguments" "PRISM_STREAM=$stream" "PRISM_RESUME=$resumeValue" `
