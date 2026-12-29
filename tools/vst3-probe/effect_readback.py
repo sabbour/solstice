@@ -87,9 +87,10 @@ def juce_base64(text):
 class TreeReader:
     """Reads a JUCE binary ValueTree."""
 
-    def __init__(self, data, position=0):
+    def __init__(self, data, position=0, preserve_unknown=False):
         self.data = data
         self.position = position
+        self.preserve_unknown = preserve_unknown
 
     def string(self):
         end = self.data.index(b"\0", self.position)
@@ -117,7 +118,11 @@ class TreeReader:
             return body.rstrip(b"\0").decode("utf-8")
         if marker == 6:
             return struct.unpack("<q", body)[0]
-        return {2: True, 3: False}.get(marker)
+        if marker in (0, 2, 3):
+            return {0: None, 2: True, 3: False}[marker]
+        if not self.preserve_unknown:
+            return None
+        return {"marker": marker, "hex": body.hex()}
 
     def tree(self):
         kind = self.string()
@@ -129,19 +134,44 @@ class TreeReader:
         return kind, properties, children
 
 
-def preset_tree(state_path):
-    """Returns the root attributes and the child records of the preset in a VST3 state dump."""
+def state_component(state_path):
+    """Returns the JUCE component tree, preserving unknown value types."""
     raw = state_path.read_bytes()
     xml = raw[8:8 + struct.unpack("<I", raw[4:8])[0]].decode("utf-8")
     component = juce_base64(xml[xml.index("<IComponent>") + 12:xml.index("</IComponent>")])
     chunk_size = int.from_bytes(component[0xAC:0xB0], "big")
-    _, _, player = TreeReader(component[0xB0:0xB0 + chunk_size]).tree()
-    graph = next(children for kind, _, children in player if kind == "PluginGraph")
-    node = next(properties for kind, properties, _ in graph if kind == "Equator2")
-    reader = TreeReader(juce_base64(node["stateData"]), 4)
+    return TreeReader(component[0xB0:0xB0 + chunk_size], preserve_unknown=True).tree()
+
+
+def equator_core(component):
+    """Returns the complete Equator2 core tree inside a JUCE component tree."""
+    _, _, player = component
+    graph = next((children for kind, _, children in player if kind == "PluginGraph"), None)
+    if graph is None:
+        raise ValueError("State has no PluginGraph.")
+    node = next((properties for kind, properties, _ in graph if kind == "Equator2"), None)
+    if node is None or "stateData" not in node:
+        raise ValueError("State has no Equator2 stateData.")
+    reader = TreeReader(juce_base64(node["stateData"]), 4, preserve_unknown=True)
     reader.string()
-    _, _, core = reader.tree()
-    _, root, children = next(child for child in core if child[0] == "EQUATOR_PRESET")
+    core = reader.tree()
+    if core[0] != "Eq2CoreState":
+        raise ValueError("State has no Eq2CoreState.")
+    return core
+
+
+def equator_preset(component):
+    """Returns the complete preset tree inside a JUCE component tree."""
+    core = equator_core(component)
+    preset = next((child for child in core[2] if child[0] == "EQUATOR_PRESET"), None)
+    if preset is None:
+        raise ValueError("State has no EQUATOR_PRESET.")
+    return preset
+
+
+def preset_tree(state_path):
+    """Returns the root attributes and the child records of the preset in a VST3 state dump."""
+    _, root, children = equator_preset(state_component(state_path))
     return root, children
 
 
