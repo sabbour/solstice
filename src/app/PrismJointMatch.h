@@ -62,6 +62,57 @@ probePrismJointModel(
     const std::filesystem::path& manifest,
     const std::function<bool()>& cancelled = {});
 
+/** Actual CPU output tensors, in model order. The caller owns the values. */
+struct PrismScratchPrediction
+{
+    std::vector<float> continuous;
+    std::vector<float> categorical;
+    std::vector<float> topology;
+    std::vector<float> active;
+};
+
+/** A neutral scaffold with decoded fields. The caller owns the document and values. */
+struct PrismScratchDecoded
+{
+    std::shared_ptr<const preset::PresetDocument> document;
+    std::vector<std::string> controls;
+    std::string error;
+};
+
+/**
+ * Extracts the 200-frame scratch model features from finite 48 kHz stereo audio.
+ * Any worker can call it. The caller owns the input and result. Invalid audio returns
+ * no values. The feature values use the training FP16 precision as float32 tensors.
+ */
+[[nodiscard]] std::vector<float> prismScratchFeatures(const PrismRenderAudio& audio);
+
+/**
+ * Materializes actual model tensors in the supplied vocabulary order. The worker owns the
+ * inputs through the call. It validates dependencies, pins and the native engine. Invalid
+ * output returns an error and no document. The vocabulary must be the verified model metadata.
+ */
+[[nodiscard]] PrismScratchDecoded decodePrismScratchPrediction(
+    const std::filesystem::path& vocabulary, const PrismScratchPrediction& prediction,
+    const std::shared_ptr<const preset::PresetDocument>& pinsSource = {},
+    const std::vector<std::string>& pinned = {});
+
+/**
+ * Runs From scratch CPU inference and native refinement without a Factory Library.
+ * The worker owns all inputs and callbacks through the call. It never selects another
+ * mode. An invalid model, candidate or render returns an error; cancellation retains the
+ * best complete candidate. The progress callback must return promptly.
+ */
+[[nodiscard]] std::optional<PrismFieldMatchResult> runPrismScratchFieldMatch(
+    const PrismFieldMatchRequest& request, const PrismJointModel& model,
+    const PrismCandidateRenderer& renderer, const std::function<bool()>& current,
+    const std::function<bool()>& cancelled = {}, const PrismMatchProgress& progress = {});
+
+/** The same From scratch path for two identified clips, with equal clip weights. */
+[[nodiscard]] std::optional<PrismPairMatchResult> runPrismScratchPairMatch(
+    const PrismPairMatchRequest& request, const PrismJointModel& model,
+    const PrismCandidateRenderer& renderer, const std::function<bool()>& current,
+    const std::function<bool()>& cancelled = {}, const PrismMatchProgress& progress = {});
+
 /**
  * Resolves an opaque model asset digest from local factory headers without exposing identities in model metadata.
  * Any worker can call it; root is borrowed during the scan. A missing or invalid asset returns no value.

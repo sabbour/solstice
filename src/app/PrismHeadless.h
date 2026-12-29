@@ -20,6 +20,10 @@ struct PrismHeadlessServices
     PrismJointMatchers match;
     std::function<PrismJointModel(const std::function<bool()>&)> model;
     std::function<std::vector<std::filesystem::path>(const std::filesystem::path&)> factory;
+    std::function<PrismJointModel(const std::function<bool()>&)> scratchModel;
+    std::function<std::optional<PrismFieldMatchResult>(const PrismFieldMatchRequest&, const PrismJointModel&,
+        const PrismCandidateRenderer&, const std::function<bool()>&, const std::function<bool()>&,
+        const PrismMatchProgress&)> scratch;
 };
 
 /** One owned command result. Any thread can read it. The code is the process exit code. */

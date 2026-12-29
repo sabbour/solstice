@@ -152,11 +152,15 @@ app::PrismHeadlessServices prismHeadlessServices(const app::PrismLaunchArguments
 {
     const auto download = command.offline ? app::PrismModelDownload::Refused : app::PrismModelDownload::Allowed;
     const auto manifest = prismToolManifest().parent_path() / "factory-match-model.json";
+    const auto scratchManifest = (command.scratchModel.empty() ? prismToolManifest().parent_path() : command.scratchModel)
+        / "scratch-match-model.json";
     return {
         command.separator == "deformer" ? prismDeFormerSeparator(download) : prismSeparator(download),
         prismNoteAnalyzer(download), prismStemChooser(download), prismJointMatchers(),
         [manifest](const std::function<bool()>& cancelled) { return app::ensurePrismJointModel(manifest, cancelled); },
-        app::prismHeadlessFactory
+        app::prismHeadlessFactory,
+        [scratchManifest](const std::function<bool()>& cancelled) { return app::ensurePrismScratchModel(scratchManifest, cancelled); },
+        app::runPrismScratchFieldMatch
     };
 }
 
