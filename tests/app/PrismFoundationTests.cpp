@@ -191,6 +191,7 @@ TEST_CASE("PRISM cache publication failures preserve the native operation, error
     CHECK(directoryFailure.error.find("create_directories failed (native ") != std::string::npos);
     CHECK(directoryFailure.error.find(blocked.u8string()) != std::string::npos);
     CHECK(directoryFailure.error.find("Path (" + std::to_string(blocked.native().size()) + ")") != std::string::npos);
+    MESSAGE(directoryFailure.error);
 
     const std::filesystem::path tooLong = std::string(300, 's') + ".wav";
     const auto target = directory.path() / tooLong;
@@ -201,6 +202,7 @@ TEST_CASE("PRISM cache publication failures preserve the native operation, error
     CHECK(moveFailure.error.find(target.u8string()) != std::string::npos);
     CHECK(moveFailure.error.find("Path (" + std::to_string(target.native().size()) + ")") != std::string::npos);
     CHECK(moveFailure.error.find("Staged (") != std::string::npos);
+    MESSAGE(moveFailure.error);
     CHECK(cache.removeStagingFiles() == 0);
 
     const auto output = app::publishPrismSeparationOutput(cache, { "stem.wav" },
