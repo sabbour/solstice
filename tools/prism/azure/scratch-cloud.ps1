@@ -35,16 +35,11 @@ if ($Action -eq 'upload') {
     if ($LASTEXITCODE) { throw 'Package validation failed.' }
     $allowed = @('manifest.json', 'transfer.json', 'contracts/2.0.11.document.json', 'contracts/2.0.11.field-values.json', 'contracts/scratch-model.json')
     $items = @(Get-ChildItem $Package -Recurse -File)
-    $names = @{}
     foreach ($item in $items) {
         $name = $item.FullName.Substring((Resolve-Path $Package).Path.Length).TrimStart('\', '/') -replace '\\', '/'
         if ($name -notin $allowed -and $name -notmatch '^(completion/[0-9]+\.json|[0-9]+\.json\.gz|[0-9]+\.npz)$') { throw "Unknown package file: $name" }
-        $names[$item.FullName] = $name
     }
-    foreach ($item in $items) {
-        $name = $names[$item.FullName]
-        az storage blob upload --account-name $storage --auth-mode login -c data -n "$Prefix/$name" -f $item.FullName --overwrite false -o none --only-show-errors
-    }
+    az storage blob upload-batch --account-name $storage --auth-mode login -d data --destination-path $Prefix -s $Package --pattern '*' --overwrite false -o none --only-show-errors
     exit
 }
 if (-not $RunId -or -not $Code -or -not $Package) { throw 'launch requires -RunId, -Code and -Package.' }
