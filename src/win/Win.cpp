@@ -87,8 +87,10 @@ PathResult writeHandleToTemp(const std::filesystem::path& target, HANDLE source,
         }
 
         DWORD written = 0;
-        if (!WriteFile(output, buffer.data(), read, &written, nullptr) || written != read) {
-            status = resultFromError(GetLastError());
+        const BOOL succeeded = WriteFile(output, buffer.data(), read, &written, nullptr);
+        if (!succeeded || written != read) {
+            const auto error = succeeded ? ERROR_WRITE_FAULT : GetLastError();
+            status = resultFromError(error == 0 ? ERROR_WRITE_FAULT : error);
             break;
         }
         total += read;
@@ -456,8 +458,10 @@ PathResult writeTempFile(const std::filesystem::path& target,
         DWORD written = 0;
         const DWORD length = static_cast<DWORD>(std::min<std::size_t>(
             bytes.size() - total, std::numeric_limits<DWORD>::max()));
-        if (!WriteFile(file, bytes.data() + total, length, &written, nullptr) || written != length) {
-            const auto error = GetLastError();
+        const BOOL succeeded = WriteFile(file, bytes.data() + total, length, &written, nullptr);
+        if (!succeeded || written != length) {
+            // A successful short write does not set GetLastError.
+            const auto error = succeeded ? ERROR_WRITE_FAULT : GetLastError();
             status = tempFileFailure("WriteFile", pathResult.path, error == 0 ? ERROR_WRITE_FAULT : error);
             break;
         }
