@@ -112,6 +112,17 @@ class GlobalControlProbeTests(unittest.TestCase):
         self.assertAlmostEqual(metrics["halfSeconds"], seconds / 2.0, delta=0.03)
         self.assertAlmostEqual(metrics["settleSeconds"], seconds, delta=0.05)
 
+    def test_pitch_track_reads_a_saw_at_its_fundamental(self):
+        import numpy
+
+        time = numpy.arange(probe.RATE) / probe.RATE
+        for note in (60, 72):
+            frequency = 440.0 * 2.0 ** ((note - 69) / 12.0)
+            saw = 2.0 * (time * frequency % 1.0) - 1.0
+            track = probe.pitch_track(saw, 0, len(saw))
+            self.assertTrue(track)
+            self.assertTrue(all(abs(value - note) < 0.05 for _, value in track), (note, track[:3]))
+
     def test_unfinished_glide_has_no_settle_time(self):
         track = [(probe.GLIDE_START + 480 * index, 60.0 + 0.01 * index) for index in range(100)]
         self.assertIsNone(probe.glide_metrics(track)["settleSeconds"])
@@ -143,10 +154,10 @@ class GlobalControlProbeTests(unittest.TestCase):
         self.assertEqual(probe.glide_errors(stuck, probe.glide_metrics(stuck)), [
             "The glide does not reach the halfway pitch.",
             "The glide does not settle on the target note in the render."])
-        wrong_start = [(probe.GLIDE_START - 480, 64.0), (probe.GLIDE_START, 72.0)]
+        wrong_start = [(probe.GLIDE_START - 2400, 64.0), (probe.GLIDE_START - 480, 60.0), (probe.GLIDE_START, 72.0)]
         self.assertEqual(probe.glide_errors(wrong_start, probe.glide_metrics(wrong_start)),
                          ["The glide starts at note 64.00, expected 60."])
-        good = [(probe.GLIDE_START - 480, 60.0), (probe.GLIDE_START, 72.0)]
+        good = [(probe.GLIDE_START - 2400, 60.0), (probe.GLIDE_START - 480, 66.0), (probe.GLIDE_START, 72.0)]
         self.assertEqual(probe.glide_errors(good, probe.glide_metrics(good)), [])
 
     def test_silent_or_non_finite_level_fails(self):

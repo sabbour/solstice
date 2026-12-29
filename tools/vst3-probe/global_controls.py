@@ -166,24 +166,34 @@ def voice_check(samples, measure):
     return {"originDb": origin, "targetDb": target, "pass": passed}
 
 
-def pitch_track(samples, start, end, window=2048, hop=480, low=40.0, high=1500.0):
-    """Returns (frame, MIDI note) pairs from the autocorrelation peak of each window."""
+PITCH_WINDOW = 2048
+
+
+def pitch_track(samples, start, end, window=PITCH_WINDOW, hop=480, low=100.0, high=1200.0):
+    """Returns (centre frame, MIDI note) pairs from the strongest spectral peak of each window.
+
+    A peak with a strong partial at half its frequency gives way to that partial, so a sound with a
+    weak fundamental does not read one octave high.
+    """
     import numpy
 
     track = []
-    shortest, longest = int(RATE / high), int(RATE / low)
+    size = 8 * window
+    frequencies = numpy.fft.rfftfreq(size, 1.0 / RATE)
+    band = numpy.flatnonzero((frequencies >= low) & (frequencies <= high))
+    taper = numpy.hanning(window)
     for frame in range(start, min(end, len(samples) - window), hop):
-        block = samples[frame:frame + window] - samples[frame:frame + window].mean()
-        spectrum = numpy.fft.rfft(block, 2 * window)
-        correlation = numpy.fft.irfft(spectrum * numpy.conj(spectrum))[:window]
-        if correlation[0] <= 1e-9:
+        magnitude = numpy.abs(numpy.fft.rfft(samples[frame:frame + window] * taper, size))
+        if magnitude[band].max() <= 1e-6:
             continue
-        lags = correlation[shortest:longest]
-        # The first lag within 90 percent of the best peak avoids a period that is twice too long.
-        lag = shortest + int(numpy.argmax(lags >= 0.9 * lags.max()))
-        a, b, c = correlation[lag - 1], correlation[lag], correlation[lag + 1]
+        index = band[0] + int(numpy.argmax(magnitude[band]))
+        half = int(round(index / 2))
+        if frequencies[half] >= low and magnitude[half] >= 0.3 * magnitude[index]:
+            index = half - 2 + int(numpy.argmax(magnitude[half - 2:half + 3]))
+        a, b, c = (math.log(magnitude[i] + 1e-12) for i in (index - 1, index, index + 1))
         shift = 0.5 * (a - c) / (a - 2 * b + c) if a - 2 * b + c else 0.0
-        track.append((frame + window // 2, 69.0 + 12.0 * math.log2(RATE / (lag + shift) / 440.0)))
+        frequency = (index + shift) * RATE / size
+        track.append((frame + window // 2, 69.0 + 12.0 * math.log2(frequency / 440.0)))
     return track
 
 
@@ -205,7 +215,8 @@ def glide_metrics(track, start=GLIDE_START, origin=GLIDE_FROM, target=GLIDE_TO, 
 
 def glide_errors(track, metrics, start=GLIDE_START, origin=GLIDE_FROM, tolerance=0.25):
     """Returns the reasons that a glide measurement is not usable. An empty list accepts it."""
-    before = [note for frame, note in track if frame < start]
+    # A window that holds frames from after the start does not show the start pitch.
+    before = [note for frame, note in track if frame + PITCH_WINDOW // 2 <= start]
     if not before or not any(frame >= start for frame, _ in track):
         return ["The glide render has no pitch. It is silent or not periodic."]
     errors = []
