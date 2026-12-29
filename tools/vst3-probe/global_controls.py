@@ -3,8 +3,11 @@
 
 The script makes temporary copies of the repository init MPE preset, loads each copy in
 solstice-vst3-probe, reads back the plugin state, and renders overlapping notes. It runs one probe
-process at a time. The presets, states, and renders stay in the work folder, which must be outside
-the repository. The summary goes to summary.json in the same folder.
+process at a time. The presets, states, and renders stay in the work folder, which must be a new
+or empty folder outside the repository. The summary goes to summary.json in the same folder.
+
+A case fails if the plugin did not keep a written value or route. The voice cases prove that the
+member-channel notes share one voice in the mono modes and sound as two voices in Poly.
 """
 
 import argparse
@@ -18,16 +21,27 @@ import wave
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from effect_readback import ROOT, loaded_preset  # noqa: E402
+from effect_readback import ROOT, number, preset_tree, same  # noqa: E402
 
 INIT = ROOT / "test-data/equator2-2.0.11/init-mpe.equatorpreset"
 PROBE = ROOT / "build/x64-release/tools/vst3-probe/solstice-vst3-probe.exe"
 RATE = 48000
-GLIDE_FROM, GLIDE_TO, GLIDE_START, GLIDE_END = 60, 72, 24000, 216000
+# A render with a tempo has no silent first block, and the plugin drops MIDI in its first block.
+LEAD = 4800
+GLIDE_FROM, GLIDE_TO = 60, 72
+GLIDE_START, FIRST_OFF, GLIDE_END = LEAD + 24000, 120000, 216000
+GLIDE_FRAMES = GLIDE_END + 24000
+# Notes 60 and 72 are on MPE member channels 2 and 3, as a player sends them.
+GLIDE_NOTES = [(LEAD, FIRST_OFF, GLIDE_FROM, 2, 100), (GLIDE_START, GLIDE_END, GLIDE_TO, 3, 100)]
+# Both keys are down in this window. Note 72 has no partial at the note 60 frequency.
+VOICE_WINDOW = (GLIDE_START + 24000, FIRST_OFF)
+MONO_MARGIN_DB, POLY_MARGIN_DB = 30.0, 20.0
 # Three notes with different keys and velocities give a different Strike value for each mode:
 # Most Recent 64, Lowest 20, Highest 110, Average near 65.
-FX_NOTES = [(0, 72000, 60, 2, 20), (12000, 72000, 72, 3, 110), (24000, 72000, 66, 4, 64)]
-FX_WINDOW = (36000, 60000)
+FX_NOTES = [(LEAD, 72000, 60, 2, 20), (LEAD + 12000, 72000, 72, 3, 110), (LEAD + 24000, 72000, 66, 4, 64)]
+FX_FRAMES = 96000
+FX_WINDOW = (LEAD + 36000, LEAD + 60000)
+FX_ROUTE = ("Strike 1:0", "Effect 1:118", "0.5")
 
 
 def make_variant(source, writes=None, extra=(), connections=()):
@@ -65,26 +79,30 @@ def note_arguments(notes):
 
 
 def plan():
-    """Returns the cases. Each case has its PARAM writes, records, notes, tempo, and length."""
-    glide = [(0, 120000, GLIDE_FROM, 2, 100), (GLIDE_START, GLIDE_END, GLIDE_TO, 3, 100)]
+    """Returns the cases. Each case has its PARAM writes, routes, notes, tempo, length, and measure."""
     cases = {}
+    for mode, label in (("0.0", "poly"), ("1.0", "retrigger"), ("2.0", "legato")):
+        cases[f"voices-{label}"] = {
+            "writes": {"Voice Mode": mode, "Portamento Duration": "0.0"},
+            "notes": GLIDE_NOTES, "tempo": 0.0, "frames": GLIDE_FRAMES,
+            "measure": "poly" if label == "poly" else "mono"}
     for mode, label in (("1.0", "retrigger"), ("2.0", "legato")):
-        # 0.7 gives 3.43 s, the longest glide that ends in the held note.
+        # 0.7 gives 3.43 s, the longest of these glides, and it ends while note 72 is down.
         for duration in ("0.0", "0.25", "0.5", "0.7"):
             cases[f"glide-{label}-{duration}"] = {
                 "writes": {"Voice Mode": mode, "Portamento Duration": duration},
-                "notes": glide, "tempo": 0.0, "frames": GLIDE_END, "measure": "glide"}
+                "notes": GLIDE_NOTES, "tempo": 0.0, "frames": GLIDE_FRAMES, "measure": "glide"}
         for duration in ("0.0", "0.25", "0.5"):
             for tempo in (0.0, 60.0, 120.0):
                 cases[f"sync-{label}-{duration}-{tempo:g}"] = {
                     "writes": {"Voice Mode": mode, "Portamento Duration": duration, "Portamento Sync": "1.0"},
-                    "notes": glide, "tempo": tempo, "frames": GLIDE_END, "measure": "glide"}
+                    "notes": GLIDE_NOTES, "tempo": tempo, "frames": GLIDE_FRAMES, "measure": "glide"}
     for mode in ("0.0", "1.0", "2.0", "3.0"):
         cases[f"fxmod-{mode}"] = {
             "writes": {"Effect 1 Enabled": "1.0", "Effect 1 Type": "16.0",
                        "Source 1 to FX 1 Mixer Gain": "1.0", "Effect Modulation Mode": mode},
-            "connections": [("Strike 1:0", "Effect 1:118", "0.5")],
-            "notes": FX_NOTES, "tempo": 0.0, "frames": 72000, "measure": "level"}
+            "connections": [FX_ROUTE],
+            "notes": FX_NOTES, "tempo": 0.0, "frames": FX_FRAMES, "measure": "level"}
     return cases
 
 
@@ -96,6 +114,28 @@ def probe_arguments(probe, preset, state, render, case):
     return arguments + note_arguments(case["notes"])
 
 
+def readback_errors(case, root, children, expected_uuid):
+    """Returns the reasons that the loaded state does not hold the case. An empty list accepts it."""
+    if root.get("uuid") != expected_uuid:
+        return ["The state does not hold the loaded preset."]
+    errors = []
+    params = {p.get("id"): p.get("value") for kind, p, _ in children if kind == "PARAM"}
+    for field, value in case["writes"].items():
+        if field not in params:
+            errors.append(f"{field} is missing.")
+        elif not same(params[field], number(value)):
+            errors.append(f"{field} reads {params[field]}, expected {value}.")
+    routes = [p for kind, _, records in children if kind == "MODMATRIX"
+              for record, p, _ in records if record == "CONNECTION"]
+    for source_id, dest, weight in case.get("connections", ()):
+        found = [p for p in routes if p.get("source") == source_id and p.get("dest") == dest]
+        if not found:
+            errors.append(f"Route {source_id} to {dest} is missing.")
+        elif not any(same(p.get("weight"), number(weight)) for p in found):
+            errors.append(f"Route {source_id} to {dest} has weight {found[0].get('weight')}, expected {weight}.")
+    return errors
+
+
 def read_mono(path):
     import numpy
 
@@ -103,6 +143,25 @@ def read_mono(path):
         channels = stream.getnchannels()
         data = numpy.frombuffer(stream.readframes(stream.getnframes()), dtype="<i2")
     return data.reshape(-1, channels).mean(axis=1) / 32767.0
+
+
+def tone_db(samples, frequency):
+    import numpy
+
+    phase = 2.0 * math.pi * frequency * numpy.arange(len(samples)) / RATE
+    window = numpy.hanning(len(samples))
+    amplitude = abs(numpy.dot(samples * window, numpy.exp(-1j * phase))) * 2.0 / window.sum()
+    return 20.0 * math.log10(amplitude + 1e-12)
+
+
+def voice_check(samples, measure):
+    """Checks that note 60 stops in a mono mode and keeps sounding in Poly while note 72 is down."""
+    block = samples[VOICE_WINDOW[0]:VOICE_WINDOW[1]]
+    origin = tone_db(block, 440.0 * 2.0 ** ((GLIDE_FROM - 69) / 12.0))
+    target = tone_db(block, 440.0 * 2.0 ** ((GLIDE_TO - 69) / 12.0))
+    gap = target - origin
+    passed = gap >= MONO_MARGIN_DB if measure == "mono" else gap <= POLY_MARGIN_DB and origin > -60.0
+    return {"originDb": origin, "targetDb": target, "pass": passed}
 
 
 def pitch_track(samples, start, end, window=2048, hop=480, low=40.0, high=1500.0):
@@ -119,23 +178,16 @@ def pitch_track(samples, start, end, window=2048, hop=480, low=40.0, high=1500.0
             continue
         lags = correlation[shortest:longest]
         # The first lag within 90 percent of the best peak avoids a period that is twice too long.
-        best = lags.max()
-        lag = shortest + int(numpy.argmax(lags >= 0.9 * best))
-        if 0 < lag - 1 and lag + 1 < len(correlation):
-            a, b, c = correlation[lag - 1], correlation[lag], correlation[lag + 1]
-            shift = 0.5 * (a - c) / (a - 2 * b + c) if a - 2 * b + c else 0.0
-        else:
-            shift = 0.0
-        frequency = RATE / (lag + shift)
-        track.append((frame + window // 2, 69.0 + 12.0 * math.log2(frequency / 440.0)))
+        lag = shortest + int(numpy.argmax(lags >= 0.9 * lags.max()))
+        a, b, c = correlation[lag - 1], correlation[lag], correlation[lag + 1]
+        shift = 0.5 * (a - c) / (a - 2 * b + c) if a - 2 * b + c else 0.0
+        track.append((frame + window // 2, 69.0 + 12.0 * math.log2(RATE / (lag + shift) / 440.0)))
     return track
 
 
 def glide_metrics(track, start=GLIDE_START, origin=GLIDE_FROM, target=GLIDE_TO, tolerance=0.1):
     """Returns the time to reach the target note and the time to cross the halfway pitch."""
     after = [(frame, note) for frame, note in track if frame >= start]
-    if not after:
-        return {"settleSeconds": None, "halfSeconds": None}
     settle = None
     for frame, note in reversed(after):
         if abs(note - target) > tolerance:
@@ -149,16 +201,46 @@ def glide_metrics(track, start=GLIDE_START, origin=GLIDE_FROM, target=GLIDE_TO, 
     }
 
 
-def check_work(work):
+def check_work(work, root=ROOT):
+    """Returns the resolved work folder. It must be outside the repository and new or empty."""
     work = work.resolve()
-    if work == ROOT or ROOT in work.parents:
+    if work == root or root in work.parents:
         raise SystemExit("The work folder must be outside the repository.")
+    if work.exists() and (not work.is_dir() or any(work.iterdir())):
+        raise SystemExit("The work folder must be new or empty.")
     return work
+
+
+def run_case(probe, work, name, case, source, run=True):
+    preset, state, render = (work / f"{name}{suffix}" for suffix in (".equatorpreset", ".state", ".wav"))
+    preset.write_bytes(make_variant(source, case["writes"], connections=case.get("connections", ())))
+    command = probe_arguments(probe, preset, state, render, case)
+    record = {"writes": case["writes"], "tempo": case["tempo"], "command": command}
+    if not run:
+        return record
+    with (work / f"{name}.log").open("w") as log:
+        subprocess.run(command, stdout=log, stderr=subprocess.STDOUT, cwd=ROOT, timeout=600, check=True)
+    root, children = preset_tree(state)
+    expected = re.search(r'uuid="([0-9a-f]+)"', preset.read_text(encoding="utf-8")).group(1)
+    record["errors"] = readback_errors(case, root, children, expected)
+    if record["errors"]:
+        return record
+    samples = read_mono(render)
+    if case["measure"] == "glide":
+        record.update(glide_metrics(pitch_track(samples, GLIDE_START - 4800, GLIDE_END)))
+    elif case["measure"] == "level":
+        block = samples[FX_WINDOW[0]:FX_WINDOW[1]]
+        record["rms"] = float((block * block).mean() ** 0.5)
+    else:
+        record["voices"] = voice_check(samples, case["measure"])
+        if not record["voices"]["pass"]:
+            record["errors"].append(f"The render does not show the {case['measure']} voice behavior.")
+    return record
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--work", type=Path, required=True, help="Local run folder outside the repository.")
+    parser.add_argument("--work", type=Path, required=True, help="New or empty local folder outside the repository.")
     parser.add_argument("--probe", type=Path, default=PROBE)
     parser.add_argument("--cases", default="", help="Regular expression that selects case names.")
     parser.add_argument("--plan-only", action="store_true", help="Write the presets and commands, and do not run the probe.")
@@ -171,28 +253,13 @@ def main():
     for name, case in plan().items():
         if arguments.cases and not re.search(arguments.cases, name):
             continue
-        preset, state, render = (work / f"{name}{suffix}" for suffix in (".equatorpreset", ".state", ".wav"))
-        preset.write_bytes(make_variant(source, case["writes"], connections=case.get("connections", ())))
-        command = probe_arguments(arguments.probe, preset, state, render, case)
-        record = {"writes": case["writes"], "tempo": case["tempo"], "command": command}
-        if not arguments.plan_only:
-            with (work / f"{name}.log").open("w") as log:
-                subprocess.run(command, stdout=log, stderr=subprocess.STDOUT, cwd=ROOT, timeout=600, check=True)
-            root, params = loaded_preset(state)
-            if root["uuid"] not in preset.read_text(encoding="utf-8"):
-                raise SystemExit(f"{name}: the state does not hold the loaded preset.")
-            read = dict(params)
-            record["readback"] = {field: read.get(field) for field in case["writes"]}
-            samples = read_mono(render)
-            if case["measure"] == "glide":
-                record.update(glide_metrics(pitch_track(samples, GLIDE_START - 4800, GLIDE_END)))
-            else:
-                block = samples[FX_WINDOW[0]:FX_WINDOW[1]]
-                record["rms"] = float((block * block).mean() ** 0.5)
-        summary[name] = record
-        print(name, {key: value for key, value in record.items() if key != "command"})
+        summary[name] = run_case(arguments.probe, work, name, case, source, not arguments.plan_only)
+        print(name, {key: value for key, value in summary[name].items() if key != "command"})
     (work / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
-    return 0
+    failed = [name for name, record in summary.items() if record.get("errors")]
+    if failed:
+        print("failed", " ".join(failed))
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":

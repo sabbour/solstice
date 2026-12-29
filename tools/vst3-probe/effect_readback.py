@@ -129,8 +129,8 @@ class TreeReader:
         return kind, properties, children
 
 
-def loaded_preset(state_path):
-    """Returns the root attributes and the PARAM list of the preset in a VST3 state dump."""
+def preset_tree(state_path):
+    """Returns the root attributes and the child records of the preset in a VST3 state dump."""
     raw = state_path.read_bytes()
     xml = raw[8:8 + struct.unpack("<I", raw[4:8])[0]].decode("utf-8")
     component = juce_base64(xml[xml.index("<IComponent>") + 12:xml.index("</IComponent>")])
@@ -142,6 +142,12 @@ def loaded_preset(state_path):
     reader.string()
     _, _, core = reader.tree()
     _, root, children = next(child for child in core if child[0] == "EQUATOR_PRESET")
+    return root, children
+
+
+def loaded_preset(state_path):
+    """Returns the root attributes and the PARAM list of the preset in a VST3 state dump."""
+    root, children = preset_tree(state_path)
     params = [(p["id"], p["value"]) for kind, p, _ in children if kind == "PARAM"]
     return root, params
 
