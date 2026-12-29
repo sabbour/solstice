@@ -411,7 +411,7 @@ TEST_CASE("source close keeps empty mismatches and genuine silence distinct")
 {
     using namespace differential;
     const std::vector<std::string> ids {
-        "silent-candidate", "silent-reference", "both-silent", "strict-pass",
+        "silent-candidate", "silent-reference", "strict-pass",
         "close-pass", "outside-close", "empty-determinism", "audible-pass"};
     std::vector<DifferentialCase> manifest;
     for (const auto& id : ids)
@@ -424,9 +424,9 @@ TEST_CASE("source close keeps empty mismatches and genuine silence distinct")
         if (item.id == anchorCase().id || item.id == "strict-pass")
             return result;
         auto& measurement = *result.measurement;
-        if (item.id == "silent-candidate" || item.id == "both-silent")
+        if (item.id == "silent-candidate")
             measurement.solstice = {Features {}, Features {}};
-        if (item.id == "silent-reference" || item.id == "both-silent")
+        if (item.id == "silent-reference")
             measurement.equator2 = {Features {}, Features {}};
         if (item.id == "close-pass")
             measurement.solstice = {replayFeature (-8.0, 3), replayFeature (-8.0, 4)};
@@ -465,20 +465,38 @@ TEST_CASE("source close keeps empty mismatches and genuine silence distinct")
     const auto& silentReference = check (1, CaseStatus::Mismatch, "mismatch", false, 0);
     CHECK(silentReference.firstFailureStage == "silence");
     CHECK(silentReference.firstFailure == "Equator2 is silent and Solstice is audible.");
-    const auto& silence = check (2, CaseStatus::SilencePass, "silence-pass", true, 0);
-    CHECK(silence.firstFailureStage.empty());
-    CHECK(silence.firstFailure.empty());
-    check (3, CaseStatus::MetricPass, "metric-pass", true, 0);
-    const auto& close = check (4, CaseStatus::MetricPass, "mismatch", true, 1);
+    check (2, CaseStatus::MetricPass, "metric-pass", true, 0);
+    const auto& close = check (3, CaseStatus::MetricPass, "mismatch", true, 1);
     CHECK(close.firstFailureStage.empty());
     CHECK(close.firstFailure.empty());
-    const auto& outside = check (5, CaseStatus::Mismatch, "mismatch", false, 1);
+    const auto& outside = check (4, CaseStatus::Mismatch, "mismatch", false, 1);
     CHECK(outside.firstFailureStage == "metric");
     CHECK(outside.firstFailure == "outputRmsDb");
-    const auto& nonDeterministic = check (6, CaseStatus::Mismatch, "mismatch", false, 0);
+    const auto& nonDeterministic = check (5, CaseStatus::Mismatch, "mismatch", false, 0);
     CHECK(nonDeterministic.firstFailureStage == "determinism");
     CHECK(nonDeterministic.firstFailure == "Solstice repeats are not sample-equal.");
-    check (7, CaseStatus::AudiblePass, "metric-pass", true, 0);
+    check (6, CaseStatus::AudiblePass, "metric-pass", true, 0);
+
+    const std::vector<DifferentialCase> genericManifest {
+        {"both-silent", CaseFamily::Effects, CaseSource::Wavetable}};
+    const auto generic = executeBatch (genericManifest, [&] (const DifferentialCase& item)
+    {
+        auto result = replayResult (-12.0, -12.0, 1, {});
+        if (item.id == "both-silent")
+        {
+            result.measurement->equator2 = {Features {}, Features {}};
+            result.measurement->solstice = {Features {}, Features {}};
+        }
+        return result;
+    });
+    REQUIRE(generic.cases.size() == 1);
+    const auto& silence = generic.cases.front().result;
+    CHECK(silence.status == CaseStatus::SilencePass);
+    CHECK(silence.firstFailureStage.empty());
+    CHECK(silence.firstFailure.empty());
+    const auto* genericEvidence = silence.evidence.getDynamicObject();
+    REQUIRE(genericEvidence != nullptr);
+    CHECK_FALSE(genericEvidence->hasProperty ("sourceClose"));
 }
 
 TEST_CASE("source matrix judgement inputs replay the same C++ batch after restart")
