@@ -165,6 +165,16 @@ def values_for(row, contract):
                     raise ValueError("value outside range: " + ident)
             else:
                 category_index(output, value)
+    def matches(dependency):
+        parent = dependency["id"]
+        return bool(active[parent]) and values.get(parent) in dependency["choices"]
+    for output in contract["outputs"]:
+        if not active[output["id"]]:
+            continue
+        if output.get("depends_on") and not all(matches(item) for item in output["depends_on"]):
+            raise ValueError("active output violates dependency: " + output["id"])
+        if output.get("depends_any") and not any(matches(item) for item in output["depends_any"]):
+            raise ValueError("active output violates dependency: " + output["id"])
     return values, active
 
 
