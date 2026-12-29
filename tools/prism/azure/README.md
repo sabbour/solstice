@@ -81,3 +81,44 @@ Use the same immutable prefix and run ID to resume; use a new run ID for a
 different frozen dataset. The 7,500-patch run is not full-corpus proof.
 Add `-Resume` to the launch command to restore the checkpoint and metrics from
 the same run ID.
+
+## Combine 200,000 patches
+
+Run `scratch_combine.py` with a local package for completed patches 0–9,999
+and the cloud source for disjoint shards 100–1,999. The command streams one
+shard per worker, strips note grids, checks source hashes and fixed splits,
+and writes immutable sanitized blobs to the training account. It publishes the
+100 local shards and the common manifest, schemas and vocabulary before cloud
+work. Pass the retained tail, pilot and final native roots for the cloud
+allocations that were rendered before the storage relay. The command verifies
+their native completion hashes, reconstructs sanitized descriptors and
+reconciles any existing source objects without overwriting them. It keeps a
+small state file for resume. A watch run stops at 2,000 shards
+without publishing the final manifest. Run `--finalize` separately to verify
+every remote file and publish `transfer.json` only after all shards cover
+200,000 patches exactly once.
+
+```powershell
+& $python "$root\tools\prism\synthesis\scratch_combine.py" --source-account <render-storage> --target-account <training-storage> --target-prefix <new-200k-prefix> --local-package $package --state <state-file> --tail-root <tail-verified> --pilot-root <pilot-verified> --final-root <final-timed> --workers 4 --watch
+& $python "$root\tools\prism\synthesis\scratch_combine.py" --source-account <render-storage> --target-account <training-storage> --target-prefix <new-200k-prefix> --local-package $package --state <state-file> --finalize --workers 8
+```
+
+Use `--cloud-only --start-shard 500 --end-shard 1999 --reverse` with a copy
+of the verified local state for a separate cloud worker. It writes the same
+immutable target and never finalizes. Merge its output state with `--merge-state`
+before explicit finalization. The merge rejects conflicting shard hashes.
+Finalization uses `--workers` to verify shards in parallel. It writes the
+transfer manifest after every check passes.
+
+The 7,500-patch T4 pilot took 3m40s including startup. The live run measured
+about two minutes per epoch. At that rate, 200,000 patches take about
+53 minutes per epoch, or 35 hours for 40 epochs. The 24-hour deadline needs
+at least a 1.5x speedup or a shorter epoch budget agreed separately.
+
+Use an isolated A100 job for a benchmark, not a shared Mizan job. The existing
+T4 run stays unchanged. Compare batch sizes 8, 32 and 64 on the same frozen
+development split and seed. The model is small, so measure before assuming
+an A100 speedup. The 200k feature shards occupy about 61.6 GB in memory.
+An A100 with 220 GiB can hold all 2,000 decoded shards with `--shard-cache 2000`.
+The default cache holds two shards. The disk cache stays bounded at two shards.
+The benchmark must report epoch time, validation loss and checkpoint parity.
