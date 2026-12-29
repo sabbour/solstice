@@ -10,6 +10,15 @@ add_subdirectory(ui)
 add_subdirectory(editor)
 add_subdirectory(app)
 
+add_test(NAME solstice_dev_publication
+    COMMAND powershell.exe
+        -NoProfile
+        -ExecutionPolicy Bypass
+        -File "${CMAKE_CURRENT_SOURCE_DIR}/release/DevPublication.ps1"
+        -SourceDirectory "${PROJECT_SOURCE_DIR}"
+        -OutputDirectory "${CMAKE_CURRENT_BINARY_DIR}/dev-publication")
+set_tests_properties(solstice_dev_publication PROPERTIES TIMEOUT 120)
+
 add_test(NAME solstice_build_stamp_and_dev_record
     COMMAND powershell.exe
         -NoProfile

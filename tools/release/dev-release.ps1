@@ -225,9 +225,14 @@ function Remove-UnreferencedReleaseAsset {
             ('"assetId"\s*:\s*' + [regex]::Escape([string] $assetId) + '\b')) {
         throw "Release asset $assetId is referenced by the current dev record."
     }
-    & gh api --method DELETE "repos/sabbour/solstice/releases/assets/$assetId"
-    if ($LASTEXITCODE -ne 0) {
-        throw "Cannot remove unreferenced release asset $assetId."
+    $error = $null
+    try {
+        & gh api --method DELETE "repos/sabbour/solstice/releases/assets/$assetId"
+        if ($LASTEXITCODE -ne 0) { throw "Cannot remove unreferenced release asset $assetId." }
+    } catch { $error = $_ }
+    $release = Get-DevReleaseById -ReleaseId $Release.id
+    if ($null -ne (Get-DevAsset -Release $release -Id $assetId) -and $null -ne $error) {
+        throw $error
     }
 }
 
@@ -259,6 +264,310 @@ function Get-DevReleaseById {
         throw "Cannot read dev release $ReleaseId (exit code $LASTEXITCODE)."
     }
     return $response | ConvertFrom-Json
+}
+
+function Get-DevTag {
+    param([string] $RepositoryRoot)
+
+    $refs = @(& git -C $RepositoryRoot ls-remote origin 'refs/tags/dev' 'refs/tags/dev^{}')
+    if ($LASTEXITCODE -ne 0) {
+        throw 'Cannot read the remote dev tag.'
+    }
+    $direct = @($refs | Where-Object { $_ -match '\srefs/tags/dev$' })
+    $peeled = @($refs | Where-Object { $_ -match '\srefs/tags/dev\^\{\}$' })
+    if ($direct.Count -gt 1 -or $peeled.Count -gt 1) {
+        throw 'The remote dev tag is not unique.'
+    }
+    return [pscustomobject] @{
+        ref = if ($direct.Count) { ($direct[0] -split '\s+')[0] } else { '' }
+        commit = if ($peeled.Count) { ($peeled[0] -split '\s+')[0] } elseif ($direct.Count) {
+            ($direct[0] -split '\s+')[0]
+        } else { '' }
+    }
+}
+
+function Set-DevTag {
+    param([string] $RepositoryRoot, [string] $Ref)
+
+    if ($Ref) {
+        & git -C $RepositoryRoot push --force origin "${Ref}:refs/tags/dev"
+    } else {
+        & git -C $RepositoryRoot push origin ':refs/tags/dev'
+    }
+    if ($LASTEXITCODE -ne 0) {
+        throw 'Cannot update the remote dev tag.'
+    }
+}
+
+function Get-DevAsset {
+    param([pscustomobject] $Release, [string] $Name, [int64] $Id = 0)
+
+    $matches = @($Release.assets | Where-Object {
+        if ($Id) { [int64] $_.id -eq $Id } else { $_.name -ceq $Name }
+    })
+    if ($matches.Count -gt 1) {
+        throw "Expected at most one dev asset '$Name'. Found $($matches.Count)."
+    }
+    return $matches | Select-Object -First 1
+}
+
+function Get-DevAssetIdentity {
+    param([pscustomobject] $Asset)
+
+    if ($null -eq $Asset) { return $null }
+    return [pscustomobject] @{
+        id = [int64] $Asset.id
+        name = [string] $Asset.name
+        size = [int64] $Asset.size
+        digest = [string] $Asset.digest
+        state = [string] $Asset.state
+    }
+}
+
+function Assert-DevAssetIdentity {
+    param([pscustomobject] $Asset, [pscustomobject] $Expected)
+
+    if ($null -eq $Asset -or $null -eq $Expected `
+            -or [int64] $Asset.id -ne [int64] $Expected.id `
+            -or [int64] $Asset.size -ne [int64] $Expected.size `
+            -or [string] $Asset.digest -cne [string] $Expected.digest `
+            -or ([string] $Expected.state -and [string] $Asset.state -cne [string] $Expected.state)) {
+        throw "Dev asset $($Expected.id) changed or is not uploaded."
+    }
+}
+
+function Set-DevAssetName {
+    param([int64] $ReleaseId, [pscustomobject] $Asset, [string] $Name)
+
+    $release = Get-DevReleaseById -ReleaseId $ReleaseId
+    $current = Get-DevAsset -Release $release -Id $Asset.id
+    if ($null -eq $current) { throw "Dev asset $($Asset.id) is missing." }
+    Assert-DevAssetIdentity -Asset $current -Expected $Asset
+    if ($current.name -ceq $Name) { return }
+    $occupied = Get-DevAsset -Release $release -Name $Name
+    if ($null -ne $occupied) { throw "Dev asset name '$Name' is occupied." }
+    $renameError = $null
+    try {
+        Rename-ReleaseAsset -AssetId $Asset.id -Name $Name
+    } catch {
+        $renameError = $_
+    }
+    $release = Get-DevReleaseById -ReleaseId $ReleaseId
+    $current = Get-DevAsset -Release $release -Id $Asset.id
+    if ($null -eq $current -or $current.name -cne $Name) {
+        if ($null -ne $renameError) { throw $renameError }
+        throw "Dev asset $($Asset.id) was not renamed to '$Name'."
+    }
+    Assert-DevAssetIdentity -Asset $current -Expected $Asset
+}
+
+function Write-DevText {
+    param([string] $Path, [AllowEmptyString()][string] $Text)
+
+    [IO.File]::WriteAllText($Path, $Text, [Text.UTF8Encoding]::new($false))
+}
+
+function Get-DevJournal {
+    param([pscustomobject] $Release, [string] $Name)
+
+    $asset = Get-DevAsset -Release $Release -Name $Name
+    if ($null -eq $asset) { return $null }
+    if ([string] $asset.state -cne 'uploaded') { throw 'The dev publication journal is not uploaded.' }
+    $response = & gh api -H 'Accept: application/octet-stream' `
+        "repos/sabbour/solstice/releases/assets/$($asset.id)"
+    if ($LASTEXITCODE -ne 0) { throw 'Cannot read the dev publication journal.' }
+    $text = $response -join "`n"
+    $bytes = [Text.Encoding]::UTF8.GetBytes($text)
+    $hash = [Security.Cryptography.SHA256]::Create()
+    try {
+        $digest = 'sha256:' + ([BitConverter]::ToString($hash.ComputeHash($bytes))).Replace('-', '').ToLowerInvariant()
+    } finally {
+        $hash.Dispose()
+    }
+    if ([int64] $asset.size -ne $bytes.Length -or [string] $asset.digest -cne $digest) {
+        throw 'The dev publication journal digest does not match.'
+    }
+    return $text | ConvertFrom-Json
+}
+
+function Set-DevJournal {
+    param([int64] $ReleaseId, [string] $Name, [string] $Path, [pscustomobject] $Journal)
+
+    $release = Get-DevReleaseById -ReleaseId $ReleaseId
+    $existing = Get-DevAsset -Release $release -Name $Name
+    if ($null -eq $existing) {
+        $error = $null
+        try {
+            & gh release upload dev $Path
+            if ($LASTEXITCODE -ne 0) { throw 'Cannot upload the dev publication journal.' }
+        } catch { $error = $_ }
+        $release = Get-DevReleaseById -ReleaseId $ReleaseId
+        $existing = Get-DevAsset -Release $release -Name $Name
+        if ($null -eq $existing -and $null -ne $error) { throw $error }
+    }
+    if ($null -eq $existing -or -not (Test-ReleaseAssetMatchesFile -Asset $existing -Path $Path)) {
+        throw 'The dev publication journal does not match the local journal.'
+    }
+    return $Journal
+}
+
+function Ensure-DevAsset {
+    param([int64] $ReleaseId, [string] $Name, [string] $Canonical, [string] $Path)
+
+    $release = Get-DevReleaseById -ReleaseId $ReleaseId
+    $asset = Get-DevAsset -Release $release -Name $Name
+    $current = Get-DevAsset -Release $release -Name $Canonical
+    if ($null -ne $current -and (Test-ReleaseAssetMatchesFile -Asset $current -Path $Path)) {
+        if ($null -ne $asset -and [int64] $asset.id -ne [int64] $current.id) {
+            if (-not (Test-ReleaseAssetMatchesFile -Asset $asset -Path $Path)) {
+                Remove-UnreferencedReleaseAsset -Release $release -Asset $asset
+            }
+        }
+        return Get-DevAssetIdentity -Asset $current
+    }
+    if ($null -ne $asset -and -not (Test-ReleaseAssetMatchesFile -Asset $asset -Path $Path)) {
+        Remove-UnreferencedReleaseAsset -Release $release -Asset $asset
+        $release = Get-DevReleaseById -ReleaseId $ReleaseId
+        $asset = Get-DevAsset -Release $release -Name $Name
+    }
+    if ($null -eq $asset) {
+        $uploadError = $null
+        try {
+            & gh release upload dev $Path
+            if ($LASTEXITCODE -ne 0) { throw "Cannot upload '$Name'." }
+        } catch { $uploadError = $_ }
+        $release = Get-DevReleaseById -ReleaseId $ReleaseId
+        $asset = Get-DevAsset -Release $release -Name $Name
+        if ($null -eq $asset -and $null -ne $uploadError) { throw $uploadError }
+    }
+    if ($null -eq $asset -or -not (Test-ReleaseAssetMatchesFile -Asset $asset -Path $Path)) {
+        throw "The staged dev asset '$Name' does not match the local file."
+    }
+    return Get-DevAssetIdentity -Asset $asset
+}
+
+function Set-DevRecord {
+    param([string] $Path, [pscustomobject] $State)
+
+    $draft = if ($State.draft) { 'true' } else { 'false' }
+    $args = @('release', 'edit', 'dev', '--title', $State.title, '--notes-file', $Path)
+    if ($State.target) { $args += @('--target', $State.target) }
+    if ($State.prerelease) { $args += '--prerelease' } else { $args += '--prerelease=false' }
+    $args += "--draft=$draft"
+    & gh @args
+    if ($LASTEXITCODE -ne 0) { throw 'Cannot update the dev release record.' }
+}
+
+function Test-DevRecord {
+    param([pscustomobject] $Release, [pscustomobject] $State)
+
+    $current = Get-DevRecord -Release $Release
+    return $current.body -ceq $State.body `
+        -and $current.target -ceq $State.target `
+        -and $current.title -ceq $State.title `
+        -and $current.prerelease -eq $State.prerelease `
+        -and $current.draft -eq $State.draft
+}
+
+function Get-DevRecord {
+    param([pscustomobject] $Release)
+
+    $property = {
+        param($Name)
+        if ($Release.PSObject.Properties.Name -contains $Name) { return $Release.$Name }
+        return $null
+    }
+    return [pscustomobject] @{
+        body = [string] (& $property 'body')
+        target = [string] (& $property 'target_commitish')
+        title = [string] (& $property 'title')
+        prerelease = [bool] (& $property 'prerelease')
+        draft = [bool] (& $property 'draft')
+    }
+}
+
+function Restore-DevTransaction {
+    param([string] $RepositoryRoot, [int64] $ReleaseId, [pscustomobject] $Journal,
+        [string] $OutputDirectory)
+
+    $release = Get-DevReleaseById -ReleaseId $ReleaseId
+    if (-not (Test-DevRecord -Release $release -State $Journal.record)) {
+        $path = Join-Path $OutputDirectory 'Solstice-dev-release-notes-restore.md'
+        Write-DevText -Path $path -Text $Journal.record.body
+        $error = $null
+        try { Set-DevRecord -Path $path -State $Journal.record } catch { $error = $_ }
+        $release = Get-DevReleaseById -ReleaseId $ReleaseId
+        if (-not (Test-DevRecord -Release $release -State $Journal.record)) {
+            if ($null -ne $error) { throw $error }
+            throw 'The previous dev release record was not restored.'
+        }
+    }
+    $tag = Get-DevTag -RepositoryRoot $RepositoryRoot
+    if ($tag.ref -cne $Journal.tag.ref) {
+        $error = $null
+        try { Set-DevTag -RepositoryRoot $RepositoryRoot -Ref $Journal.tag.ref } catch { $error = $_ }
+        $tag = Get-DevTag -RepositoryRoot $RepositoryRoot
+        if ($tag.ref -cne $Journal.tag.ref) {
+            if ($null -ne $error) { throw $error }
+            throw 'The previous dev tag was not restored.'
+        }
+    }
+    for ($index = $Journal.artifacts.Count - 1; $index -ge 0; --$index) {
+        $entry = $Journal.artifacts[$index]
+        $release = Get-DevReleaseById -ReleaseId $ReleaseId
+        $current = Get-DevAsset -Release $release -Name $entry.canonical
+        $old = $entry.previous
+        $new = $entry.new
+        if ($null -ne $current -and ($null -eq $old -or [int64] $current.id -ne [int64] $old.id)) {
+            if ([int64] $current.id -ne [int64] $new.id) {
+                throw "An unexpected dev asset occupies '$($entry.canonical)'."
+            }
+            Set-DevAssetName -ReleaseId $ReleaseId -Asset $new -Name $entry.staged
+        }
+        if ($null -ne $old) {
+            $release = Get-DevReleaseById -ReleaseId $ReleaseId
+            $oldAsset = Get-DevAsset -Release $release -Id $old.id
+            if ($null -eq $oldAsset) { throw "The previous dev asset $($old.id) is missing." }
+            if ([int64] $oldAsset.size -ne [int64] $old.size `
+                    -or [string] $oldAsset.digest -cne [string] $old.digest) {
+                throw "The previous dev asset $($old.id) changed."
+            }
+            Set-DevAssetName -ReleaseId $ReleaseId -Asset $old -Name $entry.canonical
+        }
+    }
+    $release = Get-DevReleaseById -ReleaseId $ReleaseId
+    if (-not (Test-DevRecord -Release $release -State $Journal.record)) {
+        throw 'The previous dev release record is not consistent.'
+    }
+    foreach ($entry in $Journal.artifacts) {
+        $current = Get-DevAsset -Release $release -Name $entry.canonical
+        if ($null -eq $entry.previous) {
+            if ($null -ne $current) { throw "Dev asset '$($entry.canonical)' was not removed." }
+        } else {
+            if ($null -eq $current -or [int64] $current.id -ne [int64] $entry.previous.id) {
+                throw "The previous dev asset '$($entry.canonical)' was not restored."
+            }
+            Assert-DevAssetIdentity -Asset $current -Expected $entry.previous
+        }
+    }
+    $tag = Get-DevTag -RepositoryRoot $RepositoryRoot
+    if ($tag.ref -cne $Journal.tag.ref) { throw 'The previous dev tag is not consistent.' }
+}
+
+function Remove-DevJournal {
+    param([int64] $ReleaseId, [string] $Name)
+
+    $release = Get-DevReleaseById -ReleaseId $ReleaseId
+    $asset = Get-DevAsset -Release $release -Name $Name
+    if ($null -eq $asset) { return }
+    $error = $null
+    try { & gh api --method DELETE "repos/sabbour/solstice/releases/assets/$($asset.id)"
+        if ($LASTEXITCODE -ne 0) { throw 'Cannot remove the dev publication journal.' }
+    } catch { $error = $_ }
+    $release = Get-DevReleaseById -ReleaseId $ReleaseId
+    if ($null -ne (Get-DevAsset -Release $release -Id $asset.id) -and $null -ne $error) {
+        Write-Warning $error.Exception.Message
+    }
 }
 
 function Invoke-DevBuild {
@@ -413,235 +722,167 @@ function Publish-DevRelease {
     }
     $release = Get-DevRelease
     $releaseExists = $null -ne $release
+    $initialTag = Get-DevTag -RepositoryRoot $RepositoryRoot
 
     $notes = Join-Path $OutputDirectory 'Solstice-dev-release-notes.md'
-    $installerPath = Join-Path $OutputDirectory `
-        'Solstice-dev-windows-x64-setup.exe'
-    $stagedInstallerName = "Solstice-dev-windows-x64-setup-$Commit.exe"
-    $stagedInstallerPath = Join-Path $OutputDirectory $stagedInstallerName
-    Copy-Item -LiteralPath $installerPath -Destination $stagedInstallerPath -Force
-    $stagedChecksumName = "$stagedInstallerName.sha256"
-    $stagedChecksumPath = Join-Path $OutputDirectory $stagedChecksumName
-    Copy-Item -LiteralPath "$installerPath.sha256" `
-        -Destination $stagedChecksumPath -Force
-    Set-Content -LiteralPath $stagedChecksumPath `
-        -Value "$(Get-Sha256File -Path $stagedInstallerPath)  Solstice-dev-windows-x64-setup.exe" `
-        -Encoding ascii
-    $artifacts = @(
-        'Solstice-dev-windows-x64.zip'
-        'Solstice-dev-windows-x64.zip.sha256'
-        'Solstice-dev-source.zip'
-    ) | ForEach-Object { Join-Path $OutputDirectory $_ }
-
     if (-not $releaseExists) {
-        & gh release create dev --target $Commit --prerelease `
-            --title 'Solstice dev' --notes-file $notes --draft
-        if ($LASTEXITCODE -ne 0) {
-            throw "Cannot prepare the dev release (exit code $LASTEXITCODE)."
-        }
+        $createError = $null
+        try {
+            & gh release create dev --target $Commit --prerelease `
+                --title 'Solstice dev' --notes-file $notes --draft
+            if ($LASTEXITCODE -ne 0) { throw "Cannot prepare the dev release (exit code $LASTEXITCODE)." }
+        } catch { $createError = $_ }
         $release = Get-DevRelease
+        if ($null -eq $release -and $null -ne $createError) { throw $createError }
         if ($null -eq $release -or -not [bool] $release.draft) {
             throw 'The new dev release is not an accessible draft.'
         }
     }
-
-    & gh release upload dev @artifacts --clobber
-    if ($LASTEXITCODE -ne 0) {
-        throw "Cannot upload the dev release assets (exit code $LASTEXITCODE)."
+    $release = Get-DevReleaseById -ReleaseId ([int64] $release.id)
+    $releaseId = [int64] $release.id
+    $journalName = "Solstice-dev-transaction-$Commit.json"
+    $journalPath = Join-Path $OutputDirectory $journalName
+    $journal = Get-DevJournal -Release $release -Name $journalName
+    if ($null -ne $journal) {
+        Restore-DevTransaction -RepositoryRoot $RepositoryRoot -ReleaseId $releaseId `
+            -Journal $journal -OutputDirectory $OutputDirectory
+        Remove-DevJournal -ReleaseId $releaseId -Name $journalName
+        $release = Get-DevReleaseById -ReleaseId $releaseId
     }
 
-    $canonicalName = 'Solstice-dev-windows-x64-setup.exe'
-    $canonicalMatches = @($release.assets |
-        Where-Object { $_.name -ceq $canonicalName })
-    $canonicalChecksumName = 'Solstice-dev-windows-x64-setup.exe.sha256'
-    $canonicalChecksumMatchesBefore = @($release.assets |
-        Where-Object { $_.name -ceq $canonicalChecksumName })
-    $canonicalChecksumReady = $canonicalChecksumMatchesBefore.Count -eq 1 `
-        -and (Test-ReleaseAssetMatchesFile `
-            -Asset $canonicalChecksumMatchesBefore[0] `
-            -Path $stagedChecksumPath)
-    $canonicalReady = $canonicalMatches.Count -eq 1 `
-        -and (Test-ReleaseAssetMatchesFile `
-            -Asset $canonicalMatches[0] -Path $installerPath)
-    $stagedMatches = @($release.assets |
-        Where-Object { $_.name -ceq $stagedInstallerName })
-    $stagedChecksumMatchesBefore = @($release.assets |
-        Where-Object { $_.name -ceq $stagedChecksumName })
-    $activeInstallerName = $stagedInstallerName
-    if ($canonicalReady) {
-        $activeInstallerName = $canonicalName
-    } else {
-        if ($stagedMatches.Count -eq 0) {
-            & gh release upload dev $stagedInstallerPath
-            if ($LASTEXITCODE -ne 0) {
-                throw "Cannot upload the staged dev installer (exit code $LASTEXITCODE)."
+    $canonicalNames = @(
+        'Solstice-dev-windows-x64-setup.exe'
+        'Solstice-dev-windows-x64-setup.exe.sha256'
+        'Solstice-dev-windows-x64.zip'
+        'Solstice-dev-windows-x64.zip.sha256'
+        'Solstice-dev-source.zip'
+    )
+    $artifacts = @(
+        foreach ($name in $canonicalNames) {
+            $staged = $name -replace '(\.exe|\.zip)(\.sha256)?$', "-$Commit`$1`$2"
+            $path = Join-Path $OutputDirectory $name
+            $stagedPath = Join-Path $OutputDirectory $staged
+            if ($path -cne $stagedPath) {
+                Copy-Item -LiteralPath $path -Destination $stagedPath -Force
             }
-            $release = Get-DevReleaseById -ReleaseId ([int64] $release.id)
-        } elseif ($stagedMatches.Count -ne 1) {
-            throw "Expected at most one staged dev installer. Found $($stagedMatches.Count)."
-        } elseif (-not (Test-ReleaseAssetMatchesFile `
-                -Asset $stagedMatches[0] -Path $stagedInstallerPath)) {
-            Remove-UnreferencedReleaseAsset `
-                -Release $release -Asset $stagedMatches[0]
-            & gh release upload dev $stagedInstallerPath
-            if ($LASTEXITCODE -ne 0) {
-                throw "Cannot replace the invalid staged dev installer (exit code $LASTEXITCODE)."
+            $previous = Get-DevAssetIdentity -Asset (Get-DevAsset -Release $release -Name $name)
+            [pscustomobject] @{
+                canonical = $name
+                staged = $staged
+                path = $stagedPath
+                previous = $previous
+                new = $null
             }
-            $release = Get-DevReleaseById -ReleaseId ([int64] $release.id)
         }
+    )
+    $installerPath = $artifacts[0].path
+    $checksumPath = $artifacts[1].path
+    $checksum = Get-Content -Raw -LiteralPath $checksumPath
+    if ($checksum.Trim() -cne "$(Get-Sha256File -Path $installerPath)  $($artifacts[0].canonical)") {
+        throw 'The packaged dev installer checksum does not identify the signed installer.'
     }
-    if (-not $canonicalChecksumReady) {
-        if ($stagedChecksumMatchesBefore.Count -eq 0) {
-            & gh release upload dev $stagedChecksumPath
-            if ($LASTEXITCODE -ne 0) {
-                throw "Cannot upload the staged dev installer checksum (exit code $LASTEXITCODE)."
-            }
-            $release = Get-DevReleaseById -ReleaseId ([int64] $release.id)
-        } elseif ($stagedChecksumMatchesBefore.Count -ne 1) {
-            throw "Expected at most one staged dev checksum. Found $($stagedChecksumMatchesBefore.Count)."
-        } elseif (-not (Test-ReleaseAssetMatchesFile `
-                -Asset $stagedChecksumMatchesBefore[0] `
-                -Path $stagedChecksumPath)) {
-            Remove-UnreferencedReleaseAsset `
-                -Release $release -Asset $stagedChecksumMatchesBefore[0]
-            & gh release upload dev $stagedChecksumPath
-            if ($LASTEXITCODE -ne 0) {
-                throw "Cannot replace the invalid staged dev checksum (exit code $LASTEXITCODE)."
-            }
-            $release = Get-DevReleaseById -ReleaseId ([int64] $release.id)
-        }
+    foreach ($entry in $artifacts) {
+        $entry.new = Ensure-DevAsset -ReleaseId $releaseId -Name $entry.staged `
+            -Canonical $entry.canonical -Path $entry.path
     }
-
-    $installer = Get-DevInstallerRecord `
-        -Commit $Commit `
-        -InstallerPath $installerPath `
-        -InstallerName $activeInstallerName `
-        -Release $release `
-        -RequireTargetCommit:$(-not $releaseExists)
-    $package = Get-Content -Raw -LiteralPath (
-        Join-Path $RepositoryRoot 'package.json') | ConvertFrom-Json
-    $finalNotes = Add-FinalDevRecord `
-        -Notes (Get-Content -Raw -LiteralPath $notes) `
-        -Version ([string] $package.version) `
-        -Commit $Commit `
-        -Installer $installer
-    $finalNotesPath = Join-Path $OutputDirectory `
-        'Solstice-dev-release-notes-final.md'
-    Set-Content -LiteralPath $finalNotesPath -Value $finalNotes -Encoding utf8
-
-    $oldCanonicalMatches = @($installer.release.assets |
-        Where-Object { $_.name -ceq $canonicalName })
-    if ($oldCanonicalMatches.Count -gt 1) {
-        throw "Expected at most one current dev installer. Found $($oldCanonicalMatches.Count)."
-    }
-    $oldCanonical = $oldCanonicalMatches | Select-Object -First 1
-    $oldCanonicalChecksumMatches = @($installer.release.assets |
-        Where-Object { $_.name -ceq $canonicalChecksumName })
-    if ($oldCanonicalChecksumMatches.Count -gt 1) {
-        throw "Expected at most one current dev checksum. Found $($oldCanonicalChecksumMatches.Count)."
-    }
-    $oldCanonicalChecksum = $oldCanonicalChecksumMatches | Select-Object -First 1
-    $stagedChecksumMatches = @($installer.release.assets |
-        Where-Object {
-            if ($canonicalChecksumReady) {
-                $_.name -ceq $canonicalChecksumName
-            } else {
-                $_.name -ceq $stagedChecksumName
-            }
-        })
-    if ($stagedChecksumMatches.Count -ne 1 `
-            -or -not (Test-ReleaseAssetMatchesFile `
-                -Asset $stagedChecksumMatches[0] -Path $stagedChecksumPath)) {
-        throw 'The staged dev installer checksum does not match the local checksum.'
-    }
-    $stagedChecksum = $stagedChecksumMatches[0]
-    $canonicalIsNew = $oldCanonical `
-        -and [int64] $oldCanonical.id -eq $installer.assetId
-    $canonicalChecksumIsNew = $oldCanonicalChecksum `
-        -and [int64] $oldCanonicalChecksum.id -eq [int64] $stagedChecksum.id
-    $oldRenamed = $false
-    $newRenamed = $false
-    $oldChecksumRenamed = $false
-    $newChecksumRenamed = $false
-    $tagPushed = $false
-    try {
-        if ($oldCanonical -and -not $canonicalIsNew) {
-            Rename-ReleaseAsset `
-                -AssetId ([int64] $oldCanonical.id) `
-                -Name "$canonicalName.previous-$($oldCanonical.id)"
-            $oldRenamed = $true
-        }
-        if (-not $canonicalIsNew) {
-            Rename-ReleaseAsset -AssetId $installer.assetId -Name $canonicalName
-            $newRenamed = $true
-        }
-        if ($oldCanonicalChecksum -and -not $canonicalChecksumIsNew) {
-            Rename-ReleaseAsset `
-                -AssetId ([int64] $oldCanonicalChecksum.id) `
-                -Name "$canonicalChecksumName.previous-$($oldCanonicalChecksum.id)"
-            $oldChecksumRenamed = $true
-        }
-        if (-not $canonicalChecksumIsNew) {
-            Rename-ReleaseAsset `
-                -AssetId ([int64] $stagedChecksum.id) `
-                -Name $canonicalChecksumName
-            $newChecksumRenamed = $true
-        }
-
-        $canonicalInstaller = [pscustomobject] @{
-            name = $canonicalName
-            assetId = $installer.assetId
+    $package = Get-Content -Raw -LiteralPath (Join-Path $RepositoryRoot 'package.json') |
+        ConvertFrom-Json
+    $installer = $artifacts[0].new
+    $finalNotes = Add-FinalDevRecord -Notes (Get-Content -Raw -LiteralPath $notes) `
+        -Version ([string] $package.version) -Commit $Commit -Installer ([pscustomobject] @{
+            name = $artifacts[0].canonical
+            assetId = $installer.id
             size = $installer.size
             digest = $installer.digest
-        }
-        $canonicalNotes = Add-FinalDevRecord `
-            -Notes (Get-Content -Raw -LiteralPath $notes) `
-            -Version ([string] $package.version) `
-            -Commit $Commit `
-            -Installer $canonicalInstaller
-        Set-Content -LiteralPath $finalNotesPath -Value $canonicalNotes -Encoding utf8
-        $devRef = @($remoteRefs | Where-Object { $_ -match '\srefs/tags/dev$' })
-        if ($devRef.Count -eq 0 -or ($devRef[0] -split '\s+')[0] -cne $Commit) {
-            & git -C $RepositoryRoot push --force origin `
-                "${Commit}:refs/tags/dev"
-            if ($LASTEXITCODE -ne 0) {
-                throw "Cannot update the dev tag (exit code $LASTEXITCODE)."
-            }
-            $tagPushed = $true
-        }
-
-        & gh release edit dev --target $Commit --prerelease `
-            --title 'Solstice dev' --notes-file $finalNotesPath --draft=false
-        if ($LASTEXITCODE -ne 0) {
-            throw "Cannot publish the final dev release record (exit code $LASTEXITCODE)."
-        }
-    } catch {
-        if ($tagPushed -and $devRef.Count -eq 1) {
-            & git -C $RepositoryRoot push --force origin `
-                "$(($devRef[0] -split '\s+')[0]):refs/tags/dev"
-            if ($LASTEXITCODE -ne 0) {
-                throw 'Cannot restore the previous dev tag.'
-            }
-        }
-        if ($newChecksumRenamed) {
-            Rename-ReleaseAsset `
-                -AssetId ([int64] $stagedChecksum.id) `
-                -Name $stagedChecksumName
-        }
-        if ($oldChecksumRenamed) {
-            Rename-ReleaseAsset `
-                -AssetId ([int64] $oldCanonicalChecksum.id) `
-                -Name $canonicalChecksumName
-        }
-        if ($newRenamed) {
-            Rename-ReleaseAsset -AssetId $installer.assetId `
-                -Name $stagedInstallerName
-        }
-        if ($oldRenamed) {
-            Rename-ReleaseAsset `
-                -AssetId ([int64] $oldCanonical.id) `
-                -Name $canonicalName
-        }
-        throw
+        })
+    $finalNotesPath = Join-Path $OutputDirectory 'Solstice-dev-release-notes-final.md'
+    Write-DevText -Path $finalNotesPath -Text $finalNotes
+    $finalState = [pscustomobject] @{
+        body = $finalNotes
+        target = $Commit
+        title = 'Solstice dev'
+        prerelease = $true
+        draft = $false
     }
+    $release = Get-DevReleaseById -ReleaseId $releaseId
+    $tag = if ($releaseExists) { Get-DevTag -RepositoryRoot $RepositoryRoot } else { $initialTag }
+    $journal = [pscustomobject] @{
+        schema = 1
+        release = $releaseId
+        commit = $Commit
+        tag = $tag
+        record = (Get-DevRecord -Release $release)
+        artifacts = @($artifacts | ForEach-Object {
+            [pscustomobject] @{
+                canonical = $_.canonical
+                staged = $_.staged
+                previous = $_.previous
+                new = $_.new
+            }
+        })
+    }
+    $ready = (Test-DevRecord -Release $release -State $finalState) `
+        -and $tag.commit -ceq $Commit
+    foreach ($entry in $artifacts) {
+        $current = Get-DevAsset -Release $release -Name $entry.canonical
+        if ($null -eq $current -or [int64] $current.id -ne [int64] $entry.new.id `
+                -or -not (Test-ReleaseAssetMatchesFile -Asset $current -Path $entry.path)) {
+            $ready = $false
+        }
+    }
+    if ($ready) { return }
+    $journalText = $journal | ConvertTo-Json -Depth 8 -Compress
+    Write-DevText -Path $journalPath -Text $journalText
+    Set-DevJournal -ReleaseId $releaseId -Name $journalName -Path $journalPath -Journal $journal | Out-Null
+    try {
+        foreach ($entry in $artifacts) {
+            $release = Get-DevReleaseById -ReleaseId $releaseId
+            $current = Get-DevAsset -Release $release -Name $entry.canonical
+            if ($null -ne $current -and [int64] $current.id -ne [int64] $entry.new.id) {
+                Set-DevAssetName -ReleaseId $releaseId -Asset $current `
+                    -Name "$($entry.canonical).previous-$($current.id)"
+            }
+            if ($null -eq $current -or [int64] $current.id -ne [int64] $entry.new.id) {
+                Set-DevAssetName -ReleaseId $releaseId -Asset $entry.new -Name $entry.canonical
+            }
+        }
+        $tag = Get-DevTag -RepositoryRoot $RepositoryRoot
+        if ($tag.commit -cne $Commit) {
+            $tagError = $null
+            try { Set-DevTag -RepositoryRoot $RepositoryRoot -Ref $Commit } catch { $tagError = $_ }
+            $tag = Get-DevTag -RepositoryRoot $RepositoryRoot
+            if ($tag.commit -cne $Commit) {
+                if ($null -ne $tagError) { throw $tagError }
+                throw 'The dev tag does not identify the packaged commit.'
+            }
+        }
+        $release = Get-DevReleaseById -ReleaseId $releaseId
+        foreach ($entry in $artifacts) {
+            $current = Get-DevAsset -Release $release -Name $entry.canonical
+            Assert-DevAssetIdentity -Asset $current -Expected $entry.new
+            if (-not (Test-ReleaseAssetMatchesFile -Asset $current -Path $entry.path)) {
+                throw "The canonical dev asset '$($entry.canonical)' does not match the local file."
+            }
+        }
+        $recordError = $null
+        try { Set-DevRecord -Path $finalNotesPath -State $finalState } catch { $recordError = $_ }
+        $release = Get-DevReleaseById -ReleaseId $releaseId
+        if (-not (Test-DevRecord -Release $release -State $finalState)) {
+            if ($null -ne $recordError) { throw $recordError }
+            throw 'The final dev release record was not published.'
+        }
+        $tag = Get-DevTag -RepositoryRoot $RepositoryRoot
+        if ($tag.commit -cne $Commit) { throw 'The published dev tag changed.' }
+    } catch {
+        $failure = $_
+        try {
+            Restore-DevTransaction -RepositoryRoot $RepositoryRoot -ReleaseId $releaseId `
+                -Journal $journal -OutputDirectory $OutputDirectory
+        } catch {
+            throw "Dev publication failed: $($failure.Exception.Message). Recovery failed: $($_.Exception.Message)"
+        }
+        Remove-DevJournal -ReleaseId $releaseId -Name $journalName
+        throw $failure
+    }
+    Remove-DevJournal -ReleaseId $releaseId -Name $journalName
 }
