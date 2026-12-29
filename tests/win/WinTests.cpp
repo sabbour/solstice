@@ -69,12 +69,14 @@ TEST_CASE("Windows extended paths publish and clean up without a long-path manif
     for (int index = 0; index < 4; ++index)
         deep /= std::wstring(55, static_cast<wchar_t>(L'a' + index));
     const auto native = solstice::win::extendedPath(deep);
-    REQUIRE(std::filesystem::create_directories(native));
     const auto target = deep / "stem.wav";
-    REQUIRE(target.native().size() > 260);
-    CHECK(native.wstring().rfind(L"\\\\?\\", 0) == 0);
+    REQUIRE(target.native().size() > MAX_PATH);
+    REQUIRE(native.wstring() == L"\\\\?\\" + deep.lexically_normal().wstring());
+    REQUIRE(std::filesystem::create_directories(native));
     CHECK(solstice::win::extendedPath(native) == native);
     CHECK(solstice::win::extendedPath(directory) == directory);
+    CHECK(solstice::win::extendedPath(directory, true)
+          == L"\\\\?\\" + directory.lexically_normal().wstring());
     CHECK(solstice::win::extendedPath({}).empty());
     CHECK(solstice::win::extendedPath({}, true).empty());
     CHECK(solstice::win::extendedPath("relative") == "relative");
