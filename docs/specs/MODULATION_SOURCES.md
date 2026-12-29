@@ -76,6 +76,8 @@ Each mode determines how the position changes during a note:
 
 A completed pass holds the last value until the voice ends. A free clock continues for the other notes while a released voice plays its own tail. Manual position, step order and sync divisions require controlled exports and timed comparisons. An unknown mapping cannot substitute a free loop for the requested mode.
 
+The [standalone Multi-mod preset format](PRESET_FORMAT.md#standalone-multi-mod-presets) is separate from these playback rules. It preserves the lane settings and curve without changing the instrument or enabling editor file actions.
+
 ### Note On Flip Flop
 
 `Note On Flip Flop 1:0` alternates once per strike in a note stream. The first strike after reset takes the low value. The next takes the high value. A held note keeps its original value as later notes alternate. Two routes from the same strike always see the same side.

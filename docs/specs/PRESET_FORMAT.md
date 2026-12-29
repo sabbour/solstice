@@ -244,6 +244,14 @@ Each edit owns the span of one connection, one curve node, or one scalar attribu
 
 An upgrade keeps the complete connection and Expression bytes, including repeated coordinates, unknown attributes, and opaque blocks. It never sorts, combines, or truncates nodes. If conversion cannot keep the full list in `2.0.11`, Solstice rejects the conversion. A no-edit round trip returns the original bytes. An explicit [format upgrade on save](PRESET_EDITING.md#save-or-make-a-copy) changes the required format fields, not the curves.
 
+### Standalone Multi-mod presets
+
+Equator2 VST3 2.5.2 for Windows x64 writes `.equatormultimod` as UTF-8 XML. The [static reference evidence](https://github.com/sabbour/solstice/issues/720#issuecomment-8174472682) identifies the `MULTI_MOD_PRESET` root, `uuid` and `version` attributes, and the lane `CURVE_STATE` child. The Save As path collects ten settings: Mode, Trigger, Release, Level, BPM Sync, Polarity, Frequency, Loop Start, Loop End, and Sustain. The standalone `PARAM` records carry `id`, `pKind`, `pSubIndex`, and `value`. The tree builder also copies `snapMode`, `drawMode`, and `gridSize` when present. The 2.5.1 desktop executable has the same extension and root name.
+
+The standalone format is separate from the full instrument preset. The `MM_INSTANCE1`, `MM_INSTANCE2`, and `MULTI_MOD` blocks belong to that instrument format. The exact standalone values, parameter identities, and reference reload remain unproven. The library load path passes the parameter records and curve state to separate routines for the selected lane.
+
+The pure C++ parser keeps the original bytes and returns no output for invalid input. It requires the root and direct curve, at least ten direct parameter records, and a nonempty `id`, `pKind`, `pSubIndex`, and `value` on each. It preserves extra records and unknown attributes, text, and nested elements. It does not assign meaning to parameter IDs or to `pKind` and `pSubIndex` values. The curve uses the lane `NODE` grammar from the [Multi-mod design](../design/phase-292-multi-mod.md#compile-the-two-lanes). It checks finite numbers, coordinate ranges and order, and the coefficient range. The parser does not impose the runtime point limit on a file. It preserves optional settings on the root or direct curve when present. Synthetic examples prove only the parser and exact no-op output, not reference compatibility.
+
 ## Non-Parameter Sections
 
 `MODMATRIX` is one of several sections that contain data outside `PARAM` records. The initial clean-room support matrix records these sections before implementation. This inventory groups them by purpose. The schema defines their exact order.
