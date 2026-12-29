@@ -63,6 +63,7 @@ The installer ships pinned metadata for each match model, not the model weights.
 The open preset is not a starting candidate. Pinned controls keep their user-set values.
 
 Factory mode plays up to four starting sounds and their predicted changes. If the clip ends at note-off, PRISM marks the release as uncertain.
+Factory matching keeps the sound and selected candidate the same in either clip order.
 
 If a model is missing, its download fails, or its size, hash, contract, asset, or candidate fails validation, the page reports the error and offers **Retry**. The error names the model and the cause. Before a valid candidate exists, an error leaves the current document and its edits intact. After a candidate exists, an error leaves that candidate and its edits intact. PRISM never switches modes or substitutes the open preset or another match method. If PRISM cannot follow one consistent sound, it asks you to select a clearer clip or another stem.
 

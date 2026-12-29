@@ -1625,6 +1625,35 @@ TEST_CASE("PRISM rejects a factory edit that worsens either clip")
     CHECK(result.startingDocument == factory);
 }
 
+TEST_CASE("PRISM factory proposals use fixed seeds for both clip orders")
+{
+    PairFixture fixture;
+    const auto pair = fixture.request();
+    app::PrismProposalMatchRequest request;
+    request.document = fixture.starting;
+    request.clips = pair.clips;
+    request.clipCount = 2;
+    request.proposals = { { fixture.target, {}, {}, {}, 1, true } };
+    for (const bool reverse : { false, true }) {
+        if (reverse)
+            std::swap(request.clips[0], request.clips[1]);
+        std::vector<std::uint32_t> seeds;
+        const auto result = app::runPrismProposalMatch(
+            request,
+            [&](const preset::PresetDocument& document,
+                const app::PrismRenderRequest& render,
+                const std::function<bool()>& cancelled) {
+                seeds.push_back(render.seed);
+                return renderNative(document, render, cancelled);
+            },
+            [] { return true; });
+        REQUIRE_MESSAGE(result.status == app::PrismFieldMatchStatus::NoImprovement,
+                        result.error);
+        CHECK(seeds == std::vector<std::uint32_t> { 0, 0 });
+        CHECK(result.candidateDocument == fixture.target);
+    }
+}
+
 TEST_CASE("PRISM indexes factory presets by content and stops on cancellation")
 {
     const auto folder = std::filesystem::current_path()
