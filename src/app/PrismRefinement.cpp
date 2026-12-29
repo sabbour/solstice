@@ -436,9 +436,19 @@ bool clear(const PrismRefinementRequest& request, const std::string& id)
 
 } // namespace
 
+PrismAudioScore scorePrismRefinementAudio(const PrismRenderAudio& reference, const PrismRenderAudio& candidate)
+{
+    if (! reference.ok() || ! candidate.ok() || reference.sampleRate != kRate || candidate.sampleRate != kRate
+        || reference.channels != 2 || candidate.channels != 2 || reference.frames != candidate.frames
+        || reference.frames > prismMaximumMatchFrames || ! finite(reference) || ! finite(candidate))
+        return {};
+    return scorePrismFullClip(reference, align(reference, envelope(reference), candidate));
+}
+
 PrismRefinementResult runPrismRefinement(
     const PrismRefinementRequest& request, const PrismCandidateRenderer& renderer,
-    const std::function<bool()>& current, const std::function<bool()>& cancelled)
+    const std::function<bool()>& current, const std::function<bool()>& cancelled,
+    const std::function<void(const PrismRefinementResult&)>& progress)
 {
     PrismRefinementResult result;
     result.revision = request.revision;
@@ -538,12 +548,30 @@ PrismRefinementResult runPrismRefinement(
         std::vector<double> losses;
         for (const auto& score : snapshot.scores)
             losses.push_back(score.loss);
+        ++result.evaluations;
+        bool improved = false;
         if (! result.initial.document) {
             result.initial = snapshot;
             result.best = snapshot;
+            improved = true;
         } else if (better(snapshot.scores, result.best.scores)) {
             result.best = std::move(snapshot);
+            improved = true;
         }
+        result.improved = better(result.best.scores, result.initial.scores);
+        result.changes.clear();
+        if (result.improved) {
+            for (const auto& item : selected) {
+                const auto start = item.coordinate.initial;
+                const auto end = field(*result.best.document, item.coordinate.id);
+                if (end && *end != start)
+                    result.changes.push_back({item.coordinate.id, start, *end,
+                                              "This value scores closer to the reference.",
+                                              clear(request, item.coordinate.id)});
+            }
+        }
+        if (improved && progress)
+            progress(result);
         return losses;
     };
     const auto searchResult = prism::runPrismCmaEs(search, objective, [&] {
@@ -552,18 +580,6 @@ PrismRefinementResult runPrismRefinement(
     result.generations = searchResult.generations;
     result.population = searchResult.population;
     result.evaluations = searchResult.evaluations;
-    result.improved = result.best.document && result.initial.document
-        && better(result.best.scores, result.initial.scores);
-    if (result.improved) {
-        for (const auto& item : selected) {
-            const auto start = item.coordinate.initial;
-            const auto end = field(*result.best.document, item.coordinate.id);
-            if (end && *end != start)
-                result.changes.push_back({item.coordinate.id, start, *end,
-                                          "This value scores closer to the reference.",
-                                          clear(request, item.coordinate.id)});
-        }
-    }
     if (stopped(cancelled))
         return fail(PrismRefinementStatus::Cancelled, "The PRISM refinement was cancelled.");
     if (current && ! current())

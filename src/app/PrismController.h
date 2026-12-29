@@ -101,7 +101,8 @@ using PrismFactoryPresetSource =
  * Local-model match entry points.
  *
  * A null optional result reports a model or proposal error. The callbacks own
- * their model state and run only on a job worker.
+ * their model state and run only on a job worker. progress receives complete
+ * candidates synchronously and must return promptly.
  */
 struct PrismJointMatchers
 {
@@ -110,13 +111,15 @@ struct PrismJointMatchers
         const std::vector<std::filesystem::path>&,
         const PrismCandidateRenderer&,
         const std::function<bool()>&,
-        const std::function<bool()>&)> field;
+        const std::function<bool()>&,
+        const PrismMatchProgress&)> field;
     std::function<std::optional<PrismPairMatchResult>(
         const PrismPairMatchRequest&,
         const std::vector<std::filesystem::path>&,
         const PrismCandidateRenderer&,
         const std::function<bool()>&,
-        const std::function<bool()>&)> pair;
+        const std::function<bool()>&,
+        const PrismMatchProgress&)> pair;
 };
 
 /**
@@ -543,6 +546,7 @@ private:
     void dropStaleMatch();
     bool candidateCurrent() const;
     void showMatch(const PrismStartingPreset& start);
+    void showSnapshot(const PrismPairMatchResult& snapshot, bool pair);
     bool showsMatchResult() const noexcept;
     void showNotes(ui::PrismNotesState state);
     void finishJob(ui::PrismJobState state, const juce::String& detail);
@@ -677,6 +681,7 @@ private:
     PairStart pairStart_;
     PairStart runningPairStart_;
     bool pairShown_ = false;
+    bool pairKeepPrevious_ = false;
     std::uint64_t clipRevision_ = 0;
     // The pair worker compares its revision with this value at each safe point.
     std::shared_ptr<std::atomic<std::uint64_t>> pairRevision_ { std::make_shared<std::atomic<std::uint64_t>>(0) };

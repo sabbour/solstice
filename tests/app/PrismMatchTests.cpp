@@ -1671,6 +1671,41 @@ TEST_CASE("PRISM factory proposals use fixed seeds for both clip orders")
     }
 }
 
+TEST_CASE("PRISM factory integration uses native full scoring and keeps a completed candidate on cancellation")
+{
+    const auto factory = proofDocument(0.25, 0.01);
+    const auto target = proofDocument(0.65, 0.11);
+    const std::vector<app::PrismNote> notes { {0.10, 0.80, 60, 261.6256, 0.95F} };
+    const auto reference = renderNative(*target, {notes, 0, 48000, 50400}, {});
+    REQUIRE(reference.ok());
+    app::PrismProposalMatchRequest request;
+    request.document = factory;
+    request.clips[0] = {reference, notes};
+    request.proposals = {{factory, {}, {}, {}, 1, true}};
+    request.refinementGenerations = 150;
+    std::size_t calls = 0;
+    std::vector<app::PrismPairMatchResult> updates;
+    const auto result = app::runPrismProposalMatch(request,
+        [&](const preset::PresetDocument& document, const app::PrismRenderRequest& render,
+            const std::function<bool()>& cancelled) {
+            ++calls;
+            return renderNative(document, render, cancelled);
+        },
+        [] { return true; }, [&] { return calls >= 3; },
+        [&](const app::PrismPairMatchResult& update) { updates.push_back(update); });
+    REQUIRE(result.status == app::PrismFieldMatchStatus::Cancelled);
+    REQUIRE(result.candidateDocument != nullptr);
+    CHECK(result.candidateDocument == factory);
+    CHECK(result.startingDocument == factory);
+    CHECK(result.renders == 3);
+    CHECK(result.refinementIncomplete);
+    REQUIRE_FALSE(updates.empty());
+    CHECK(updates.front().status == app::PrismFieldMatchStatus::NoImprovement);
+    CHECK(updates.front().candidateDocument == factory);
+    CHECK(updates.front().after.valid);
+    CHECK(updates.front().after.loss > 0.0);
+}
+
 TEST_CASE("PRISM indexes factory presets by content and stops on cancellation")
 {
     const auto folder = std::filesystem::current_path()

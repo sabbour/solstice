@@ -1047,20 +1047,22 @@ private:
                const std::vector<std::filesystem::path>& factory,
                const app::PrismCandidateRenderer& renderer,
                const std::function<bool()>& current,
-               const std::function<bool()>& cancelled) {
+               const std::function<bool()>& cancelled,
+               const app::PrismMatchProgress& progress) {
                 const auto model = app::ensurePrismJointModel(manifest, cancelled);
                 return app::runPrismJointFieldMatch(
-                    request, factory, model, renderer, current, cancelled);
+                    request, factory, model, renderer, current, cancelled, progress);
             },
             [manifest = prismToolManifest().parent_path() / "factory-match-model.json"]
             (const app::PrismPairMatchRequest& request,
                const std::vector<std::filesystem::path>& factory,
                const app::PrismCandidateRenderer& renderer,
                const std::function<bool()>& current,
-               const std::function<bool()>& cancelled) {
+               const std::function<bool()>& cancelled,
+               const app::PrismMatchProgress& progress) {
                 const auto model = app::ensurePrismJointModel(manifest, cancelled);
                 return app::runPrismJointPairMatch(
-                    request, factory, model, renderer, current, cancelled);
+                    request, factory, model, renderer, current, cancelled, progress);
             }
         }
     };

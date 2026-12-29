@@ -1,6 +1,7 @@
 #include "PrismJointMatch.h"
 
 #include "Preset.h"
+#include "PrismRefinement.h"
 #include "RuntimePreset.h"
 #include "Win.h"
 #include "schema/ControlCatalog.h"
@@ -280,12 +281,14 @@ public:
            const PrismCandidateRenderer& renderer,
            const std::function<bool()>& current,
            const std::function<bool()>& cancelled,
-           const std::size_t maximumRenders)
+           const std::size_t maximumRenders,
+           const bool native)
         : clips_(std::move(clips)),
           renderer_(renderer),
           current_(current),
           cancelled_(cancelled),
-          maximumRenders_(maximumRenders)
+          maximumRenders_(maximumRenders),
+          native_(native)
     {
     }
 
@@ -320,7 +323,8 @@ public:
                     audio.error.empty()
                         ? "The PRISM candidate render is invalid."
                         : audio.error);
-            const auto score = scorePrismAudio(*clip.reference, audio);
+            const auto score = native_ ? scorePrismRefinementAudio(*clip.reference, audio)
+                                       : scorePrismAudio(*clip.reference, audio);
             if (! score.valid)
                 return fail(
                     PrismFieldMatchStatus::RenderFailed,
@@ -409,7 +413,50 @@ private:
     const std::function<bool()>& current_;
     const std::function<bool()>& cancelled_;
     std::size_t maximumRenders_;
+    bool native_;
 };
+
+std::vector<PrismFieldChange> mergeChanges(std::vector<PrismFieldChange> changes,
+                                          const std::vector<PrismFieldChange>& refined)
+{
+    for (const auto& change : refined) {
+        const auto found = std::find_if(changes.begin(), changes.end(),
+            [&](const auto& existing) { return existing.fieldId == change.fieldId; });
+        if (found == changes.end())
+            changes.push_back(change);
+        else {
+            found->value = change.value;
+            found->reason = change.reason;
+            found->clear = change.clear;
+        }
+    }
+    return changes;
+}
+
+PrismPairMatchResult proposalResult(const ScoredDocument& original, const ScoredDocument& selected,
+                                    const std::vector<MatchClip>& clips, const std::size_t renders,
+                                    const bool edited)
+{
+    PrismPairMatchResult result;
+    result.before = original.mean;
+    result.after = selected.mean;
+    result.renders = renders;
+    for (std::size_t index = 0; index < clips.size(); ++index) {
+        result.clipBefore[index] = original.clips[index];
+        result.clipAfter[index] = selected.clips[index];
+        result.render[index] = clips[index].render;
+    }
+    result.status = edited ? PrismFieldMatchStatus::Improved : PrismFieldMatchStatus::NoImprovement;
+    result.startingDocument = original.document;
+    result.candidateDocument = selected.document;
+    result.changes = selected.changes;
+    if (! result.changes.empty()) {
+        result.fieldId = result.changes.front().fieldId;
+        result.startValue = result.changes.front().startValue;
+        result.value = result.changes.front().value;
+    }
+    return result;
+}
 
 } // namespace
 
@@ -488,7 +535,8 @@ PrismPairMatchResult runPrismProposalMatch(
     const PrismProposalMatchRequest& request,
     const PrismCandidateRenderer& renderer,
     const std::function<bool()>& current,
-    const std::function<bool()>& cancelled)
+    const std::function<bool()>& cancelled,
+    const PrismMatchProgress& progress)
 {
     if (stopped(cancelled))
         return failure(PrismFieldMatchStatus::Cancelled);
@@ -508,10 +556,12 @@ PrismPairMatchResult runPrismProposalMatch(
             return failure(
                 PrismFieldMatchStatus::InvalidInput,
                 "The PRISM joint match clip is invalid.");
+        if (request.refinementGenerations != 0)
+            clip.render.seed = static_cast<std::uint32_t>(index);
         clips.push_back(std::move(clip));
     }
     Search search(
-        clips, renderer, current, cancelled, request.maximumRenders);
+        clips, renderer, current, cancelled, request.maximumRenders, request.refinementGenerations != 0);
     std::unordered_map<int, ScoredDocument> originals;
     std::optional<ScoredDocument> selected;
     std::optional<ScoredDocument> selectedOriginal;
@@ -566,32 +616,59 @@ PrismPairMatchResult runPrismProposalMatch(
         return failure(
             PrismFieldMatchStatus::InvalidInput,
             "PRISM found no usable factory candidate.");
+    if (request.refinementGenerations != 0) {
+        if (progress)
+            progress(proposalResult(*selectedOriginal, *selected, clips, search.renders, edited));
+        PrismRefinementRequest refinement;
+        refinement.document = selected->document;
+        refinement.pinned = request.pinned;
+        refinement.generations = request.refinementGenerations;
+        refinement.population = 8;
+        for (std::size_t index = 0; index < clips.size(); ++index)
+            refinement.clips.push_back({std::to_string(index), request.clips[index]});
+        const auto snapshot = [&](const PrismRefinementResult& native) {
+            if (! native.best.document)
+                return proposalResult(*selectedOriginal, *selected, clips, search.renders, edited);
+            auto best = *selected;
+            best.document = native.best.document;
+            best.clips = native.best.scores;
+            best.mean = native.best.combined;
+            best.changes = mergeChanges(selected->changes, native.changes);
+            auto result = proposalResult(*selectedOriginal, best, clips,
+                search.renders + native.renders, edited || native.improved);
+            for (std::size_t index = 0; index < native.best.requests.size(); ++index)
+                result.render[index] = native.best.requests[index];
+            result.refinementIncomplete = native.status != PrismRefinementStatus::FieldInactive
+                && native.generations < 150;
+            return result;
+        };
+        const auto native = runPrismRefinement(refinement, renderer, current, cancelled,
+            [&](const PrismRefinementResult& value) {
+                if (progress && value.improved)
+                    progress(snapshot(value));
+            });
+        auto result = snapshot(native);
+        result.renders = search.renders + native.renders;
+        result.refinementIncomplete = native.status != PrismRefinementStatus::FieldInactive
+            && native.generations < 150;
+        if (native.status == PrismRefinementStatus::Cancelled)
+            result.status = PrismFieldMatchStatus::Cancelled;
+        else if (native.status == PrismRefinementStatus::Stale)
+            result.status = PrismFieldMatchStatus::Stale;
+        else if (native.status == PrismRefinementStatus::EvaluationFailed
+                 || native.status == PrismRefinementStatus::InvalidInput) {
+            result.status = PrismFieldMatchStatus::RenderFailed;
+            result.error = native.error;
+        }
+        return result;
+    }
     const auto refined = search.refine(*selected, request.pinned);
     if (! refined)
         return failure(search.problem->first, search.problem->second);
     edited = edited || refined->mean.loss < selected->mean.loss;
     selected = *refined;
 
-    PrismPairMatchResult result;
-    result.before = selectedOriginal->mean;
-    result.after = selected->mean;
-    result.renders = search.renders;
-    for (std::size_t index = 0; index < clips.size(); ++index) {
-        result.clipBefore[index] = selectedOriginal->clips[index];
-        result.clipAfter[index] = selected->clips[index];
-        result.render[index] = clips[index].render;
-    }
-    result.status = edited ? PrismFieldMatchStatus::Improved
-                           : PrismFieldMatchStatus::NoImprovement;
-    result.startingDocument = selectedOriginal->document;
-    result.candidateDocument = selected->document;
-    result.changes = std::move(selected->changes);
-    if (! result.changes.empty()) {
-        result.fieldId = result.changes.front().fieldId;
-        result.startValue = result.changes.front().startValue;
-        result.value = result.changes.front().value;
-    }
-    return result;
+    return proposalResult(*selectedOriginal, *selected, clips, search.renders, edited);
 }
 
 namespace
@@ -1461,8 +1538,9 @@ std::optional<std::vector<PrismMatchProposal>> propose(
                 return left.first > right.first;
             });
         std::vector<PrismMatchProposal> proposals;
+        std::size_t starts = 0;
         for (const auto& row : ranked) {
-            if (proposals.size() >= 8)
+            if (starts >= 4)
                 break;
             const auto label = labels.presets.find(row.second);
             if (label == labels.presets.end())
@@ -1480,6 +1558,7 @@ std::optional<std::vector<PrismMatchProposal>> propose(
             if (! pinnedDocument)
                 continue;
             document = pinnedDocument;
+            ++starts;
             const auto originalIndex = proposals.size();
             proposals.push_back({
                 document, {}, {}, path->second.stem().u8string(), row.second, true
@@ -1572,6 +1651,7 @@ PrismFieldMatchResult fieldResult(const PrismPairMatchResult& pair)
     result.candidateDocument = pair.candidateDocument;
     result.render = pair.render.front();
     result.startingDocument = pair.startingDocument;
+    result.refinementIncomplete = pair.refinementIncomplete;
     return result;
 }
 
@@ -1656,7 +1736,8 @@ std::optional<PrismFieldMatchResult> runPrismJointFieldMatch(
     const PrismJointModel& model,
     const PrismCandidateRenderer& renderer,
     const std::function<bool()>& current,
-    const std::function<bool()>& cancelled)
+    const std::function<bool()>& cancelled,
+    const PrismMatchProgress& progress)
 {
     if (! model.error.empty()) {
         PrismFieldMatchResult failed;
@@ -1677,6 +1758,7 @@ std::optional<PrismFieldMatchResult> runPrismJointFieldMatch(
     search.clips[0] = { request.reference, request.notes };
     search.pinned = request.pinned;
     search.clipCount = 1;
+    search.refinementGenerations = 150;
     std::vector<MatchClip> prepared;
     MatchClip clip;
     if (! prepareClip(search.clips[0], clip))
@@ -1696,7 +1778,7 @@ std::optional<PrismFieldMatchResult> runPrismJointFieldMatch(
     }
     search.proposals = *proposals;
     return fieldResult(runPrismProposalMatch(
-        search, renderer, current, cancelled));
+        search, renderer, current, cancelled, progress));
 }
 
 std::optional<PrismPairMatchResult> runPrismJointPairMatch(
@@ -1705,7 +1787,8 @@ std::optional<PrismPairMatchResult> runPrismJointPairMatch(
     const PrismJointModel& model,
     const PrismCandidateRenderer& renderer,
     const std::function<bool()>& current,
-    const std::function<bool()>& cancelled)
+    const std::function<bool()>& cancelled,
+    const PrismMatchProgress& progress)
 {
     if (! model.error.empty())
         return failure(PrismFieldMatchStatus::InvalidInput, model.error);
@@ -1719,6 +1802,7 @@ std::optional<PrismPairMatchResult> runPrismJointPairMatch(
     search.clipCount = 2;
     search.pinned = request.pinned;
     search.maximumRenders = 88;
+    search.refinementGenerations = 150;
     std::vector<MatchClip> prepared;
     for (const auto& input : request.clips) {
         MatchClip clip;
@@ -1738,7 +1822,7 @@ std::optional<PrismPairMatchResult> runPrismJointPairMatch(
     }
     search.proposals = *proposals;
     return runPrismProposalMatch(
-        search, renderer, current, cancelled);
+        search, renderer, current, cancelled, progress);
 }
 
 } // namespace solstice::app

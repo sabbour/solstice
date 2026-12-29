@@ -256,6 +256,8 @@ struct PrismFieldMatchResult {
     PrismRenderRequest render;
     /** The factory document used as the model candidate's starting point. */
     std::shared_ptr<const preset::PresetDocument> startingDocument;
+    /** The native search completed fewer than 150 generations. The candidate remains usable. */
+    bool refinementIncomplete = false;
 };
 
 /** The most candidate renders of one field search, after the starting render. */
@@ -365,7 +367,12 @@ struct PrismPairMatchResult {
     std::array<PrismRenderRequest, 2> render;
     /** The factory document used as the model candidate's starting point. */
     std::shared_ptr<const preset::PresetDocument> startingDocument;
+    /** The native search completed fewer than 150 generations. The candidate remains usable. */
+    bool refinementIncomplete = false;
 };
+
+/** A complete match snapshot. The worker calls it synchronously; it must return promptly and not call back into the match. */
+using PrismMatchProgress = std::function<void(const PrismPairMatchResult&)>;
 
 /**
  * Runs the Cut and R search of runPrismFieldMatch over two clips of one

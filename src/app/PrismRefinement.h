@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -73,17 +74,23 @@ struct PrismRefinementResult
     bool releaseEstimate = false;
 };
 
+/** Scores a candidate with the same bounded alignment as refinement. Any thread can call; it never changes audio. */
+[[nodiscard]] PrismAudioScore scorePrismRefinementAudio(
+    const PrismRenderAudio& reference, const PrismRenderAudio& candidate);
+
 /**
  * Refines an already selected immutable document with native CMA-ES and full-clip scoring.
  * A worker calls this synchronously. An empty renderer uses renderPrismNotes. The inputs
  * and callbacks remain caller-owned. current is optional; when present it must stay true.
  * Cancelled or stale work retains complete snapshots. An invalid candidate, render, or
- * score stops the search and reports the cause. No UI or legacy match path is called.
+ * score stops the search and reports the cause. progress receives each complete improvement
+ * synchronously; it must return promptly and not call back into the search. No UI is called.
  */
 [[nodiscard]] PrismRefinementResult runPrismRefinement(
     const PrismRefinementRequest& request,
     const PrismCandidateRenderer& renderer = {},
     const std::function<bool()>& current = {},
-    const std::function<bool()>& cancelled = {});
+    const std::function<bool()>& cancelled = {},
+    const std::function<void(const PrismRefinementResult&)>& progress = {});
 
 } // namespace solstice::app
