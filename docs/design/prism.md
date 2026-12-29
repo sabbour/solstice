@@ -274,6 +274,15 @@ It reports base-versus-candidate deltas with confidence intervals from patch-lev
 It also reports the 60-pilot result separately. Freeze the candidate and evaluation code before acceptance, and use the evaluation-only split.
 The 6,000-patch result is not a claim about the sealed #68 listening set. The #852 draft stays separate.
 
+The `pulse-v2` supplement adds 10,000 train-only Pulse patches in `[510000,520000)`.
+It keeps the base and `pulse-v1` ranges, training plans and canonical fingerprint unchanged.
+Each v2 plan must replay sample-identically on the native probe, and the check and package commands reject rows without that proof.
+The [scale commands](../../tools/prism/synthesis/README.md#scale-pulse-training-data-pulse-v2) use a separate CPU VM and publish a sanitized first shard.
+The optional overlap check needs native baseline provenance; the full 200k package alone lacks that proof.
+The existing 200k job and frozen holdouts stay unchanged. A separate six-family product holdout is not part of this data slice.
+The generic trainer still requires training and validation rows together. The explicit supplement preflight validates a standalone train-only package and its exact transfer hash.
+It checks transfer bytes, schema, source, masks and patch coverage, then rejects validation rows and held-out patch IDs. It does not fit or evaluate a model.
+
 The scratch tool adds a synthetic eight-cycle wavetable for initial Wavetable Position. Position varies only on that asset, with Morph fixed on. Filter 1 Drive varies on LP12, LP24, HP12, HP24, Saturation, and Wavefolder. Other filter types mask Drive as inactive.
 
 The scratch probe opts in to seeded Noise for replay. Production matching keeps the fixed native Noise stream. Clip order never changes that stream or the selected candidate.

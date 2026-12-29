@@ -31,7 +31,9 @@ VELOCITIES = {"train": (48, 80, 112), "validation": (64, 96, 104)}
 HELD_OUT_FAMILIES = ("pulse",)
 BASE_END = 500000
 SUPPLEMENTS = {"pulse-v1": dict(family="pulse", split="train", start=500000, end=501200,
-                               fingerprint_version=1)}
+                               fingerprint_version=1),
+               "pulse-v2": dict(family="pulse", split="train", start=510000, end=520000,
+                                fingerprint_version=1, require_replay=True)}
 WAVES = lab.WAVES + ["scratch-morph"]
 HOLDOUT_VERSION = "waveform-holdout-v1"
 HOLDOUT = dict(name=HOLDOUT_VERSION, split="evaluation", pilot=[600000, 600060],
@@ -419,6 +421,23 @@ def parameter_fingerprint(ops):
             parameters.append(op)
     return digest(json.dumps(sorted(parameters, key=lambda value: json.dumps(value)),
                              separators=(",", ":")).encode())
+
+
+def validate_supplement_row(row, spec, rendered=False):
+    if (row["split"] != spec["split"] or row["family"] != "wavetable:" + spec["family"] or
+            row["theta"]["wave"] != spec["family"] or
+            row.get("values", {}).get("Source 1 Wavetable Asset") != spec["family"]):
+        raise ValueError("supplement patch is not train-only Pulse: " + str(row["patch"]))
+    validate_ops(row["ops"], schema())
+    if ([op for op in row["ops"] if op[0] == "wavetable"] != [["wavetable", 1, spec["family"]]] or
+            spec["family"] not in lab.WAVES):
+        raise ValueError("supplement has an unsupported built-in wavetable: " + str(row["patch"]))
+    if row.get("parameter_fingerprint") != parameter_fingerprint(row["ops"]):
+        raise ValueError("supplement parameter fingerprint differs: " + str(row["patch"]))
+    if rendered and spec.get("require_replay") and (
+            row.get("validated") is not True or any(plan.get("native_replay_verified") is not True
+                                                   for plan in row["plans"])):
+        raise ValueError("supplement patch requires native replay verification: " + str(row["patch"]))
 
 
 def label(seed, index, fraction, attempt=0, supplement=None, holdout=None):
@@ -1056,6 +1075,8 @@ def render(renderer, row, output, verify):
                     raise ValueError(f"native replay differs for patch {row['patch']} plan {plan['plan']}")
                 if row["split"] == "evaluation":
                     plan["replay_sha256"] = digest(replay.astype("<f4").tobytes())
+                else:
+                    plan["native_replay_verified"] = True
             plan["audio_sha256"] = digest(audio.astype("<f4").tobytes())
             plan["audio_peak"], plan["audio_note_rms"] = peak, rms
             valid = np.arange(features.feature_frames(FEATURE_HOP)) * FEATURE_HOP < plan["frames"]
@@ -1119,6 +1140,8 @@ def generate(args):
         bounds = SUPPLEMENTS[supplement]
         if not bounds["start"] <= args.start < bounds["end"] or not 1 <= args.count <= bounds["end"] - args.start:
             raise ValueError(f"patch range must fit in {bounds['start']}..{bounds['end'] - 1}")
+        if not args.plans_only and bounds.get("require_replay") and not args.verify:
+            raise ValueError("--verify is required to render " + supplement)
     elif not holdout and (not 0 <= args.start < 200000 or not 1 <= args.count <= 200000 - args.start):
         raise ValueError("patch range must fit in 0..199999")
     if not 1 <= args.shard_size <= 1000 or getattr(args, "workers", 1) < 1:
@@ -1191,10 +1214,7 @@ def generate(args):
             begin, end, rows = extend_rows(rows, begin, end, args.seed, args.validation_fraction, supplement, holdout)
             if supplement:
                 for row in rows:
-                    if (row["split"] != "train" or row["theta"]["wave"] != "pulse" or
-                            row["family"] != "wavetable:pulse" or
-                            row.get("parameter_fingerprint") != parameter_fingerprint(row["ops"])):
-                        raise ValueError("invalid train-only Pulse supplement row: " + str(row["patch"]))
+                    validate_supplement_row(row, SUPPLEMENTS[supplement], bool(marker and marker.get("mode") == "render"))
             if holdout:
                 for row in rows:
                     holdout_row(row, args.seed, row["patch"], holdout)
@@ -1225,6 +1245,9 @@ def generate(args):
                                      supplement=supplement, holdout=holdout)
                         for row in rows]
             rows = [item[0] for item in rendered]
+            if supplement:
+                for row in rows:
+                    validate_supplement_row(row, SUPPLEMENTS[supplement], rendered=True)
             data = [item[1] for item in rendered]
             arrays = dict(features=np.stack([item[0] for row in data for item in row]),
                           grids=np.stack([item[1] for row in data for item in row]),
