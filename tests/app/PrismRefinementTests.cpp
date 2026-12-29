@@ -238,6 +238,26 @@ TEST_CASE("PRISM refinement preserves completed pairs on cancellation, stale inp
     CHECK_FALSE(result.best.document);
 }
 
+TEST_CASE("PRISM refinement reuses a supplied baseline and rejects invalid baseline audio")
+{
+    auto input = request();
+    input.initialAudio = {fake()(*input.document, {input.clips[0].clip.notes, 0, 48000,
+        input.clips[0].clip.reference.frames}, {})};
+    std::size_t calls = 0;
+    const auto result = app::runPrismRefinement(input,
+        [&](const preset::PresetDocument& doc, const app::PrismRenderRequest& render,
+            const std::function<bool()>& cancelled) {
+            ++calls;
+            return fake()(doc, render, cancelled);
+        }, {}, [&] { return calls >= 1; });
+    CHECK(result.status == app::PrismRefinementStatus::Cancelled);
+    CHECK(result.renders == 1);
+    REQUIRE(result.best.audio.size() == 1);
+    CHECK(equal(result.best.audio.front(), input.initialAudio.front()));
+    input.initialAudio.front().frames = 1;
+    CHECK(app::runPrismRefinement(input, fake()).status == app::PrismRefinementStatus::InvalidInput);
+}
+
 TEST_CASE("PRISM refinement validates clips and keeps release without a tail")
 {
     auto input = request(2);

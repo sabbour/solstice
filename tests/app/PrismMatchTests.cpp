@@ -1686,10 +1686,10 @@ TEST_CASE("PRISM factory integration uses native full scoring and keeps a comple
     std::size_t calls = 0;
     std::vector<app::PrismPairMatchResult> updates;
     const auto result = app::runPrismProposalMatch(request,
-        [&](const preset::PresetDocument& document, const app::PrismRenderRequest& render,
+        [&](const preset::PresetDocument&, const app::PrismRenderRequest& render,
             const std::function<bool()>& cancelled) {
             ++calls;
-            return renderNative(document, render, cancelled);
+            return renderNative(*factory, render, cancelled);
         },
         [] { return true; }, [&] { return calls >= 3; },
         [&](const app::PrismPairMatchResult& update) { updates.push_back(update); });
