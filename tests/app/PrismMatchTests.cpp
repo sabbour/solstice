@@ -1471,13 +1471,14 @@ TEST_CASE("PRISM joint search chooses the complete audio proposal")
     request.clips[0] = { reference, notes };
     request.maximumRenders = 8;
     request.proposals = {
+        { proofDocument(0.25, 0.01), {}, {}, {}, 1, true },
         { proofDocument(0.65, 0.01), {}, {
-            { "Filter 1 Cutoff", 0.25, 0.65, "proposal", false } }, {} },
+            { "Filter 1 Cutoff", 0.25, 0.65, "proposal", false } }, {}, 1, false },
         { proofDocument(0.25, 0.11), {}, {
-            { "Amp Envelope Release", 0.01, 0.11, "proposal", false } }, {} },
+            { "Amp Envelope Release", 0.01, 0.11, "proposal", false } }, {}, 1, false },
         { target, {}, {
             { "Filter 1 Cutoff", 0.25, 0.65, "proposal", false },
-            { "Amp Envelope Release", 0.01, 0.11, "proposal", false } }, {} }
+            { "Amp Envelope Release", 0.01, 0.11, "proposal", false } }, {}, 1, false }
     };
 
     const auto result = app::runPrismProposalMatch(
@@ -1549,9 +1550,10 @@ TEST_CASE("PRISM joint search keeps a pinned control")
     request.pinned = { "Amp Envelope Release" };
     request.maximumRenders = 4;
     request.proposals = {
+        { proofDocument(0.25, 0.01), {}, {}, {}, 1, true },
         { target, { "Filter 1 Cutoff", "Amp Envelope Release" }, {
             { "Filter 1 Cutoff", 0.25, 0.65, "proposal", false },
-            { "Amp Envelope Release", 0.01, 0.11, "proposal", false } }, {} }
+            { "Amp Envelope Release", 0.01, 0.11, "proposal", false } }, {}, 1, false }
     };
 
     const auto result = app::runPrismProposalMatch(
@@ -1568,6 +1570,59 @@ TEST_CASE("PRISM joint search keeps a pinned control")
         [](const auto& change) {
             return change.fieldId != "Amp Envelope Release";
         }));
+}
+
+TEST_CASE("PRISM keeps the selected factory preset without scoring the open preset")
+{
+    const auto open = proofDocument(0.25, 0.01);
+    const auto factory = proofDocument(0.65, 0.11);
+    const std::vector<app::PrismNote> notes {
+        {0.10, 0.80, 60, 261.6256, 0.95F}
+    };
+    const auto reference = renderNative(*factory, {notes, 0, 48000, 50400}, {});
+    REQUIRE(reference.ok());
+    app::PrismProposalMatchRequest request;
+    request.document = open;
+    request.clips[0] = { reference, notes };
+    request.proposals = { { factory, {}, {}, {}, 1, true } };
+    bool renderedOpen = false;
+    const auto result = app::runPrismProposalMatch(
+        request,
+        [&](const preset::PresetDocument& document,
+            const app::PrismRenderRequest& render,
+            const std::function<bool()>& cancelled) {
+            renderedOpen = renderedOpen || &document == open.get();
+            return renderNative(document, render, cancelled);
+        },
+        [] { return true; });
+    CHECK_FALSE(renderedOpen);
+    CHECK(result.status == app::PrismFieldMatchStatus::NoImprovement);
+    CHECK(result.startingDocument == factory);
+    CHECK(result.candidateDocument == factory);
+    CHECK(result.after.loss == doctest::Approx(0.0).epsilon(1.0e-12));
+}
+
+TEST_CASE("PRISM rejects a factory edit that worsens either clip")
+{
+    PairFixture fixture;
+    const auto pair = fixture.request(proofDocument(0.20, 0.01));
+    const auto factory = proofDocument(0.25, 0.01);
+    app::PrismProposalMatchRequest request;
+    request.document = fixture.starting;
+    request.clips = pair.clips;
+    request.clipCount = 2;
+    request.maximumRenders = 4;
+    request.proposals = {
+        { factory, {}, {}, {}, 1, true },
+        { fixture.target, {}, {
+            { "Filter 1 Cutoff", 0.25, 0.60, "proposal", false }
+        }, {}, 1, false }
+    };
+    const auto result = app::runPrismProposalMatch(
+        request, renderNative, [] { return true; });
+    CHECK(result.status == app::PrismFieldMatchStatus::NoImprovement);
+    CHECK(result.candidateDocument == factory);
+    CHECK(result.startingDocument == factory);
 }
 
 TEST_CASE("PRISM indexes factory presets by content and stops on cancellation")

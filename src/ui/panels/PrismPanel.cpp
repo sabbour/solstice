@@ -174,6 +174,10 @@ juce::String nextMatchText(const PrismPanelModel& model, const juce::String& ste
                                   : "Select " + (stem.isNotEmpty() ? stem : juce::String("the stem")) + " again";
     switch (match.state)
     {
+        case PrismMatchState::NoImprovement:
+            if (!match.canPlay && !match.canOpen && !match.canSave)
+                return "Mark another clip or select another stem. PRISM then matches again.";
+            [[fallthrough]];
         case PrismMatchState::Improved:
         {
             if (match.savedName.isNotEmpty())
@@ -189,7 +193,6 @@ juce::String nextMatchText(const PrismPanelModel& model, const juce::String& ste
         }
         case PrismMatchState::Opened:
             return "Play the candidate on your keyboard. Select SAVE AS in the top bar to keep it, or Discard to go back.";
-        case PrismMatchState::NoImprovement: return "Mark another clip or select another stem. PRISM then matches again.";
         case PrismMatchState::FieldOff:
             return "Open a preset with " + match.owner + " on, then " + (match.pair ? juce::String("select Match both clips")
                                                                                    : "select " + stem) + " again.";
@@ -1152,6 +1155,7 @@ void PrismPanel::updateMatch(bool shown, bool busy)
                                    [this](const PrismStemRow& row) { return row.id == model_.selectedStem; });
     const auto name = stem == model_.stems.end() ? juce::String() : stem->name;
     const auto& match = model_.match;
+    const auto candidate = match.canSave || match.canOpen || match.canPlay;
     const juce::String arrow { juce::CharPointer_UTF8("\xe2\x86\x92") };
     const juce::String kept { "The editor preset did not change." };
 
@@ -1180,8 +1184,22 @@ void PrismPanel::updateMatch(bool shown, bool busy)
     else if (shown && match.state == PrismMatchState::NoImprovement)
     {
         score = "Score " + juce::String(match.beforeScore);
-        change = "No better " + match.control + " found. It stays at " + match.before + ".";
-        caption = kept;
+        if (candidate) {
+            change = "No predicted edit improved the factory preset.";
+            caption = match.savedName.isNotEmpty() ? "Saved to My presets as " + match.savedName + ". " + kept
+                                                   : "This is a candidate. " + kept;
+            if (match.playError.isNotEmpty())
+                caption = match.playError;
+            else if (match.playing == PrismAuditionState::Reference)
+                caption = "Playing the reference. Live sound is paused until it stops.";
+            else if (match.playing == PrismAuditionState::Candidate)
+                caption = "Playing the candidate. Live sound is paused until it stops.";
+            else if (match.playing == PrismAuditionState::Note)
+                caption = "Playing a note on the candidate. Live sound is paused until it stops.";
+        } else {
+            change = "No better " + match.control + " found. It stays at " + match.before + ".";
+            caption = kept;
+        }
     }
     else if (shown && match.state == PrismMatchState::FieldOff)
     {
@@ -1219,10 +1237,17 @@ void PrismPanel::updateMatch(bool shown, bool busy)
         else if (match.state == PrismMatchState::NoImprovement)
         {
             clipScores = "Clip 1 " + juce::String(match.clipBefore[0]) + ", Clip 2 " + juce::String(match.clipBefore[1]);
-            change = match.worseClip >= 0
-                ? "The best candidate makes Clip " + juce::String(match.worseClip + 1) + " worse."
-                : juce::String("No candidate improves both clips.");
-            caption = "Each clip keeps its own result. " + kept;
+            if (candidate) {
+                change = "No predicted edit improved the factory preset for both clips.";
+                if (match.playError.isEmpty() && match.playing == PrismAuditionState::None)
+                    caption = match.savedName.isNotEmpty() ? "Saved to My presets as " + match.savedName + ". " + kept
+                                                           : "One candidate for both clips. A/B plays " + clip + ". " + kept;
+            } else {
+                change = match.worseClip >= 0
+                    ? "The best candidate makes Clip " + juce::String(match.worseClip + 1) + " worse."
+                    : juce::String("No candidate improves both clips.");
+                caption = "Each clip keeps its own result. " + kept;
+            }
         }
         else if (match.state == PrismMatchState::FieldOff)
         {
@@ -1237,7 +1262,7 @@ void PrismPanel::updateMatch(bool shown, bool busy)
     if (score.isNotEmpty())
     {
         const auto reference = "The reference is the " + name + " stem of " + (match.pair ? "both clips." : "the clip.");
-        scoreHelp = match.state == PrismMatchState::NoImprovement
+        scoreHelp = match.state == PrismMatchState::NoImprovement && !candidate
                         ? reference + " The score from 0 to 100 shows how close the editor preset sounds to it."
                         : reference + " The candidate is a preset copy with the proposed changes."
                               + " The score from 0 to 100 shows how close the two sound.";
@@ -1275,12 +1300,14 @@ void PrismPanel::updateMatch(bool shown, bool busy)
     }
     matchCaption_.setText(caption);
     matchCaption_.setVisible(caption.isNotEmpty());
-    saveCandidate_.setVisible(shown && match.state == PrismMatchState::Improved && match.canSave);
+    const auto candidateState = match.state == PrismMatchState::Improved
+        || match.state == PrismMatchState::NoImprovement;
+    saveCandidate_.setVisible(shown && candidateState && match.canSave);
     saveCandidate_.setEnabled(!busy);
-    openCandidate_.setVisible(shown && match.state == PrismMatchState::Improved && match.canOpen);
+    openCandidate_.setVisible(shown && candidateState && match.canOpen);
     openCandidate_.setEnabled(!busy);
     discardCandidate_.setVisible(shown && match.state == PrismMatchState::Opened);
-    const auto playable = shown && match.state == PrismMatchState::Improved && match.canPlay;
+    const auto playable = shown && candidateState && match.canPlay;
     const auto style = [&match](PrismAuditionState state) {
         return match.playing == state ? ActionButton::Variant::Primary : ActionButton::Variant::Secondary;
     };

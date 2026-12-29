@@ -410,20 +410,17 @@ PrismPairMatchResult runPrismProposalMatch(
     }
     Search search(
         clips, renderer, current, cancelled, request.maximumRenders);
-    ScoredDocument baseline;
-    if (! search.score(
-            request.document, {}, {}, baseline)) {
-        if (search.problem)
-            return failure(search.problem->first, search.problem->second);
-        return failure(
-            PrismFieldMatchStatus::InvalidInput,
-            "The PRISM render budget is too small.");
-    }
-
-    ScoredDocument selected = baseline;
-    bool found = false;
+    std::unordered_map<int, ScoredDocument> originals;
+    std::optional<ScoredDocument> selected;
+    std::optional<ScoredDocument> selectedOriginal;
+    bool edited = false;
     for (const auto& proposal : request.proposals) {
-        if (proposal.document == nullptr)
+        if (proposal.document == nullptr || proposal.classId < 0)
+            continue;
+        const auto original = originals.find(proposal.classId);
+        if (! proposal.original && original == originals.end())
+            continue;
+        if (proposal.original && original != originals.end())
             continue;
         const auto pinned = request.pinned.empty()
             ? proposal.document
@@ -448,37 +445,45 @@ PrismPairMatchResult runPrismProposalMatch(
                 return failure(search.problem->first, search.problem->second);
             break;
         }
-        if (point.mean.loss < selected.mean.loss
-            && improvesAll(point.clips, baseline.clips)) {
+        if (proposal.original) {
+            originals.emplace(proposal.classId, point);
+            if (! selected || point.mean.loss < selected->mean.loss) {
+                selected = point;
+                selectedOriginal = point;
+                edited = false;
+            }
+        } else if (point.mean.loss < original->second.mean.loss
+                   && improvesAll(point.clips, original->second.clips)
+                   && (! selected || point.mean.loss < selected->mean.loss)) {
             selected = std::move(point);
-            found = true;
+            selectedOriginal = original->second;
+            edited = true;
         }
     }
-    if (found) {
-        const auto refined =
-            search.refine(selected, request.pinned);
-        if (! refined)
-            return failure(
-                search.problem->first, search.problem->second);
-        selected = *refined;
-    }
+    if (! selected || ! selectedOriginal)
+        return failure(
+            PrismFieldMatchStatus::InvalidInput,
+            "PRISM found no usable factory candidate.");
+    const auto refined = search.refine(*selected, request.pinned);
+    if (! refined)
+        return failure(search.problem->first, search.problem->second);
+    edited = edited || refined->mean.loss < selected->mean.loss;
+    selected = *refined;
 
     PrismPairMatchResult result;
-    result.before = baseline.mean;
-    result.after = selected.mean;
+    result.before = selectedOriginal->mean;
+    result.after = selected->mean;
     result.renders = search.renders;
     for (std::size_t index = 0; index < clips.size(); ++index) {
-        result.clipBefore[index] = baseline.clips[index];
-        result.clipAfter[index] = selected.clips[index];
+        result.clipBefore[index] = selectedOriginal->clips[index];
+        result.clipAfter[index] = selected->clips[index];
         result.render[index] = clips[index].render;
     }
-    if (! found) {
-        result.status = PrismFieldMatchStatus::NoImprovement;
-        return result;
-    }
-    result.status = PrismFieldMatchStatus::Improved;
-    result.candidateDocument = selected.document;
-    result.changes = std::move(selected.changes);
+    result.status = edited ? PrismFieldMatchStatus::Improved
+                           : PrismFieldMatchStatus::NoImprovement;
+    result.startingDocument = selectedOriginal->document;
+    result.candidateDocument = selected->document;
+    result.changes = std::move(selected->changes);
     if (! result.changes.empty()) {
         result.fieldId = result.changes.front().fieldId;
         result.startValue = result.changes.front().startValue;
@@ -1273,7 +1278,10 @@ std::optional<std::vector<PrismMatchProposal>> propose(
             if (! pinnedDocument)
                 continue;
             document = pinnedDocument;
-            proposals.push_back({ document, {}, {}, path->second.stem().u8string() });
+            const auto originalIndex = proposals.size();
+            proposals.push_back({
+                document, {}, {}, path->second.stem().u8string(), row.second, true
+            });
             ModelPrediction average;
             average.slotLogits.resize(7, 0.0F);
             average.assetLogits.resize(
@@ -1324,13 +1332,14 @@ std::optional<std::vector<PrismMatchProposal>> propose(
                 document, labels, average, pinned, {}, searchable, changes);
             if (! predictedDocument)
                 continue;
+            proposals[originalIndex].searchFields = searchable;
             if (! pinned.empty())
                 predictedDocument = pinDocument(
                     *predictedDocument, *current, pinned);
             if (predictedDocument) {
                 proposals.push_back(
                     { predictedDocument, searchable, changes,
-                      path->second.stem().u8string() });
+                      path->second.stem().u8string(), row.second, false });
             }
         }
         return proposals.empty()
@@ -1356,6 +1365,7 @@ PrismFieldMatchResult fieldResult(const PrismPairMatchResult& pair)
     result.renders = pair.renders;
     result.candidateDocument = pair.candidateDocument;
     result.render = pair.render.front();
+    result.startingDocument = pair.startingDocument;
     return result;
 }
 
