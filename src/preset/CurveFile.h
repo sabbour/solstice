@@ -12,6 +12,7 @@ namespace solstice::preset
 /// A parsed `.equatorcurve` expression or transfer curve file. The caller owns the bytes and values.
 /// Node spans cover each complete NODE element, not its surrounding whitespace.
 /// All offsets use the original bytes. The document owns no external references.
+/// Known numeric values decode XML entities; their spans still point to the exact source text.
 /// The file has no destination slot or route identity. Callers select that separately.
 struct CurveFileDocument
 {

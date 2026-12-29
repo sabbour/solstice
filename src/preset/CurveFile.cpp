@@ -13,13 +13,22 @@ bool space(char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; }
 
 bool digit(char c) { return c >= '0' && c <= '9'; }
 
-bool nameStart(char c)
+bool nameStart(unsigned int c)
 {
     return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_' || c == ':'
-        || static_cast<unsigned char>(c) >= 128;
+        || (c >= 0xC0 && c <= 0xD6) || (c >= 0xD8 && c <= 0xF6) || (c >= 0xF8 && c <= 0x2FF)
+        || (c >= 0x370 && c <= 0x37D) || (c >= 0x37F && c <= 0x1FFF)
+        || (c >= 0x200C && c <= 0x200D) || (c >= 0x2070 && c <= 0x218F)
+        || (c >= 0x2C00 && c <= 0x2FEF) || (c >= 0x3001 && c <= 0xD7FF)
+        || (c >= 0xF900 && c <= 0xFDCF) || (c >= 0xFDF0 && c <= 0xFFFD)
+        || (c >= 0x10000 && c <= 0xEFFFF);
 }
 
-bool namePart(char c) { return nameStart(c) || digit(c) || c == '-' || c == '.'; }
+bool namePart(unsigned int c)
+{
+    return nameStart(c) || (c >= '0' && c <= '9') || c == '-' || c == '.' || c == 0xB7
+        || (c >= 0x300 && c <= 0x36F) || (c >= 0x203F && c <= 0x2040);
+}
 
 bool xmlCharacter(unsigned int c)
 {
@@ -27,36 +36,43 @@ bool xmlCharacter(unsigned int c)
         || (c >= 0xE000 && c <= 0xFFFD) || (c >= 0x10000 && c <= 0x10FFFF);
 }
 
+bool codePoint(std::string_view text, std::size_t& cursor, unsigned int& value)
+{
+    if (cursor == text.size())
+        return false;
+    const auto c = static_cast<unsigned char>(text[cursor++]);
+    if (c < 0x80)
+    {
+        value = c;
+        return xmlCharacter(c);
+    }
+    std::size_t count = 0;
+    if (c >= 0xC2 && c <= 0xDF) { value = c & 0x1F; count = 1; }
+    else if (c >= 0xE0 && c <= 0xEF) { value = c & 0x0F; count = 2; }
+    else if (c >= 0xF0 && c <= 0xF4) { value = c & 0x07; count = 3; }
+    else return false;
+    if (count > text.size() - cursor)
+        return false;
+    for (std::size_t j = 0; j < count; ++j)
+    {
+        const auto next = static_cast<unsigned char>(text[cursor++]);
+        if ((next & 0xC0) != 0x80)
+            return false;
+        value = (value << 6) | (next & 0x3F);
+    }
+    return (count != 2 || value >= 0x800) && (count != 3 || value >= 0x10000) && xmlCharacter(value);
+}
+
 bool utf8(std::string_view text, std::size_t& offset)
 {
     offset = 0;
-    for (std::size_t i = 0; i < text.size();)
+    while (offset < text.size())
     {
-        offset = i;
-        const auto c = static_cast<unsigned char>(text[i++]);
-        if (c < 0x80)
-        {
-            if (!xmlCharacter(c))
-                return false;
-            continue;
-        }
+        auto cursor = offset;
         unsigned int value = 0;
-        std::size_t count = 0;
-        if (c >= 0xC2 && c <= 0xDF) { value = c & 0x1F; count = 1; }
-        else if (c >= 0xE0 && c <= 0xEF) { value = c & 0x0F; count = 2; }
-        else if (c >= 0xF0 && c <= 0xF4) { value = c & 0x07; count = 3; }
-        else return false;
-        if (count > text.size() - i)
+        if (!codePoint(text, cursor, value))
             return false;
-        for (std::size_t j = 0; j < count; ++j)
-        {
-            const auto next = static_cast<unsigned char>(text[i++]);
-            if ((next & 0xC0) != 0x80)
-                return false;
-            value = (value << 6) | (next & 0x3F);
-        }
-        if ((count == 2 && value < 0x800) || (count == 3 && value < 0x10000) || !xmlCharacter(value))
-            return false;
+        offset = cursor;
     }
     return true;
 }
@@ -81,7 +97,7 @@ const AttributeValue* attribute(const Tag& tag, std::string_view name)
     return found == tag.attributes.end() ? nullptr : &found->second;
 }
 
-bool entity(std::string_view text, std::size_t& cursor)
+bool entity(std::string_view text, std::size_t& cursor, unsigned int* decoded = nullptr)
 {
     const auto start = ++cursor;
     while (cursor < text.size() && text[cursor] != ';')
@@ -94,7 +110,12 @@ bool entity(std::string_view text, std::size_t& cursor)
         return false;
     const auto value = view(text, start, cursor++);
     if (value == "amp" || value == "lt" || value == "gt" || value == "apos" || value == "quot")
+    {
+        if (decoded)
+            *decoded = value == "amp" ? '&' : value == "lt" ? '<' : value == "gt" ? '>'
+                : value == "apos" ? '\'' : '"';
         return true;
+    }
     if (value.empty() || value[0] != '#')
         return false;
     std::size_t i = 1;
@@ -113,7 +134,11 @@ bool entity(std::string_view text, std::size_t& cursor)
             return false;
         code = code * base + n;
     }
-    return xmlCharacter(code);
+    if (!xmlCharacter(code))
+        return false;
+    if (decoded)
+        *decoded = code;
+    return true;
 }
 
 bool rawValue(std::string_view text, std::size_t& cursor, char quote)
@@ -136,10 +161,18 @@ bool rawValue(std::string_view text, std::size_t& cursor, char quote)
 bool name(std::string_view text, std::size_t& cursor, std::string_view& value)
 {
     const auto start = cursor;
-    if (cursor == text.size() || !nameStart(text[cursor]))
+    auto next = cursor;
+    unsigned int code = 0;
+    if (!codePoint(text, next, code) || !nameStart(code))
         return false;
-    while (cursor < text.size() && namePart(text[cursor]))
-        ++cursor;
+    cursor = next;
+    while (cursor < text.size())
+    {
+        next = cursor;
+        if (!codePoint(text, next, code) || !namePart(code))
+            break;
+        cursor = next;
+    }
     value = view(text, start, cursor);
     return true;
 }
@@ -219,6 +252,24 @@ bool decimal(std::string_view value)
     return i == value.size();
 }
 
+bool number(const AttributeValue& value, std::string& decoded)
+{
+    std::string_view raw = value.value;
+    for (std::size_t cursor = 0; cursor < raw.size();)
+    {
+        if (raw[cursor] == '&')
+        {
+            unsigned int code = 0;
+            if (!entity(raw, cursor, &code) || code > 127)
+                return false;
+            decoded += static_cast<char>(code);
+        }
+        else
+            decoded += raw[cursor++];
+    }
+    return decimal(decoded);
+}
+
 bool whitespace(std::string_view value)
 {
     return std::all_of(value.begin(), value.end(), space);
@@ -232,9 +283,18 @@ bool reserved(std::string_view name)
 
 bool utf8Encoding(std::string_view value)
 {
-    return value.size() == 5 && (value[0] == 'u' || value[0] == 'U')
+    return (value.size() == 5 && (value[0] == 'u' || value[0] == 'U')
         && (value[1] == 't' || value[1] == 'T') && (value[2] == 'f' || value[2] == 'F')
-        && value[3] == '-' && value[4] == '8';
+        && value[3] == '-' && value[4] == '8')
+        || (value.size() == 4 && (value[0] == 'u' || value[0] == 'U')
+            && (value[1] == 't' || value[1] == 'T') && (value[2] == 'f' || value[2] == 'F')
+            && value[3] == '8');
+}
+
+bool versionNumber(std::string_view value)
+{
+    return value.size() > 2 && value[0] == '1' && value[1] == '.'
+        && std::all_of(value.begin() + 2, value.end(), digit);
 }
 
 class Parser
@@ -300,7 +360,7 @@ public:
             if (text.compare(cursor, 2, "<?") == 0)
             {
                 if (!instruction())
-                    return;
+                    return false;
                 continue;
             }
             if (text.compare(cursor, 2, "<!") == 0)
@@ -321,6 +381,7 @@ public:
                     rootClosed = true;
                 continue;
             }
+            const bool inOpaque = opaque();
             if (stack.empty())
             {
                 if (sawRoot)
@@ -329,32 +390,37 @@ public:
                     return fail("invalid-root", "The root must be EQUATOR_CURVE_PRESET.", start);
                 sawRoot = true;
             }
-            else if (item.name == "EQUATOR_CURVE_PRESET")
+            else if (!inOpaque && item.name == "EQUATOR_CURVE_PRESET")
                 return fail("invalid-structure", "EQUATOR_CURVE_PRESET cannot nest inside the root.", start);
-            else if (stack.size() == 1 && item.name == "CURVE_STATE")
+            else if (!inOpaque && item.name == "CURVE_STATE")
                 return fail("invalid-structure", "CURVE_STATE is not a curve file wrapper.", start);
-            else if (item.name == "NODE" && stack.size() != 1)
+            else if (!inOpaque && item.name == "NODE" && stack.size() != 1)
                 return fail("invalid-structure", "NODE must be a direct child of the root.", start);
-            if (item.name == "NODE" && stack.size() == 1)
+            if (!inOpaque && item.name == "NODE" && stack.size() == 1)
             {
                 const auto* x = attribute(item, "x");
                 const auto* y = attribute(item, "y");
                 const auto* coef = attribute(item, "coef");
                 if (!x || !y)
                     return fail("invalid-node", "NODE requires x and y attributes.", start);
-                if (!decimal(x->value))
+                std::string decodedX, decodedY, decodedCoef;
+                if (!number(*x, decodedX))
                     return fail("invalid-number", "NODE x is not a decimal token.", x->valueSpan.start);
-                if (!decimal(y->value))
+                if (!number(*y, decodedY))
                     return fail("invalid-number", "NODE y is not a decimal token.", y->valueSpan.start);
-                if (coef && !decimal(coef->value))
+                if (coef && !number(*coef, decodedCoef))
                     return fail("invalid-number", "NODE coef is not a decimal token.", coef->valueSpan.start);
-                result.nodes.push_back({*x, *y, coef ? std::optional<AttributeValue>(*coef) : std::nullopt, {start, cursor}});
+                result.nodes.push_back({
+                    {std::move(decodedX), x->valueSpan}, {std::move(decodedY), y->valueSpan},
+                    coef ? std::optional<AttributeValue>(AttributeValue{std::move(decodedCoef), coef->valueSpan}) : std::nullopt,
+                    {start, cursor}});
                 if (!item.selfClosing)
-                    stack.push_back({item.name, result.nodes.size() - 1});
+                    stack.push_back({item.name, result.nodes.size() - 1, false});
             }
             else if (!item.selfClosing)
             {
-                stack.push_back({item.name, std::nullopt});
+                stack.push_back({item.name, std::nullopt, inOpaque || stack.size() > 1
+                    || (item.name != "NODE" && item.name != "CURVE_STATE" && item.name != "EQUATOR_CURVE_PRESET")});
             }
             if (item.selfClosing && stack.empty())
                 rootClosed = true;
@@ -371,11 +437,12 @@ private:
     {
         std::string_view name;
         std::optional<std::size_t> node;
+        bool opaque = false;
     };
 
     bool opaque() const
     {
-        return !stack.empty() && stack.size() != 1 && stack.back().name != "NODE";
+        return !stack.empty() && stack.back().opaque;
     }
 
     bool instruction()
@@ -397,6 +464,7 @@ private:
                 && static_cast<unsigned char>(text[2]) == 0xBF)))
                 return fail("malformed-instruction", "The XML declaration must be first and lowercase.", start);
             Tag item;
+            std::size_t declarationOrder = 0;
             while (cursor < end)
             {
                 const auto beforeSpace = cursor;
@@ -406,6 +474,10 @@ private:
                 std::string_view key;
                 if (beforeSpace == cursor || !name(text, cursor, key))
                     return fail("malformed-instruction", "The XML declaration is invalid.", cursor);
+                const std::size_t position = key == "version" ? 1 : key == "encoding" ? 2 : key == "standalone" ? 3 : 0;
+                if (position == 0 || position <= declarationOrder)
+                    return fail("malformed-instruction", "The XML declaration attributes are invalid or out of order.", cursor);
+                declarationOrder = position;
                 skip(text, cursor);
                 if (cursor == end || text[cursor++] != '=')
                     return fail("malformed-instruction", "The XML declaration is invalid.", cursor);
@@ -416,14 +488,28 @@ private:
                 const auto valueStart = cursor;
                 if (!rawValue(text, cursor, quote) || cursor >= end || attribute(item, key))
                     return fail("malformed-instruction", "The XML declaration is invalid.", cursor);
-                item.attributes.push_back({key, {std::string(view(text, valueStart, cursor)), {valueStart, cursor}}});
+                const auto value = view(text, valueStart, cursor);
+                if (value.find('&') != std::string_view::npos)
+                    return fail("malformed-instruction", "The XML declaration values cannot contain entities.", valueStart);
+                if (key == "version" && !versionNumber(value))
+                    return fail("malformed-instruction", "The XML version is invalid.", valueStart);
+                if (key == "encoding")
+                {
+                    if (value.empty() || !((value[0] >= 'A' && value[0] <= 'Z') || (value[0] >= 'a' && value[0] <= 'z'))
+                        || !std::all_of(value.begin() + 1, value.end(), [](char c) {
+                            return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || digit(c)
+                                || c == '.' || c == '_' || c == '-'; }))
+                        return fail("malformed-instruction", "The XML encoding name is invalid.", valueStart);
+                    if (!utf8Encoding(value))
+                        return fail("invalid-encoding", "The XML declaration must use UTF-8.", valueStart);
+                }
+                if (key == "standalone" && value != "yes" && value != "no")
+                    return fail("malformed-instruction", "The XML standalone value must be yes or no.", valueStart);
+                item.attributes.push_back({key, {std::string(value), {valueStart, cursor}}});
                 ++cursor;
             }
             if (!attribute(item, "version"))
                 return fail("malformed-instruction", "The XML declaration requires version.", start);
-            if (const auto* encoding = attribute(item, "encoding"))
-                if (!utf8Encoding(encoding->value))
-                    return fail("invalid-encoding", "The XML declaration must use UTF-8.", encoding->valueSpan.start);
         }
         cursor = end + 2;
         return true;

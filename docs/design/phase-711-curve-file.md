@@ -14,7 +14,7 @@ The graph Load path passes the selected graph slot to the file controller. The r
 
 ## Keep the bytes and separate the decisions
 
-`CurveFile.h` exposes a value-owned document, ordered points with source spans, and diagnostics. The parser validates the root, UTF-8, paired tags, known node attributes, and decimal token syntax. It preserves unknown attributes and balanced unknown elements as bytes. It accepts an empty root and does not invent metadata values or a destination. It rejects unsupported declarations, including DTDs, because no external entity resolution belongs in this codec.
+`CurveFile.h` exposes a value-owned document, ordered points with source spans, and diagnostics. The parser validates the root, UTF-8, paired tags, known node attributes, and decimal token syntax. It preserves unknown attributes and balanced unknown elements as bytes, including `NODE` inside an unknown subtree. XML numeric entities decode for known values, and their spans retain the original text. It accepts an empty root and does not invent metadata values or a destination. It rejects unsupported declarations, including DTDs, because no external entity resolution belongs in this codec.
 
 The [#712 transfer curve evidence](https://github.com/sabbour/solstice/issues/712) gives the same `.equatorcurve` format and ordered `NODE` attributes, with no route identity. The codec has no expression or transfer dependency and can serve both callers. The caller owns the selected graph slot or route identity. The codec accepts negative coordinates because existing expression modes use them. The UI and preset edit actions for both features stay separate and disabled until their reference round-trip behavior is proven.
 
