@@ -15,7 +15,7 @@ import factory_dataset as features
 import lab
 
 
-VERSION = "scratch-patch-v1"
+VERSION = "scratch-patch-v2"
 ROOT = Path(__file__).resolve().parents[3]
 SCHEMA = ROOT / "preset-schema" / "2.0.11.document.json"
 FRAMES = 96000
@@ -23,6 +23,8 @@ FEATURE_BANDS, FEATURE_HOP, FEATURE_WINDOW = 128, 960, 2048
 PITCHES = {"train": (48, 60, 72), "validation": (53, 65, 77)}
 VELOCITIES = {"train": (48, 80, 112), "validation": (64, 96, 104)}
 HELD_OUT_FAMILIES = ("pulse",)
+WAVES = lab.WAVES + ["scratch-morph"]
+DRIVE_FILTERS = {"LP12", "LP24", "HP12", "HP24", "SATURATION", "WAVEFOLDER"}
 EFFECTS = {"Chorus": 1, "SimpleDelay": 2, "RoomReverb": 3}
 EFFECT_FIELDS = {
     "Chorus Dry / Wet", "Simple Delay Left Wet", "Simple Delay Right Wet",
@@ -31,6 +33,7 @@ EFFECT_FIELDS = {
 }
 FIELD_IDS = {
     "detune": "Source 1 Wavetable Detune", "noise": "Source 2 Level",
+    "position": "Source 1 Wavetable Position", "drive": "Filter 1 Drive",
     "cutoff": "Filter 1 Cutoff", "resonance": "Filter 1 Resonance",
     "attack": "Amp Envelope Attack", "decay": "Amp Envelope Decay",
     "sustain": "Amp Envelope Sustain", "release": "Amp Envelope Release",
@@ -70,7 +73,7 @@ def validate_ops(ops, fields):
         if op[0] == "param":
             field(op[1], op[2])
         elif op[0] == "wavetable":
-            if op[1] != 1 or op[2] not in lab.WAVES:
+            if op[1] != 1 or op[2] not in WAVES:
                 raise ValueError(f"unsupported built-in wavetable: {op}")
         elif op[0] == "source":
             if op[1:] != [2, "Noise"]:
@@ -115,6 +118,10 @@ def patch(seed, index):
     if theta["lfo"] == "none":
         theta["lfodepth"] = 0.0
     theta["lfo_shape"] = 3
+    if rng.random() < .2:
+        theta["wave"] = "scratch-morph"
+    theta["position"] = float(rng.uniform(0, 1)) if theta["wave"] == "scratch-morph" else 0.0
+    theta["drive"] = float(rng.uniform(0, 1)) if theta["filter"] in DRIVE_FILTERS else 0.0
     return theta
 
 
@@ -124,6 +131,8 @@ def operations(theta):
     if theta["filter"] not in ("off", "LP12", "LP24", "BP", "HP12"):
         safe["filter"] = "LP12"
     ops = lab.ops_from(safe)
+    ops.insert(1, ["param", "Source 1 Wavetable Position", lab.fmt(theta.get("position", 0))])
+    ops.insert(2, ["param", "Source 1 Wavetable Morph", "1.0"])
     slots = {}
     for op in ops:
         if op[0] == "effect":
@@ -141,6 +150,7 @@ def operations(theta):
             op[2] = lab.fmt(theta["spread"])
         if op[0] == "param" and op[1] == "Source 1 Wavetable Unison":
             op[2] = lab.fmt((theta["unison"] - 1) / 4)
+    ops.append(["param", "Filter 1 Drive", lab.fmt(theta.get("drive", 0))])
     return ops
 
 
@@ -157,13 +167,17 @@ def masks(theta):
         active.add("spread")
     if theta["lfo"] != "none" and theta["lfodepth"] > 0:
         active.add("lfo_shape")
+    if theta["wave"] == "scratch-morph":
+        active.add("position")
+    if theta["filter"] in DRIVE_FILTERS:
+        active.add("drive")
     fields = {field: name in active for name, field in FIELD_IDS.items()}
     if theta["lfo"] != "none":
         target = {"pitch": "Source 1:2", "cutoff": "Filter 1:0", "level": "Source 1:0"}[theta["lfo"]]
         fields["LFO 1:0"] = False
         fields[f"LFO 1:0->{target}"] = True
     return {
-        "controls": {name: name in active for name in lab.CONT_NAMES + ["spread", "lfo_shape"]},
+        "controls": {name: name in active for name in lab.CONT_NAMES + ["spread", "lfo_shape", "position", "drive"]},
         "fields": fields,
         "sources": {str(slot): slot == 1 or slot == 2 and theta["noise"] > 0 for slot in range(1, 7)},
         "filters": {str(slot): slot == 1 and theta["filter"] != "off" for slot in range(1, 3)},
@@ -183,7 +197,7 @@ def contract():
         return dict(id=name, kind="categorical", choices=choices)
     def topology(name, choices):
         return dict(id=name, kind="topology", choices=choices)
-    outputs = [categorical("Source 1 Wavetable Asset", lab.WAVES),
+    outputs = [categorical("Source 1 Wavetable Asset", WAVES),
                categorical("Source 1 Type", ["0", "2"]), topology("Source 1 Enabled", ["0", "1"]),
                categorical("Source 2 Type", ["0", "2"]), topology("Source 2 Enabled", ["0", "1"]),
                categorical("Source 1 Wavetable Unison", [
@@ -194,7 +208,7 @@ def contract():
     for name, field in FIELD_IDS.items():
         if name in ("noise", "spread", "detune", "cutoff", "resonance", "attack", "decay",
                     "sustain", "release", "fdecay", "lforate", "chorus", "delay", "delaytime",
-                    "reverb", "reverbsize"):
+                    "reverb", "reverbsize", "position", "drive"):
             if not field.startswith("Effect "):
                 outputs.append(continuous(field))
     for route in ("Envelope 2:0->Filter 1:0", "LFO 1:0->Source 1:2",
@@ -314,7 +328,7 @@ def document_label(document):
         return value(f"Effect {slot} {suffix}") if value(f"Effect {slot} Enabled") and value(f"Effect {slot} Type") == kind else 0.0
     types = {float(item["raw"]): item["label"] for item in schema()["Filter 1 Type"]["enum"]}
     wave = re.search(r'<SLOT0 id="([^"]+)"', document)
-    if not wave or wave[1] not in lab.WAVES:
+    if not wave or wave[1] not in WAVES:
         raise ValueError("validated document has no supported built-in wavetable")
     theta = lab.default_theta()
     theta["lfo_shape"] = 3
@@ -324,6 +338,8 @@ def document_label(document):
     theta["detune"] = value("Source 1 Wavetable Detune") if theta["unison"] > 1 else 0.0
     theta["octave"] = int(round(value("Source 1 Coarse") * 4))
     theta["filter"] = types[value("Filter 1 Type")] if value("Filter 1 Enabled") else "off"
+    theta["position"] = value("Source 1 Wavetable Position") if theta["wave"] == "scratch-morph" else 0.0
+    theta["drive"] = value("Filter 1 Drive") if theta["filter"] in DRIVE_FILTERS else 0.0
     theta["noise"] = value("Source 2 Level") / .6 if value("Source 2 Enabled") and value("Source 2 Type") == 2 else 0.0
     for name, field in FIELD_IDS.items():
         if name in ("cutoff", "resonance", "attack", "decay", "sustain", "release"):
@@ -359,7 +375,9 @@ def manifest(seed, fraction):
                 frames=FRAMES, rate=lab.RATE, **feature_contract(),
                 validation_fraction=fraction, held_out_families=list(HELD_OUT_FAMILIES),
                 pitches=PITCHES, velocities=VELOCITIES, assets="built-in wavetables and noise",
-                native_unison="1..5, raw (voices-1)/4")))
+                native_unison="1..5, raw (voices-1)/4",
+                wavetable_position="scratch-morph only; 8 cycles; Morph fixed on",
+                filter_drive="LP12, LP24, HP12, HP24, SATURATION, WAVEFOLDER")))
 
 
 def feature_contract():

@@ -23,6 +23,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -1733,6 +1734,47 @@ TEST_CASE("PRISM scratch probe seeds Noise but production keeps its fixed stream
     const auto different = app::renderPrismNotesSeeded(*applied.document, request, {});
     REQUIRE(different.ok());
     CHECK_FALSE(sameAudio(first, different));
+}
+
+TEST_CASE("PRISM scratch wavetable position and filter drive change native audio and replay saved bytes")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    auto document = initPreset();
+    const auto table = preset::planWavetableChoice(*document, 1, "scratch-morph", std::nullopt);
+    REQUIRE(table.valid());
+    const auto chosen = preset::apply(*document, table.plan);
+    REQUIRE(chosen.valid());
+    document = chosen.document;
+    const auto set = [](const auto& source, const std::string& field, const std::string& value)
+    {
+        const auto planned = preset::planParamValue(*source, field, value);
+        REQUIRE(planned.valid());
+        const auto applied = preset::apply(*source, planned.plan);
+        REQUIRE(applied.valid());
+        return applied.document;
+    };
+    document = set(document, "Source 1 Wavetable Morph", "1.0");
+    const auto low = set(document, "Source 1 Wavetable Position", "0.0");
+    const auto high = set(document, "Source 1 Wavetable Position", "1.0");
+    const app::PrismRenderRequest request { { { 0.10, 0.45, 60, 261.6256, 0.95F } }, 0, 48000, 24000 };
+    const auto lowAudio = app::renderPrismNotes(*low, request, {});
+    const auto highAudio = app::renderPrismNotes(*high, request, {});
+    REQUIRE(lowAudio.ok());
+    REQUIRE(highAudio.ok());
+    CHECK_FALSE(sameAudio(lowAudio, highAudio));
+    const auto saved = preset::parse(std::string(*high->bytes()));
+    REQUIRE(saved.valid());
+    CHECK(sameAudio(highAudio, app::renderPrismNotes(*saved.document, request, {})));
+    auto filtered = set(low, "Filter 1 Enabled", "1.0");
+    filtered = set(filtered, "Filter 1 Type", "0.0");
+    filtered = set(filtered, "Filter 1 Cutoff", "0.6");
+    filtered = set(filtered, "Filter 1 Drive", "0.0");
+    const auto driven = set(filtered, "Filter 1 Drive", "1.0");
+    const auto cleanAudio = app::renderPrismNotes(*filtered, request, {});
+    const auto drivenAudio = app::renderPrismNotes(*driven, request, {});
+    REQUIRE(cleanAudio.ok());
+    REQUIRE(drivenAudio.ok());
+    CHECK_FALSE(sameAudio(cleanAudio, drivenAudio));
 }
 
 TEST_CASE("PRISM matches the notes of a selected stem and keeps the editor preset and the audio unchanged")
