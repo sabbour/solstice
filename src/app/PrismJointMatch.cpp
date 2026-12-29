@@ -328,6 +328,8 @@ public:
             return fail(PrismFieldMatchStatus::Cancelled);
         if (! current_())
             return fail(PrismFieldMatchStatus::Stale);
+        if (problem && problem->first == PrismFieldMatchStatus::RenderFailed)
+            problem.reset();
         if (renders + clips_.size() > maximumRenders_)
             return false;
         result.document = document;
@@ -348,14 +350,14 @@ public:
             {
                 candidateError = audio.error.empty()
                     ? "The PRISM candidate render is invalid." : audio.error;
-                return false;
+                return fail(PrismFieldMatchStatus::RenderFailed, *candidateError);
             }
             const auto score = native_ ? scorePrismRefinementAudio(*clip.reference, audio)
                                        : scorePrismAudio(*clip.reference, audio);
             if (! score.valid)
             {
                 candidateError = "The PRISM candidate score is invalid.";
-                return false;
+                return fail(PrismFieldMatchStatus::RenderFailed, *candidateError);
             }
             result.clips.push_back(score);
             if (native_)
@@ -402,7 +404,7 @@ public:
                     if (! score(
                             applied.document, best.changes,
                             best.searchFields, point)) {
-                        if (problem)
+                        if (problem && problem->first != PrismFieldMatchStatus::RenderFailed)
                             return std::nullopt;
                         if (renders + clips_.size() > maximumRenders_)
                             return best;
@@ -730,7 +732,7 @@ PrismPairMatchResult runPrismProposalMatch(
         ScoredDocument point;
         if (! search.score(
                 pinned, changes, proposal.searchFields, point)) {
-            if (search.problem)
+            if (search.problem && search.problem->first != PrismFieldMatchStatus::RenderFailed)
                 return failure(search.problem->first, search.problem->second);
             if (search.renders + clips.size() > request.maximumRenders)
                 break;

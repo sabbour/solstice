@@ -324,6 +324,13 @@ struct SimpleDelayStoragePlan
 [[nodiscard]] SimpleDelayStoragePlan planSimpleDelayStorage (
     const RuntimeEffectChain& config, double sampleRate) noexcept;
 
+/**
+ * Control thread. Disables only delay slots that exceed the budget at this rate.
+ * Returns the first disabled slot, or zero. The caller owns the changed config.
+ * This call cannot allocate or fail. Slots 13 to 16 name performance pads.
+ */
+[[nodiscard]] std::size_t limitDelayStorage (RuntimeEffectChain& config, double sampleRate) noexcept;
+
 /** An explicit allocation failure before the rack prepares any slot state. */
 class EffectRackStorageError final : public std::exception
 {

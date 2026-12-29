@@ -145,10 +145,18 @@ public:
 
     void prepare (const double sampleRate)
     {
-        auto next = std::make_unique<synth::PresetProcessor> (runtime, sampleRate);
+        std::optional<synth::RuntimePreset> safe;
+        std::size_t limited = 0;
+        if (! synth::planSimpleDelayStorage (runtime.effects, sampleRate).valid)
+        {
+            safe = runtime;
+            limited = synth::limitDelayStorage (safe->effects, sampleRate);
+        }
+        auto next = std::make_unique<synth::PresetProcessor> (safe ? *safe : runtime, sampleRate);
         auto nextAdapter = std::make_unique<synth::PresetProcessorAdapter> (*next);
         adapter = std::move (nextAdapter);
         processor = std::move (next);
+        limitedSlot = limited;
     }
 
     void processBlock (
@@ -175,6 +183,7 @@ public:
     std::unique_ptr<synth::PresetProcessorAdapter> adapter;
     std::string bytes;
     std::string uuid;
+    std::size_t limitedSlot = 0;
     // The compile request of these bytes, or 0 for the first preset and for fallback bytes.
     std::uint64_t compileRevision = 0;
 };
@@ -1034,6 +1043,11 @@ public:
             std::lock_guard<std::mutex> lock (workerMutex_);
             editorError = error;
         }
+        if (editorError.empty() && active != nullptr && active->limitedSlot != 0)
+            editorError = active->limitedSlot <= 12
+                ? "The delay storage limit disables Effect "
+                    + std::to_string (active->limitedSlot) + " at this sample rate."
+                : "The delay storage limit disables a performance delay at this sample rate.";
         return {
             presetUuid (requestedPreset()),
             active != nullptr ? active->uuid : std::string {},

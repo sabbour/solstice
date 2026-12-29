@@ -803,6 +803,53 @@ TEST_CASE("plugin renders the first event and equal variable blocks")
                     expected.getSample (channel, frame)).epsilon (0.000001));
 }
 
+TEST_CASE("plugin keeps playback and reports Grain Delay disabled at a changed host rate")
+{
+    Processor processor;
+    processor.prepareToPlay (48000.0, 512);
+    const auto parsed = solstice::preset::parse (processor.requestedPresetBytes());
+    REQUIRE(parsed.valid());
+    const auto effect = solstice::preset::planEffectType (*parsed.document, 9, solstice::preset::EffectType::GrainDelay);
+    REQUIRE(effect.valid());
+    auto changed = solstice::preset::apply (*parsed.document, effect.plan);
+    REQUIRE(changed.valid());
+    for (const auto& field : std::array<std::pair<const char*, const char*>, 2> {{
+             {"Effect 9 Delay BPM Sync Enabled", "1"}, {"Effect 9 Grain Delay Time", "1"}}})
+    {
+        const auto plan = solstice::preset::planParamValue (*changed.document, field.first, field.second);
+        REQUIRE(plan.valid());
+        changed = solstice::preset::apply (*changed.document, plan.plan);
+        REQUIRE(changed.valid());
+    }
+    REQUIRE(processor.loadPresetBytes (*changed.document->bytes()));
+    waitForReadyCandidate (processor);
+    {
+        juce::AudioBuffer<float> output (2, 1);
+        juce::MidiBuffer midi;
+        processor.processBlock (output, midi);
+    }
+    REQUIRE(processor.editorState().error.empty());
+    CHECK_NOTHROW(processor.prepareToPlay (384000.0, 512));
+    CHECK(processor.isPrepared());
+    const auto limited = processor.editorState();
+    CHECK(limited.error.find ("Effect 9") != std::string::npos);
+    CHECK(limited.requestedPresetUuid == limited.acceptedPresetUuid);
+    CHECK(processor.requestedPresetBytes() == *changed.document->bytes());
+    juce::AudioBuffer<float> output (2, 512);
+    juce::MidiBuffer midi;
+    midi.addEvent (juce::MidiMessage::noteOn (2, 60, 100.0F), 0);
+    CHECK_NOTHROW(processor.processBlock (output, midi));
+    CHECK(rms (output) > 0.000001);
+    CHECK_NOTHROW(processor.prepareToPlay (48000.0, 512));
+    CHECK(processor.editorState().error.empty());
+    CHECK(processor.requestedPresetBytes() == *changed.document->bytes());
+    output.clear();
+    midi.clear();
+    midi.addEvent (juce::MidiMessage::noteOn (2, 60, 100.0F), 0);
+    CHECK_NOTHROW(processor.processBlock (output, midi));
+    CHECK(rms (output) > 0.000001);
+}
+
 TEST_CASE("plugin applies Lower, Upper, and Standard MIDI layouts")
 {
     const auto render = [] (
