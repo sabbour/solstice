@@ -132,6 +132,7 @@ app::PrismStemChooser prismStemChooser(app::PrismModelDownload download = app::P
 app::PrismJointMatchers prismJointMatchers()
 {
     const auto manifest = prismToolManifest().parent_path() / "factory-match-model.json";
+    const auto scratch = prismToolManifest().parent_path() / "scratch-match-model.json";
     return {
         [manifest](const app::PrismFieldMatchRequest& request, const std::vector<std::filesystem::path>& factory,
                    const app::PrismCandidateRenderer& renderer, const std::function<bool()>& current,
@@ -144,6 +145,18 @@ app::PrismJointMatchers prismJointMatchers()
                    const std::function<bool()>& cancelled, const app::PrismMatchProgress& progress) {
             const auto model = app::ensurePrismJointModel(manifest, cancelled);
             return app::runPrismJointPairMatch(request, factory, model, renderer, current, cancelled, progress);
+        },
+        [scratch](const app::PrismFieldMatchRequest& request, const std::vector<std::filesystem::path>&,
+                  const app::PrismCandidateRenderer& renderer, const std::function<bool()>& current,
+                  const std::function<bool()>& cancelled, const app::PrismMatchProgress& progress) {
+            const auto model = app::ensurePrismScratchModel(scratch, cancelled);
+            return app::runPrismScratchFieldMatch(request, model, renderer, current, cancelled, progress);
+        },
+        [scratch](const app::PrismPairMatchRequest& request, const std::vector<std::filesystem::path>&,
+                  const app::PrismCandidateRenderer& renderer, const std::function<bool()>& current,
+                  const std::function<bool()>& cancelled, const app::PrismMatchProgress& progress) {
+            const auto model = app::ensurePrismScratchModel(scratch, cancelled);
+            return app::runPrismScratchPairMatch(request, model, renderer, current, cancelled, progress);
         }
     };
 }

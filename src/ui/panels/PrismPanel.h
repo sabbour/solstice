@@ -228,8 +228,8 @@ struct PrismChangeRow
  * playingOffset gives the semitones of the note while playing is Note.
  * playError has the reason that the last play failed, or is empty. pair is true when the result comes from Match both
  * clips. Then clipBefore and clipAfter give the score of each clip, worseClip gives the index of the clip that the best
- * candidate makes worse, or -1, and A/B plays the selected clip. A value type. Any thread can copy it. Copy can throw
- * an allocation exception.
+ * candidate makes worse, or -1, and A/B plays the selected clip. scratch is true when the From scratch mode made the
+ * result. A value type. Any thread can copy it. Copy can throw an allocation exception.
  */
 struct PrismMatchModel
 {
@@ -255,6 +255,7 @@ struct PrismMatchModel
     std::array<int, 2> clipAfter { 0, 0 };
     int worseClip { -1 };
     bool hasCandidate { false };
+    bool scratch { false };
 };
 
 /**
@@ -317,7 +318,9 @@ struct PrismListenModel
  * the stem chips on while a job runs that a stem chip can replace. With
  * canChooseSeparator, the SEPARATOR row shows HTDemucs and DeFormer, and
  * separator has the ID of the model of the selected clip: "htdemucs" or
- * "deformer". listen gives the source transport. pendingClips is the number of
+ * "deformer". With canChooseMatchMode, the MATCH MODE row shows Factory and
+ * From scratch, and matchMode is "factory" or "scratch". listen gives the
+ * source transport. pendingClips is the number of
  * marked clips without stems for their current range and model. With
  * pendingClips above 0, Separate shows. A value type.
  * Any thread can make and copy it. Copy can throw an allocation exception.
@@ -351,6 +354,8 @@ struct PrismPanelModel
     bool canSelectStem { false };
     bool canChooseSeparator { false };
     juce::String separator { "htdemucs" };
+    bool canChooseMatchMode { false };
+    juce::String matchMode { "factory" };
     PrismListenModel listen;
     int pendingClips { 0 };
     std::vector<PrismSourceRow> recent;
@@ -374,6 +379,7 @@ enum class PrismActionKind
     MatchBothClips,   // Match both clips. It matches one candidate to both clips.
     SelectStem,       // a stem chip. value has the stem ID.
     SelectSeparator,  // a SEPARATOR choice. value is "htdemucs" or "deformer".
+    SelectMatchMode,  // a MATCH MODE choice. value is "factory" or "scratch".
     SaveCandidate,    // Save As in MATCH
     OpenCandidate,    // Open Candidate in MATCH
     DiscardCandidate, // Discard in MATCH while the candidate is open in the editor
@@ -477,6 +483,12 @@ struct PrismAction
  * change sends SelectSeparator with "htdemucs" or "deformer". The row sends
  * no action while a job runs.
  *
+ * With canChooseMatchMode and a source, the MATCH MODE row below the
+ * SEPARATOR row shows Factory and From scratch, and the mode in matchMode is
+ * selected. A caption below the row tells what each mode does. A change sends
+ * SelectMatchMode with "factory" or "scratch". The row also sends it while a
+ * job runs, because a mode change stops a running match.
+ *
  * The STEMS section shows one chip for each stem, at most maximumStems. The
  * chips wrap into more rows when a row is full. A chip click sends SelectStem
  * with the stem ID. The chips send no action while a job runs.
@@ -499,6 +511,9 @@ public:
     static constexpr const char* dropText { "Drop a WAV file here" };
     static constexpr const char* separatorText {
         "DeFormer takes about one minute for each second of audio. The first use downloads about 330 MB."
+    };
+    static constexpr const char* matchModeText {
+        "Factory changes a copy of an installed factory preset. From scratch makes a new patch from the audio."
     };
     static constexpr int maximumRecentRows { 5 };
     static constexpr int maximumSearchRows { 6 };
@@ -567,6 +582,10 @@ public:
     SegmentedSelector& separatorSelector() noexcept { return separator_; }
     /** Returns the caption below the SEPARATOR selector. It shows with the selector. The panel owns it. */
     TextLine& separatorCaption() noexcept { return separatorCaption_; }
+    /** Returns the MATCH MODE selector. It shows with canChooseMatchMode and a source. The panel owns it. */
+    SegmentedSelector& matchModeSelector() noexcept { return matchMode_; }
+    /** Returns the caption below the MATCH MODE selector. It shows with the selector. The panel owns it. */
+    TextLine& matchModeCaption() noexcept { return matchModeCaption_; }
     /** Returns the progress bar of the activity row. It shows with the row when activityProgress is 0 or more. The panel owns it. */
     ProgressBar& activityProgressBar() noexcept { return activityProgress_; }
     /** Returns Add clip. It shows with one marked clip and no second slot. The panel owns it. */
@@ -693,6 +712,8 @@ private:
     ActionButton playStem_ { "Play stem", ActionButton::Variant::Secondary };
     SegmentedSelector separator_;
     TextLine separatorCaption_ { tokens::type::caption };
+    SegmentedSelector matchMode_;
+    TextLine matchModeCaption_ { tokens::type::caption };
     std::vector<std::unique_ptr<TextLine>> notes_;
     TextLine notesCaption_ { tokens::type::caption };
     MessageBanner noNotes_;
