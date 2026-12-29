@@ -1,5 +1,7 @@
 #include "PrismModelCache.h"
 
+#include "Win.h"
+
 #include <doctest/doctest.h>
 #include <juce_core/juce_core.h>
 
@@ -7,6 +9,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <memory>
 #include <process.h>
 #include <string>
@@ -156,6 +159,65 @@ TEST_CASE("PRISM model download uses the configured package feed after a pinned 
     CHECK(result.path == targetFor(cache, model));
     REQUIRE(requests.size() == 3);
     CHECK(requests[2] == "https://artifacts.invalid/packages/numpy-2.2.6-cp312-cp312-win_amd64.whl?key=value&part=2");
+}
+
+TEST_CASE("PRISM model download finds a wheel in a package index larger than 1 MiB")
+{
+    ModelDirectory directory;
+    app::PrismCache cache(directory.path() / "cache");
+    auto model = pin("https://pinned.invalid/model.onnx");
+    model.packageName = "model";
+    constexpr std::size_t indexBytes = 2388961;
+    const std::string anchor = "<a href='https://artifacts.invalid/model.onnx#sha256=fixture'>wheel</a>";
+    std::string html(indexBytes - anchor.size(), ' ');
+    html += anchor;
+    app::PrismModelDownloadTestHooks test {
+        {}, [] { return std::string("https://feed.invalid/simple"); },
+        [&](const std::string& url, const std::function<bool(std::string_view)>& sink, std::string& error) {
+            if (url == model.url) {
+                error = "pinned.invalid did not accept the connection.";
+                return false;
+            }
+            if (url == "https://feed.invalid/simple/model/") {
+                const auto split = 1024 * 1024;
+                return sink(std::string_view(html).substr(0, split))
+                    && sink(std::string_view(html).substr(split));
+            }
+            if (url == "https://artifacts.invalid/model.onnx")
+                return sink("x");
+            return false;
+        }
+    };
+    const auto result = app::ensurePrismModel(
+        cache, model, {}, app::PrismModelDownload::Allowed, test);
+
+    CHECK(result.status == app::PrismModelInstallStatus::Ready);
+    CHECK(result.path == targetFor(cache, model));
+}
+
+TEST_CASE("PRISM model download bounds oversized package indexes")
+{
+    ModelDirectory directory;
+    app::PrismCache cache(directory.path() / "cache");
+    auto model = pin("https://pinned.invalid/model.onnx");
+    model.packageName = "model";
+    const std::string block(8 * 1024 * 1024, ' ');
+    app::PrismModelDownloadTestHooks test {
+        {}, [] { return std::string("https://feed.invalid/simple"); },
+        [&](const std::string& url, const std::function<bool(std::string_view)>& sink, std::string& error) {
+            if (url == model.url) {
+                error = "pinned.invalid did not accept the connection.";
+                return false;
+            }
+            return sink(block) && sink(" ");
+        }
+    };
+    const auto result = app::ensurePrismModel(
+        cache, model, {}, app::PrismModelDownload::Allowed, test);
+
+    CHECK(result.status == app::PrismModelInstallStatus::Unavailable);
+    CHECK(result.error.find("feed.invalid sent too much package index data.") != std::string::npos);
+    CHECK_FALSE(std::filesystem::exists(targetFor(cache, model)));
 }
 
 TEST_CASE("PRISM model download reports a missing feed wheel and preserves the pinned failure")
@@ -329,6 +391,46 @@ TEST_CASE("PRISM model retry reuses a verified cached file")
     CHECK(result.status == app::PrismModelInstallStatus::Ready);
     CHECK(result.path == target);
     CHECK(result.error.empty());
+}
+
+TEST_CASE("PRISM live configured package feed supplies the pinned NumPy wheel")
+{
+    if (std::getenv("SOLSTICE_PRISM_LIVE_PACKAGE_FEED_PROOF") == nullptr)
+        return;
+
+    std::ifstream stream(std::filesystem::path(SOLSTICE_SOURCE_DIR) / "tools" / "prism" / "deformer-runtime.json");
+    REQUIRE(stream.good());
+    const std::string text((std::istreambuf_iterator<char>(stream)), std::istreambuf_iterator<char>());
+    const auto manifest = juce::JSON::parse(juce::String::fromUTF8(text.data(), static_cast<int>(text.size())));
+    const auto* wheels = manifest.getProperty("wheels", {}).getArray();
+    REQUIRE(wheels != nullptr);
+    juce::var numpy;
+    for (const auto& wheel : *wheels)
+        if (wheel.getProperty("name", {}).toString() == "numpy")
+            numpy = wheel;
+    REQUIRE(numpy.isObject());
+    app::PrismModelPin model;
+    model.id = manifest.getProperty("id", {}).toString().toStdString();
+    model.version = "wheels";
+    model.fileName = numpy.getProperty("fileName", {}).toString().toStdString();
+    model.url = "https://127.0.0.1:1/" + model.fileName;
+    model.sha256 = numpy.getProperty("sha256", {}).toString().toStdString();
+    model.sizeBytes = static_cast<std::uint64_t>(static_cast<juce::int64>(numpy.getProperty("sizeBytes", {})));
+    model.packageName = "numpy";
+    REQUIRE_FALSE(model.id.empty());
+    REQUIRE_FALSE(model.fileName.empty());
+    REQUIRE(model.sha256.size() == 64);
+    REQUIRE(model.sizeBytes > 0);
+
+    ModelDirectory directory;
+    app::PrismCache cache(directory.path() / "cache");
+    const auto result = app::ensurePrismModel(cache, model);
+    REQUIRE(result.status == app::PrismModelInstallStatus::Ready);
+    CHECK(result.path == targetFor(cache, model));
+    CHECK(std::filesystem::file_size(result.path) == model.sizeBytes);
+    const auto digest = solstice::win::sha256File(result.path);
+    REQUIRE(digest.status.ok);
+    CHECK(digest.sha256 == juce::String(model.sha256).toUpperCase().toStdString());
 }
 
 TEST_CASE("PRISM live HTDemucs redirect names the CDN that rejects the pinned size")
