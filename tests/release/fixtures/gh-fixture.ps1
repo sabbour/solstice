@@ -37,6 +37,9 @@ function Invoke-MockGh {
             } finally { $hash.Dispose() }
             $state.nextId = [int64] $state.nextId + 1
             $id = [int64] $state.nextId
+            if ($env:MOCK_GH_BAD_DIGEST -ceq $name) {
+                $digest = 'sha256:' + ('0' * 64)
+            }
             $state.release.assets = @($state.release.assets) + @([pscustomobject] @{
                 id = $id; name = $name; size = $bytes.Length; digest = $digest; state = 'uploaded'
             })

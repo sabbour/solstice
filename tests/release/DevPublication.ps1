@@ -35,6 +35,7 @@ function New-Fixture([string] $Case, [switch] $First) {
     Remove-Item -LiteralPath "$env:MOCK_GH_STATE_FILE.failure", "$env:MOCK_GIT_STATE_FILE.failure",
         $env:MOCK_GH_LOG, $env:MOCK_GIT_LOG -Force -ErrorAction SilentlyContinue
     $env:MOCK_GH_FAILURE = ''
+    $env:MOCK_GH_BAD_DIGEST = ''
     $env:MOCK_GIT_FAILURE = ''
     $env:MOCK_GH_FAILURE_WHEN = 'before'
     $env:MOCK_GIT_FAILURE_WHEN = 'before'
@@ -149,6 +150,17 @@ try {
             if ($failed) { throw "An applied rename did not finish publication: $($_.Exception.Message)" }
             Assert-New
         }
+        New-Fixture 'staged-digest'
+        $env:MOCK_GH_BAD_DIGEST = $names[2] -replace '(\.zip)$', "-$commit`$1"
+        $failed = $false
+        try { Invoke-Publish } catch { $failed = $true }
+        if (-not $failed) { throw 'A mismatched staged asset digest was accepted.' }
+        Assert-Previous
+        $env:MOCK_GH_BAD_DIGEST = ''
+        Invoke-Publish
+        Assert-New
+        $log = Get-Content -LiteralPath $env:MOCK_GH_LOG
+        if (@($log | Where-Object { $_ -match '--clobber' }).Count) { throw 'Publication clobbered an asset.' }
         $env:MOCK_GH_FAILURE = ''
         Invoke-Publish
         Assert-New
@@ -247,7 +259,7 @@ try {
 } finally {
     foreach ($key in @('MOCK_GH_STATE_FILE', 'MOCK_GIT_STATE_FILE', 'MOCK_GH_LOG', 'MOCK_GIT_LOG',
             'MOCK_GH_FAILURE', 'MOCK_GIT_FAILURE', 'MOCK_GH_FAILURE_WHEN', 'MOCK_GIT_FAILURE_WHEN',
-            'SOLSTICE_TEST_FIXTURE_LOAD_ONLY')) {
+            'MOCK_GH_BAD_DIGEST', 'SOLSTICE_TEST_FIXTURE_LOAD_ONLY')) {
         Remove-Item "Env:$key" -ErrorAction SilentlyContinue
     }
 }
