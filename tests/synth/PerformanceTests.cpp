@@ -1813,6 +1813,50 @@ TEST_CASE("DAW grid plays as Key press with Free, a stopped transport or Key pre
     }
 }
 
+TEST_CASE("DAW grid moves a Smart Chords pattern to the next line and keeps Strum on the key")
+{
+    // A key at beat 0.25 plays at once with Key press and on beat 0.5 with DAW grid.
+    for (const std::uint64_t blockSize : {512U, 700U})
+    {
+        CAPTURE(blockSize);
+        auto keyPress = gridHarness();
+        keyPress.config.chords.enabled = true;
+        keyPress.config.arpStart = ArpStart::KeyPress;
+        keyPress.play (6000, blockSize);
+        keyPress.key (note (0, 60), 6000, blockSize);
+        keyPress.play (50000, blockSize);
+
+        auto grid = gridHarness();
+        grid.config.chords.enabled = true;
+        grid.play (6000, blockSize);
+        grid.key (note (0, 60), 6000, blockSize);
+        grid.play (56000, blockSize);
+
+        CHECK(keyPress.strikes() == std::vector<std::uint64_t> {6000, 18000, 30000, 42000});
+        CHECK(grid.strikes() == std::vector<std::uint64_t> {12000, 24000, 36000, 48000});
+        const auto early = keyPress.notes (0);
+        const auto late = grid.notes (0);
+        REQUIRE(early.size() == late.size());
+        for (std::size_t i = 0; i < early.size(); ++i)
+        {
+            CHECK(late[i].event.type == early[i].event.type);
+            CHECK(late[i].event.note == early[i].event.note);
+            CHECK(late[i].frame == early[i].frame + 6000);
+        }
+    }
+
+    // Strum counts from the key. Full Strum gives E at frame 54,000, so the grid steps before it play C.
+    auto strum = gridHarness();
+    strum.config.chords.enabled = true;
+    strum.config.chords.strum = 100;
+    strum.play (6000);
+    strum.key (note (0, 60), 6000);
+    strum.play (50000);
+    CHECK(strum.strikes() == std::vector<std::uint64_t> {12000, 24000, 36000, 48000});
+    for (const auto& item : strum.notes (0))
+        CHECK(item.event.note == 60);
+}
+
 TEST_CASE("a pending DAW grid start follows tempo, transport stop and position jumps")
 {
     auto stopped = gridHarness();
