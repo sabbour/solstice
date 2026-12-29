@@ -72,6 +72,8 @@ The console application in `tools/solstice-vst3-probe` exposes the host operatio
 | `--dump-state <out>` | Write the state readback. |
 | `--load-preset <file>` | Load a preset through the adapter. |
 | `--render <out.wav>` | Render the fixed MIDI sequence to a WAV file. |
+| `--note <on:off:note:channel:velocity>` | Replace the fixed MIDI sequence of the current step with this note. Repeat the flag for overlapping notes. |
+| `--tempo <bpm>` | Give the render a stopped host play head at this tempo. |
 
 ## Build order
 

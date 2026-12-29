@@ -28,6 +28,15 @@ namespace
 constexpr auto defaultPlugin =
     R"(C:\Program Files\Common Files\VST3\ROLI Studio Player.vst3)";
 
+struct Note
+{
+    std::size_t onFrame = 0;
+    std::size_t offFrame = 0;
+    int number = 60;
+    int channel = 1;
+    int velocity = 100;
+};
+
 struct Step
 {
     enum class Kind
@@ -46,6 +55,7 @@ struct Step
     std::size_t noteOnFrame = 0;
     std::size_t noteOffFrame = 48000U;
     double tempoBpm = 0.0;
+    std::vector<Note> notes;
 };
 
 struct Options
@@ -71,9 +81,33 @@ bool takeValue (const std::vector<std::string>& arguments,
     return true;
 }
 
+// Reads ON:OFF:NOTE:CHANNEL:VELOCITY, for example 0:30000:60:2:100.
+bool parseNote (const std::string& text, Note& note)
+{
+    std::vector<long long> values;
+    std::size_t start = 0;
+    while (start <= text.size())
+    {
+        const auto end = std::min (text.find (':', start), text.size());
+        const auto part = text.substr (start, end - start);
+        if (part.empty() || part.find_first_not_of ("0123456789") != std::string::npos
+            || part.size() > 12)
+            return false;
+        values.push_back (std::stoll (part));
+        start = end + 1;
+    }
+    if (values.size() != 5 || values[1] <= values[0] || values[2] > 127
+        || values[3] < 1 || values[3] > 16 || values[4] < 1 || values[4] > 127)
+        return false;
+    note = {static_cast<std::size_t> (values[0]), static_cast<std::size_t> (values[1]),
+            static_cast<int> (values[2]), static_cast<int> (values[3]), static_cast<int> (values[4])};
+    return true;
+}
+
 bool parseOptions (const std::vector<std::string>& arguments, Options& options)
 {
-    // Dump, render, and pump options apply to the most recent load step.
+    // Dump, render, note, and pump options apply to the most recent load step.
+    Note note;
     for (std::size_t index = 0; index < arguments.size(); ++index)
     {
         if (arguments[index] == "--plugin"
@@ -133,6 +167,13 @@ bool parseOptions (const std::vector<std::string>& arguments, Options& options)
         {
             options.steps.back().noteOffFrame =
                 std::stoull (arguments[++index]);
+            continue;
+        }
+        if (arguments[index] == "--note" && index + 1 < arguments.size()
+            && parseNote (arguments[index + 1], note))
+        {
+            options.steps.back().notes.push_back (note);
+            ++index;
             continue;
         }
         if (arguments[index] == "--tempo"
@@ -654,11 +695,20 @@ int run (const Options& options)
 
         if (! step.renderPath.empty())
         {
-            const std::vector<solstice::host::MidiRenderEvent> events {
-                {step.noteOnFrame,
-                 juce::MidiMessage::noteOn (1, 60, static_cast<juce::uint8> (100))},
-                {step.noteOffFrame, juce::MidiMessage::noteOff (1, 60)}
-            };
+            std::vector<Note> notes = step.notes;
+            if (notes.empty())
+                notes.push_back ({step.noteOnFrame, step.noteOffFrame, 60, 1, 100});
+            std::vector<solstice::host::MidiRenderEvent> events;
+            for (const auto& note : notes)
+            {
+                events.push_back ({note.onFrame, juce::MidiMessage::noteOn (
+                    note.channel, note.number, static_cast<juce::uint8> (note.velocity))});
+                events.push_back ({note.offFrame,
+                    juce::MidiMessage::noteOff (note.channel, note.number)});
+            }
+            // Events at the same frame keep their argument order.
+            std::stable_sort (events.begin(), events.end(), [] (const auto& a, const auto& b)
+                { return a.sampleOffset < b.sampleOffset; });
             const auto render = loaded.session->renderMidi (
                 events, step.renderFrames, step.tempoBpm);
             if (! render.ok())
