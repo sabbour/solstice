@@ -3859,6 +3859,14 @@ TEST_CASE("Portamento Sync selects all 29 divisions and rounds ties to even")
             const auto raw = static_cast<double> (index) / static_cast<double> (beats.size() - 1);
             CHECK(portamentoSyncSeconds (raw, 60.0) == doctest::Approx (beats[index]));
         }
+        for (std::size_t index = 0; index + 1 < beats.size(); ++index)
+        {
+            const auto boundary = (static_cast<double> (2 * index + 1)) / 56.0;
+            CHECK(portamentoSyncSeconds (std::nextafter (boundary, 0.0), 60.0)
+                  == doctest::Approx (beats[index]));
+            CHECK(portamentoSyncSeconds (std::nextafter (boundary, 1.0), 60.0)
+                  == doctest::Approx (beats[index + 1]));
+        }
         for (const auto& tie : {std::pair {0.125, 4U}, {0.375, 10U},
                                  {0.625, 18U}, {0.875, 24U}})
         {
@@ -3872,11 +3880,15 @@ TEST_CASE("Portamento Sync selects all 29 divisions and rounds ties to even")
             CHECK(portamentoSyncSeconds (std::nextafter (raw, 1.0), 60.0)
                   == doctest::Approx (beats[upper]));
         }
+        CHECK(std::fegetround() == mode);
     }
     const auto infinity = std::numeric_limits<double>::infinity();
     const auto nan = std::numeric_limits<double>::quiet_NaN();
     CHECK(portamentoSyncSeconds (-1.0, 60.0) == 0.0);
     CHECK(portamentoSyncSeconds (2.0, 60.0) == doctest::Approx (16.0));
+    CHECK(portamentoSyncSeconds (std::numeric_limits<double>::denorm_min(), 60.0) == 0.0);
+    CHECK(portamentoSyncSeconds (std::nextafter (1.0 / 64.0, 0.0), 60.0) == 0.0);
+    CHECK(portamentoSyncSeconds (1.0 / 64.0, 60.0) == 0.0);
     for (const auto raw : {infinity, -infinity, nan})
         CHECK(portamentoSyncSeconds (raw, 60.0) == 0.0);
     for (const auto tempo : {0.0, -60.0, infinity, nan})
