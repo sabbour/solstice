@@ -1501,6 +1501,76 @@ TEST_CASE("PRISM joint search chooses the complete audio proposal")
     CHECK(result.renders == 4);
 }
 
+TEST_CASE("PRISM skips rejected factory candidates and keeps a valid candidate")
+{
+    auto factory = proofDocument(0.65, 0.11);
+    factory = setValue(factory, "Source 1 Type", "2");
+    const auto effect = preset::planEffectType(*factory, 9, preset::EffectType::GrainDelay);
+    REQUIRE(effect.valid());
+    const auto changed = preset::apply(*factory, effect.plan);
+    REQUIRE(changed.valid());
+    factory = changed.document;
+    factory = setValue(factory, "Effect 9 Delay BPM Sync Enabled", "1");
+    factory = setValue(factory, "Effect 9 Grain Delay Time", "1");
+    const auto rejected = proofDocument(0.25, 0.01);
+    const auto notes = std::vector<app::PrismNote> {{0.10, 0.80, 60, 261.6256, 0.95F}};
+    const auto reference = renderNative(*factory, {notes, 0, 48000, 50400}, {});
+    REQUIRE(reference.ok());
+    const auto millisecond = renderNative(*factory, {notes, 0, 48000, 48}, {});
+    REQUIRE_MESSAGE(millisecond.ok(), millisecond.error);
+    CHECK(millisecond.frames == 48);
+    app::PrismProposalMatchRequest request;
+    request.clips[0] = {reference, notes};
+    request.proposals = {{rejected, {}, {}, {}, 1, true}, {factory, {}, {}, {}, 2, true}};
+    request.maximumRenders = 2;
+    std::size_t calls = 0;
+    const auto render = [&](const preset::PresetDocument& document,
+                            const app::PrismRenderRequest& input,
+                            const std::function<bool()>& cancelled) {
+        ++calls;
+        if (&document == rejected.get())
+            return app::PrismRenderAudio {{}, {}, {}, {}, "candidate rejected"};
+        return renderNative(document, input, cancelled);
+    };
+    const auto matched = app::runPrismProposalMatch(request, render, [] { return true; });
+    REQUIRE_MESSAGE(matched.status == app::PrismFieldMatchStatus::NoImprovement, matched.error);
+    CHECK(matched.candidateDocument == factory);
+    CHECK(matched.renders == 2);
+    CHECK(calls == 2);
+
+    request.proposals.pop_back();
+    calls = 0;
+    const auto failed = app::runPrismProposalMatch(request, render, [] { return true; });
+    CHECK(failed.status == app::PrismFieldMatchStatus::RenderFailed);
+    CHECK(failed.error == "candidate rejected");
+    CHECK(failed.candidateDocument == nullptr);
+    CHECK(calls == 1);
+
+    request.proposals.push_back({factory, {}, {}, {}, 2, true});
+    bool current = true;
+    bool cancelled = false;
+    calls = 0;
+    const auto stop = [&](bool& flag, const char* error) {
+        return app::runPrismProposalMatch(request,
+            [&](const preset::PresetDocument&, const app::PrismRenderRequest&,
+                const std::function<bool()>&) {
+                ++calls;
+                flag = ! flag;
+                return app::PrismRenderAudio {{}, {}, {}, {}, error};
+            }, [&] { return current; }, [&] { return cancelled; });
+    };
+    const auto stale = stop(current, "candidate rejected");
+    CHECK(stale.status == app::PrismFieldMatchStatus::Stale);
+    CHECK(stale.candidateDocument == nullptr);
+    CHECK(calls == 1);
+    current = true;
+    calls = 0;
+    const auto stopped = stop(cancelled, "candidate rejected");
+    CHECK(stopped.status == app::PrismFieldMatchStatus::Cancelled);
+    CHECK(stopped.candidateDocument == nullptr);
+    CHECK(calls == 1);
+}
+
 TEST_CASE("PRISM joint search keeps clip order from changing seeds or the candidate")
 {
     PairFixture fixture;

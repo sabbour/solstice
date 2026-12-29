@@ -478,7 +478,7 @@ LiveAudioEngineResult compileWithResolver (
 {
     try
     {
-        auto compiled = synth::compileRuntimePreset (document, *resolver);
+        auto compiled = synth::compileRuntimePreset (document, *resolver, nativeSampleRate (sampleRate));
         if (! compiled.preset)
         {
             if (missingAssets != nullptr)
