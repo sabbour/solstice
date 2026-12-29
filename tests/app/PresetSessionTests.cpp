@@ -869,6 +869,27 @@ TEST_CASE("A candidate pins the fields that the user sets and keeps the pins whe
     CHECK(after[juce::String("Filter 1 Cutoff")].prism == solstice::ui::PrismMark::None);
 }
 
+TEST_CASE("A candidate refuses replacement after a structural edit and keeps its exact bytes")
+{
+    TempDirectory directory("candidate-structure");
+    const auto path = fixtureFile(directory, "Earlier.equatorpreset");
+    app::PresetSession session(directory.path() / "Factory");
+    REQUIRE(session.open(path).ok);
+    solstice::editor::PresetCandidate candidate;
+    REQUIRE(candidate.open(session, candidateDocument()).ok);
+    const auto attachment = candidate.attachment();
+    const auto planned = session.planWavetableChoice(
+        session.revision(), 1, "12345678901234567890123456789012", std::nullopt);
+    REQUIRE(planned.valid());
+    REQUIRE(session.applyEdit(session.revision(), planned.plan).ok);
+    const auto edited = *session.document()->bytes();
+    const auto failed = candidate.update(session, attachment, candidateDocument(), {});
+    CHECK_FALSE(failed.ok);
+    CHECK(failed.error == "Save or discard your candidate edits before replacing it.");
+    CHECK(*session.document()->bytes() == edited);
+    CHECK(candidate.owns(session, attachment));
+}
+
 TEST_CASE("A candidate gives back an unedited older preset exactly, and a newer document stays untouched")
 {
     TempDirectory directory("candidate-older");

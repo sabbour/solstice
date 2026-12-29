@@ -71,6 +71,36 @@ bool validName(std::string_view name, std::string& error)
     }
 }
 
+bool scalarEditsOnly(const preset::PresetDocument& baseline, const preset::PresetDocument& current)
+{
+    if (baseline.bytes() == current.bytes() || *baseline.bytes() == *current.bytes())
+        return true;
+    std::map<std::string, std::string> values;
+    for (const auto& parameter : current.parameters())
+        values.emplace(parameter.id, parameter.value.value);
+    auto document = std::shared_ptr<const preset::PresetDocument>(&baseline, [](const preset::PresetDocument*) {});
+    for (const auto& parameter : baseline.parameters()) {
+        const auto found = values.find(parameter.id);
+        if (found == values.end())
+            return false;
+        if (found->second != parameter.value.value) {
+            const auto& id = parameter.id;
+            if ((id.rfind("Source ", 0) == 0 || id.rfind("Effect ", 0) == 0)
+                && id.size() >= 5 && id.compare(id.size() - 5, 5, " Type") == 0)
+                return false;
+            const auto planned = preset::planParamValue(*document, id, found->second);
+            if (!planned.valid())
+                return false;
+            const auto applied = preset::apply(*document, planned.plan);
+            if (!applied.valid())
+                return false;
+            document = applied.document;
+        }
+        values.erase(found);
+    }
+    return values.empty() && *document->bytes() == *current.bytes();
+}
+
 } // namespace
 
 std::string presetNameError(const std::string_view name)
@@ -205,6 +235,8 @@ PresetSessionResult PresetCandidate::update(PresetSession& session, const std::u
         return { false, "The candidate is not open in the editor.", {}, {} };
     if (candidate == nullptr || presetAccess(*candidate) != PresetAccess::Editable)
         return { false, "The candidate cannot open in the editor.", {}, {} };
+    if (baseline_ && session.document() && !scalarEditsOnly(*baseline_, *session.document()))
+        return { false, "Save or discard your candidate edits before replacing it.", {}, {} };
     auto pins = pinned(session);
     const auto result = session.newFromTemplate(std::move(candidate));
     if (!result.ok)

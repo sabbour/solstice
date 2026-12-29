@@ -524,6 +524,7 @@ private:
     bool canMatchBoth() const;
     PairStart pairSnapshot() const;
     bool pairCurrent() const;
+    bool pairCurrent(const PairStart& start) const;
     void showPair(PrismPairMatchResult result, std::shared_ptr<const PrismRenderAudio> reference,
                   std::shared_ptr<const PrismRenderAudio> candidate);
     void leavePair();
@@ -674,6 +675,7 @@ private:
     // selected clip holds its own result.
     PrismPairMatchResult pair_;
     PairStart pairStart_;
+    PairStart runningPairStart_;
     bool pairShown_ = false;
     std::uint64_t clipRevision_ = 0;
     // The pair worker compares its revision with this value at each safe point.

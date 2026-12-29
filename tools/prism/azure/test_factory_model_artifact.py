@@ -120,6 +120,10 @@ class FactoryModelArtifactTests(unittest.TestCase):
         self.assertEqual(labels["model_sha256"], pin["sha256"])
         self.assertEqual(labels["model_size"], pin["sizeBytes"])
         self.assertEqual(labels["model_version"], pin["version"])
+        self.assertEqual(hashlib.sha256(LABELS.read_bytes()).hexdigest(), pin["labels_sha256"])
+        self.assertEqual(0, labels["assets"]["keep"])
+        for key in set(labels["assets"]) - {"keep"}:
+            self.assertIsNotNone(re.fullmatch(r"(wavetable|sampler):[0-9a-f]{64}", key))
         with MODEL.open("rb") as stream:
             self.assertEqual(pin["sha256"], hashlib.file_digest(stream, "sha256").hexdigest())
         self.assertEqual(pin["sizeBytes"], MODEL.stat().st_size)
@@ -164,6 +168,7 @@ class FactoryModelArtifactTests(unittest.TestCase):
     @unittest.skipUnless(importlib.util.find_spec("onnxruntime"), "requires ONNX Runtime")
     def test_bundled_model_tensor_contract(self):
         import onnxruntime as ort
+        import numpy as np
         session = ort.InferenceSession(str(MODEL), providers=["CPUExecutionProvider"])
         self.assertEqual(
             [("features", "tensor(float)", ["batch", 200, 2, 128]),
@@ -177,6 +182,18 @@ class FactoryModelArtifactTests(unittest.TestCase):
              ("edits", "tensor(float)", ["batch", 78]),
              ("choices", "tensor(float)", ["batch", 4, 15])],
             [(item.name, item.type, item.shape) for item in session.get_outputs()])
+        labels = json.loads(LABELS.read_text())
+        outputs = session.run(None, {
+            "features": np.zeros((1, 200, 2, 128), dtype=np.float32),
+            "notes": np.zeros((1, 40, 128), dtype=np.float32),
+            "proposed_class": np.zeros((1,), dtype=np.int64),
+        })
+        for output in outputs[:4]:
+            self.assertTrue(np.isfinite(output).all())
+        for index, values in enumerate(labels["categorical"].values()):
+            width = len(values)
+            self.assertTrue(np.isfinite(outputs[4][0, index, :width]).all())
+            self.assertTrue(np.isneginf(outputs[4][0, index, width:]).all())
 
 
 if __name__ == "__main__":

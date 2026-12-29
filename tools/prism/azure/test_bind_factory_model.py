@@ -71,6 +71,12 @@ class FactoryBindingTests(unittest.TestCase):
         self.assertTrue(all(set(row) == {"sha256"} for row in labels["presets"].values()))
         self.assertNotIn("corrected_asset_variations", labels)
 
+    def test_runtime_assets_keep_only_opaque_identities(self):
+        key = "wavetable:" + binding.opaque("private-asset")
+        self.assertEqual({"keep": 0, key: 1}, binding.runtime_assets({"keep": 0, key: 1}))
+        with self.assertRaisesRegex(ValueError, "opaque identities"):
+            binding.runtime_assets({"wavetable:private-asset": 1})
+
 
 if __name__ == "__main__":
     unittest.main()

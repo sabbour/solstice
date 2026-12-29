@@ -3430,6 +3430,51 @@ TEST_CASE("PRISM matches both clips only when each clip has a tail after its las
     CHECK(prism.matchResult().candidateDocument == result);
 }
 
+TEST_CASE("PRISM keeps the prior pair and clip results when a pair rematch fails")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    TestDirectory directory;
+    const auto source = directory.path() / "lead.wav";
+    writeWav(source, 144000);
+    PairFlow flow;
+    std::atomic<bool> fail { false };
+    auto matchers = flow.matchers();
+    const auto pair = matchers.pair;
+    matchers.pair = [&, pair](const app::PrismPairMatchRequest& request,
+                              const std::vector<std::filesystem::path>& paths,
+                              const app::PrismCandidateRenderer& render,
+                              const std::function<bool()>& current,
+                              const std::function<bool()>& cancelled) -> std::optional<app::PrismPairMatchResult> {
+        return fail ? std::nullopt : pair(request, paths, render, current, cancelled);
+    };
+    ui::AppShell shell;
+    prepare(shell);
+    app::PrismController prism(shell, directory.path() / "cache", {}, {}, flow.separator(), flow.analyzer(),
+                               flow.presetSource(), flow.renderer(), {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {},
+                               matchers);
+    importSource(prism, source);
+    markBothClips(prism);
+    const auto& model = prism.panel().model();
+    const auto clip = prism.matchResult().candidateDocument;
+    REQUIRE(clip != nullptr);
+    prism.act({ ui::PrismActionKind::MatchBothClips, {} });
+    waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; }, slowMatchDeadline);
+    REQUIRE(model.match.pair);
+    const auto candidate = prism.pairMatchResult().candidateDocument;
+    REQUIRE(candidate != nullptr);
+    fail = true;
+    prism.act({ ui::PrismActionKind::MatchBothClips, {} });
+    waitFor(prism, [&model] { return model.state == ui::PrismImportState::Failed; });
+    CHECK(model.error.contains("match model"));
+    CHECK(model.match.pair);
+    CHECK(prism.pairMatchResult().candidateDocument == candidate);
+    CHECK(prism.matchResult().candidateDocument == candidate);
+    prism.act({ ui::PrismActionKind::SelectClip, "0" });
+    CHECK_FALSE(model.match.pair);
+    prism.act({ ui::PrismActionKind::SelectClip, "1" });
+    CHECK(prism.matchResult().candidateDocument == clip);
+}
+
 namespace
 {
 constexpr std::size_t kChoiceFrames = 24000;

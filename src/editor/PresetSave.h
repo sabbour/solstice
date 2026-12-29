@@ -81,7 +81,7 @@ inline constexpr const char* candidatePinnedText = "You set this. PRISM keeps it
 /// The candidate keeps the marks of the controls that PRISM changed. A field
 /// that the user sets after the open is pinned: its value differs from the
 /// document that PRISM put in the editor. update keeps the pins when a new
-/// match replaces the candidate.
+/// match replaces the candidate. A structural edit must be saved or discarded first.
 ///
 /// EditorController owns the value. Every call runs on the message thread.
 /// A failed call leaves the session and this value unchanged. Allocation can
