@@ -86,20 +86,20 @@ TEST_CASE("Headless PRISM reports invalid arguments and allows cached source and
         REQUIRE(parsed.prism);
         CHECK_FALSE(parsed.prism->error.empty());
     }
+}
 
-    TEST_CASE("Headless PRISM selects Factory or From scratch explicitly")
-    {
-        const auto factory = app::parseLaunchArguments("--prism match --input x.wav --clip 0:1");
-        REQUIRE(factory.prism);
-        CHECK(factory.prism->mode == "factory");
-        const auto scratch = app::parseLaunchArguments(
-            "--prism match --input x.wav --clip 0:1 --mode from-scratch --scratch-model \"C:\\Local Model\" --offline");
-        REQUIRE(scratch.prism);
-        CHECK(scratch.prism->error.empty());
-        CHECK(scratch.prism->mode == "scratch");
-        CHECK(scratch.prism->scratchModel == std::filesystem::path(L"C:\\Local Model"));
-        CHECK(scratch.prism->offline);
-        CHECK_FALSE(app::parseLaunchArguments("--prism match --input x.wav --clip 0:1 --mode bad").prism->error.empty());
-        CHECK_FALSE(app::parseLaunchArguments("--prism separate --input x.wav --clip 0:1 --mode scratch").prism->error.empty());
-    }
+TEST_CASE("Headless PRISM selects Factory or From scratch explicitly")
+{
+    const auto factory = app::parseLaunchArguments("--prism match --input x.wav --clip 0:1");
+    REQUIRE(factory.prism);
+    CHECK(factory.prism->mode == "factory");
+    const auto scratch = app::parseLaunchArguments(
+        "--prism match --input x.wav --clip 0:1 --mode from-scratch --scratch-model \"C:\\Local Model\" --offline");
+    REQUIRE(scratch.prism);
+    CHECK(scratch.prism->error.empty());
+    CHECK(scratch.prism->mode == "scratch");
+    CHECK(scratch.prism->scratchModel == std::filesystem::path(L"C:\\Local Model"));
+    CHECK(scratch.prism->offline);
+    CHECK_FALSE(app::parseLaunchArguments("--prism match --input x.wav --clip 0:1 --mode bad").prism->error.empty());
+    CHECK_FALSE(app::parseLaunchArguments("--prism separate --input x.wav --clip 0:1 --mode scratch").prism->error.empty());
 }
