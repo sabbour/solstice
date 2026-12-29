@@ -149,10 +149,19 @@ function global:az {
     $command = @($args)
     Add-Content $env:FAKE_LOG (ConvertTo-Json -Compress -InputObject $command)
     $global:LASTEXITCODE = 0
-    if ($command[0] -eq 'storage' -and $command[1] -eq 'account') { 'storage'; return }
+    if ($command[0] -eq 'storage' -and $command[1] -eq 'account') {
+        $accounts = @($env:FAKE_ACCOUNTS -split ',')
+        if ($command[2] -eq 'show') {
+            $name = $command[[array]::IndexOf($command, '-n') + 1]
+            if ($env:FAKE_SHOW_WRONG -eq '1') { $accounts[0]; return }
+            if ($accounts -contains $name) { $name }; return
+        }
+        $accounts[0]; return
+    }
     if ($command[0] -eq 'containerapp' -and $command[1] -eq 'job' -and $command[2] -eq 'show') {
         $identity = @{type='UserAssigned'; userAssignedIdentities=@{'/identity'=@{clientId='client'}}}
         $container = @{name='trainer'; image='old'; resources=@{cpu='8'; memory='56Gi'}; env=@(@{name='AZURE_CLIENT_ID'; value='client'})}
+        if ($env:FAKE_JOB_STORAGE) { $container.env += @{name='PRISM_STORAGE_ACCOUNT'; value=$env:FAKE_JOB_STORAGE} }
         $definition = @{name=$env:FAKE_JOB; identity=$identity; properties=@{provisioningState='Succeeded'; configuration=@{triggerType='Manual'}; template=@{containers=@($container)}}}
         if ($env:FAKE_LEGACY -eq '1') { $container | ConvertTo-Json -Depth 8 -Compress; return }
         if ($env:FAKE_OWNERSHIP -eq '1') { $definition.identity.userAssignedIdentities['/identity'].clientId='wrong' }
@@ -187,7 +196,8 @@ function global:az {
             arguments += ["-Package", str(self.package), "-Code", str(self.code), "-Prefix", "data-fixed",
                           "-RunId", "pilot-run", "-ResourceGroup", "group"]
         environment = dict(os.environ, FAKE_SCRIPT=str(HERE / "scratch-cloud.ps1"), FAKE_LOG=str(self.log),
-                           FAKE_JOB="job-prism-pilot", FAKE_TRANSFER=str(self.transfer), **env)
+                           FAKE_JOB="job-prism-pilot", FAKE_TRANSFER=str(self.transfer), FAKE_ACCOUNTS="storage")
+        environment.update(env)
         encoded = json.dumps(arguments)
         script = self.driver.read_text().split("& $env:FAKE_SCRIPT")[0]
         script += """$values = $env:FAKE_ARGS | ConvertFrom-Json -NoEnumerate
@@ -206,7 +216,7 @@ for ($i = 0; $i -lt $values.Count; $i++) {
                               capture_output=True)
 
     def pilot(self, extra=(), **env):
-        args = ["-Pilot", "-JobName", "job-prism-pilot", "-MaxSteps", "2500",
+        args = ["-Pilot", "-JobName", "job-prism-pilot", "-StorageAccount", "storage", "-MaxSteps", "2500",
                 "-Image", "registry.azurecr.io/prism@sha256:" + "a" * 64,
                 "-TransferSha256", self.transfer_sha, "-CodeManifest", str(self.manifest),
                 "-CodeManifestSha256", self.code_sha]
@@ -242,10 +252,40 @@ for ($i = 0; $i -lt $values.Count; $i++) {
         self.assertEqual(1, args.count("--max-steps"))
         self.assertIn("--max-steps 2500", args)
 
+    def test_two_accounts_never_fall_back_or_write_to_the_first(self):
+        env = {"FAKE_ACCOUNTS": "firststorage,approvedstorage", "FAKE_JOB_STORAGE": "approvedstorage"}
+        result = self.pilot(["-StorageAccount", "approvedstorage"], **env)
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        calls = self.calls()
+        self.assertFalse(any(call[:3] == ["storage", "account", "list"] for call in calls))
+        self.assertTrue(any(call[:3] == ["storage", "account", "show"] and
+                            call[call.index("-n") + 1] == "approvedstorage" and
+                            call[call.index("-g") + 1] == "group" for call in calls))
+        for call in calls:
+            if call[:2] == ["storage", "blob"]:
+                self.assertEqual("approvedstorage", call[call.index("--account-name") + 1])
+        start = next(call for call in calls if call[:3] == ["containerapp", "job", "start"])
+        self.assertIn("PRISM_STORAGE_ACCOUNT=approvedstorage", start)
+        for account, changes, message in (
+                ("missingstorage", {}, "not in resource group group"),
+                ("approvedstorage", {"FAKE_SHOW_WRONG": "1"}, "not in resource group group"),
+                ("approvedstorage", {"FAKE_JOB_STORAGE": "firststorage"}, "job storage account differs")):
+            with self.subTest(account=account, changes=changes):
+                self.log.unlink(missing_ok=True)
+                result = self.pilot(["-StorageAccount", account], **(env | changes))
+                self.assertNotEqual(0, result.returncode, result.stdout + result.stderr)
+                self.assertIn(message, result.stdout + result.stderr)
+                calls = self.calls()
+                self.assertFalse(any(call[:3] == ["storage", "account", "list"] for call in calls))
+                self.assertFalse(any(call[:3] in (["storage", "blob", "upload"], ["containerapp", "job", "start"])
+                                     for call in calls))
+
     def test_rejects_wrong_pins_active_job_and_occupied_output_before_writes(self):
         for extra, env, message in (
                 (["-TransferSha256", "b" * 64], {}, "Local scratch transfer"),
                 (["-CodeManifestSha256", "b" * 64], {}, "Public code manifest"),
+                (["-StorageAccount", ""], {}, "explicit valid StorageAccount"),
+                (["-StorageAccount", "Invalid!"], {}, "explicit valid StorageAccount"),
                 (["-MaxSteps", "0"], {}, "positive MaxSteps"),
                 (["-Image", "registry.azurecr.io/prism:mutable"], {}, "immutable image"),
                 (["-Resume"], {}, "no Resume"),
@@ -270,6 +310,8 @@ for ($i = 0; $i -lt $values.Count; $i++) {
         self.assertEqual("job-prism-train", start[start.index("-n") + 1])
         self.assertNotIn("PRISM_PILOT=1", start)
         self.assertNotIn("--max-steps", " ".join(start))
+        self.assertTrue(any(call[:3] == ["storage", "account", "list"] and
+                            call[call.index("--query") + 1] == "[0].name" for call in self.calls()))
 
 
 if __name__ == "__main__":
