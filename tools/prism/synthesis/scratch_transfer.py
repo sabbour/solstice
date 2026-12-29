@@ -44,6 +44,7 @@ def write(path, value):
 
 
 def safe_manifest(value):
+    model.evaluation_only(value)
     if set(value) - MANIFEST or set(value) < {
             "version", "seed", "schema_sha256", "schema_version", "outputs",
             "energy_policy", "feature_frames", "feature_bands", "feature_hop",
@@ -55,6 +56,9 @@ def safe_manifest(value):
 
 
 def safe_row(row, contract):
+    model.evaluation_only(row)
+    if row.get("split") not in ("train", "validation"):
+        raise ValueError("invalid scratch transfer split: " + str(row.get("split")))
     if set(row) - ROW - {"id", "patch_id", "output_values", "output_active", "theta",
                          "draw_attempt", "draw_rejections", "pitch", "velocity", "notes",
                          "seed", "release_tail_seconds"}:
@@ -79,6 +83,7 @@ def safe_row(row, contract):
 
 
 def decode_row(row, contract):
+    model.evaluation_only(row)
     if set(row) - ROW or not ROW - {"frames"} <= set(row) or type(row["split"]) is not int or row["split"] not in (0, 1):
         raise ValueError("invalid numeric scratch transfer label")
     if type(row["family"]) is not int:

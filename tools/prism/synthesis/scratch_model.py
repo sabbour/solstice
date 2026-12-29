@@ -111,6 +111,7 @@ def category_index(output, value):
 
 
 def compatible(dataset, contract):
+    evaluation_only(dataset)
     for key in FEATURE_KEYS:
         if key in dataset and dataset[key] != contract[key]:
             raise ValueError("feature contract differs: " + key)
@@ -139,6 +140,15 @@ def compatible(dataset, contract):
     validate_policy(dataset.get("energy_policy"))
     if dataset.get("version") != DATASET_VERSION:
         raise ValueError("legacy or incompatible scratch dataset version; use a new output folder")
+
+
+def evaluation_only(value):
+    from scratch_dataset import HOLDOUT, HOLDOUT_VERSION
+    if (value.get("version") == HOLDOUT_VERSION or value.get("holdout") or
+            value.get("purpose") == "evaluation-only" or value.get("split") == "evaluation" or
+            (integer(value.get("patch")) and any(start <= value["patch"] < end
+                                                for start, end in (HOLDOUT["pilot"], HOLDOUT["acceptance"])))):
+        raise ValueError("waveform holdout is evaluation-only; training is forbidden")
 
 
 def active_for(row, contract):
@@ -336,6 +346,8 @@ def rows(dataset, contract, store=None):
     dataset = Path(dataset)
     manifest = read_json(dataset / "manifest.json")
     compatible(manifest, contract)
+    if (dataset / "holdout.json").is_file():
+        raise ValueError("waveform holdout is evaluation-only; training is forbidden")
     packaged = (dataset / "transfer.json").is_file()
     if packaged:
         metadata = transfer.read_transfer(dataset, contract)
@@ -373,6 +385,7 @@ def rows(dataset, contract, store=None):
             for index, row in enumerate(labels):
                 row = transfer.decode_row(row, contract)
                 labels[index] = row
+                evaluation_only(row)
                 if not integer(row.get("patch")) or not integer(row.get("plan")) or row.get("split") not in ("train", "validation"):
                     raise ValueError("invalid patch, plan or split: " + str(path))
                 if row.get("validated") is not True:
@@ -413,6 +426,7 @@ def rows(dataset, contract, store=None):
             if masks.shape != (len(labels), contract["feature_frames"]):
                 raise ValueError("invalid valid_frames mask: " + str(archive))
             for index, row in enumerate(labels):
+                evaluation_only(row)
                 if not integer(row.get("patch")) or not integer(row.get("plan")) or row.get("split") not in ("train", "validation"):
                     raise ValueError("invalid patch, plan or split: " + str(path))
                 if row.get("validated") is not True:
@@ -989,6 +1003,10 @@ def decode(continuous, categorical, topology, active_logits, contract):
 
 def train(examples, contract, output, epochs=1, batch_size=8, learning_rate=.001, seed=68, device="cpu",
           resume=False, dataset_hash=None, max_steps=None, family_mixed=False):
+    for row, _, _ in examples:
+        evaluation_only(row)
+        if row.get("split") not in ("train", "validation"):
+            raise ValueError("invalid scratch training split: " + str(row.get("split")))
     capacity, stores = mixed_stream_capacity(examples, contract) if family_mixed and not resume else (None, ())
     previous = Feature.capacity
     store_capacities = []
