@@ -19,15 +19,22 @@ def write(path, value):
 
 def supplement(dataset):
     dataset = Path(dataset)
-    metadata = read(dataset / "manifest.json")
+    manifest = dataset / "manifest.json"
+    if not manifest.is_file():
+        raise ValueError("missing scratch dataset manifest")
+    metadata = read(manifest)
     sidecar = dataset / "supplement.json"
     if not sidecar.is_file():
         raise ValueError("missing scratch supplement manifest")
     value = read(sidecar)
-    name = value.get("name")
-    if name not in data.SUPPLEMENTS or value != data.supplement_manifest(name):
+    if not isinstance(value, dict):
         raise ValueError("invalid scratch supplement manifest")
-    if metadata.get("supplement") and metadata["supplement"] != value:
+    name = value.get("name")
+    if not isinstance(name, str) or name not in data.SUPPLEMENTS or value != data.supplement_manifest(name):
+        raise ValueError("invalid scratch supplement manifest")
+    if not isinstance(metadata, dict) or "supplement" not in metadata:
+        raise ValueError("missing native scratch supplement metadata")
+    if metadata["supplement"] != value:
         raise ValueError("scratch supplement manifests differ")
     return metadata, value
 
@@ -111,12 +118,10 @@ def package(dataset, target, contract, start, end, size=100):
         raise ValueError("scratch supplement package output already exists")
     prefixes = selected(dataset, start, end, size)
     native = dataset / "manifest.json"
-    metadata = read(native)
-    if (dataset / "supplement.json").is_file():
-        _, spec = supplement(dataset)
-        if not spec["start"] <= start < end <= spec["end"]:
-            raise ValueError("package range is outside the supplement")
-        check(dataset)
+    metadata, spec = supplement(dataset)
+    if not spec["start"] <= start < end <= spec["end"]:
+        raise ValueError("package range is outside the supplement")
+    check(dataset)
     target.parent.mkdir(parents=True, exist_ok=True)
     target.mkdir()
     try:

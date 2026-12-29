@@ -129,6 +129,50 @@ class ScratchSupplementTests(unittest.TestCase):
             self.assertEqual(len(data.read_json(base / "documents" / "000000.json.gz")), 100)
             self.assertNotEqual((base / "documents" / "000000.json.gz").read_bytes(), source)
 
+    def test_native_metadata_required_for_check_and_package(self):
+        import scratch_model
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as temporary:
+            root = Path(temporary)
+            output = root / "supplement"
+            with patch.object(data, "ROOT", root / "repo"):
+                generate(output, 500000, 2, supplement_name="pulse-v1")
+            native = output / "manifest.json"
+            sidecar = output / "supplement.json"
+            original, identity = native.read_bytes(), sidecar.read_bytes()
+            contract = scratch_model.vocabulary()
+            for name, expected in (("native-missing", "missing native scratch supplement metadata"),
+                                   ("native-mismatch", "scratch supplement manifests differ"),
+                                   ("sidecar-missing", "missing scratch supplement manifest"),
+                                   ("sidecar-mismatch", "invalid scratch supplement manifest")):
+                with self.subTest(name=name):
+                    native.write_bytes(original)
+                    sidecar.write_bytes(identity)
+                    if name == "native-missing":
+                        value = data.read_json(native)
+                        value.pop("supplement")
+                        data.write_json(native, value)
+                    elif name == "native-mismatch":
+                        value = data.read_json(native)
+                        value["supplement"]["end"] = 501201
+                        data.write_json(native, value)
+                    elif name == "sidecar-missing":
+                        sidecar.unlink()
+                    else:
+                        value = data.read_json(sidecar)
+                        value["start"] = 499999
+                        data.write_json(sidecar, value)
+                    with self.assertRaisesRegex(ValueError, expected):
+                        supplement.check(output)
+                    target = root / name
+                    with self.assertRaisesRegex(ValueError, expected):
+                        supplement.package(output, target, contract, 500000, 500002)
+                    self.assertFalse(target.exists())
+            native.write_bytes(original)
+            sidecar.write_bytes(identity)
+            native.unlink()
+            with self.assertRaisesRegex(ValueError, "missing scratch dataset manifest"):
+                supplement.check(output)
+
     def test_range_packaging_selects_nonzero_shards_and_preserves_identity(self):
         import scratch_model
         import scratch_transfer
@@ -156,6 +200,10 @@ class ScratchSupplementTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "cuts through"):
                 supplement.package(output, root / "cut", contract, 500101, 500102)
             self.assertFalse((root / "cut").exists())
+            (output / "supplement.json").unlink()
+            with self.assertRaisesRegex(ValueError, "missing scratch supplement manifest"):
+                supplement.package(output, root / "missing", contract, 500100, 500102)
+            self.assertFalse((root / "missing").exists())
 
 
 if __name__ == "__main__":
