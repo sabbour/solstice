@@ -534,6 +534,49 @@ def training_order(examples, generator):
             for key in keys]
 
 
+def training_family(row):
+    family = row.get("family")
+    if family is None:
+        values = row.get("output_values", row.get("values", {}))
+        asset = values.get("Source 1 Wavetable Asset")
+        if isinstance(asset, str) and asset:
+            family = "wavetable:" + asset
+    if not isinstance(family, str) or not family:
+        raise ValueError("family-mixed requires a training row family")
+    return family
+
+
+def family_mixed_batches(examples, order, generator, batch_size, steps=None):
+    import torch
+    batches = [indices[start:start+batch_size] for indices in order
+               for start in range(0, len(indices), batch_size)]
+    if steps is not None:
+        batches = batches[:steps]
+    queues = {}
+    for indices in batches:
+        for index in indices:
+            queues.setdefault(training_family(examples[index][0]), []).append(index)
+    if len(queues) < 2:
+        return batches
+    families = sorted(queues)
+    shuffled = [families[index] for index in torch.randperm(len(families), generator=generator).tolist()]
+    priority = {family: index for index, family in enumerate(shuffled)}
+    counts = {family: len(queues[family]) for family in families}
+    used = dict.fromkeys(families, 0)
+    mixed = []
+    for indices in batches:
+        group = []
+        for _ in indices:
+            available = [family for family in families if used[family] < counts[family]]
+            # Spread each family's exact quota across the selected rows, without changing batch boundaries.
+            family = min(available, key=lambda key: (
+                (used[key] + (priority[key] + .5) / len(families)) / counts[key], priority[key]))
+            group.append(queues[family][used[family]])
+            used[family] += 1
+        mixed.append(group)
+    return mixed
+
+
 def output_directory(output):
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)
@@ -747,6 +790,9 @@ def load_checkpoint(path, contract, settings=None):
         raise ValueError("invalid checkpoint: " + str(path))
     if state["contract"] != contract:
         raise ValueError("checkpoint vocabulary or schema differs")
+    if (settings is not None and isinstance(state.get("settings"), dict) and
+            state["settings"].get("family_mixed") and not settings.get("family_mixed")):
+        raise ValueError("family-mixed does not support resume")
     if settings is not None and isinstance(state.get("settings"), dict) and (
             state["settings"].get("max_steps") is not None and settings.get("max_steps") is None):
         raise ValueError("max-steps does not support resume")
@@ -926,12 +972,17 @@ def decode(continuous, categorical, topology, active_logits, contract):
 
 
 def train(examples, contract, output, epochs=1, batch_size=8, learning_rate=.001, seed=68, device="cpu",
-          resume=False, dataset_hash=None, max_steps=None):
+          resume=False, dataset_hash=None, max_steps=None, family_mixed=False):
     import torch
     if max_steps is not None and (type(max_steps) is not int or max_steps <= 0):
         raise ValueError("max steps must be a positive integer")
     if resume and max_steps is not None:
         raise ValueError("max-steps does not support resume")
+    if family_mixed and resume:
+        raise ValueError("family-mixed does not support resume")
+    if family_mixed and any(isinstance(feature, Feature) and feature.store is not None
+                            for _, feature, _ in examples):
+        raise ValueError("family-mixed does not support streaming; use local shards")
     if any(row.get("validated") is not True for row, _, _ in examples):
         raise ValueError("training requires native-validated rows")
     train_rows = [row for row in examples if row[0]["split"] == "train"]
@@ -957,6 +1008,8 @@ def train(examples, contract, output, epochs=1, batch_size=8, learning_rate=.001
         settings = dict(batch_size=batch_size, learning_rate=learning_rate, seed=seed, dataset_hash=dataset_hash)
     if max_steps is not None:
         settings["max_steps"] = max_steps
+    if family_mixed:
+        settings["family_mixed"] = True
     first, metrics = 0, []
     if resume:
         state = resume_output(output, contract, settings, examples)
@@ -973,7 +1026,11 @@ def train(examples, contract, output, epochs=1, batch_size=8, learning_rate=.001
     for epoch in range(first, epochs):
         model.train()
         total, seen, epoch_steps = 0, 0, 0
-        for indices in training_order(train_rows, generator):
+        order = training_order(train_rows, generator)
+        if family_mixed:
+            order = family_mixed_batches(train_rows, order, generator, batch_size,
+                                         max_steps - steps if max_steps is not None else None)
+        for indices in order:
             for start in range(0, len(indices), batch_size):
                 selected = [train_rows[i] for i in indices[start:start+batch_size]]
                 features, valid, active, targets = tensors(batch(selected, contract), device)
@@ -1139,6 +1196,7 @@ def main():
     parser.add_argument("--epochs", type=int, default=1)
     parser.add_argument("--batch-size", type=int, default=8)
     parser.add_argument("--max-steps", type=int, help="maximum total optimizer updates; does not support resume")
+    parser.add_argument("--family-mixed", action="store_true", help="mix training families in local batches; does not support stream or resume")
     parser.add_argument("--learning-rate", type=float, default=.001)
     parser.add_argument("--seed", type=int, default=68)
     parser.add_argument("--device", default="cpu")
@@ -1155,6 +1213,8 @@ def main():
         parser.error("max steps must be a positive integer")
     if args.max_steps is not None and (args.resume or args.export_only):
         parser.error("max-steps does not support resume or export-only")
+    if args.family_mixed and (args.stream or args.resume or args.export_only):
+        parser.error("family-mixed does not support streaming, resume or export-only")
     if args.shard_cache <= 0:
         parser.error("shard cache must be positive")
     Feature.capacity = args.shard_cache
@@ -1199,7 +1259,8 @@ def main():
     examples = rows(args.dataset, contract, store)
     model = train(examples, contract, args.output, args.epochs, args.batch_size,
                   args.learning_rate, args.seed, args.device, args.resume, examples.binding,
-                  **({"max_steps": args.max_steps} if args.max_steps is not None else {}))
+                  **({"max_steps": args.max_steps} if args.max_steps is not None else {}),
+                  **({"family_mixed": True} if args.family_mixed else {}))
     export(model, contract, destination, checkpoint_path=args.output / "checkpoint.pt",
            replace_hash=prior_hash if destination == args.output else None,
            coverage_path=args.output / "coverage.json",

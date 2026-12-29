@@ -5,6 +5,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from collections import Counter
 from unittest.mock import patch
 
 import numpy as np
@@ -40,6 +41,16 @@ def row(patch, split="train", plan=0, valid=100):
             active[ident] = False
     return dict(id=f"{patch:06d}-{plan}", patch=patch, patch_id=patch, plan=plan, split=split,
                 validated=True, valid=valid, values=values, active=active, audio_peak=.1, audio_note_rms=.05)
+
+
+def wave_row(patch, family, split="train"):
+    item = row(patch, split)
+    item["family"] = "wavetable:" + family
+    item["values"]["Source 1 Wavetable Asset"] = family
+    if family != "scratch-morph":
+        item["values"].pop("Source 1 Wavetable Position", None)
+        item["active"]["Source 1 Wavetable Position"] = False
+    return item
 
 
 def dataset(root, gzip_labels=False, nested=False):
@@ -319,6 +330,99 @@ class ScratchModelTests(unittest.TestCase):
                         examples[index][1].get()
                 self.assertEqual(load.call_count, 3)
 
+    @unittest.skipUnless(importlib.util.find_spec("torch"), "requires PyTorch")
+    def test_family_mixed_keeps_selected_rows_batch_sizes_and_validation(self):
+        import torch
+        examples = []
+        for shard, count in enumerate((5, 7, 6)):
+            path = Path(f"{shard}.npz")
+            for index in range(count):
+                ident = len(examples)
+                family = ("sine", "triangle", "pulse")[ident % 3]
+                examples.append((wave_row(ident, family), scratch.Feature(path, index), 100))
+        examples.append((wave_row(99, "pulse", "validation"), np.zeros((200, 2, 128)), 100))
+        training = examples[:-1]
+        def orders(seed, steps=None):
+            generator = torch.Generator().manual_seed(seed)
+            order = scratch.training_order(training, generator)
+            plain = [indices[start:start+4] for indices in order for start in range(0, len(indices), 4)]
+            if steps is not None:
+                plain = plain[:steps]
+            mixed = scratch.family_mixed_batches(training, order, generator, 4, steps)
+            return plain, mixed
+        plain, mixed = orders(68)
+        self.assertEqual(mixed, orders(68)[1])
+        self.assertNotEqual(mixed, orders(69)[1])
+        self.assertEqual(Counter(index for batch in mixed for index in batch),
+                         Counter(index for batch in plain for index in batch))
+        self.assertEqual([len(batch) for batch in mixed], [len(batch) for batch in plain])
+        self.assertTrue(all(len({scratch.training_family(training[i][0]) for i in batch}) >= 2
+                            for batch in mixed if len(batch) >= 2))
+        for steps in (1, 2, 4):
+            plain, mixed = orders(68, steps)
+            self.assertEqual(len(mixed), steps)
+            self.assertEqual([len(batch) for batch in mixed], [len(batch) for batch in plain])
+            self.assertEqual(Counter(index for batch in mixed for index in batch),
+                             Counter(index for batch in plain for index in batch))
+            self.assertNotIn(len(training), [index for batch in mixed for index in batch])
+        single = [training[i] for i in range(len(training)) if i % 3 == 0]
+        order = scratch.training_order(single, torch.Generator().manual_seed(68))
+        self.assertEqual(scratch.family_mixed_batches(single, order, torch.Generator().manual_seed(68), 4),
+                         [indices[start:start+4] for indices in order for start in range(0, len(indices), 4)])
+        item = wave_row(100, "sine")
+        item.pop("family")
+        self.assertEqual(scratch.training_family(item), "wavetable:sine")
+        item["values"].pop("Source 1 Wavetable Asset")
+        with self.assertRaisesRegex(ValueError, "requires a training row family"):
+            scratch.training_family(item)
+
+    @unittest.skipUnless(importlib.util.find_spec("torch"), "requires PyTorch")
+    def test_family_mixed_training_preserves_default_selection_and_validator(self):
+        import torch
+        data = contract()
+        previous = torch.get_num_threads()
+        torch.set_num_threads(1)
+        self.addCleanup(torch.set_num_threads, previous)
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as folder:
+            root = Path(folder)
+            examples = []
+            for index in range(12):
+                split = "validation" if index in (10, 11) else "train"
+                family = ("sine", "triangle", "pulse")[index % 3]
+                feature = np.zeros((200, 2, 128))
+                examples.append((wave_row(index, family, split), feature, 100))
+            def run(name, mixed):
+                batches = {"train": [], "validation": []}
+                original = scratch.batch
+                def capture(rows, contract):
+                    split = "train" if torch.is_grad_enabled() else "validation"
+                    batches[split].append([row["patch"] for row, _, _ in rows])
+                    return original(rows, contract)
+                with patch.object(scratch, "batch", side_effect=capture):
+                    scratch.train(examples, data, root / name, epochs=1, batch_size=3, max_steps=2,
+                                  **({"family_mixed": True} if mixed else {}))
+                return batches
+            plain, mixed = run("plain", False), run("mixed", True)
+            self.assertEqual(mixed["validation"], plain["validation"])
+            self.assertEqual(mixed["validation"], [[10, 11]])
+            self.assertEqual([len(batch) for batch in mixed["train"]], [len(batch) for batch in plain["train"]])
+            self.assertEqual(Counter(i for batch in mixed["train"] for i in batch),
+                             Counter(i for batch in plain["train"] for i in batch))
+            self.assertEqual(mixed["train"], run("again", True)["train"])
+            self.assertTrue(all(len({examples[i][0]["family"] for i in batch}) > 1
+                                for batch in mixed["train"]))
+            state = scratch.load_checkpoint(root / "mixed" / "checkpoint.pt", data)
+            self.assertTrue(state["settings"]["family_mixed"])
+            self.assertNotIn("family_mixed", scratch.load_checkpoint(root / "plain" / "checkpoint.pt", data)["settings"])
+            with self.assertRaisesRegex(ValueError, "family-mixed does not support resume"):
+                scratch.train(examples, data, root / "mixed", resume=True)
+            with self.assertRaisesRegex(ValueError, "family-mixed does not support resume"):
+                scratch.train(examples, data, root / "mixed", resume=True, family_mixed=True)
+            streamed = [(examples[0][0], scratch.Feature(Path("remote.npz"), 0, object()), 100), examples[-1]]
+            with self.assertRaisesRegex(ValueError, "family-mixed does not support streaming"):
+                scratch.train(streamed, data, root / "streamed", family_mixed=True)
+            self.assertFalse((root / "streamed").exists())
+
     def test_feature_cache_keeps_only_bounded_shards(self):
         scratch.Feature.cache.clear()
         self.addCleanup(scratch.Feature.cache.clear)
@@ -580,10 +684,18 @@ class ScratchModelTests(unittest.TestCase):
                 with patch.object(sys, "argv", base):
                     scratch.main()
                 self.assertEqual(train.call_args.kwargs, {})
+                with patch.object(sys, "argv", [*base, "--family-mixed", "--max-steps", "1"]):
+                    scratch.main()
+                self.assertEqual(train.call_args.kwargs, {"max_steps": 1, "family_mixed": True})
                 with patch.object(sys, "argv", [*base, "--max-steps", "5", "--resume"]), \
                      patch("sys.stderr"):
                     with self.assertRaisesRegex(SystemExit, "2"):
                         scratch.main()
+                for flag in ("--stream", "--resume", "--export-only"):
+                    with patch.object(sys, "argv", [*base, "--family-mixed", flag]), \
+                         patch("sys.stderr"):
+                        with self.assertRaisesRegex(SystemExit, "2"):
+                            scratch.main()
             output = root / "insufficient"
             with patch.object(sys, "argv", ["scratch_model.py", "--dataset", str(root / "data"),
                                             "--output", str(output), "--max-steps", "2"]):

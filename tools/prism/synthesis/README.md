@@ -130,6 +130,16 @@ It leaves existing cache folders and files unchanged.
 Use a separate output and run ID. The regular trainer and the live 200k
 baseline keep their existing command and cloud prefix.
 
+For a local pilot, add `--family-mixed` to either training command. It mixes
+the selected training rows across waveform families without changing their
+multiset, shard batch sizes, update cap, split or validation order. The same
+seed selects the same rows as the default shard order, then spreads each
+family across those batches. It does not oversample or use validation rows.
+Family mixing requires local shards and does not support resume or streaming.
+The default and active 200k run stay unchanged. For local disk I/O, the
+existing `--shard-cache` can hold more than the default two shards.
+Use `--shard-cache 8` when a local run reads many distinct shards per batch.
+
 Use a unique output folder for each corpus. The default count is 50,000 and the
 maximum patch index is 199,999. Start with `--count 4 --verify` before a large run.
 Set `--probe` to an existing native `solstice_prism_synth_probe.exe` when it is

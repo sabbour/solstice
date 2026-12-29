@@ -582,7 +582,8 @@ def run_training(dataset, pulse, output, contract, args):
         examples = view
         trained = model.train(examples, contract, output, args.epochs, args.batch_size,
                               args.learning_rate, args.seed, args.device, args.resume, examples.binding,
-                              **({"max_steps": args.max_steps} if args.max_steps is not None else {}))
+                              **({"max_steps": args.max_steps} if args.max_steps is not None else {}),
+                              **({"family_mixed": True} if args.family_mixed else {}))
         print(json.dumps(evaluate_waveforms(examples, contract, trained, args.batch_size, args.device)), flush=True)
         model.export(trained, contract, destination, checkpoint_path=output / "checkpoint.pt",
                      replace_hash=prior if destination == output else None,
@@ -620,6 +621,7 @@ def main():
     parser.add_argument("--epochs", type=int, default=1)
     parser.add_argument("--batch-size", type=int, default=8)
     parser.add_argument("--max-steps", type=int, help="maximum total optimizer updates; does not support resume")
+    parser.add_argument("--family-mixed", action="store_true", help="mix training families in local batches; does not support stream or resume")
     parser.add_argument("--learning-rate", type=float, default=.001)
     parser.add_argument("--seed", type=int, default=68)
     parser.add_argument("--device", default="cpu")
@@ -632,6 +634,8 @@ def main():
     args, extra = parser.parse_known_args()
     if args.max_steps is not None and args.action != "train":
         parser.error("max-steps is only available for train")
+    if args.family_mixed and args.action != "train":
+        parser.error("family-mixed is only available for train")
     if args.action == "evaluate":
         if extra or not args.output:
             parser.error("evaluate requires --output and no trainer arguments")
@@ -664,6 +668,8 @@ def main():
             parser.error("max steps must be a positive integer")
         if args.max_steps is not None and args.resume:
             parser.error("max-steps does not support resume")
+        if args.family_mixed and (args.stream or args.resume):
+            parser.error("family-mixed does not support streaming or resume")
         if args.shard_cache is not None:
             if args.shard_cache <= 0:
                 parser.error("shard cache must be positive")
