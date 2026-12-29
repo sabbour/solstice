@@ -27,6 +27,9 @@ function gh {
 }
 function git {
     $global:LASTEXITCODE = 0
+    if ($args -contains 'rev-parse') {
+        return $env:MOCK_GIT_COMMIT
+    }
     Invoke-MockGit -Arguments @($args)
 }
 function Assert-Equal([string] $Expected, [string] $Actual, [string] $Message) {
@@ -145,6 +148,113 @@ try {
         ([IO.File]::ReadAllText($decoyInstaller)) `
         'The publisher changed the decoy installer in the process current directory.'
 
+    $fixtureCheckout = Join-Path $testRoot 'fixture-checkout'
+    New-Item -ItemType Directory -Path $fixtureCheckout | Out-Null
+    $checkoutSentinel = Join-Path $fixtureCheckout 'checkout-sentinel.txt'
+    $parentSentinel = Join-Path $testRoot 'parent-sentinel.txt'
+    [IO.File]::WriteAllText($checkoutSentinel, 'checkout data')
+    [IO.File]::WriteAllText($parentSentinel, 'parent data')
+    Set-Content -LiteralPath (Join-Path $fixtureCheckout 'package.json') `
+        -Value '{"version":"0.1.0"}'
+    $fixtureBuild = Join-Path $fixtureCheckout 'empty-build'
+    New-Item -ItemType Directory -Path $fixtureBuild | Out-Null
+    foreach ($unsafe in @('.', '..', $fixtureCheckout, $testRoot)) {
+        $rejected = $false
+        try {
+            & (Join-Path $releaseDirectory 'package.ps1') -BuildDirectory $fixtureBuild `
+                -OutputDirectory $unsafe -RepositoryRoot $fixtureCheckout `
+                -ReleaseTag dev -DevBuild -SkipInstaller | Out-Null
+        } catch {
+            $rejected = $_.Exception.Message -match 'cannot be the checkout, an ancestor, or a filesystem root'
+        }
+        if (-not $rejected) {
+            throw "The package accepted unsafe output: $unsafe"
+        }
+        Assert-Equal 'checkout data' ([IO.File]::ReadAllText($checkoutSentinel)) `
+            'Packaging changed the checkout sentinel.'
+        Assert-Equal 'parent data' ([IO.File]::ReadAllText($parentSentinel)) `
+            'Packaging changed the ancestor sentinel.'
+    }
+    $rootRejected = $false
+    try {
+        Assert-ReleaseOutputDirectory -RepositoryRoot $fixtureCheckout `
+            -OutputDirectory ([IO.Path]::GetPathRoot($fixtureCheckout))
+    } catch {
+        $rootRejected = $_.Exception.Message -match 'filesystem root'
+    }
+    if (-not $rootRejected) {
+        throw 'A filesystem root was accepted as output.'
+    }
+
+    $ownedOutput = Join-Path $fixtureCheckout 'output'
+    New-Item -ItemType Directory -Path $ownedOutput | Out-Null
+    $outputSentinel = Join-Path $ownedOutput 'sentinel.txt'
+    $nestedSentinel = Join-Path $ownedOutput 'nested\sentinel.txt'
+    $oldStageSentinel = Join-Path $ownedOutput '.binary-stage\sentinel.txt'
+    New-Item -ItemType Directory -Path (Split-Path -Parent $nestedSentinel) | Out-Null
+    New-Item -ItemType Directory -Path (Split-Path -Parent $oldStageSentinel) | Out-Null
+    [IO.File]::WriteAllText($outputSentinel, 'output data')
+    [IO.File]::WriteAllText($nestedSentinel, 'nested data')
+    [IO.File]::WriteAllText($oldStageSentinel, 'old staging data')
+    $artifactName = 'Solstice-dev-windows-x64.zip'
+    $artifactPath = Join-Path $ownedOutput $artifactName
+    [IO.File]::WriteAllText($artifactPath, 'previous release')
+    $packageRejected = $false
+    try {
+        & (Join-Path $releaseDirectory 'package.ps1') -BuildDirectory $fixtureBuild `
+            -OutputDirectory $ownedOutput -RepositoryRoot $fixtureCheckout `
+            -ReleaseTag dev -DevBuild -SkipInstaller | Out-Null
+    } catch {
+        $packageRejected = $_.Exception.Message -match 'Expected one Solstice.exe'
+    }
+    if (-not $packageRejected) {
+        throw 'The sentinel output test did not reach the build check.'
+    }
+    Assert-Equal 'output data' ([IO.File]::ReadAllText($outputSentinel)) `
+        'Packaging deleted an unrelated output file.'
+    Assert-Equal 'nested data' ([IO.File]::ReadAllText($nestedSentinel)) `
+        'Packaging deleted an unrelated nested file.'
+    Assert-Equal 'old staging data' ([IO.File]::ReadAllText($oldStageSentinel)) `
+        'Packaging deleted a pre-existing staging-like directory.'
+    Assert-Equal 'previous release' ([IO.File]::ReadAllText($artifactPath)) `
+        'A failed package replaced an existing release artifact.'
+    if (@(Get-ChildItem -LiteralPath $ownedOutput -Directory -Filter '.solstice-package-*').Count -ne 0) {
+        throw 'A failed package left its owned staging directory behind.'
+    }
+
+    $staging = Join-Path $ownedOutput '.test-staging'
+    New-Item -ItemType Directory -Path $staging | Out-Null
+    $notesName = 'Solstice-dev-release-notes.md'
+    $notesPath = Join-Path $ownedOutput $notesName
+    foreach ($generation in @('first', 'second')) {
+        [IO.File]::WriteAllText((Join-Path $staging $artifactName), $generation)
+        [IO.File]::WriteAllText((Join-Path $staging $notesName), "$generation notes")
+        Publish-ReleaseArtifacts -StageDirectory $staging -OutputDirectory $ownedOutput `
+            -Names @($artifactName, $notesName)
+        Assert-Equal $generation ([IO.File]::ReadAllText($artifactPath)) `
+            'A repeated package did not replace its intended artifact.'
+        Assert-Equal "$generation notes" ([IO.File]::ReadAllText($notesPath)) `
+            'A repeated package did not replace its release notes.'
+        Assert-Equal 'output data' ([IO.File]::ReadAllText($outputSentinel)) `
+            'A repeated package changed unrelated output.'
+    }
+    $collision = Join-Path $ownedOutput 'Solstice-dev-source.zip'
+    New-Item -ItemType Directory -Path $collision | Out-Null
+    [IO.File]::WriteAllText((Join-Path $staging $artifactName), 'must not publish')
+    [IO.File]::WriteAllText((Join-Path $staging 'Solstice-dev-source.zip'), 'collision')
+    $collisionRejected = $false
+    try {
+        Publish-ReleaseArtifacts -StageDirectory $staging -OutputDirectory $ownedOutput `
+            -Names @($artifactName, 'Solstice-dev-source.zip')
+    } catch {
+        $collisionRejected = $_.Exception.Message -match 'destination is not a file'
+    }
+    if (-not $collisionRejected) {
+        throw 'A directory named like an artifact was not rejected.'
+    }
+    Assert-Equal 'second' ([IO.File]::ReadAllText($artifactPath)) `
+        'A collision changed an earlier artifact before preflight completed.'
+
     $relativeBuild = Join-Path $relativeTest 'empty-build'
     $buildDirectory = Join-Path $testRoot 'empty-build'
     $decoyBuild = Join-Path $mainCheckout $relativeBuild
@@ -195,7 +305,7 @@ try {
     }
 } finally {
     [Environment]::CurrentDirectory = $originalProcessDirectory
-    Remove-Item -LiteralPath $testRoot -Recurse -Force
+    Remove-Item -LiteralPath $testRoot -Recurse -Force -ErrorAction SilentlyContinue
 }
 
 Write-Output 'Release path tests passed.'
