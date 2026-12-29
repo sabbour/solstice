@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "prism-factory-match",
+  "version": "factory-v2-valid-cosine-epoch-27",
+  "delivery": "bundled",
+  "fileName": "model.onnx",
+  "sha256": "2bc29e013a75ad6ba31be0e0bc556a3c9202834af15efa955d1174b1d0b1040a",
+  "sizeBytes": 12529865,
+  "labels": "factory-match-labels.json",
+  "labels_sha256": "17af491f74c6270adf57ab9a61a06e6ff53c3742f01aa1296bb92aa21b66cdc2"
+}

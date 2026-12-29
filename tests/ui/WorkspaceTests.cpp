@@ -207,6 +207,47 @@ TEST_CASE("CP05 an LFO tab shows that LFO and a Multi-mod tab shows its own cont
     }
 }
 
+TEST_CASE("Each Multi-mod graph shows its stored shape as a read-only line in the normal and expanded views")
+{
+    juce::ScopedJuceInitialiser_GUI initialiser;
+    auto fixture = makeFixture();
+    auto model = fixture->workspace().model();
+    const std::array<std::vector<ui::GraphPoint>, 2> shapes {
+        std::vector<ui::GraphPoint> { { 0.0, 0.2 }, { 0.5, 0.9 }, { 1.0, 0.1 } },
+        std::vector<ui::GraphPoint> { { 0.0, 1.0 }, { 0.3, 1.0 }, { 0.3, 0.0 }, { 1.0, 0.4 } }
+    };
+    model.structure.multiModShapes = shapes;
+    fixture->workspace().setModel(model);
+
+    const auto check = [&fixture, &shapes](int index)
+    {
+        CAPTURE(index);
+        click(*fixture, index == 0 ? "workspace.lfo.5" : "workspace.lfo.6");
+        auto* graph = dynamic_cast<ui::CurveGraph*>(&control(*fixture, "workspace.multimod.graph." + juce::String(index)));
+        REQUIRE(graph != nullptr);
+        CHECK(shown(*graph));
+        CHECK(graph->model().trace == shapes[static_cast<std::size_t>(index)]);
+        CHECK_FALSE(graph->model().editsNodes);
+        CHECK_FALSE(graph->model().bends);
+        // The three position handles stay. The shape points get no handle.
+        CHECK(graph->model().nodes.size() == 3);
+    };
+    check(0);
+    check(1);
+
+    click(*fixture, "workspace.lfos.expand");
+    for (int index = 0; index < 2; ++index)
+    {
+        CAPTURE(index);
+        click(*fixture, "workspace.lfos.multimod." + juce::String(index));
+        auto* graph = dynamic_cast<ui::CurveGraph*>(&control(*fixture, "workspace.multimod.graph." + juce::String(index)));
+        REQUIRE(graph != nullptr);
+        CHECK(shown(*graph));
+        CHECK(graph->model().trace == shapes[static_cast<std::size_t>(index)]);
+    }
+    CHECK(fixture->presetWrites() == 0);
+}
+
 TEST_CASE("The shipped LowerWorkspace maps each known LFO shape to two deterministic cycles")
 {
     juce::ScopedJuceInitialiser_GUI initialiser;
@@ -1075,6 +1116,7 @@ const std::vector<ContractCase>& contractCases()
         { "envelope-expanded", replace(firstRow, {}, "Expanded envelopes"), secondRowTabs, true },
         { "lfo-expanded", replace(firstRow, {}, "Expanded LFO"), secondRowTabs, false, true },
         { "multi-mod", replace(normal, "Normal LFO", "Normal Multi-mod") },
+        { "multi-mod-expanded", replace(firstRow, {}, "Expanded Multi-mod"), secondRowTabs, false, true },
     };
     return cases;
 }
@@ -1083,14 +1125,7 @@ const std::vector<ContractCase>& contractCases()
 TEST_CASE("The live lower workspace matches the layout contract in each workspace state")
 {
     juce::ScopedJuceInitialiser_GUI initialiser;
-    auto cases = contractCases();
-    // An expanded Multi-mod uses the expanded LFO tabs and the Multi-mod controls.
-    auto expandedMultiMod = cases[9];
-    expandedMultiMod.fixture = "multi-mod";
-    expandedMultiMod.states.erase("Expanded LFO");
-    expandedMultiMod.states.insert("Expanded Multi-mod");
-    cases.push_back(expandedMultiMod);
-
+    const auto& cases = contractCases();
     for (std::size_t index = 0; index < cases.size(); ++index)
     {
         const auto& contractCase = cases[index];
@@ -1103,8 +1138,6 @@ TEST_CASE("The live lower workspace matches the layout contract in each workspac
             view.matrixCurve = 0;
             fixture->workspace().setView(view);
         }
-        if (index + 1 == cases.size())
-            fixture->send(ui::ToggleExpansion { ui::WorkspaceExpansion::Lfos });
 
         std::vector<Entry> actual;
         collect(fixture->workspace(), {}, actual);

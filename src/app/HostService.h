@@ -329,6 +329,8 @@ public:
     [[nodiscard]] host::HostResult setMacroValue(int macro, double value);
     /** Message thread. Stores native note and pad settings. Invalid values return an error. */
     [[nodiscard]] host::HostResult setPerformanceConfig (const synth::PerformanceConfig& config);
+    /** Message thread. Stores standalone native BPM for the active and future engine. Invalid values return an error. */
+    [[nodiscard]] host::HostResult setStandaloneTempo(double value) noexcept;
     /** Returns the five current live values and host availability. */
     [[nodiscard]] ui::LiveMacros liveMacros() const;
     /**

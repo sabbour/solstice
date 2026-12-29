@@ -1,6 +1,7 @@
 #include "PrismCache.h"
 #include "PrismJobRunner.h"
 #include "PrismSeparationOutput.h"
+#include "Win.h"
 
 #include <doctest/doctest.h>
 
@@ -12,6 +13,7 @@
 #include <fstream>
 #include <mutex>
 #include <string>
+#include <system_error>
 #include <thread>
 #include <vector>
 
@@ -22,17 +24,29 @@ namespace app = solstice::app;
 class TestDirectory final
 {
 public:
-    TestDirectory()
-        : path_(std::filesystem::current_path() / "prism-foundation-tests")
+    explicit TestDirectory(const std::filesystem::path& parent = std::filesystem::current_path())
     {
-        std::filesystem::remove_all(path_);
-        std::filesystem::create_directories(path_);
+        const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+        for (unsigned int attempt = 0; ; ++attempt) {
+            const auto path = parent / ("prism-foundation-tests-" + std::to_string(stamp)
+                + "-" + std::to_string(attempt));
+            std::error_code error;
+            if (std::filesystem::create_directory(path, error)) {
+                path_ = path;
+                return;
+            }
+            if (error && error != std::errc::file_exists)
+                throw std::filesystem::filesystem_error("create PRISM fixture directory", path, error);
+        }
     }
+
+    TestDirectory(const TestDirectory&) = delete;
+    TestDirectory& operator=(const TestDirectory&) = delete;
 
     ~TestDirectory()
     {
         std::error_code error;
-        std::filesystem::remove_all(path_, error);
+        std::filesystem::remove_all(solstice::win::extendedPath(path_, true), error);
     }
 
     [[nodiscard]] const std::filesystem::path& path() const noexcept { return path_; }
@@ -100,6 +114,43 @@ private:
 };
 
 } // namespace
+
+TEST_CASE("PRISM foundation fixture cleanup preserves sibling data and never reuses a path")
+{
+    TestDirectory parent;
+    const auto sentinel = parent.path() / "prism-foundation-tests";
+    REQUIRE(std::filesystem::create_directory(sentinel));
+    const auto marker = sentinel / "keep.txt";
+    std::ofstream(marker) << "keep";
+
+    std::filesystem::path firstPath;
+    std::filesystem::path secondPath;
+    {
+        TestDirectory first(parent.path());
+        firstPath = first.path();
+        const auto firstMarker = firstPath / "owned.txt";
+        std::ofstream(firstMarker) << "first";
+        {
+            TestDirectory second(parent.path());
+            secondPath = second.path();
+            CHECK(secondPath != firstPath);
+            CHECK(std::filesystem::exists(firstMarker));
+            const auto secondMarker = secondPath / "owned.txt";
+            std::ofstream(secondMarker) << "second";
+            CHECK(std::filesystem::exists(marker));
+        }
+        CHECK_FALSE(std::filesystem::exists(secondPath));
+        CHECK(std::filesystem::exists(firstMarker));
+        CHECK(std::filesystem::exists(marker));
+    }
+
+    CHECK_FALSE(std::filesystem::exists(firstPath));
+    REQUIRE(std::filesystem::exists(marker));
+    std::ifstream kept(marker);
+    std::string value;
+    kept >> value;
+    CHECK(value == "keep");
+}
 
 TEST_CASE("PRISM job runner bounds workers and heavy jobs")
 {
@@ -178,6 +229,61 @@ TEST_CASE("PRISM cache publishes completed entries and removes staging files")
           == app::PrismCacheWrite::InvalidPath);
 }
 
+TEST_CASE("PRISM cache publishes and reads production-shaped long LocalAppData paths")
+{
+    TestDirectory directory;
+    auto root = directory.path();
+    for (int index = 0; index < 3; ++index)
+        root /= std::wstring(65, static_cast<wchar_t>(L'a' + index));
+    root /= "Solstice";
+    root /= "prism";
+    const auto native = solstice::win::extendedPath(root);
+    REQUIRE(std::filesystem::create_directories(native));
+    app::PrismCache cache(root);
+    const auto sourceId = std::string(64, 'A');
+    const auto folder = std::filesystem::path("sources") / sourceId / "clips" / "0-44100-123456789abc-v1";
+    const auto sentinel = root / "sources" / "sibling";
+    REQUIRE(std::filesystem::create_directories(solstice::win::extendedPath(sentinel, true)));
+    const auto sentinelMarker = sentinel / "keep.txt";
+    {
+        std::ofstream stream(solstice::win::extendedPath(sentinelMarker, true));
+        stream << "keep";
+    }
+    const std::vector<std::filesystem::path> stems {
+        folder / "drums.wav", folder / "bass.wav", folder / "other.wav",
+        folder / "vocals.wav", folder / "guitar.wav", folder / "piano.wav"
+    };
+    const auto marker = folder / "complete.json";
+    REQUIRE((root / stems.front()).native().size() > 260);
+    const auto published = app::publishPrismSeparationOutput(cache, stems, marker, "complete",
+        [](std::size_t index) { return "stem-" + std::to_string(index); });
+    REQUIRE(published.status == app::PrismSeparationOutputStatus::Ready);
+    for (std::size_t index = 0; index < stems.size(); ++index) {
+        const auto data = cache.read(stems[index]);
+        REQUIRE(data.found);
+        CHECK_FALSE(data.error);
+        CHECK(std::string(reinterpret_cast<const char*>(data.bytes.data()), data.bytes.size())
+              == "stem-" + std::to_string(index));
+        CHECK(std::filesystem::is_regular_file(cache.root() / stems[index]));
+    }
+    CHECK(cache.read(marker).found);
+    CHECK(cache.publish(stems.front(), "changed").state == app::PrismCacheWrite::Existing);
+    const auto kept = cache.read(stems.front());
+    REQUIRE(kept.found);
+    CHECK(std::string(reinterpret_cast<const char*>(kept.bytes.data()), kept.bytes.size()) == "stem-0");
+    const auto missing = cache.read(folder / "missing.wav");
+    CHECK_FALSE(missing.found);
+    CHECK_FALSE(missing.error);
+    CHECK(cache.removeStagingFiles() == 0);
+    CHECK(cache.removeSource(sourceId) == app::PrismCacheRemove::Removed);
+    CHECK_FALSE(cache.read(marker).found);
+    REQUIRE(std::filesystem::exists(solstice::win::extendedPath(sentinelMarker, true)));
+    std::ifstream sentinelStream(solstice::win::extendedPath(sentinelMarker, true));
+    std::string value;
+    sentinelStream >> value;
+    CHECK(value == "keep");
+}
+
 TEST_CASE("PRISM cache publication failures preserve the native operation, error, and paths")
 {
     TestDirectory directory;
@@ -194,7 +300,7 @@ TEST_CASE("PRISM cache publication failures preserve the native operation, error
     MESSAGE(directoryFailure.error);
 
     const std::filesystem::path tooLong = std::string(300, 's') + ".wav";
-    const auto target = directory.path() / tooLong;
+    const auto target = cache.path(tooLong);
     const auto moveFailure = cache.publish(tooLong, "stem");
     CHECK(moveFailure.state == app::PrismCacheWrite::IoError);
     CHECK(moveFailure.nativeError != 0);

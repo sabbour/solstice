@@ -40,6 +40,8 @@ public:
     solstice::editor::CommitResult setPerformanceConfig(const synth::PerformanceConfig& config) override;
     synth::PerformanceConfig performanceConfig() const override { return performanceConfig_; }
     synth::PerformanceActivity performanceActivity() const override { return host_.performanceActivity(); }
+    bool standaloneClockAvailable() const override;
+    solstice::editor::CommitResult setStandaloneTempo(double value) override;
     solstice::editor::CommitResult pianoGesture(
         const ui::PianoGestureAction& action) override;
     void resetNotes() override;

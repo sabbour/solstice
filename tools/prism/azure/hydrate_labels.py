@@ -10,9 +10,10 @@ def hydrate(labels_path, label_map_path, preset_roots, asset_root):
     labels_path = Path(labels_path)
     labels = json.loads(labels_path.read_text())
     saved = json.loads(Path(label_map_path).read_text())
-    saved = current_or_fail(saved, preset_roots, asset_root)
-    if labels.get("dataset_binding") != saved.get("binding"):
+    binding = labels.get("dataset_binding")
+    if not isinstance(binding, str) or not binding or binding != saved.get("binding"):
         raise ValueError("model labels do not match the render label map")
+    saved = current_or_fail(saved, preset_roots, asset_root)
     presets = {}
     for class_id, model_label in labels["presets"].items():
         if "preset" not in model_label:

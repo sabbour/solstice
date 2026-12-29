@@ -45,7 +45,7 @@ std::string pathFailure(std::string_view operation, const std::filesystem::path&
 } // namespace
 
 PrismCache::PrismCache(std::filesystem::path root)
-    : root_(std::move(root))
+    : root_(win::extendedPath(root))
 {
 }
 
@@ -64,7 +64,7 @@ PrismCacheWriteResult PrismCache::publish(
     if (! safeRelativePath(relativePath))
         return { PrismCacheWrite::InvalidPath, {}, "The PRISM cache path is not relative." };
 
-    const auto target = root_ / relativePath;
+    const auto target = path(relativePath);
     std::error_code error;
     std::filesystem::create_directories(target.parent_path(), error);
     if (error)
@@ -99,9 +99,10 @@ PrismCacheReadResult PrismCache::read(
     if (! safeRelativePath(relativePath))
         return { false, true, {} };
 
-    std::ifstream stream(root_ / relativePath, std::ios::binary);
+    const auto target = path(relativePath);
+    std::ifstream stream(target, std::ios::binary);
     if (! stream) {
-        const bool missing = ! std::filesystem::exists(root_ / relativePath);
+        const bool missing = ! std::filesystem::exists(target);
         return { false, ! missing, {} };
     }
     std::vector<char> values {
@@ -117,12 +118,13 @@ PrismCacheReadResult PrismCache::read(
 std::size_t PrismCache::removeStagingFiles() const
 {
     std::error_code error;
-    if (! std::filesystem::exists(root_, error) || error)
+    const auto root = win::extendedPath(root_, true);
+    if (! std::filesystem::exists(root, error) || error)
         return 0;
 
     std::size_t removed = 0;
     for (std::filesystem::recursive_directory_iterator
-             iterator(root_, std::filesystem::directory_options::skip_permission_denied, error),
+             iterator(root, std::filesystem::directory_options::skip_permission_denied, error),
              end;
          iterator != end;
          iterator.increment(error)) {
@@ -135,7 +137,7 @@ std::size_t PrismCache::removeStagingFiles() const
         const auto name = iterator->path().filename().wstring();
         if (name.rfind(L".solstice-", 0) == 0 &&
             name.size() >= 4 && name.compare(name.size() - 4, 4, L".tmp") == 0) {
-            std::filesystem::remove(iterator->path(), error);
+            std::filesystem::remove(win::extendedPath(iterator->path(), true), error);
             if (! error)
                 ++removed;
             error.clear();
@@ -149,28 +151,35 @@ const std::filesystem::path& PrismCache::root() const noexcept
     return root_;
 }
 
+std::filesystem::path PrismCache::path(const std::filesystem::path& relativePath) const
+{
+    return relativePath.empty() ? root_ : win::extendedPath(root_ / relativePath);
+}
+
 PrismCacheRemove PrismCache::removeSource(std::string_view sourceId) const
 {
     const auto hex = [](const char value) { return (value >= '0' && value <= '9') || (value >= 'A' && value <= 'F'); };
     if (root_.empty() || sourceId.size() != 64 || !std::all_of(sourceId.begin(), sourceId.end(), hex))
         return PrismCacheRemove::InvalidId;
     std::error_code error;
-    const auto folder = root_ / "sources" / std::string(sourceId);
+    const auto folder = path(std::filesystem::path("sources") / std::string(sourceId));
     if (!std::filesystem::exists(folder, error))
         return error ? PrismCacheRemove::IoError : PrismCacheRemove::Missing;
-    const auto removed = root_ / "removed";
+    const auto removed = path("removed");
     std::filesystem::create_directories(removed, error);
     if (error)
         return PrismCacheRemove::IoError;
     static std::atomic<std::uint64_t> next { 0 };
     const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
-    std::filesystem::rename(folder, removed / (std::string(sourceId) + "-" + std::to_string(stamp) + "-"
-                                               + std::to_string(++next)), error);
+    const auto destination = win::extendedPath(removed / (std::string(sourceId) + "-" + std::to_string(stamp) + "-"
+                                                          + std::to_string(++next)));
+    std::filesystem::rename(folder, destination, error);
     if (error)
         return PrismCacheRemove::IoError;
-    for (std::filesystem::directory_iterator entry(removed, error), end; !error && entry != end; entry.increment(error)) {
+    for (std::filesystem::directory_iterator entry(win::extendedPath(removed, true), error), end;
+         !error && entry != end; entry.increment(error)) {
         std::error_code entryError;
-        std::filesystem::remove_all(entry->path(), entryError);
+        std::filesystem::remove_all(win::extendedPath(entry->path(), true), entryError);
     }
     return PrismCacheRemove::Removed;
 }

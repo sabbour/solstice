@@ -103,6 +103,22 @@ void checkSingleSpanDiff(const std::string& before, const std::string& after, co
         == before.substr(edit.end));
 }
 
+std::string replaceRouteCurve(std::string bytes, std::size_t route, const std::string& content)
+{
+    const auto parsed = solstice::preset::parse(bytes);
+    REQUIRE(parsed.valid());
+    REQUIRE(route < parsed.document->connections().size());
+    const auto span = parsed.document->connections()[route].span;
+    const auto open = bytes.find("<CURVE_STATE", span.start);
+    REQUIRE(open < span.end);
+    const auto close = bytes.find("</CURVE_STATE>", open);
+    const auto self = bytes.find("/>", open);
+    const auto end = close < span.end ? close + 14 : self + 2;
+    REQUIRE(end <= span.end);
+    bytes.replace(open, end - open, content);
+    return bytes;
+}
+
 } // namespace
 
 TEST_CASE("parser reads exact preset structure")
@@ -121,6 +137,16 @@ TEST_CASE("parser reads exact preset structure")
     CHECK(result.document->connections()[0].nodes.size() == 2);
     CHECK(result.document->blocks().size() == 493);
     CHECK(result.document->blocks()[0].name == "MODMATRIX");
+}
+
+TEST_CASE("full preset keeps processing instructions opaque without standalone XML validation")
+{
+    const auto bytes = replaceOnce(readFixture(),
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>", "<?xml version=\"1.0\" bogus?>");
+    const auto parsed = solstice::preset::parse(bytes);
+    REQUIRE(parsed.valid());
+    CHECK(*parsed.document->bytes() == bytes);
+    CHECK(parsed.document->version().value == "2.0.11");
 }
 
 TEST_CASE("parser exposes Keytracking and Multi-mod data without changing bytes")
@@ -2906,5 +2932,155 @@ TEST_CASE("route curve reset writes the straight line and keeps other bytes")
     CHECK(hasDiagnostic(solstice::preset::planModMatrixCurveReset(*unknown.document, 0), "blocked-plan"));
     CHECK(hasDiagnostic(solstice::preset::planModMatrixCurveReset(
         *parsed.document, parsed.document->connections().size()), "missing-field"));
+}
+
+TEST_CASE("selected route curve replacement preserves unrelated bytes and repeats as a no-op")
+{
+    using namespace solstice::preset;
+    const auto fixture = readFixture();
+    const auto parsed = parse(fixture);
+    REQUIRE(parsed.valid());
+    const std::vector<ModMatrixCurvePoint> points{
+        {"0", "0.25", "0.5"}, {"0.5", "0.75", "-0.25"}, {"0.5", "0.125", "0.75"},
+        {"1", "0.5", std::nullopt},
+    };
+    const auto selected = 2;
+    const auto plan = planModMatrixCurveReplace(*parsed.document, selected, points);
+    REQUIRE(plan.valid());
+    REQUIRE_FALSE(plan.plan.edits.empty());
+    const auto changed = applyPlan(parsed.document, plan);
+    REQUIRE(changed.valid());
+    const auto& nodes = changed.document->connections()[selected].nodes;
+    REQUIRE(nodes.size() == 4);
+    CHECK(nodes[0].x.value == "0.0");
+    CHECK(nodes[0].y.value == "0.25");
+    CHECK(nodes[0].coef->value == "0.5");
+    CHECK(nodes[1].coef->value == "-0.25");
+    CHECK(nodes[2].x.value == "0.5");
+    CHECK(nodes[2].coef->value == "0.75");
+    CHECK(nodes[3].x.value == "1.0");
+    CHECK(nodes[3].y.value == "0.5");
+    CHECK(nodes[3].coef->value == "0.0");
+    const std::string expectedCurve = "<CURVE_STATE>\r\n"
+        "        <NODE x=\"0.0\" y=\"0.25\" coef=\"0.5\"/>\r\n"
+        "        <NODE x=\"0.5\" y=\"0.75\" coef=\"-0.25\"/>\r\n"
+        "        <NODE x=\"0.5\" y=\"0.125\" coef=\"0.75\"/>\r\n"
+        "        <NODE x=\"1.0\" y=\"0.5\" coef=\"0.0\"/>\r\n"
+        "      </CURVE_STATE>";
+    CHECK(*changed.document->bytes() == replaceRouteCurve(fixture, selected, expectedCurve));
+    for (std::size_t i = 0; i < parsed.document->connections().size(); ++i)
+    {
+        const auto& before = parsed.document->connections()[i];
+        const auto& after = changed.document->connections()[i];
+        CHECK(before.source == after.source);
+        CHECK(before.destination == after.destination);
+        CHECK(before.weight.value == after.weight.value);
+        if (i != selected)
+            CHECK(parsed.document->bytes()->substr(before.span.start, before.span.end - before.span.start)
+                == changed.document->bytes()->substr(after.span.start, after.span.end - after.span.start));
+    }
+    CHECK(planModMatrixCurveReplace(*changed.document, selected, points).plan.edits.empty());
+    const auto unchanged = applyPlan(changed.document, planModMatrixCurveReplace(*changed.document, selected, points));
+    REQUIRE(unchanged.valid());
+    CHECK(*unchanged.document->bytes() == *changed.document->bytes());
+    CHECK(hasDiagnostic(apply(*changed.document, plan.plan), "stale-revision"));
+
+    const auto shorter = applyPlan(changed.document, planModMatrixCurveReplace(
+        *changed.document, selected, {{"0", "0.25", "0.5"}, {"1", "0.5", "0.0"}}));
+    REQUIRE(shorter.valid());
+    CHECK(shorter.document->connections()[selected].nodes.size() == 2);
+    CHECK(*shorter.document->bytes() == replaceRouteCurve(fixture, selected,
+        "<CURVE_STATE>\r\n"
+        "        <NODE x=\"0.0\" y=\"0.25\" coef=\"0.5\"/>\r\n"
+        "        <NODE x=\"1.0\" y=\"0.5\" coef=\"0.0\"/>\r\n"
+        "      </CURVE_STATE>"));
+    const auto reset = applyPlan(shorter.document, planModMatrixCurveReplace(
+        *shorter.document, selected, {{"0.0", "0.0", "0.0"}, {"1.0", "1.0", "0.0"}}));
+    REQUIRE(reset.valid());
+    CHECK(*reset.document->bytes() == replaceRouteCurve(fixture, selected, "<CURVE_STATE>\r\n"
+        "        <NODE x=\"0.0\" y=\"0.0\" coef=\"0.0\"/>\r\n"
+        "        <NODE x=\"1.0\" y=\"1.0\" coef=\"0.0\"/>\r\n"
+        "      </CURVE_STATE>"));
+}
+
+TEST_CASE("route curve replacement validates synthetic points and rejects unsafe targets")
+{
+    using namespace solstice::preset;
+    const auto fixture = readFixture();
+    const auto parsed = parse(fixture);
+    REQUIRE(parsed.valid());
+    const std::vector<ModMatrixCurvePoint> linear{{"0", "0", "0"}, {"1", "1", "0"}};
+    CHECK(planModMatrixCurveReplace(*parsed.document, 0, linear).plan.edits.empty());
+    const std::vector<std::vector<ModMatrixCurvePoint>> invalid{
+        {}, {{"0", "0", "0"}}, {{"0", "0", ""}, {"1", "1", "0"}},
+        {{"0", "0", "0"}, {"1e0", "1", "0"}}, {{"0", "0", "0"}, {"1.00000000000000001", "1", "0"}},
+        {{"0", "0", "0"}, {"1", "-0.00000000000000001", "0"}},
+        {{"0", "0", "0"}, {"1", "1", "-1.00000000000000001"}},
+        {{"0.5", "0", "0"}, {"0.49999999999999999", "1", "0"}},
+        {{"0", "0", "0"}, {"1", "1", "NaN"}},
+    };
+    for (const auto& points : invalid)
+    {
+        const auto plan = planModMatrixCurveReplace(*parsed.document, 0, points);
+        CHECK(hasDiagnostic(plan, "invalid-number"));
+        CHECK(plan.plan.edits.empty());
+    }
+    std::vector<ModMatrixCurvePoint> full(17, {"0.5", "0.5", "0"});
+    CHECK(hasDiagnostic(planModMatrixCurveReplace(*parsed.document, 0, full), "invalid-number"));
+    full.resize(16);
+    const auto accepted = applyPlan(parsed.document, planModMatrixCurveReplace(*parsed.document, 0, full));
+    REQUIRE(accepted.valid());
+    CHECK(accepted.document->connections()[0].nodes.size() == 16);
+
+    CHECK(hasDiagnostic(planModMatrixCurveReplace(*parsed.document, parsed.document->connections().size(), linear),
+        "missing-field"));
+    const auto unknown = replaceRouteCurve(fixture, 1, "<CURVE_STATE>\r\n"
+        "        <NODE x=\"0.0\" y=\"0.0\" coef=\"0.0\"/>\r\n        <FOO/>\r\n"
+        "        <NODE x=\"1.0\" y=\"1.0\" coef=\"0.0\"/>\r\n      </CURVE_STATE>");
+    const auto unknownAttribute = replaceRouteCurve(fixture, 1, "<CURVE_STATE>\r\n"
+        "        <NODE x=\"0.0\" y=\"0.0\" mystery=\"0.0\"/>\r\n"
+        "        <NODE x=\"1.0\" y=\"1.0\" coef=\"0.0\"/>\r\n      </CURVE_STATE>");
+    const auto unknownWrapper = replaceRouteCurve(fixture, 1, "<CURVE_STATE mystery=\"0\">\r\n"
+        "        <NODE x=\"0.0\" y=\"0.0\" coef=\"0.0\"/>\r\n"
+        "        <NODE x=\"1.0\" y=\"1.0\" coef=\"0.0\"/>\r\n      </CURVE_STATE>");
+    const auto invalidTarget = replaceRouteCurve(fixture, 1, "<CURVE_STATE>\r\n"
+        "        <NODE x=\"0.5\" y=\"0.0\" coef=\"0.0\"/>\r\n"
+        "        <NODE x=\"0.25\" y=\"1.0\" coef=\"0.0\"/>\r\n      </CURVE_STATE>");
+    for (const auto& bytes : {unknown, unknownAttribute, unknownWrapper, invalidTarget})
+    {
+        const auto target = parse(bytes);
+        REQUIRE(target.valid());
+        const auto plan = planModMatrixCurveReplace(*target.document, 1, linear);
+        CHECK(hasDiagnostic(plan, "blocked-plan"));
+        CHECK(plan.plan.edits.empty());
+        CHECK(*target.document->bytes() == bytes);
+        CHECK(planModMatrixCurveReplace(*target.document, 0, linear).valid());
+    }
+    const auto shared = replaceRouteCurve(fixture, 1, "<CURVE_STATE>\r\n"
+        "        <NODE x=\"0.0\" y=\"0.0\" coef=\"0.0\"/>\r\n"
+        "        <NODE x=\"0.5\" y=\"0.5\" coef=\"0.0\"/><NODE x=\"1.0\" y=\"1.0\" coef=\"0.0\"/>\r\n"
+        "      </CURVE_STATE>");
+    const auto sharedTarget = parse(shared);
+    REQUIRE(sharedTarget.valid());
+    CHECK(hasDiagnostic(planModMatrixCurveReplace(*sharedTarget.document, 1, linear), "blocked-plan"));
+
+    const auto empty = parse(replaceRouteCurve(fixture, 1, "<CURVE_STATE/>"));
+    REQUIRE(empty.valid());
+    const auto expanded = applyPlan(empty.document, planModMatrixCurveReplace(*empty.document, 1, linear));
+    REQUIRE(expanded.valid());
+    CHECK(expanded.document->connections()[1].nodes.size() == 2);
+    CHECK(planModMatrixCurveReplace(*expanded.document, 1, linear).plan.edits.empty());
+
+    const auto absent = parse(replaceRouteCurve(fixture, 1, "<CURVE_STATE>\r\n"
+        "        <NODE y=\"0.0\" x=\"0.0\"/>\r\n"
+        "        <NODE x=\"1.0\" y=\"1.0\"/>\r\n      </CURVE_STATE>"));
+    REQUIRE(absent.valid());
+    CHECK(planModMatrixCurveReplace(*absent.document, 1, linear).plan.edits.empty());
+    const auto bent = applyPlan(absent.document, planModMatrixCurveReplace(*absent.document, 1,
+        {{"0", "0", "0.5"}, {"1", "1", "-0.25"}}));
+    REQUIRE(bent.valid());
+    CHECK(*bent.document->bytes() == replaceRouteCurve(fixture, 1, "<CURVE_STATE>\r\n"
+        "        <NODE y=\"0.0\" coef=\"0.5\" x=\"0.0\"/>\r\n"
+        "        <NODE x=\"1.0\" y=\"1.0\" coef=\"-0.25\"/>\r\n      </CURVE_STATE>"));
 }
 

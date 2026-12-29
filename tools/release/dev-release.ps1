@@ -537,7 +537,8 @@ function Get-DevRecord {
     return [pscustomobject] @{
         body = [string] (& $property 'body')
         target = [string] (& $property 'target_commitish')
-        title = [string] (& $property 'title')
+        # GitHub REST returns name; gh release edit uses --title.
+        title = [string] (& $property 'name')
         prerelease = [bool] (& $property 'prerelease')
         draft = [bool] (& $property 'draft')
     }

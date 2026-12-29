@@ -1,0 +1,334 @@
+#include "Preset.h"
+#include "PrismRefinement.h"
+
+#include <doctest/doctest.h>
+
+#include <algorithm>
+#include <cmath>
+#include <functional>
+#include <memory>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+namespace
+{
+namespace app = solstice::app;
+namespace preset = solstice::preset;
+
+std::shared_ptr<const preset::PresetDocument> document()
+{
+    const auto parsed = preset::parse(preset::emitInitMpe("00000000000000000000000000006800"));
+    REQUIRE(parsed.valid());
+    return parsed.document;
+}
+
+std::shared_ptr<const preset::PresetDocument> set(
+    const std::shared_ptr<const preset::PresetDocument>& document,
+    const std::string& id, const std::string& value)
+{
+    const auto plan = preset::planParamValue(*document, id, value);
+    REQUIRE(plan.valid());
+    const auto applied = preset::apply(*document, plan.plan);
+    REQUIRE(applied.valid());
+    return applied.document;
+}
+
+double field(const preset::PresetDocument& document, const std::string& id)
+{
+    for (const auto& parameter : document.parameters())
+        if (parameter.id == id)
+            return std::stod(parameter.value.value);
+    return 0.0;
+}
+
+app::PrismRenderAudio tone(const std::size_t frames, const double value, const int seed)
+{
+    app::PrismRenderAudio audio {48000, 2, frames, std::vector<float>(frames * 2), {}};
+    const auto frequency = 250.0 + 400.0 * value + 70.0 * seed;
+    for (std::size_t frame = 0; frame < frames; ++frame) {
+        const auto position = static_cast<double>(frame) / 48000.0;
+        const auto sample = static_cast<float>(0.2 * std::sin(2.0 * 3.141592653589793 * frequency * position));
+        audio.samples[frame * 2] = sample;
+        audio.samples[frame * 2 + 1] = sample;
+    }
+    return audio;
+}
+
+app::PrismRefinementRequest request(std::size_t clips = 1)
+{
+    app::PrismRefinementRequest result;
+    result.revision = 17;
+    result.document = set(document(), "Filter 1 Cutoff", "0.5");
+    result.document = set(result.document, "Filter 1 Enabled", "1.0");
+    result.controls = {"Filter 1 Cutoff"};
+    for (std::size_t index = 0; index < clips; ++index) {
+        const auto frames = 12000 + index * 1200;
+        result.clips.push_back({std::to_string(index + 1),
+            {tone(frames, 0.75, static_cast<int>(index)),
+             {{0.01, 0.08 + index * 0.01, 60 + static_cast<int>(index), 440.0, 0.9F}}}});
+    }
+    return result;
+}
+
+app::PrismCandidateRenderer fake()
+{
+    return [](const preset::PresetDocument& document, const app::PrismRenderRequest& render,
+              const std::function<bool()>&) {
+        return tone(render.frames, field(document, "Filter 1 Cutoff"), static_cast<int>(render.seed));
+    };
+}
+
+bool equal(const app::PrismRenderAudio& left, const app::PrismRenderAudio& right)
+{
+    return left.sampleRate == right.sampleRate && left.channels == right.channels
+        && left.frames == right.frames && left.samples == right.samples;
+}
+
+} // namespace
+
+TEST_CASE("PRISM refinement runs native CMA-ES generations and replays the exact snapshots")
+{
+    auto input = request(2);
+    input.generations = 150;
+    input.population = 4;
+    input.seed = 67;
+    const auto original = *input.document->bytes();
+    const auto first = app::runPrismRefinement(input, fake());
+    REQUIRE(first.status == app::PrismRefinementStatus::Completed);
+    CHECK(first.revision == input.revision);
+    CHECK(first.generations == 150);
+    CHECK(first.population == 4);
+    CHECK(first.evaluations == 1 + 150 * 4);
+    CHECK(first.renders == first.evaluations * 2);
+    CHECK(first.improved);
+    CHECK(first.best.combined.loss < first.initial.combined.loss);
+    CHECK(first.best.scores[0].loss <= first.initial.scores[0].loss);
+    CHECK(first.best.scores[1].loss <= first.initial.scores[1].loss);
+    REQUIRE(first.changes.size() == 1);
+    CHECK(first.changes[0].fieldId == "Filter 1 Cutoff");
+    CHECK(first.changes[0].value > 0.65);
+    CHECK(first.initial.document == input.document);
+    CHECK(*input.document->bytes() == original);
+    REQUIRE(first.best.audio.size() == 2);
+    for (std::size_t index = 0; index < first.best.audio.size(); ++index) {
+        CHECK(first.best.clipIds[index] == input.clips[index].id);
+        CHECK(first.best.requests[index].seed == index);
+        CHECK(first.best.requests[index].notes.front().midiNote == 60 + static_cast<int>(index));
+        CHECK(equal(first.best.audio[index], fake()(*first.best.document, first.best.requests[index], {})));
+    }
+    input.generations = 300;
+    input.population = 2;
+    const auto second = app::runPrismRefinement(input, fake());
+    REQUIRE(second.status == app::PrismRefinementStatus::Completed);
+    CHECK(second.generations == 300);
+    CHECK(second.renders == (1 + 300 * 2) * 2);
+    input.generations = 150;
+    input.population = 4;
+    const auto replay = app::runPrismRefinement(input, fake());
+    REQUIRE(replay.status == app::PrismRefinementStatus::Completed);
+    CHECK(*replay.best.document->bytes() == *first.best.document->bytes());
+    for (std::size_t index = 0; index < replay.best.audio.size(); ++index)
+        CHECK(equal(replay.best.audio[index], first.best.audio[index]));
+}
+
+TEST_CASE("PRISM refinement pins controls and rejects inactive or categorical controls")
+{
+    auto input = request();
+    input.pinned = {"Filter 1 Cutoff"};
+    auto result = app::runPrismRefinement(input, fake());
+    CHECK(result.status == app::PrismRefinementStatus::FieldInactive);
+    CHECK(result.renders == 0);
+    input.pinned.clear();
+    input.controls = {"Source 1 Wavetable Unison"};
+    result = app::runPrismRefinement(input, fake());
+    CHECK(result.status == app::PrismRefinementStatus::FieldInactive);
+    input.controls = {"Source 2 Level"};
+    result = app::runPrismRefinement(input, fake());
+    CHECK(result.status == app::PrismRefinementStatus::FieldInactive);
+    input.controls = {"Filter 1 Type"};
+    result = app::runPrismRefinement(input, fake());
+    CHECK(result.status == app::PrismRefinementStatus::FieldInactive);
+    input.controls.clear();
+    input.pinned = {"Filter 1 Cutoff"};
+    std::size_t calls = 0;
+    result = app::runPrismRefinement(input,
+        [&](const preset::PresetDocument& doc, const app::PrismRenderRequest& render,
+            const std::function<bool()>& cancelled) {
+            ++calls;
+            return fake()(doc, render, cancelled);
+        }, {}, [&] { return calls >= 1; });
+    REQUIRE(result.status == app::PrismRefinementStatus::Cancelled);
+    CHECK(std::find(result.controls.begin(), result.controls.end(), "Filter 1 Cutoff") == result.controls.end());
+    CHECK(std::find(result.controls.begin(), result.controls.end(), "Source 1 Wavetable Unison") == result.controls.end());
+    CHECK(std::find(result.controls.begin(), result.controls.end(), "Source 2 Level") == result.controls.end());
+}
+
+TEST_CASE("PRISM refinement selects a routed fifth LFO control")
+{
+    auto input = request();
+    input.controls = {"LFO 5 Fade"};
+    CHECK(app::runPrismRefinement(input, fake()).status == app::PrismRefinementStatus::FieldInactive);
+
+    const auto plan = preset::planModMatrixAdd(*input.document, "LFO 5:0", "Filter 1:0");
+    REQUIRE(plan.valid());
+    const auto applied = preset::apply(*input.document, plan.plan);
+    REQUIRE(applied.valid());
+    input.document = applied.document;
+    std::size_t calls = 0;
+    const auto result = app::runPrismRefinement(input,
+        [&](const preset::PresetDocument& doc, const app::PrismRenderRequest& render,
+            const std::function<bool()>& cancelled) {
+            ++calls;
+            return fake()(doc, render, cancelled);
+        }, {}, [&] { return calls >= 1; });
+    CHECK(result.status == app::PrismRefinementStatus::Cancelled);
+    REQUIRE(result.controls == std::vector<std::string> {"LFO 5 Fade"});
+    CHECK(result.renders == 1);
+}
+
+TEST_CASE("PRISM refinement preserves completed pairs on cancellation, stale input and failure")
+{
+    auto input = request(2);
+    std::size_t calls = 0;
+    app::PrismCandidateRenderer renderer = [&](const preset::PresetDocument& doc, const app::PrismRenderRequest& render,
+                                               const std::function<bool()>& cancelled) {
+        ++calls;
+        return fake()(doc, render, cancelled);
+    };
+    auto result = app::runPrismRefinement(input, renderer, {}, [&] { return calls >= 5; });
+    CHECK(result.status == app::PrismRefinementStatus::Cancelled);
+    CHECK(result.renders == 5);
+    REQUIRE(result.best.audio.size() == 2);
+    CHECK(result.best.clipIds[0] == "1");
+    CHECK(result.best.clipIds[1] == "2");
+    CHECK(result.initial.document == input.document);
+
+    calls = 0;
+    result = app::runPrismRefinement(input, renderer, [&] { return calls < 3; });
+    CHECK(result.status == app::PrismRefinementStatus::Stale);
+    CHECK(result.renders == 3);
+    REQUIRE(result.best.audio.size() == 2);
+
+    calls = 0;
+    renderer = [&](const preset::PresetDocument& doc, const app::PrismRenderRequest& render,
+                   const std::function<bool()>& cancelled) {
+        ++calls;
+        if (calls == 5)
+            throw std::runtime_error("synthetic render failure");
+        return fake()(doc, render, cancelled);
+    };
+    result = app::runPrismRefinement(input, renderer);
+    CHECK(result.status == app::PrismRefinementStatus::EvaluationFailed);
+    CHECK(result.error == "synthetic render failure");
+    CHECK(result.renders == 5);
+    REQUIRE(result.best.audio.size() == 2);
+    CHECK(result.initial.document == input.document);
+
+    calls = 0;
+    renderer = [&](const preset::PresetDocument&, const app::PrismRenderRequest&,
+                   const std::function<bool()>&) {
+        ++calls;
+        return app::PrismRenderAudio {{}, {}, {}, {}, "synthetic invalid render"};
+    };
+    result = app::runPrismRefinement(input, renderer);
+    CHECK(result.status == app::PrismRefinementStatus::EvaluationFailed);
+    CHECK(result.error == "synthetic invalid render");
+    CHECK(result.renders == 1);
+    CHECK_FALSE(result.best.document);
+}
+
+TEST_CASE("PRISM refinement validates clips and keeps release without a tail")
+{
+    auto input = request(2);
+    input.clips[1].id = "1";
+    CHECK(app::runPrismRefinement(input, fake()).status == app::PrismRefinementStatus::InvalidInput);
+    input = request();
+    input.clips[0].clip.reference.frames = 0;
+    CHECK(app::runPrismRefinement(input, fake()).status == app::PrismRefinementStatus::InvalidInput);
+    input = request();
+    input.clips[0].clip.notes[0].endSeconds = 0.49;
+    input.controls = {"Amp Envelope Release"};
+    const auto noTail = app::runPrismRefinement(input, fake());
+    CHECK(noTail.status == app::PrismRefinementStatus::FieldInactive);
+    CHECK(noTail.releaseEstimate);
+    input.generations = 149;
+    CHECK(app::runPrismRefinement(input, fake()).status == app::PrismRefinementStatus::InvalidInput);
+}
+
+TEST_CASE("PRISM refinement fits bounded gain and onset without changing replay audio")
+{
+    auto input = request();
+    auto reference = tone(24000, 0.5, 0);
+    const auto unshifted = reference;
+    for (std::size_t frame = 0; frame < reference.frames; ++frame) {
+        for (std::size_t channel = 0; channel < 2; ++channel) {
+            const auto source = frame >= 240 ? frame - 240 : 0;
+            reference.samples[frame * 2 + channel] = frame >= 240
+                ? static_cast<float>(0.5 * unshifted.samples[source * 2 + channel]) : 0.0F;
+        }
+    }
+    input.clips[0].clip.reference = reference;
+    std::size_t calls = 0;
+    const auto result = app::runPrismRefinement(input,
+        [&](const preset::PresetDocument& doc, const app::PrismRenderRequest& render,
+            const std::function<bool()>& cancelled) {
+            ++calls;
+            return fake()(doc, render, cancelled);
+        }, {}, [&] { return calls >= 2; });
+    REQUIRE(result.status == app::PrismRefinementStatus::Cancelled);
+    CHECK(result.renders == 2);
+    REQUIRE(result.initial.audio.size() == 1);
+    CHECK(result.initial.scores[0].loss < 0.02);
+    CHECK_FALSE(equal(result.initial.audio[0], reference));
+    CHECK(equal(result.initial.audio[0], fake()(*result.initial.document, result.initial.requests[0], {})));
+}
+
+TEST_CASE("PRISM refinement writes small effect values as plain decimals and keeps the original")
+{
+    auto input = request();
+    const auto effect = preset::planEffectType(*input.document, 1, preset::EffectType::Bitcrusher);
+    REQUIRE(effect.valid());
+    const auto applied = preset::apply(*input.document, effect.plan);
+    REQUIRE(applied.valid());
+    input.document = set(applied.document, "Effect 1 Bitcrusher Drive", "0.16644212882149085");
+    const auto original = *input.document->bytes();
+    input.controls = {"Effect 1 Bitcrusher Drive"};
+    input.seed = 4;
+    input.population = 2;
+
+    std::vector<std::shared_ptr<const preset::PresetDocument>> candidates;
+    const auto result = app::runPrismRefinement(input,
+        [&](const preset::PresetDocument& doc, const app::PrismRenderRequest& render,
+            const std::function<bool()>&) {
+            for (const auto& parameter : doc.parameters())
+                if (parameter.id == "Effect 1 Bitcrusher Drive") {
+                    const auto parsed = preset::parse(*doc.bytes());
+                    REQUIRE(parsed.valid());
+                    candidates.push_back(parsed.document);
+                }
+            return tone(render.frames, 0.5, 0);
+        }, {}, [&] { return candidates.size() >= 2; });
+
+    REQUIRE(result.status == app::PrismRefinementStatus::Cancelled);
+    REQUIRE(candidates.size() == 2);
+    CHECK(result.renders == 2);
+    CHECK(result.evaluations == 2);
+    CHECK(result.initial.document == input.document);
+    CHECK(*input.document->bytes() == original);
+    CHECK(*candidates[0]->bytes() == original);
+    std::string token;
+    for (const auto& parameter : candidates[1]->parameters())
+        if (parameter.id == "Effect 1 Bitcrusher Drive")
+            token = parameter.value.value;
+    REQUIRE_FALSE(token.empty());
+    CHECK(token.find_first_of("eE") == std::string::npos);
+    CHECK(std::stod(token) == doctest::Approx(0.00000001).epsilon(1.0e-7));
+    CHECK(token.find("0.0000000") == 0);
+    CHECK(preset::planParamValue(*input.document, "Effect 1 Bitcrusher Drive", token).valid());
+    const auto empty = document();
+    CHECK(std::none_of(empty->parameters().begin(), empty->parameters().end(), [](const auto& parameter) {
+        return parameter.id == "Effect 1 Bitcrusher Drive";
+    }));
+    CHECK(preset::planParamAdd(*empty, "Effect 1 Bitcrusher Drive", token).valid());
+}

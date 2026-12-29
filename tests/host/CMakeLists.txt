@@ -55,3 +55,6 @@ add_test(NAME host_route_398_lfo_fade COMMAND solstice_tests_host_differential
 add_test(NAME differential_modulation_close
     COMMAND "${Python3_EXECUTABLE}"
     "${PROJECT_SOURCE_DIR}/tools/differential/test_modulation_close.py")
+add_test(NAME host_effect_routing_state_probe
+    COMMAND "${Python3_EXECUTABLE}" -B
+    "${PROJECT_SOURCE_DIR}/tools/vst3-probe/test_effect_routing_state.py")

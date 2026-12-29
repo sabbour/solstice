@@ -129,6 +129,13 @@ def main_metrics(metrics, separated, examples, valid):
     return metrics, "validation"
 
 
+def learning_rate_scheduler(optimizer, epochs, schedule):
+    if schedule == "cosine":
+        from torch.optim.lr_scheduler import CosineAnnealingLR
+        return CosineAnnealingLR(optimizer, T_max=epochs)
+    return None
+
+
 def asset_key(asset):
     return "%s:%s" % (asset[1], asset[2]) if asset else "keep"
 
@@ -337,6 +344,8 @@ def main():
     parser.add_argument("--epochs", type=int, default=40)
     parser.add_argument("--batch-size", type=int, default=64)
     parser.add_argument("--learning-rate", type=float, default=.001)
+    parser.add_argument("--lr-schedule", choices=("constant", "cosine"),
+                        default="constant")
     parser.add_argument("--seed", type=int, default=68)
     parser.add_argument("--device", default="auto")
     parser.add_argument("--augmentation", type=Path)
@@ -386,6 +395,7 @@ def main():
         classes, len(asset_ids), control_count,
         encoder=args.encoder).to(device)
     optimizer = torch.optim.Adam(model.parameters(), lr=args.learning_rate)
+    scheduler = learning_rate_scheduler(optimizer, args.epochs, args.lr_schedule)
     args.output.mkdir(parents=True, exist_ok=True)
     train, valid = training_split(examples)
     epoch_seconds = None
@@ -427,6 +437,7 @@ def main():
         record = dict(epoch=epoch+1, train=totals.tolist(), validation=metrics, held=held, separated=separated,
                       main_metric=main["class_accuracy"], main_top4=main["class_top4"],
                       main_split=main_split,
+                      learning_rate=optimizer.param_groups[0]["lr"],
                       train_seconds=trained-started, validation_seconds=ended-trained,
                       clips_per_second=len(train)/max(trained-started, 1e-9))
         with (args.output / "metrics.jsonl").open("a") as f:
@@ -442,6 +453,8 @@ def main():
             pool="exact-bin")
         best_top4 = save_epoch_checkpoints(
             args.output, state, record, best_top4)
+        if scheduler is not None:
+            scheduler.step()
         duration = time.monotonic() - started
         epoch_seconds = duration if epoch_seconds is None else max(epoch_seconds, duration)
         if time_limit_reached(time.monotonic()-run_started, args.time_limit, epoch_seconds):

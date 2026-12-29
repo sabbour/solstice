@@ -10,6 +10,7 @@
 #include "PresetSave.h"
 #include "PresetSession.h"
 #include "PresetWiring.h"
+#include "StandaloneClock.h"
 
 #include "panels/AudioMidiSettings.h"
 #include "panels/ContentBrowserModel.h"
@@ -212,6 +213,7 @@ private:
     EditorViewState state_;
     PresetHistory history_;
     PresetWiring wiring_;
+    StandaloneClock clock_;
     PianoFeedbackMapper pianoFeedback_;
     LiveOutputMapper liveOutput_;
     LiveSourceMapper liveSources_;

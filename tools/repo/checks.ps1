@@ -58,6 +58,11 @@ try {
         throw "The parity report tests failed."
     }
 
+    python tools/prism/test_deformer_runtime.py
+    if ($LASTEXITCODE -ne 0) {
+        throw "The DeFormer runtime pin tests failed."
+    }
+
     python tools/test_preset_audit.py
     if ($LASTEXITCODE -ne 0) {
         throw "The preset audit tests failed."

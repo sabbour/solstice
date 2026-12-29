@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cmath>
 #include <complex>
 #include <cstdlib>
@@ -39,6 +40,60 @@ namespace
 constexpr double kSampleRate = 48000.0;
 constexpr std::array<double, 3> kRefineSteps { 0.1, 0.05, 0.02 };
 constexpr std::size_t kMaximumLabelsBytes = 2 * 1024 * 1024;
+
+std::string text(const juce::var& value);
+std::string lower(std::string value);
+
+bool hashText(const std::string& value)
+{
+    return value.size() == 64 && std::all_of(value.begin(), value.end(), [](const char character) {
+        return (character >= '0' && character <= '9') || (character >= 'a' && character <= 'f');
+    });
+}
+
+std::string assetIdentity(const std::filesystem::path& path, const std::string& kind)
+{
+    std::ifstream stream(path, std::ios::binary);
+    std::array<char, 40> header {};
+    if (!stream.read(header.data(), static_cast<std::streamsize>(header.size()))
+        || std::string_view(header.data(), 4) != "ROLI")
+        return {};
+    const auto id = std::string(header.data() + 8, 32);
+    if (!std::all_of(id.begin(), id.end(), [](const char value) {
+            return (value >= '0' && value <= '9') || (value >= 'a' && value <= 'f')
+                || (value >= 'A' && value <= 'F');
+        }))
+        return {};
+    if (kind == "sampler")
+        return id.substr(0, 8) + "-" + id.substr(8, 4) + "-" + id.substr(12, 4) + "-"
+            + id.substr(16, 4) + "-" + id.substr(20);
+    return id;
+}
+
+std::unordered_map<std::string, std::string> factoryAssetIds(const std::filesystem::path& root,
+                                                             const std::string& kind)
+{
+    std::unordered_map<std::string, std::string> result;
+    const auto folder = root / (kind == "wavetable" ? "Wavetables" : "Samples");
+    const auto extension = kind == "wavetable" ? ".equatorwavetable" : ".roliinstrument";
+    std::error_code error;
+    for (std::filesystem::recursive_directory_iterator iterator(
+             folder, std::filesystem::directory_options::skip_permission_denied, error), end;
+         iterator != end && !error; iterator.increment(error)) {
+        std::error_code fileError;
+        if (!iterator->is_regular_file(fileError) || fileError || iterator->path().extension() != extension
+            || (kind == "sampler" && std::any_of(iterator->path().begin(), iterator->path().end(),
+                [](const auto& part) { return lower(part.u8string()) == "granular"; })))
+            continue;
+        const auto id = assetIdentity(iterator->path(), kind);
+        if (id.empty())
+            continue;
+        const auto digest = win::sha256Bytes(id);
+        if (digest.status.ok)
+            result.try_emplace(lower(digest.sha256), id);
+    }
+    return result;
+}
 
 bool stopped(const std::function<bool()>& callback)
 {
@@ -359,26 +414,74 @@ private:
 } // namespace
 
 std::optional<PrismJointModel> findPrismJointModel(
-    const std::filesystem::path& cacheRoot)
+    const std::filesystem::path&)
 {
-    std::vector<std::filesystem::path> folders;
-    if (const auto overridePath = environmentPath())
-        folders.push_back(*overridePath);
-    if (! cacheRoot.empty()) {
-        folders.push_back(cacheRoot / "models" / "prism-joint" / "current");
-    }
-    for (const auto& folder : folders) {
-        const PrismJointModel candidate {
-            folder / "model.onnx", folder / "labels.json"
-        };
-        std::error_code error;
-        if (std::filesystem::is_regular_file(candidate.onnx, error)
-            && ! error
-            && std::filesystem::is_regular_file(candidate.labels, error)
-            && ! error)
-            return candidate;
-    }
-    return std::nullopt;
+    const auto folder = environmentPath();
+    if (! folder)
+        return std::nullopt;
+    PrismJointModel candidate { *folder / "model.onnx", *folder / "labels.json", {} };
+    std::error_code error;
+    if (! std::filesystem::is_regular_file(candidate.labels, error))
+        candidate.labels = *folder / "factory-match-labels.json";
+    if (! std::filesystem::is_regular_file(candidate.onnx, error)
+        || ! std::filesystem::is_regular_file(candidate.labels, error))
+        return std::nullopt;
+    return candidate;
+}
+
+PrismJointModel ensurePrismJointModel(
+    const std::filesystem::path& manifest,
+    const std::function<bool()>& cancelled)
+{
+    if (stopped(cancelled))
+        return { {}, {}, "The PRISM match model load stopped." };
+    const auto bytes = readBytes(manifest);
+    if (! bytes)
+        return { {}, {}, "The PRISM match model manifest is missing or unreadable." };
+    const auto json = juce::JSON::parse(
+        juce::String::fromUTF8(bytes->data(), static_cast<int>(bytes->size())));
+    if (json.getDynamicObject() == nullptr
+        || static_cast<int>(json["schemaVersion"]) != 1
+        || text(json["id"]) != "prism-factory-match"
+        || text(json["delivery"]) != "bundled"
+        || text(json["fileName"]) != "model.onnx"
+        || text(json["labels"]) != "factory-match-labels.json"
+        || (! json["sizeBytes"].isInt() && ! json["sizeBytes"].isInt64()))
+        return { {}, {}, "The PRISM match model manifest is invalid." };
+    const auto version = text(json["version"]);
+    const auto hash = text(json["sha256"]);
+    const auto labelHash = text(json["labels_sha256"]);
+    const auto size = static_cast<std::uint64_t>(
+        static_cast<juce::int64>(json["sizeBytes"]));
+    if (version.empty() || !hashText(hash) || !hashText(labelHash) || size == 0)
+        return { {}, {}, "The PRISM match model pin is invalid." };
+    const auto labels = manifest.parent_path() / text(json["labels"]);
+    const auto model = manifest.parent_path() / text(json["fileName"]);
+    std::error_code error;
+    if (! std::filesystem::is_regular_file(labels, error))
+        return { {}, {}, "The PRISM match model labels are missing." };
+    if (! std::filesystem::is_regular_file(model, error))
+        return { {}, {}, "The bundled PRISM factory model is missing. Restore the Solstice installation." };
+    const auto labelBytes = readBytes(labels);
+    if (! labelBytes)
+        return { {}, {}, "The PRISM match model labels are unreadable." };
+    const auto labelDigest = win::sha256Bytes(*labelBytes);
+    if (!labelDigest.status.ok || lower(labelDigest.sha256) != labelHash)
+        return { {}, {}, "The PRISM match model labels checksum does not match its pin." };
+    const auto labelJson = juce::JSON::parse(
+        juce::String::fromUTF8(labelBytes->data(), static_cast<int>(labelBytes->size())));
+    if (text(labelJson["model_sha256"]) != hash
+        || static_cast<juce::int64>(labelJson["model_size"]) != static_cast<juce::int64>(size)
+        || text(labelJson["model_version"]) != version)
+        return { {}, {}, "The PRISM match model and labels do not match." };
+    if (std::filesystem::file_size(model, error) != size || error)
+        return { {}, {}, "The bundled PRISM factory model size does not match its pin. Restore the Solstice installation." };
+    const auto digest = win::sha256File(model);
+    if (! digest.status.ok || lower(digest.sha256) != hash)
+        return { {}, {}, "The bundled PRISM factory model checksum does not match its pin. Restore the Solstice installation." };
+    if (stopped(cancelled))
+        return { {}, {}, "The PRISM match model load stopped." };
+    return { model, labels, {} };
 }
 
 PrismPairMatchResult runPrismProposalMatch(
@@ -391,7 +494,7 @@ PrismPairMatchResult runPrismProposalMatch(
         return failure(PrismFieldMatchStatus::Cancelled);
     if (! current || ! current())
         return failure(PrismFieldMatchStatus::Stale);
-    if (! request.document || ! renderer
+    if ((! request.document && ! request.pinned.empty()) || ! renderer
         || request.clipCount == 0 || request.clipCount > request.clips.size()
         || request.maximumRenders == 0 || request.proposals.empty())
         return failure(
@@ -409,20 +512,17 @@ PrismPairMatchResult runPrismProposalMatch(
     }
     Search search(
         clips, renderer, current, cancelled, request.maximumRenders);
-    ScoredDocument baseline;
-    if (! search.score(
-            request.document, {}, {}, baseline)) {
-        if (search.problem)
-            return failure(search.problem->first, search.problem->second);
-        return failure(
-            PrismFieldMatchStatus::InvalidInput,
-            "The PRISM render budget is too small.");
-    }
-
-    ScoredDocument selected = baseline;
-    bool found = false;
+    std::unordered_map<int, ScoredDocument> originals;
+    std::optional<ScoredDocument> selected;
+    std::optional<ScoredDocument> selectedOriginal;
+    bool edited = false;
     for (const auto& proposal : request.proposals) {
-        if (proposal.document == nullptr)
+        if (proposal.document == nullptr || proposal.classId < 0)
+            continue;
+        const auto original = originals.find(proposal.classId);
+        if (! proposal.original && original == originals.end())
+            continue;
+        if (proposal.original && original != originals.end())
             continue;
         const auto pinned = request.pinned.empty()
             ? proposal.document
@@ -447,37 +547,45 @@ PrismPairMatchResult runPrismProposalMatch(
                 return failure(search.problem->first, search.problem->second);
             break;
         }
-        if (point.mean.loss < selected.mean.loss
-            && improvesAll(point.clips, baseline.clips)) {
+        if (proposal.original) {
+            originals.emplace(proposal.classId, point);
+            if (! selected || point.mean.loss < selected->mean.loss) {
+                selected = point;
+                selectedOriginal = point;
+                edited = false;
+            }
+        } else if (point.mean.loss < original->second.mean.loss
+                   && improvesAll(point.clips, original->second.clips)
+                   && (! selected || point.mean.loss < selected->mean.loss)) {
             selected = std::move(point);
-            found = true;
+            selectedOriginal = original->second;
+            edited = true;
         }
     }
-    if (found) {
-        const auto refined =
-            search.refine(selected, request.pinned);
-        if (! refined)
-            return failure(
-                search.problem->first, search.problem->second);
-        selected = *refined;
-    }
+    if (! selected || ! selectedOriginal)
+        return failure(
+            PrismFieldMatchStatus::InvalidInput,
+            "PRISM found no usable factory candidate.");
+    const auto refined = search.refine(*selected, request.pinned);
+    if (! refined)
+        return failure(search.problem->first, search.problem->second);
+    edited = edited || refined->mean.loss < selected->mean.loss;
+    selected = *refined;
 
     PrismPairMatchResult result;
-    result.before = baseline.mean;
-    result.after = selected.mean;
+    result.before = selectedOriginal->mean;
+    result.after = selected->mean;
     result.renders = search.renders;
     for (std::size_t index = 0; index < clips.size(); ++index) {
-        result.clipBefore[index] = baseline.clips[index];
-        result.clipAfter[index] = selected.clips[index];
+        result.clipBefore[index] = selectedOriginal->clips[index];
+        result.clipAfter[index] = selected->clips[index];
         result.render[index] = clips[index].render;
     }
-    if (! found) {
-        result.status = PrismFieldMatchStatus::NoImprovement;
-        return result;
-    }
-    result.status = PrismFieldMatchStatus::Improved;
-    result.candidateDocument = selected.document;
-    result.changes = std::move(selected.changes);
+    result.status = edited ? PrismFieldMatchStatus::Improved
+                           : PrismFieldMatchStatus::NoImprovement;
+    result.startingDocument = selectedOriginal->document;
+    result.candidateDocument = selected->document;
+    result.changes = std::move(selected->changes);
     if (! result.changes.empty()) {
         result.fieldId = result.changes.front().fieldId;
         result.startValue = result.changes.front().startValue;
@@ -492,7 +600,6 @@ namespace
 struct ClassLabel
 {
     int id = 0;
-    std::string name;
     std::string sha256;
 };
 
@@ -507,6 +614,8 @@ struct ModelLabels
     std::vector<int> categorical { 15, 15, 5, 5 };
     std::unordered_map<int, ClassLabel> presets;
     std::unordered_map<int, std::string> assets;
+    std::string modelHash;
+    std::uint64_t modelSize = 0;
 };
 
 std::string text(const juce::var& value)
@@ -526,7 +635,10 @@ std::optional<ModelLabels> parseLabels(const std::filesystem::path& path)
         || ! json["feature_bands"].isInt()
         || ! json["feature_hop"].isInt()
         || ! json["feature_window"].isInt()
-        || text(json["feature_mode"]) != "fine")
+        || text(json["feature_mode"]) != "fine"
+        || static_cast<int>(json["feature_bands"]) != 128
+        || static_cast<int>(json["feature_hop"]) != 960
+        || static_cast<int>(json["feature_window"]) != 2048)
         return std::nullopt;
     ModelLabels labels;
     labels.classes = static_cast<int>(json["classes"]);
@@ -560,23 +672,46 @@ std::optional<ModelLabels> parseLabels(const std::filesystem::path& path)
             return std::nullopt;
         ClassLabel label {
             static_cast<int>(classId),
-            text(property.value["name"]),
             text(property.value["sha256"])
         };
-        if (label.name.empty() || label.sha256.size() != 64)
+        if (label.sha256.size() != 64
+            || ! std::all_of(label.sha256.begin(), label.sha256.end(),
+                [](const char value) {
+                    return (value >= '0' && value <= '9')
+                        || (value >= 'a' && value <= 'f')
+                        || (value >= 'A' && value <= 'F');
+                }))
             return std::nullopt;
         labels.presets.emplace(label.id, std::move(label));
+    }
+    if (json["model_sha256"].isString()) {
+        labels.modelHash = text(json["model_sha256"]);
+        if (labels.modelHash.size() != 64
+            || (! json["model_size"].isInt() && ! json["model_size"].isInt64()))
+            return std::nullopt;
+        labels.modelSize = static_cast<std::uint64_t>(
+            static_cast<juce::int64>(json["model_size"]));
     }
     const auto* assetObject = json["assets"].getDynamicObject();
     if (assetObject == nullptr)
         return std::nullopt;
     for (const auto& property : assetObject->getProperties()) {
         if (! property.value.isInt())
-            continue;
-        labels.assets.emplace(
-            static_cast<int>(property.value),
-            property.name.toString().toStdString());
+            return std::nullopt;
+        const auto index = static_cast<int>(property.value);
+        const auto key = property.name.toString().toStdString();
+        const auto assetKind = startsWith(key, "wavetable:") || startsWith(key, "sampler:");
+        if (index < 0
+            || (key != "keep" && (!assetKind || !hashText(key.substr(key.find(':') + 1))))
+            || ! labels.assets.emplace(index, key).second)
+            return std::nullopt;
     }
+    const auto keep = labels.assets.find(0);
+    if (keep == labels.assets.end() || keep->second != "keep")
+        return std::nullopt;
+    for (const auto& asset : labels.assets)
+        if (static_cast<std::size_t>(asset.first) >= labels.assets.size())
+            return std::nullopt;
     return labels;
 }
 
@@ -590,27 +725,58 @@ std::string lower(std::string value)
     return value;
 }
 
-std::optional<std::filesystem::path> resolvePreset(
-    const ClassLabel& label,
-    const std::vector<std::filesystem::path>& factoryPresets)
+bool modelMatches(const PrismJointModel& model, const ModelLabels& labels)
 {
-    std::optional<std::filesystem::path> named;
-    const auto expectedName = lower(label.name);
-    const auto expectedHash = lower(label.sha256);
-    for (const auto& path : factoryPresets) {
-        if (lower(path.stem().u8string()) != expectedName)
-            continue;
-        if (! named)
-            named = path;
-        const auto digest = win::sha256File(path);
-        if (digest.status.ok && lower(digest.sha256) == expectedHash)
-            return path;
-    }
-    return named;
+    if (labels.modelHash.empty())
+        return true;
+    std::error_code error;
+    if (std::filesystem::file_size(model.onnx, error) != labels.modelSize || error)
+        return false;
+    const auto digest = win::sha256File(model.onnx);
+    return digest.status.ok && lower(digest.sha256) == lower(labels.modelHash);
+}
+
+bool modelContract(Ort::Session& session, const ModelLabels& labels)
+{
+    Ort::AllocatorWithDefaultOptions allocator;
+    const auto shape = [&](const bool input, const std::size_t index,
+                           const char* name, const ONNXTensorElementDataType type,
+                           const std::vector<std::int64_t>& expected) {
+        const auto actualName = input
+            ? session.GetInputNameAllocated(index, allocator)
+            : session.GetOutputNameAllocated(index, allocator);
+        if (std::string(actualName.get()) != name)
+            return false;
+        const auto typeInfo = input ? session.GetInputTypeInfo(index)
+                                    : session.GetOutputTypeInfo(index);
+        const auto info = typeInfo.GetTensorTypeAndShapeInfo();
+        if (info.GetElementType() != type)
+            return false;
+        const auto dimensions = info.GetShape();
+        if (dimensions.size() != expected.size())
+            return false;
+        for (std::size_t axis = 0; axis < expected.size(); ++axis)
+            if (expected[axis] >= 0 && dimensions[axis] != expected[axis])
+                return false;
+        return true;
+    };
+    return session.GetInputCount() == 3 && session.GetOutputCount() == 5
+        && shape(true, 0, "features", ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT,
+                 { -1, static_cast<std::int64_t>(labels.frames), 2,
+                   static_cast<std::int64_t>(labels.bands) })
+        && shape(true, 1, "notes", ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT, { -1, -1, 128 })
+        && shape(true, 2, "proposed_class", ONNX_TENSOR_ELEMENT_DATA_TYPE_INT64, { -1 })
+        && shape(false, 0, "class_logits", ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT, { -1, labels.classes })
+        && shape(false, 1, "slot_logits", ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT, { -1, 7 })
+        && shape(false, 2, "asset_logits", ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT,
+                 { -1, static_cast<std::int64_t>(labels.assets.size()) })
+        && shape(false, 3, "edits", ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT,
+                 { -1, static_cast<std::int64_t>(labels.controls.size()) })
+        && shape(false, 4, "choices", ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT, { -1, 4, 15 });
 }
 
 std::shared_ptr<const preset::PresetDocument> readPreset(
-    const std::filesystem::path& path)
+    const std::filesystem::path& path, const std::string& expectedHash)
 {
     std::ifstream stream(path, std::ios::binary);
     if (! stream)
@@ -619,6 +785,9 @@ std::shared_ptr<const preset::PresetDocument> readPreset(
         std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>()
     };
     if (stream.bad())
+        return {};
+    const auto digest = win::sha256Bytes(bytes);
+    if (! digest.status.ok || lower(digest.sha256) != expectedHash)
         return {};
     const auto parsed = preset::parse(bytes);
     if (parsed.valid())
@@ -790,7 +959,8 @@ Ort::Value makeIntTensor(
         memory, &value, 1, shape.data(), shape.size());
 }
 
-void copyTensor(const Ort::Value& tensor, std::vector<float>& output)
+void copyTensor(const Ort::Value& tensor, std::vector<float>& output,
+                const bool masked = false)
 {
     const auto count =
         tensor.GetTensorTypeAndShapeInfo().GetElementCount();
@@ -800,9 +970,9 @@ void copyTensor(const Ort::Value& tensor, std::vector<float>& output)
     output.assign(values, values + static_cast<std::size_t>(count));
     if (! std::all_of(
             output.begin(), output.end(),
-            [](const float value) {
-                return ! std::isnan(value)
-                    && value != std::numeric_limits<float>::infinity();
+            [masked](const float value) {
+                return std::isfinite(value)
+                    || (masked && value == -std::numeric_limits<float>::infinity());
             }))
         throw Ort::Exception(
             "PRISM returned a non-finite tensor.", ORT_FAIL);
@@ -853,7 +1023,18 @@ std::optional<ModelPrediction> predictClass(
         copyTensor(output[1], prediction.slotLogits);
         copyTensor(output[2], prediction.assetLogits);
         copyTensor(output[3], prediction.edits);
-        copyTensor(output[4], prediction.choices);
+        copyTensor(output[4], prediction.choices, true);
+        if (prediction.choices.size() != labels.categorical.size() * 15)
+            return std::nullopt;
+        for (std::size_t field = 0; field < labels.categorical.size(); ++field) {
+            const auto width = static_cast<std::size_t>(labels.categorical[field]);
+            for (std::size_t choice = 0; choice < 15; ++choice) {
+                const auto value = prediction.choices[field * 15 + choice];
+                if (choice < width ? ! std::isfinite(value)
+                                   : value != -std::numeric_limits<float>::infinity())
+                    return std::nullopt;
+            }
+        }
     }
     return stopped(cancellation)
         ? std::nullopt
@@ -1178,11 +1359,17 @@ std::shared_ptr<const preset::PresetDocument> applyPrediction(
                 : prediction.assetLogits.front();
             if (! choices.empty() && keep >= choices.front().first)
                 return document;
+            const auto root = win::knownFolder(win::KnownFolder::PublicDocuments);
+            const auto assets = root.status.ok && !choices.empty()
+                ? factoryAssetIds(root.path / "ROLI" / "Equator2" / "Factory Library", "wavetable")
+                : std::unordered_map<std::string, std::string> {};
             for (const auto& choice : choices) {
-                const auto identifier = choice.second.substr(10);
+                const auto asset = assets.find(choice.second.substr(10));
+                if (asset == assets.end())
+                    continue;
                 const auto planned = preset::planWavetableChoice(
                     *document, static_cast<std::size_t>(slot),
-                    identifier, std::nullopt);
+                    asset->second, std::nullopt);
                 const auto next = applyPlan(document, planned);
                 if (next) {
                     document = next;
@@ -1206,11 +1393,24 @@ std::optional<std::vector<PrismMatchProposal>> propose(
     const PrismJointModel& model,
     const std::shared_ptr<const preset::PresetDocument>& current,
     const std::vector<std::string>& pinned,
-    const std::function<bool()>& cancellation)
+    const std::function<bool()>& cancellation,
+    std::string& error)
 {
     try {
-        if (Ort::GetVersionString() != "1.32.0")
+        if (! modelMatches(model, labels)) {
+            error = "The PRISM match model checksum or size does not match its labels.";
             return std::nullopt;
+        }
+        const auto factoryIndex =
+            indexPrismFactoryPresets(factoryPresets, cancellation);
+        if (! factoryIndex || factoryIndex->empty()) {
+            error = "PRISM cannot find a usable factory preset. Restore the factory library.";
+            return std::nullopt;
+        }
+        if (Ort::GetVersionString() != "1.32.0") {
+            error = "The PRISM ONNX Runtime version is incompatible.";
+            return std::nullopt;
+        }
         Ort::Env environment(
             ORT_LOGGING_LEVEL_WARNING, "solstice-prism-match");
         Ort::SessionOptions options;
@@ -1221,20 +1421,28 @@ std::optional<std::vector<PrismMatchProposal>> propose(
             GraphOptimizationLevel::ORT_ENABLE_EXTENDED);
         options.DisableMemPattern();
         Ort::Session session(environment, model.onnx.c_str(), options);
+        if (! modelContract(session, labels)) {
+            error = "The PRISM match model tensor contract is incompatible.";
+            return std::nullopt;
+        }
         Ort::MemoryInfo memory = Ort::MemoryInfo::CreateCpu(
             OrtArenaAllocator, OrtMemTypeDefault);
         std::vector<float> ranks(
             static_cast<std::size_t>(labels.classes), 0.0F);
         for (const auto& clip : clips) {
             auto features = logMelFeatures(*clip.reference, labels);
-            if (features.empty())
+            if (features.empty()) {
+                error = "The PRISM match model input is invalid.";
                 return std::nullopt;
+            }
             const auto predicted =
                 predictClass(
                     session, memory, labels, std::move(features),
                     0, true, cancellation);
-            if (! predicted || predicted->classLogits.size() != ranks.size())
+            if (! predicted || predicted->classLogits.size() != ranks.size()) {
+                error = "The PRISM match model returned invalid class logits.";
                 return std::nullopt;
+            }
             for (std::size_t index = 0; index < ranks.size(); ++index)
                 ranks[index] += predicted->classLogits[index];
         }
@@ -1259,20 +1467,23 @@ std::optional<std::vector<PrismMatchProposal>> propose(
             const auto label = labels.presets.find(row.second);
             if (label == labels.presets.end())
                 continue;
-            const auto path = resolvePreset(label->second, factoryPresets);
-            if (! path) {
+            const auto path = factoryIndex->find(lower(label->second.sha256));
+            if (path == factoryIndex->end()) {
                 continue;
             }
-            auto document = readPreset(*path);
+            auto document = readPreset(path->second, path->first);
             if (! document)
                 continue;
             const auto pinnedDocument = pinned.empty()
                 ? document
-                : pinDocument(*document, *current, pinned);
+                : current ? pinDocument(*document, *current, pinned) : nullptr;
             if (! pinnedDocument)
                 continue;
             document = pinnedDocument;
-            proposals.push_back({ document, {}, {}, path->stem().u8string() });
+            const auto originalIndex = proposals.size();
+            proposals.push_back({
+                document, {}, {}, path->second.stem().u8string(), row.second, true
+            });
             ModelPrediction average;
             average.slotLogits.resize(7, 0.0F);
             average.assetLogits.resize(
@@ -1293,8 +1504,10 @@ std::optional<std::vector<PrismMatchProposal>> propose(
                     || predicted->slotLogits.size() != average.slotLogits.size()
                     || predicted->assetLogits.size() != average.assetLogits.size()
                     || predicted->edits.size() != average.edits.size()
-                    || predicted->choices.size() != average.choices.size())
+                    || predicted->choices.size() != average.choices.size()) {
+                    error = "The PRISM match model returned an invalid prediction.";
                     return std::nullopt;
+                }
                 for (std::size_t index = 0;
                      index < average.slotLogits.size(); ++index)
                     average.slotLogits[index] += predicted->slotLogits[index];
@@ -1323,20 +1536,23 @@ std::optional<std::vector<PrismMatchProposal>> propose(
                 document, labels, average, pinned, {}, searchable, changes);
             if (! predictedDocument)
                 continue;
-            if (! pinned.empty())
+            proposals[originalIndex].searchFields = searchable;
+            if (! pinned.empty() && current)
                 predictedDocument = pinDocument(
                     *predictedDocument, *current, pinned);
             if (predictedDocument) {
                 proposals.push_back(
                     { predictedDocument, searchable, changes,
-                      path->stem().u8string() });
+                      path->second.stem().u8string(), row.second, false });
             }
         }
-        return proposals.empty()
-            ? std::nullopt
-            : std::optional<std::vector<PrismMatchProposal>>(
-                  std::move(proposals));
-    } catch (const Ort::Exception&) {
+        if (proposals.empty()) {
+            error = "PRISM cannot find a usable factory preset. Restore the factory library.";
+            return std::nullopt;
+        }
+        return std::move(proposals);
+    } catch (const Ort::Exception& exception) {
+        error = std::string("The PRISM match model failed: ") + exception.what();
         return std::nullopt;
     }
 }
@@ -1355,10 +1571,40 @@ PrismFieldMatchResult fieldResult(const PrismPairMatchResult& pair)
     result.renders = pair.renders;
     result.candidateDocument = pair.candidateDocument;
     result.render = pair.render.front();
+    result.startingDocument = pair.startingDocument;
     return result;
 }
 
 } // namespace
+
+std::optional<std::string> resolvePrismFactoryAsset(const std::filesystem::path& root,
+                                                   const std::string& kind,
+                                                   const std::string& digest)
+{
+    if ((kind != "wavetable" && kind != "sampler") || !hashText(digest))
+        return std::nullopt;
+    const auto assets = factoryAssetIds(root, kind);
+    const auto found = assets.find(digest);
+    return found == assets.end() ? std::nullopt : std::optional<std::string>(found->second);
+}
+
+std::optional<std::map<std::string, std::filesystem::path>>
+indexPrismFactoryPresets(
+    const std::vector<std::filesystem::path>& paths,
+    const std::function<bool()>& cancelled)
+{
+    std::map<std::string, std::filesystem::path> index;
+    for (const auto& path : paths) {
+        if (stopped(cancelled))
+            return std::nullopt;
+        const auto digest = win::sha256File(path);
+        if (digest.status.ok)
+            index.emplace(lower(digest.sha256), path);
+    }
+    if (stopped(cancelled))
+        return std::nullopt;
+    return index;
+}
 
 std::optional<PrismJointModelProbeResult> probePrismJointModel(
     const PrismJointModel& model,
@@ -1366,6 +1612,8 @@ std::optional<PrismJointModelProbeResult> probePrismJointModel(
 {
     const auto labels = parseLabels(model.labels);
     if (! labels)
+        return std::nullopt;
+    if (! modelMatches(model, *labels))
         return std::nullopt;
     auto features = logMelFeatures(audio, *labels);
     if (features.empty())
@@ -1383,11 +1631,13 @@ std::optional<PrismJointModelProbeResult> probePrismJointModel(
             GraphOptimizationLevel::ORT_ENABLE_EXTENDED);
         options.DisableMemPattern();
         Ort::Session session(environment, model.onnx.c_str(), options);
+        if (! modelContract(session, *labels))
+            return std::nullopt;
         Ort::MemoryInfo memory = Ort::MemoryInfo::CreateCpu(
             OrtArenaAllocator, OrtMemTypeDefault);
         const auto extracted = features;
         const auto predicted = predictClass(
-            session, memory, *labels, std::move(features), 0, true, {});
+            session, memory, *labels, std::move(features), 0, false, {});
         if (! predicted
             || predicted->classLogits.size()
                 != static_cast<std::size_t>(labels->classes))
@@ -1408,9 +1658,20 @@ std::optional<PrismFieldMatchResult> runPrismJointFieldMatch(
     const std::function<bool()>& current,
     const std::function<bool()>& cancelled)
 {
+    if (! model.error.empty()) {
+        PrismFieldMatchResult failed;
+        failed.status = PrismFieldMatchStatus::InvalidInput;
+        failed.error = model.error;
+        return failed;
+    }
     const auto labels = parseLabels(model.labels);
-    if (! labels || ! request.document || ! request.reference.ok())
-        return std::nullopt;
+    if (! labels || ! request.reference.ok()) {
+        PrismFieldMatchResult failed;
+        failed.status = PrismFieldMatchStatus::InvalidInput;
+        failed.error = ! labels ? "The PRISM match model labels are invalid."
+                                : "The PRISM match reference is invalid.";
+        return failed;
+    }
     PrismProposalMatchRequest search;
     search.document = request.document;
     search.clips[0] = { request.reference, request.notes };
@@ -1421,11 +1682,18 @@ std::optional<PrismFieldMatchResult> runPrismJointFieldMatch(
     if (! prepareClip(search.clips[0], clip))
         return std::nullopt;
     prepared.push_back(std::move(clip));
+    std::string error;
     const auto proposals = propose(
         prepared, factoryPresets, *labels, model,
-        request.document, request.pinned, cancelled);
-    if (! proposals)
-        return std::nullopt;
+        request.document, request.pinned, cancelled, error);
+    if (! proposals) {
+        if (stopped(cancelled))
+            return std::nullopt;
+        PrismFieldMatchResult failed;
+        failed.status = PrismFieldMatchStatus::InvalidInput;
+        failed.error = error.empty() ? "PRISM cannot find a usable factory preset." : error;
+        return failed;
+    }
     search.proposals = *proposals;
     return fieldResult(runPrismProposalMatch(
         search, renderer, current, cancelled));
@@ -1439,9 +1707,12 @@ std::optional<PrismPairMatchResult> runPrismJointPairMatch(
     const std::function<bool()>& current,
     const std::function<bool()>& cancelled)
 {
+    if (! model.error.empty())
+        return failure(PrismFieldMatchStatus::InvalidInput, model.error);
     const auto labels = parseLabels(model.labels);
-    if (! labels || ! request.document)
-        return std::nullopt;
+    if (! labels)
+        return failure(PrismFieldMatchStatus::InvalidInput,
+                       "The PRISM match model labels are invalid.");
     PrismProposalMatchRequest search;
     search.document = request.document;
     search.clips = request.clips;
@@ -1455,11 +1726,16 @@ std::optional<PrismPairMatchResult> runPrismJointPairMatch(
             return std::nullopt;
         prepared.push_back(std::move(clip));
     }
+    std::string error;
     const auto proposals = propose(
         prepared, factoryPresets, *labels, model,
-        request.document, request.pinned, cancelled);
-    if (! proposals)
-        return std::nullopt;
+        request.document, request.pinned, cancelled, error);
+    if (! proposals) {
+        if (stopped(cancelled))
+            return std::nullopt;
+        return failure(PrismFieldMatchStatus::InvalidInput,
+                       error.empty() ? "PRISM cannot find a usable factory preset." : error);
+    }
     search.proposals = *proposals;
     return runPrismProposalMatch(
         search, renderer, current, cancelled);

@@ -233,12 +233,12 @@ struct PrismFieldChange {
 inline constexpr double prismClearNoteSeconds = 0.2;
 
 /**
- * The result of one bounded match. Only an Improved result owns a
- * candidate document. before is the score of the starting document. after is
+ * The result of one bounded match. An Improved result owns a candidate.
+ * A model match can also return its original factory candidate with
+ * NoImprovement. before is the score of the starting document. after is
  * the best score. fieldId, startValue, and value give the first change, or
- * the first searched field without a change. changes lists every control that
- * the candidate changes, in display order: one or two entries for an Improved
- * result, and none otherwise. The values are raw field values. renders counts
+ * the first searched field without a change. changes lists the controls that
+ * the candidate changes, in display order. The values are raw field values. renders counts
  * the offline renders, including the render of the starting document.
  */
 struct PrismFieldMatchResult {
@@ -254,6 +254,8 @@ struct PrismFieldMatchResult {
     std::shared_ptr<const preset::PresetDocument> candidateDocument;
     /** The notes, rate, and length of each render of the match. A replay of the candidate uses it. */
     PrismRenderRequest render;
+    /** The factory document used as the model candidate's starting point. */
+    std::shared_ptr<const preset::PresetDocument> startingDocument;
 };
 
 /** The most candidate renders of one field search, after the starting render. */
@@ -336,8 +338,9 @@ inline constexpr std::size_t prismMaximumPairRenders =
     2 * (prismMaximumCutReleaseCandidateRenders + 1);
 
 /**
- * The result of one pair match. Only an Improved result owns a candidate
- * document. before and after are the scores of the mean loss of the two
+ * The result of one pair match. An Improved result owns a candidate.
+ * A model match can also return its original factory candidate with
+ * NoImprovement. before and after are the scores of the mean loss of the two
  * clips. clipBefore and clipAfter are the scores of each clip, in request
  * order. fieldId, startValue, value, and changes have the meaning of
  * PrismFieldMatchResult. worseClip is the index of the clip that the best
@@ -360,6 +363,8 @@ struct PrismPairMatchResult {
     std::size_t renders = 0;
     std::shared_ptr<const preset::PresetDocument> candidateDocument;
     std::array<PrismRenderRequest, 2> render;
+    /** The factory document used as the model candidate's starting point. */
+    std::shared_ptr<const preset::PresetDocument> startingDocument;
 };
 
 /**

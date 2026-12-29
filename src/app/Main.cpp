@@ -1042,31 +1042,25 @@ private:
             return paths;
         },
         {
-            [](const app::PrismFieldMatchRequest& request,
+            [manifest = prismToolManifest().parent_path() / "factory-match-model.json"]
+            (const app::PrismFieldMatchRequest& request,
                const std::vector<std::filesystem::path>& factory,
                const app::PrismCandidateRenderer& renderer,
                const std::function<bool()>& current,
                const std::function<bool()>& cancelled) {
-                const auto model =
-                    app::findPrismJointModel(prismCacheRoot());
-                return model
-                    ? app::runPrismJointFieldMatch(
-                          request, factory, *model, renderer,
-                          current, cancelled)
-                    : std::nullopt;
+                const auto model = app::ensurePrismJointModel(manifest, cancelled);
+                return app::runPrismJointFieldMatch(
+                    request, factory, model, renderer, current, cancelled);
             },
-            [](const app::PrismPairMatchRequest& request,
+            [manifest = prismToolManifest().parent_path() / "factory-match-model.json"]
+            (const app::PrismPairMatchRequest& request,
                const std::vector<std::filesystem::path>& factory,
                const app::PrismCandidateRenderer& renderer,
                const std::function<bool()>& current,
                const std::function<bool()>& cancelled) {
-                const auto model =
-                    app::findPrismJointModel(prismCacheRoot());
-                return model
-                    ? app::runPrismJointPairMatch(
-                          request, factory, *model, renderer,
-                          current, cancelled)
-                    : std::nullopt;
+                const auto model = app::ensurePrismJointModel(manifest, cancelled);
+                return app::runPrismJointPairMatch(
+                    request, factory, model, renderer, current, cancelled);
             }
         }
     };

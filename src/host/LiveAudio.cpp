@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <cstdint>
 #include <exception>
 #include <mutex>
@@ -180,6 +181,7 @@ public:
     std::array<float, 5> performanceMacros {};
     float performanceMaster = nativeUnityMaster;
     synth::PerformanceConfig performanceConfig;
+    std::atomic<double> standaloneTempo { 120.0 };
     std::atomic<std::uint64_t> resetRequested {0};
     std::atomic<double> currentSampleRate {HostSession::sampleRate};
     std::atomic<int> currentMaximumBlockSize {HostSession::blockSize};
@@ -507,6 +509,7 @@ HostResult LiveAudio::openEngine (
         engine->setPerformance (
             impl->performanceMacros, impl->performanceMaster);
         engine->setPerformanceConfig (impl->performanceConfig);
+        engine->setStandaloneTempo (impl->standaloneTempo.load(std::memory_order_acquire));
         engine->setMidiLayout (impl->midiLayout);
         auto restoredTuning = settings.tuning;
         if (restoredTuning.mode == synth::TuningMode::Standard
@@ -582,6 +585,7 @@ HostResult LiveAudio::publish (
             engine->setPerformance (
                 impl->performanceMacros, impl->performanceMaster);
             engine->setPerformanceConfig (impl->performanceConfig);
+            engine->setStandaloneTempo (impl->standaloneTempo.load(std::memory_order_acquire));
             engine->setMidiLayout (impl->midiLayout);
             engine->prepare (
                 impl->currentSampleRate.load (std::memory_order_acquire),
@@ -640,6 +644,24 @@ bool LiveAudio::setPerformanceConfig (const synth::PerformanceConfig& config) no
     if (auto* active = impl->handoff.active())
         active->setPerformanceConfig (config);
     return true;
+}
+
+bool LiveAudio::setStandaloneTempo(const double value) noexcept
+{
+    if (!std::isfinite(value))
+        return false;
+    const auto tempo = std::clamp(value, 30.0, 240.0);
+    impl->standaloneTempo.store(tempo, std::memory_order_release);
+    if (auto* pending = impl->handoff.pending())
+        pending->setStandaloneTempo(tempo);
+    if (auto* active = impl->handoff.active())
+        active->setStandaloneTempo(tempo);
+    return true;
+}
+
+double LiveAudio::standaloneTempo() const noexcept
+{
+    return impl->standaloneTempo.load(std::memory_order_acquire);
 }
 
 HostResult LiveAudio::refresh()

@@ -242,7 +242,31 @@ The parser requires `source`, `dest`, and `weight` on a connection and `x` and `
 
 Each edit owns the span of one connection, one curve node, or one scalar attribute. Add and remove operations keep the order of the other connections. An amount edit keeps the curve nodes in order.
 
+The selected-route curve replacement accepts 2 to 16 ordered points. X and Y stay in `0..1`, X can repeat, and each coefficient stays in `-1..1`. An absent coefficient means zero. The plan keeps equal stored tokens, including absent zero coefficients. It preserves the connection endpoints, weight, and every byte outside the owned curve nodes. It rejects unknown target content or a point line that cannot be removed or used for insertion. An exact empty curve can expand when it has its own line.
+
 An upgrade keeps the complete connection and Expression bytes, including repeated coordinates, unknown attributes, and opaque blocks. It never sorts, combines, or truncates nodes. If conversion cannot keep the full list in `2.0.11`, Solstice rejects the conversion. A no-edit round trip returns the original bytes. An explicit [format upgrade on save](PRESET_EDITING.md#save-or-make-a-copy) changes the required format fields, not the curves.
+
+### Standalone Multi-mod presets
+
+Equator2 VST3 2.5.2 for Windows x64 writes `.equatormultimod` as UTF-8 XML. The [static reference evidence](https://github.com/sabbour/solstice/issues/720#issuecomment-8174472682) identifies the `MULTI_MOD_PRESET` root, `uuid` and `version` attributes, and the lane `CURVE_STATE` child. The Save As path collects ten settings: Mode, Trigger, Release, Level, BPM Sync, Polarity, Frequency, Loop Start, Loop End, and Sustain. The standalone `PARAM` records carry `id`, `pKind`, `pSubIndex`, and `value`. The tree builder also copies `snapMode`, `drawMode`, and `gridSize` when present. The 2.5.1 desktop executable has the same extension and root name.
+
+The standalone format is separate from the full instrument preset. The `MM_INSTANCE1`, `MM_INSTANCE2`, and `MULTI_MOD` blocks belong to that instrument format. The exact standalone values, parameter identities, and reference reload remain unproven. The library load path passes the parameter records and curve state to separate routines for the selected lane.
+
+The pure C++ parser keeps the original bytes and returns no output for invalid input. It requires the root and direct curve, at least ten direct parameter records, and a nonempty `id`, `pKind`, `pSubIndex`, and `value` on each. It preserves extra records and unknown attributes, text, and nested elements. It does not assign meaning to parameter IDs or to `pKind` and `pSubIndex` values. The curve uses the lane `NODE` grammar from the [Multi-mod design](../design/phase-292-multi-mod.md#compile-the-two-lanes). It checks finite numbers, coordinate ranges and order, and the coefficient range. The parser does not impose the runtime point limit on a file. It preserves optional settings on the root or direct curve when present. Synthetic examples prove only the parser and exact no-op output, not reference compatibility.
+
+The standalone parser validates the entire XML declaration, including the order and syntax of `version`, `encoding`, and `standalone`. It accepts UTF-8 encoding without regard to case and rejects other declared encodings. It preserves other processing instructions as opaque bytes. The full preset scanner treats all processing instructions as opaque and keeps its nonstandard format behavior.
+
+Standalone attribute spans and text keep the original spelling. Validation and parameter identity use decoded XML entities. This lets numeric entities work in known values and prevents two spellings of the same parameter from evading duplicate checks. XML names follow the standard start and continuation characters.
+
+### Expression curve files
+
+The Equator2 2.5.2 Windows VST3 writes expression curves as UTF-8 XML in `.equatorcurve` files. The [static evidence for #711](https://github.com/sabbour/solstice/issues/711#issuecomment-8174677523) identifies the `EQUATOR_CURVE_PRESET` root. The writer copies the selected `CURVE_STATE` nodes directly into that root, in order. The file has no `CURVE_STATE` wrapper. The nodes carry `x` and `y`, plus `coef` when the source node has a bend coefficient. The writer adds `uuid`, `version`, and `category`. It sets the gesture category to `5D`. The [#712 transfer curve evidence](https://github.com/sabbour/solstice/issues/712) establishes the same format and ordered node attributes for transfer curves, with no route identity.
+
+The graph Load path passes the selected graph slot to the file controller. The reader checks the root and copies the file nodes into that slot's `CURVE_STATE`. The file does not choose the destination slot. The exact metadata values other than `5D`, the Save chooser behavior, and reference save and reload results remain unproven.
+
+The pure C++ codec accepts the observed root and ordered direct `NODE` elements for expression and transfer curves. It preserves the entire source on a valid no-op emission, including metadata, unknown attributes, and balanced unknown elements. It validates UTF-8, XML structure, and the observed decimal syntax for `x`, `y`, and optional `coef`. Numeric XML entities decode to node values, while the original bytes stay unchanged. A `NODE` inside an unknown element stays opaque. The codec does not infer missing metadata, a destination slot, or route identity. It leaves family-specific ranges, point counts, and order constraints to the caller that knows the graph. Existing expression modes can use negative coordinates. An invalid file returns diagnostics and cannot emit.
+
+The [curve file design](../design/phase-711-curve-file.md) separates this codec from editor save and load. A selected-slot edit must preserve the other preset bytes after reference save and reload establish the behavior.
 
 ## Non-Parameter Sections
 
@@ -305,6 +329,18 @@ An effect occupies two places in the file. The `EFFECT_CHAIN` block holds 12 sel
 
 A `PARAM` record is a one-line, self-closing tag with an `id` and a `value`, except for [template placeholders](#template-records-without-a-value). The effect records use one-based slot numbers: `Effect N Type`, `Effect N Enabled`, and `Effect N <setting>`. Thus a loaded slot adds `Effect N …` records that `init MPE` does not have. The `Effect N Type` value tells which effect is active. Some settings can stay in an empty slot, so the presence of a setting record does not tell the active type.
 
+### Standalone effect chain format
+
+The `.equatoreffectchain` file is separate from the `EFFECT_CHAIN` block in a full preset. The [reference evidence](https://github.com/sabbour/solstice/issues/708#issuecomment-8175102250) describes 13 installed chain files. All 13 are UTF-8 XML with a declaration, CRLF line endings, and no BOM. Equator2 2.5.1 Save writes this root and all twelve slots. The 2.5.2 VST3 identifies the same extension and root.
+
+The root is `EQUATOR_EFFECT_CHAIN_PRESET`. It has `version`, `uuid`, and `routingKind`. The installed files use version `2.0.7` and routing values `0` and `1`. Its twelve direct children are `EFFECT_SLOT0` through `EFFECT_SLOT11`, in that order. Each slot has `category`, `categoryId`, and `enabled`. Some populated slots also have `uuid`. A populated slot can have `PARAM` children, even when `enabled="0"`. The parameters have `id`, `pKind`, `pSubIndex`, and `value`. The IDs do not include a slot number. An empty slot has `category="Empty"`, `categoryId="0"`, `enabled="0"`, and no children.
+
+The standalone codec parses these records and keeps the original UTF-8 bytes. It accepts an optional XML declaration and BOM. It preserves unknown attributes and elements in supported locations and emits a valid no-op input byte for byte. It rejects broken XML, invalid UTF-8, missing fields, duplicate attributes or parameter identities, and missing, repeated, or out-of-order slots. It checks numeric tokens without assigning meaning to unknown versions, routing choices, or effect categories. An explicit empty slot is different from a missing slot. Equator2 applies category `0` without parameter children and replaces a populated target slot with that empty slot. The codec leaves full presets unchanged.
+
+The standalone codec decodes XML entities for field comparisons and retains their original spelling through source spans. It applies XML declaration grammar and XML name rules. It preserves unknown elements, including names that start with `EFFECT_SLOT` but do not end in a slot number. An empty slot has no parameter children. The full-preset parser stays separate and retains its nonstandard grammar.
+
+The [chain design](../design/phase-708-chain-codec.md) defines the remaining reference proof. The installed files contain no chain-level bypass, feedback amount, lane gains, or modulation routes. The version of a new 2.5.1 export, the feedback routing values, and the treatment of target-only data remain open. The codec makes no claim about these fields.
+
 `MODMATRIX` holds the modulation routes as ordered `CONNECTION` elements. Each connection has the attributes `source`, `dest`, and `weight`. The source and destination IDs are colon-delimited text. In the `2.0.11` survey, each connection contains a `CURVE_STATE` with two `NODE` records (`x`, `y`, `coef`), or a self-closing empty curve.
 
 `Source N Type` selects Wavetable (`0`), Sampler (`1`), Noise (`2`), or Granular (`3`). Each type has its own `Source N …` `PARAM` records at the top level. Which of these records a preset has can differ from one preset to the next.
@@ -318,6 +354,20 @@ The `SAMPLER` block can be absent. When it is present, `MODULE0` through `MODULE
 `KEYTRACKING1` through `KEYTRACKING4` each have a `mode` and an ordered list of direct `NODE` children with `pitch` and `amount`. These nodes have no `CURVE_STATE` wrapper and no `coef`. Thus Keytracking points use a different grammar from the nodes of modulation and expression curves.
 
 Legacy Equator 1 `KEYTRACKING` blocks use the stored number grammar for `pitch` and `amount`. Current-format Keytracking nodes keep the decimal grammar.
+
+### Single-effect preset
+
+Equator2 2.5.2 saves a single effect as `.equatoreffect` under `Equator2/Effects/<type>`. Version 2.5.1 uses the same suffix and root identifier. The [reference evidence](https://github.com/sabbour/solstice/issues/710#issuecomment-8175180526) identifies the standalone format, separate from a full `.equatorpreset`.
+
+The writer emits UTF-8 XML with a declaration, CRLF line endings, and an `EQUATOR_EFFECT_PRESET` root. The root has `version` (`2.0.11`), `uuid`, `category` (the effect name), and `categoryId` (the effect type number). Bitcrusher uses `1`, and Chorus uses `4`. Each setting is a direct `PARAM` child with `id`, `value`, `pKind`, and `pSubIndex`. The writer gets settings from the selected slot and the list for its effect type.
+
+The standalone file stores no slot power field. The reference loader uses `categoryId` to set the destination slot type before it applies settings. It then uses `pKind` and `pSubIndex` to apply each `value` to that slot. Cross-type menu visibility and the power state after a type change remain open. The [single-effect design](../design/phase-710-effect-codec.md) records the remaining capture.
+
+The codec preserves the original bytes on a no-op emit. It reads the known root fields and direct `PARAM` records. It keeps unknown attributes and balanced unknown elements without interpreting them. It accepts UTF-8 XML, rejects malformed structure and duplicate parameter IDs, and uses the existing finite stored-number grammar for setting values. The exact UUID grammar, category spelling for other types, and domains of `pKind` and `pSubIndex` remain open. The codec treats those values as opaque text. The reference gives no standalone setting identifier or value to publish, so the tests use synthetic identifiers and values.
+
+The codec accepts self-closing and empty paired `PARAM` tags. The XML declaration uses literal values and the order version, encoding, standalone. XML text rejects U+FFFE and U+FFFF.
+
+The codec compares parameter IDs after XML attribute normalization. Literal tabs and line endings become spaces, while whitespace from character references stays distinct. No-op emission keeps the original spelling.
 
 ### Survey results
 

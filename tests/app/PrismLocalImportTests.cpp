@@ -1,17 +1,21 @@
 #include "PrismCache.h"
 #include "PrismJobRunner.h"
 #include "PrismLocalImport.h"
+#include "PrismMatch.h"
+#include "PrismSeparation.h"
 #include "PrismSeparationInput.h"
 #include "Win.h"
 
 #include <doctest/doctest.h>
 #include <juce_audio_formats/juce_audio_formats.h>
+#include <windows.h>
 
 #include <atomic>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -107,7 +111,117 @@ app::PrismLocalImportResult waitForResult(
     return {};
 }
 
+bool processHasLongPathManifest()
+{
+    const auto module = GetModuleHandleW(nullptr);
+    const auto resource = FindResourceW(module, MAKEINTRESOURCEW(1), RT_MANIFEST);
+    if (resource == nullptr)
+        return false;
+    const auto size = SizeofResource(module, resource);
+    const auto data = static_cast<const char*>(LockResource(LoadResource(module, resource)));
+    if (data == nullptr || size == 0)
+        return false;
+    if (std::string_view(data, size).find("longPathAware") != std::string_view::npos)
+        return true;
+    return size % sizeof(wchar_t) == 0
+        && std::wstring_view(reinterpret_cast<const wchar_t*>(data), size / sizeof(wchar_t))
+            .find(L"longPathAware") != std::wstring_view::npos;
+}
+
 } // namespace
+
+TEST_CASE("PRISM imports and separates a clip when cache descendants exceed MAX_PATH")
+{
+    CHECK_FALSE(processHasLongPathManifest());
+    TestDirectory directory;
+    const auto sourcePath = directory.path() / "tone.wav";
+    writeWav(sourcePath);
+    std::filesystem::path cleanup;
+    std::filesystem::path root;
+    SUBCASE("short root and long descendants") {
+        REQUIRE(directory.path().native().size() < 170);
+        const auto tail = std::filesystem::path("Solstice") / "prism";
+        const auto padding = 190 - directory.path().native().size() - 1 - tail.native().size() - 1;
+        cleanup = directory.path() / std::wstring(padding, L'r');
+        root = cleanup / tail;
+        REQUIRE(root.native().size() == 190);
+    }
+    SUBCASE("long root") {
+        cleanup = directory.path() / std::wstring(65, L'a');
+        root = cleanup / std::wstring(65, L'b') / std::wstring(65, L'c') / "Solstice" / "prism";
+        REQUIRE(root.native().size() > 260);
+    }
+    REQUIRE(std::filesystem::create_directories(solstice::win::extendedPath(root)));
+    app::PrismCache cache(root);
+    if (root.native().size() < 260) {
+        CHECK(cache.root() == root);
+        CHECK(cache.path("short") == root / "short");
+    }
+    CHECK(cache.path({}) == cache.root());
+    auto imported = app::importPrismWavFile(cache, sourcePath, "tone.wav");
+    REQUIRE(imported.status == app::PrismLocalImportStatus::Ready);
+    REQUIRE(imported.source != nullptr);
+    const auto sourceId = imported.source->sourceId;
+    CHECK(imported.source->audioPath.wstring().rfind(L"\\\\?\\", 0) == 0);
+    CHECK(imported.source->audioPath.native().size() > 260);
+    CHECK(std::filesystem::is_regular_file(imported.source->audioPath));
+    const auto reopened = app::readPrismCachedSource(cache, sourceId);
+    REQUIRE(reopened.status == app::PrismLocalImportStatus::Ready);
+    CHECK(reopened.source->audioPath == imported.source->audioPath);
+
+    const std::string model(64, 'A');
+    const std::vector<std::string> names { "drums", "bass", "other", "vocals", "guitar", "piano" };
+    const auto prepare = [](const std::function<bool()>&) {
+        return app::PrismSeparationResult { app::PrismSeparationStatus::Ready, {}, "model", {} };
+    };
+    const auto infer = [](const std::filesystem::path&, const app::PrismSeparationInput& input,
+                          std::vector<juce::AudioBuffer<float>>& stems, const std::function<bool()>&) {
+        for (auto& stem : stems) {
+            stem.setSize(2, input.audio.getNumSamples());
+            stem.clear(0, 0, stem.getNumSamples());
+            stem.clear(1, 0, stem.getNumSamples());
+        }
+        return app::PrismSeparationResult { app::PrismSeparationStatus::Ready, {}, {}, {} };
+    };
+    auto result = app::separatePrismClipWith(cache, model, names, sourceId, { 0, 6 }, prepare, infer);
+    INFO(result.error);
+    REQUIRE(result.status == app::PrismSeparationStatus::Ready);
+    REQUIRE(result.stems.size() == names.size());
+    for (const auto& path : result.stems) {
+        CHECK(path.wstring().rfind(L"\\\\?\\", 0) == 0);
+        CHECK(std::filesystem::is_regular_file(path));
+        const auto reference = app::readPrismReference(path);
+        REQUIRE(reference.ok());
+        CHECK(reference.frames == 6);
+        CHECK(reference.channels == 2);
+    }
+    const auto folder = std::filesystem::path("sources") / sourceId / "clips"
+        / (std::string("0-6-") + model.substr(0, 12) + "-v1");
+    const auto staging = folder / ".solstice-interrupted.tmp";
+    const auto keep = folder / "keep.txt";
+    REQUIRE(cache.publish(keep, "keep").state == app::PrismCacheWrite::Published);
+    {
+        std::ofstream stream(cache.path(staging), std::ios::binary);
+        stream << "partial";
+        REQUIRE(stream.good());
+    }
+    CHECK(cache.removeStagingFiles() == 1);
+    CHECK_FALSE(std::filesystem::exists(cache.path(staging)));
+    CHECK(cache.read(keep).found);
+    const auto unexpected = [](const std::function<bool()>&) {
+        FAIL("A complete clip must not prepare its model.");
+        return app::PrismSeparationResult {};
+    };
+    result = app::separatePrismClipWith(cache, model, names, sourceId, { 0, 6 }, unexpected, infer);
+    CHECK(result.status == app::PrismSeparationStatus::Ready);
+    CHECK(result.modelPath.empty());
+    CHECK(cache.removeSource(sourceId) == app::PrismCacheRemove::Removed);
+    CHECK_FALSE(std::filesystem::exists(cache.path(std::filesystem::path("sources") / sourceId)));
+    CHECK(app::readPrismCachedSource(cache, sourceId).status == app::PrismLocalImportStatus::IoError);
+    CHECK(cache.read(folder / "complete.json").found == false);
+    CHECK_FALSE(std::filesystem::exists(cache.path(keep)));
+    std::filesystem::remove_all(solstice::win::extendedPath(cleanup, true));
+}
 
 TEST_CASE("PRISM imports local WAV and reopens its cache")
 {

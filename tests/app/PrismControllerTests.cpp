@@ -1631,6 +1631,29 @@ struct MatchFlow
         }
         return key;
     }
+
+    // Existing lifecycle tests use the bounded matcher as an explicit test double.
+    app::PrismJointMatchers matchers()
+    {
+        return {
+            [](const app::PrismFieldMatchRequest& request,
+               const std::vector<std::filesystem::path>&,
+               const app::PrismCandidateRenderer& render,
+               const std::function<bool()>& current,
+               const std::function<bool()>& cancelled)
+                -> std::optional<app::PrismFieldMatchResult> {
+                return app::runPrismFieldMatch(request, render, current, cancelled);
+            },
+            [](const app::PrismPairMatchRequest& request,
+               const std::vector<std::filesystem::path>&,
+               const app::PrismCandidateRenderer& render,
+               const std::function<bool()>& current,
+               const std::function<bool()>& cancelled)
+                -> std::optional<app::PrismPairMatchResult> {
+                return app::runPrismPairMatch(request, render, current, cancelled);
+            }
+        };
+    }
 };
 
 struct LevelMatchFlow : MatchFlow
@@ -1675,6 +1698,7 @@ bool sameAudio(const app::PrismRenderAudio& left, const app::PrismRenderAudio& r
         && left.frames == right.frames && left.samples.size() == right.samples.size()
         && std::memcmp(left.samples.data(), right.samples.data(), left.samples.size() * sizeof(float)) == 0;
 }
+
 } // namespace
 
 // The match flows replay a render from their cache when the document bytes and the request are the same.
@@ -1777,6 +1801,88 @@ TEST_CASE("PRISM scratch wavetable position and filter drive change native audio
     CHECK_FALSE(sameAudio(cleanAudio, drivenAudio));
 }
 
+TEST_CASE("PRISM reports a missing match model without running another matcher")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    TestDirectory directory;
+    const auto source = directory.path() / "lead.wav";
+    writeWav(source, MatchFlow::frames);
+    MatchFlow flow;
+    app::PrismJointMatchers matchers;
+    SUBCASE("The model callback is missing") {}
+    SUBCASE("The model has no usable proposal") {
+        matchers.field = [](const auto&, const auto&, const auto&,
+                            const auto&, const auto&)
+            -> std::optional<app::PrismFieldMatchResult> {
+            return std::nullopt;
+        };
+    }
+    ui::AppShell shell;
+    prepare(shell);
+    app::PrismController prism(shell, directory.path() / "cache", {}, {},
+                               flow.separator(), flow.analyzer(),
+                               flow.presetSource(), flow.renderer(),
+                               {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, matchers);
+    importSource(prism, source);
+    markAndSeparate(prism, "0-57600");
+    const auto& model = prism.panel().model();
+    waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
+    prism.act({ ui::PrismActionKind::SelectStem, "bass" });
+    waitFor(prism, [&model] {
+        return model.state == ui::PrismImportState::Failed
+            && model.error.contains("match model");
+    });
+    CHECK(flow.renders.load() == 0);
+    CHECK(*flow.live->bytes() == flow.liveBytes);
+    CHECK(flow.generation.load() == 1);
+    CHECK(prism.matchResult().candidateDocument == nullptr);
+}
+
+TEST_CASE("PRISM shows a successful match with no improvement")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    TestDirectory directory;
+    const auto source = directory.path() / "lead.wav";
+    writeWav(source, MatchFlow::frames);
+    MatchFlow flow;
+    const auto factory = filterPreset(0.62);
+    bool saved = false;
+    app::PrismJointMatchers matchers;
+    matchers.field = [factory](const auto&, const auto&, const auto&,
+                               const auto&, const auto&)
+        -> std::optional<app::PrismFieldMatchResult> {
+        app::PrismFieldMatchResult result;
+        result.status = app::PrismFieldMatchStatus::NoImprovement;
+        result.before = { true, 0.1, 90 };
+        result.after = result.before;
+        result.startingDocument = factory;
+        result.candidateDocument = factory;
+        return result;
+    };
+    ui::AppShell shell;
+    prepare(shell);
+    app::PrismController prism(shell, directory.path() / "cache", {}, {},
+                               flow.separator(), flow.analyzer(),
+                               flow.presetSource(), flow.renderer(),
+                               [&saved, factory](app::CandidateSaveAs request) {
+                                   saved = request.document == factory;
+                               },
+                               {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, matchers);
+    importSource(prism, source);
+    markAndSeparate(prism, "0-57600");
+    const auto& model = prism.panel().model();
+    waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
+    prism.act({ ui::PrismActionKind::SelectStem, "bass" });
+    waitForMatch(prism);
+    CHECK(model.match.state == ui::PrismMatchState::NoImprovement);
+    CHECK(model.error.isEmpty());
+    CHECK(model.match.hasCandidate);
+    CHECK(prism.panel().saveCandidateButton().isVisible());
+    prism.act({ ui::PrismActionKind::SaveCandidate, {} });
+    CHECK(saved);
+    CHECK(*flow.live->bytes() == flow.liveBytes);
+}
+
 TEST_CASE("PRISM matches the notes of a selected stem and keeps the editor preset and the audio unchanged")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
@@ -1787,7 +1893,8 @@ TEST_CASE("PRISM matches the notes of a selected stem and keeps the editor prese
     ui::AppShell shell;
     prepare(shell);
     app::PrismController prism(shell, directory.path() / "cache", {}, {}, flow.separator(), flow.analyzer(),
-                               flow.presetSource(), flow.renderer());
+                               flow.presetSource(), flow.renderer(),
+                               {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, flow.matchers());
     importSource(prism, source);
     markAndSeparate(prism, "0-57600");
     const auto& model = prism.panel().model();
@@ -1854,7 +1961,8 @@ TEST_CASE("PRISM saves a matched candidate as a new preset and keeps the editor 
     prepare(shell);
     app::PrismController prism(shell, directory.path() / "cache", {}, {}, flow.separator(), flow.analyzer(),
                                flow.presetSource(), flow.renderer(),
-                               [&requests](app::CandidateSaveAs request) { requests.push_back(std::move(request)); });
+                               [&requests](app::CandidateSaveAs request) { requests.push_back(std::move(request)); },
+                               {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, flow.matchers());
     importSource(prism, source);
     markAndSeparate(prism, "0-57600");
     const auto& model = prism.panel().model();
@@ -1958,7 +2066,8 @@ TEST_CASE("PRISM opens only a current candidate in the editor and sends Discard 
     ui::AppShell shell;
     prepare(shell);
     app::PrismController prism(shell, directory.path() / "cache", {}, {}, flow.separator(), flow.analyzer(),
-                               flow.presetSource(), flow.renderer(), {}, {}, {}, editor);
+                               flow.presetSource(), flow.renderer(), {}, {}, {}, editor,
+                               {}, {}, {}, {}, {}, {}, {}, flow.matchers());
     importSource(prism, source);
     markAndSeparate(prism, "0-57600");
     const auto& model = prism.panel().model();
@@ -2049,7 +2158,8 @@ TEST_CASE("PRISM lists the changes with reasons, marks the open candidate, and k
     ui::AppShell shell;
     prepare(shell);
     app::PrismController prism(shell, directory.path() / "cache", {}, {}, flow.separator(), flow.analyzer(),
-                               flow.presetSource(), flow.renderer(), {}, {}, {}, editor);
+                               flow.presetSource(), flow.renderer(), {}, {}, {}, editor,
+                               {}, {}, {}, {}, {}, {}, {}, flow.matchers());
     importSource(prism, source);
     markAndSeparate(prism, "0-57600");
     const auto& model = prism.panel().model();
@@ -2147,7 +2257,7 @@ TEST_CASE("PRISM plays the reference and the candidate only on request and stops
     prepare(shell);
     app::PrismController prism(shell, directory.path() / "cache", {}, {}, flow.separator(), flow.analyzer(),
                                flow.presetSource(), flow.renderer(), [&saves](app::CandidateSaveAs) { ++saves; },
-                               output);
+                               output, {}, {}, {}, {}, {}, {}, {}, {}, {}, flow.matchers());
     importSource(prism, source);
     markWithAudition(prism, "0-57600", [&] {
         plays.clear();
@@ -2331,7 +2441,8 @@ TEST_CASE("PRISM plays one candidate note above the root once and keeps the A/B 
     ui::AppShell shell;
     prepare(shell);
     app::PrismController prism(shell, directory.path() / "cache", {}, {}, flow.separator(), flow.analyzer(),
-                               flow.presetSource(), flow.renderer(), {}, output);
+                               flow.presetSource(), flow.renderer(), {}, output,
+                               {}, {}, {}, {}, {}, {}, {}, {}, {}, flow.matchers());
     importSource(prism, source);
     markWithAudition(prism, "0-57600", [&] {
         plays.clear();
@@ -2527,7 +2638,7 @@ TEST_CASE("PRISM shows a Cut and R candidate and binds A/B and Save As to that d
     app::PrismController prism(shell, directory.path() / "cache", {}, {}, flow.separator(), flow.analyzer(),
                                flow.presetSource(), flow.renderer(),
                                [&requests](app::CandidateSaveAs request) { requests.push_back(std::move(request)); },
-                               output);
+                               output, {}, {}, {}, {}, {}, {}, {}, {}, {}, flow.matchers());
     importSource(prism, source);
     markWithAudition(prism, "0-57600", [&] { plays.clear(); });
     const auto& model = prism.panel().model();
@@ -2609,7 +2720,7 @@ TEST_CASE("PRISM stops and retries an active Source Level match and saves that e
         flow.renderer(),
         [&requests](app::CandidateSaveAs request) {
             requests.push_back(std::move(request));
-        });
+        }, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, flow.matchers());
     importSource(prism, source);
     markAndSeparate(prism, "0-57600");
     const auto& model = prism.panel().model();
@@ -2665,7 +2776,8 @@ TEST_CASE("PRISM stops a cancelled match, runs it again, and drops a match after
     ui::AppShell shell;
     prepare(shell);
     app::PrismController prism(shell, directory.path() / "cache", {}, {}, flow.separator(), flow.analyzer(),
-                               flow.presetSource(), flow.renderer());
+                               flow.presetSource(), flow.renderer(),
+                               {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, flow.matchers());
     importSource(prism, source);
     markAndSeparate(prism, "0-57600");
     const auto& model = prism.panel().model();
@@ -2728,7 +2840,8 @@ TEST_CASE("PRISM asks for an active field and drops a shown result after a prese
     ui::AppShell shell;
     prepare(shell);
     app::PrismController prism(shell, directory.path() / "cache", {}, {}, flow.separator(), flow.analyzer(),
-                               flow.presetSource(), flow.renderer());
+                               flow.presetSource(), flow.renderer(),
+                               {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, flow.matchers());
     importSource(prism, source);
     markAndSeparate(prism, "0-57600");
     const auto& model = prism.panel().model();
@@ -2884,7 +2997,8 @@ TEST_CASE("PRISM keeps two nonadjacent clips with their own stems, notes, match,
     prepare(shell);
     app::PrismController prism(shell, directory.path() / "cache", {}, {}, flow.separator(), flow.analyzer(),
                                flow.presetSource(), flow.renderer(),
-                               [&saves](app::CandidateSaveAs request) { saves.push_back(std::move(request)); }, output);
+                               [&saves](app::CandidateSaveAs request) { saves.push_back(std::move(request)); }, output,
+                               {}, {}, {}, {}, {}, {}, {}, {}, {}, flow.matchers());
     importSource(prism, source);
     const auto& model = prism.panel().model();
     const auto idle = [&model] { return model.state != ui::PrismImportState::Importing; };
@@ -3076,6 +3190,36 @@ void markBothClips(app::PrismController& prism)
 }
 } // namespace
 
+TEST_CASE("PRISM reports a missing pair model without running another matcher")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    TestDirectory directory;
+    const auto source = directory.path() / "lead.wav";
+    writeWav(source, 144000);
+    PairFlow flow;
+    auto matchers = flow.matchers();
+    matchers.pair = {};
+    ui::AppShell shell;
+    prepare(shell);
+    app::PrismController prism(shell, directory.path() / "cache", {}, {},
+                               flow.separator(), flow.analyzer(),
+                               flow.presetSource(), flow.renderer(),
+                               {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, matchers);
+    importSource(prism, source);
+    markBothClips(prism);
+    const auto& model = prism.panel().model();
+    REQUIRE(model.canMatchBoth);
+    const auto renders = flow.renders.load();
+    prism.act({ ui::PrismActionKind::MatchBothClips, {} });
+    waitFor(prism, [&model] {
+        return model.state == ui::PrismImportState::Failed
+            && model.error.contains("match model");
+    });
+    CHECK(flow.renders.load() == renders);
+    CHECK(*flow.live->bytes() == flow.liveBytes);
+    CHECK(prism.pairMatchResult().candidateDocument == nullptr);
+}
+
 TEST_CASE("PRISM matches both clips with one candidate and keeps the result of each clip")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
@@ -3104,7 +3248,7 @@ TEST_CASE("PRISM matches both clips with one candidate and keeps the result of e
     app::PrismController prism(shell, directory.path() / "cache", {}, {}, flow.separator(), flow.analyzer(),
                                flow.presetSource(), flow.renderer(),
                                [&saves](app::CandidateSaveAs request) { saves.push_back(std::move(request)); }, output,
-                               {}, editor);
+                               {}, editor, {}, {}, {}, {}, {}, {}, {}, flow.matchers());
     importSource(prism, source);
     const auto& model = prism.panel().model();
     const auto idle = [&model] { return model.state != ui::PrismImportState::Importing; };
@@ -3245,7 +3389,8 @@ TEST_CASE("PRISM matches both clips only when each clip has a tail after its las
     ui::AppShell shell;
     prepare(shell);
     app::PrismController prism(shell, directory.path() / "cache", {}, {}, flow.separator(), flow.analyzer(),
-                               flow.presetSource(), flow.renderer());
+                               flow.presetSource(), flow.renderer(),
+                               {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, flow.matchers());
     importSource(prism, source);
     const auto& model = prism.panel().model();
     markBothClips(prism);
@@ -3262,6 +3407,51 @@ TEST_CASE("PRISM matches both clips only when each clip has a tail after its las
     CHECK_FALSE(model.match.pair);
     CHECK(model.match.state == state);
     CHECK(prism.matchResult().candidateDocument == result);
+}
+
+TEST_CASE("PRISM keeps the prior pair and clip results when a pair rematch fails")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    TestDirectory directory;
+    const auto source = directory.path() / "lead.wav";
+    writeWav(source, 144000);
+    PairFlow flow;
+    std::atomic<bool> fail { false };
+    auto matchers = flow.matchers();
+    const auto pair = matchers.pair;
+    matchers.pair = [&, pair](const app::PrismPairMatchRequest& request,
+                              const std::vector<std::filesystem::path>& paths,
+                              const app::PrismCandidateRenderer& render,
+                              const std::function<bool()>& current,
+                              const std::function<bool()>& cancelled) -> std::optional<app::PrismPairMatchResult> {
+        return fail ? std::nullopt : pair(request, paths, render, current, cancelled);
+    };
+    ui::AppShell shell;
+    prepare(shell);
+    app::PrismController prism(shell, directory.path() / "cache", {}, {}, flow.separator(), flow.analyzer(),
+                               flow.presetSource(), flow.renderer(), {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {},
+                               matchers);
+    importSource(prism, source);
+    markBothClips(prism);
+    const auto& model = prism.panel().model();
+    const auto clip = prism.matchResult().candidateDocument;
+    REQUIRE(clip != nullptr);
+    prism.act({ ui::PrismActionKind::MatchBothClips, {} });
+    waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; }, slowMatchDeadline);
+    REQUIRE(model.match.pair);
+    const auto candidate = prism.pairMatchResult().candidateDocument;
+    REQUIRE(candidate != nullptr);
+    fail = true;
+    prism.act({ ui::PrismActionKind::MatchBothClips, {} });
+    waitFor(prism, [&model] { return model.state == ui::PrismImportState::Failed; });
+    CHECK(model.error.contains("match model"));
+    CHECK(model.match.pair);
+    CHECK(prism.pairMatchResult().candidateDocument == candidate);
+    CHECK(prism.matchResult().candidateDocument == candidate);
+    prism.act({ ui::PrismActionKind::SelectClip, "0" });
+    CHECK_FALSE(model.match.pair);
+    prism.act({ ui::PrismActionKind::SelectClip, "1" });
+    CHECK(prism.matchResult().candidateDocument == clip);
 }
 
 namespace
@@ -4517,7 +4707,7 @@ TEST_CASE("PRISM DeFormer places its window around the clip and runs the worker 
     CHECK(refused.status == app::PrismSeparationStatus::ModelUnavailable);
     CHECK(runs == 0);
 
-    // An installed runtime is a folder that active.json names, followed by the exact manifest bytes.
+    // An installed runtime is a folder that active.json names, followed by the manifest bytes.
     std::ifstream manifestFile(manifest, std::ios::binary);
     const std::string manifestText((std::istreambuf_iterator<char>(manifestFile)), std::istreambuf_iterator<char>());
     const auto runtime = cache.root() / "deformer" / "deformer-s-cpu-x64-1";
@@ -4548,6 +4738,59 @@ TEST_CASE("PRISM DeFormer places its window around the clip and runs the worker 
     CHECK(reused.status == app::PrismSeparationStatus::Ready);
     CHECK(reused.stems == result.stems);
     CHECK(runs == 1);
+}
+
+TEST_CASE("PRISM DeFormer reuses a runtime when only wheel URLs change")
+{
+    TestDirectory directory;
+    std::ifstream pinned(std::filesystem::path(SOLSTICE_SOURCE_DIR) / "tools" / "prism" / "deformer-runtime.json",
+                         std::ios::binary);
+    const std::string text((std::istreambuf_iterator<char>(pinned)), std::istreambuf_iterator<char>());
+    const auto manifest = directory.path() / "deformer-runtime.json";
+    std::ofstream(manifest, std::ios::binary) << text;
+    app::PrismCache cache(directory.path() / "cache");
+    const auto runtime = cache.root() / "deformer" / "deformer-s-cpu-x64-1";
+    std::filesystem::create_directories(runtime / "0123abcd" / "python");
+    std::ofstream(runtime / "0123abcd" / "python" / "python.exe") << "fake";
+    const auto marker = runtime / "active.json";
+    const auto old = [&](const std::function<void(juce::var&)>& edit) {
+        auto json = juce::JSON::parse(juce::String::fromUTF8(text.data(), static_cast<int>(text.size())));
+        edit(json);
+        std::ofstream(marker, std::ios::binary) << "0123abcd\n" << juce::JSON::toString(json, false).toStdString();
+    };
+    const auto ready = [&] {
+        return app::ensurePrismDeFormerRuntime(cache, manifest, {}, app::PrismModelDownload::Refused);
+    };
+
+    old([](juce::var& json) {
+        auto wheels = json.getProperty("wheels", {});
+        for (auto& wheel : *wheels.getArray())
+            if (auto* object = wheel.getDynamicObject(); object && object->hasProperty("url"))
+                object->setProperty("url", "https://old.invalid/" + object->getProperty("fileName").toString());
+    });
+    const auto changedUrls = ready();
+    CHECK(changedUrls.status == app::PrismSeparationStatus::Ready);
+    CHECK(changedUrls.modelPath == runtime / "0123abcd");
+    CHECK(std::filesystem::is_regular_file(marker));
+
+    for (const auto field : { "sha256", "sizeBytes", "fileName", "version", "license" }) {
+        INFO(field);
+        old([field](juce::var& json) {
+            auto wheels = json.getProperty("wheels", {});
+            auto& wheel = wheels.getArray()->getReference(2);
+            auto* object = wheel.getDynamicObject();
+            object->setProperty(field, std::string(field) == "sizeBytes" ? juce::var(1) : juce::var("different"));
+        });
+        CHECK(ready().status == app::PrismSeparationStatus::ModelUnavailable);
+    }
+    old([](juce::var& json) {
+        json.getDynamicObject()->setProperty("sourceBaseUrl", "https://old.invalid/");
+    });
+    CHECK(ready().status == app::PrismSeparationStatus::ModelUnavailable);
+    old([](juce::var& json) {
+        json.getDynamicObject()->setProperty("id", "different");
+    });
+    CHECK(ready().status == app::PrismSeparationStatus::ModelUnavailable);
 }
 
 TEST_CASE("PRISM DeFormer names the file and the server when a download fails")

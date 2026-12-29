@@ -71,6 +71,15 @@ class PipelineTests(unittest.TestCase):
                     "missing required dataset folder: factory-data"):
                 pipeline.main(["--data", "dataset", "--out", "output"])
 
+    def test_missing_binding_stops_before_training(self):
+        data = self.root / "dataset"
+        (data / "factory-data" / "privacy.json").write_text("{}")
+        with mock.patch.object(pipeline, "run") as run:
+            with self.assertRaisesRegex(SystemExit, "missing required dataset binding"):
+                pipeline.main(["--data", str(data), "--out",
+                               str(self.root / "output")])
+        run.assert_not_called()
+
     @unittest.skipUnless(
         (Path(os.environ.get(
             "PRISM_IMPL_FOLDER",

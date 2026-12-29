@@ -569,6 +569,66 @@ TEST_CASE("native live engine starts at unity and keeps the master boost")
     CHECK(boosted.getRMSLevel (0, 0, 512) == 2.0F * rms);
 }
 
+TEST_CASE("native live engine follows standalone tempo and hands it to a replacement")
+{
+    auto document = noiseDocument();
+    for (const auto& field : { std::pair { "Amp Envelope BPM Sync Enabled", "1" },
+                               std::pair { "Amp Envelope Attack", "0.5" },
+                               std::pair { "Amp Envelope Decay", "0" },
+                               std::pair { "Amp Envelope Sustain", "1" } })
+    {
+        const auto plan = solstice::preset::planParamValue(*document, field.first, field.second);
+        REQUIRE(plan.valid());
+        const auto edited = solstice::preset::apply(*document, plan.plan);
+        REQUIRE(edited.valid());
+        document = edited.document;
+    }
+    const auto compile = [&]
+    {
+        auto result = solstice::host::compilePresetEngine(*document, 48000.0, {}, {});
+        REQUIRE(result.ok());
+        result.engine->prepare(48000.0, 512);
+        return result;
+    };
+    const auto render = [](solstice::host::LiveAudioEngine& engine)
+    {
+        juce::AudioBuffer<float> buffer(2, 512);
+        float rms = 0.0F;
+        for (int block = 0; block < 30; ++block)
+        {
+            juce::MidiBuffer midi;
+            if (block == 0)
+                midi.addEvent(juce::MidiMessage::noteOn(1, 60, 100.0F), 0);
+            engine.processBlock(buffer, midi);
+            if (block == 20)
+                rms = buffer.getRMSLevel(0, 0, 512);
+        }
+        return rms;
+    };
+    auto fast = compile();
+    auto slow = compile();
+    auto replacement = compile();
+    fast.engine->setStandaloneTempo(120.0);
+    slow.engine->setStandaloneTempo(60.0);
+    const auto fastRms = render(*fast.engine);
+    const auto slowRms = render(*slow.engine);
+    REQUIRE(slowRms > 0.001F);
+    CHECK(fastRms > 1.5F * slowRms);
+    slow.engine->reset();
+
+    solstice::host::LiveAudioEngineHandoff handoff;
+    handoff.start(std::move(slow.engine), 1);
+    auto* next = replacement.engine.get();
+    REQUIRE(handoff.publish(std::move(replacement.engine), 2).empty());
+    REQUIRE(handoff.blockEntry() == next);
+    REQUIRE(handoff.accept(2));
+    const auto inherited = render(*next);
+    CHECK(inherited < 0.8F * fastRms);
+    next->setStandaloneTempo(120.0);
+    next->reset();
+    CHECK(render(*next) > 1.5F * inherited);
+}
+
 TEST_CASE("native live engine scales JUCE float velocity")
 {
     auto soft = compileNoise();

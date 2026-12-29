@@ -70,6 +70,15 @@ struct ModMatrixNode
     ByteSpan span;
 };
 
+/// One input point for a selected route curve replacement. Values own decimal tokens.
+/// An absent coefficient means zero. The input is independent of any document.
+struct ModMatrixCurvePoint
+{
+    std::string x;
+    std::string y;
+    std::optional<std::string> coef;
+};
+
 /// One modulation connection with its weight and ordered curve nodes.
 /// Equator 1 stores a transfer coefficient in optional mapping and no curve nodes.
 struct ModMatrixConnection
@@ -121,7 +130,7 @@ struct KeytrackingCurve
     ByteSpan span;
 };
 
-/// One ordered point in an MPE Expression curve.
+/// One ordered point in an MPE Expression curve or a separate curve file.
 /// The values own their text. Spans remain meaningful only with the source document.
 struct CurvePoint
 {
@@ -160,6 +169,53 @@ struct MultiModReference
     AttributeValue modified;
     ByteSpan span;
 };
+
+/// One standalone lane parameter. Attribute text keeps its raw XML spelling and spans use the source bytes.
+struct MultiModParameter
+{
+    AttributeValue id;
+    AttributeValue pKind;
+    AttributeValue pSubIndex;
+    AttributeValue value;
+    ByteSpan span;
+};
+
+/// A standalone lane curve. The optional settings and ordered points own their raw text and source spans.
+struct MultiModCurveState
+{
+    ByteSpan span;
+    std::vector<CurvePoint> points;
+    std::optional<AttributeValue> snapMode;
+    std::optional<AttributeValue> drawMode;
+    std::optional<AttributeValue> gridSize;
+};
+
+/// An owned standalone `.equatormultimod` document. It is safe to read from any thread.
+/// The parser owns the exact bytes; invalid input keeps its bytes and diagnostics and cannot be emitted.
+struct MultiModPreset
+{
+    std::string bytes;
+    std::optional<ByteSpan> root;
+    std::optional<AttributeValue> uuid;
+    std::optional<AttributeValue> version;
+    std::optional<AttributeValue> snapMode;
+    std::optional<AttributeValue> drawMode;
+    std::optional<AttributeValue> gridSize;
+    std::vector<MultiModParameter> parameters;
+    std::optional<MultiModCurveState> curve;
+    std::vector<Diagnostic> diagnostics;
+
+    /// Returns true when the root and known data pass validation. It cannot fail.
+    bool valid() const;
+};
+
+/// Parses standalone UTF-8 XML without an XML DOM. Any non-audio thread can call it.
+/// It returns errors as diagnostics and preserves input bytes. Allocation exceptions propagate.
+MultiModPreset parseMultiModPreset(std::string bytes);
+
+/// Returns the exact owned bytes, or no value for an invalid document. It allocates a copy.
+/// Any thread can call it, and it does not retain the document.
+std::optional<std::string> emitMultiModPreset(const MultiModPreset& document);
 
 /// One source slot in WAVETABlE.
 struct WavetableSlot
@@ -428,6 +484,14 @@ PlanResult planModMatrixNodeRemove(const PresetDocument& document, std::size_t c
 /// nodes, or a node that shares its line return blocked-plan.
 /// Pure function. Any thread can call it. Allocation can throw an exception.
 PlanResult planModMatrixCurveReset(const PresetDocument& document, std::size_t connectionIndex);
+/// Replaces only the selected route curve in one plan. Accepts 2 to 16 ordered points.
+/// X and Y are decimal tokens in [0,1]; X may repeat. Coefficients are in [-1,1].
+/// It preserves equal stored tokens and unrelated bytes. Unknown target content and
+/// unsafe point-line changes return blocked-plan; invalid input returns invalid-number.
+/// The plan owns its edits and does not retain the input or document. Any thread can call it.
+/// Allocation can throw an exception.
+PlanResult planModMatrixCurveReplace(const PresetDocument& document, std::size_t connectionIndex,
+    const std::vector<ModMatrixCurvePoint>& points);
 /// Plans one exact effect type change. Routes to removed settings stay in place.
 /// A missing-destination warning names those routes. Slot numbers are one-based.
 /// The plan owns all replacements and returns unsupported-format errors.

@@ -42,7 +42,7 @@
       "name": "filelock",
       "version": "3.19.1",
       "fileName": "filelock-3.19.1-py3-none-any.whl",
-      "url": "https://files.pythonhosted.org/packages/42/14/42b2651a2f46b022ccd948bca9f2d5af0fd8929c4eec235b8d6d844fbe67/filelock-3.19.1-py3-none-any.whl",
+      "url": "https://download-r2.pytorch.org/whl/filelock-3.19.1-py3-none-any.whl",
       "sha256": "d38e30481def20772f5baf097c122c3babc4fcdb7e14e57049eb9d88c6dc017d",
       "sizeBytes": 15988,
       "license": "Unlicense"
@@ -51,7 +51,7 @@
       "name": "fsspec",
       "version": "2025.9.0",
       "fileName": "fsspec-2025.9.0-py3-none-any.whl",
-      "url": "https://files.pythonhosted.org/packages/47/71/70db47e4f6ce3e5c37a607355f80da8860a33226be640226ac52cb05ef2e/fsspec-2025.9.0-py3-none-any.whl",
+      "url": "https://download-r2.pytorch.org/whl/fsspec-2025.9.0-py3-none-any.whl",
       "sha256": "530dc2a2af60a414a832059574df4a6e10cce927f6f4a78209390fe38955cfb7",
       "sizeBytes": 199289,
       "license": "BSD-3-Clause"
@@ -60,7 +60,7 @@
       "name": "jinja2",
       "version": "3.1.6",
       "fileName": "jinja2-3.1.6-py3-none-any.whl",
-      "url": "https://files.pythonhosted.org/packages/62/a1/3d680cbfd5f4b8f15abc1d571870c5fc3e594bb582bc3b64ea099db13e56/jinja2-3.1.6-py3-none-any.whl",
+      "url": "https://download-r2.pytorch.org/whl/jinja2-3.1.6-py3-none-any.whl",
       "sha256": "85ece4451f492d0c13c5dd7c13a64681a86afae63a5f347908daf103ce6d2f67",
       "sizeBytes": 134899,
       "license": "BSD-3-Clause"
@@ -69,7 +69,7 @@
       "name": "markupsafe",
       "version": "3.0.2",
       "fileName": "MarkupSafe-3.0.2-cp312-cp312-win_amd64.whl",
-      "url": "https://files.pythonhosted.org/packages/c1/80/a61f99dc3a936413c3ee4e1eecac96c0da5ed07ad56fd975f1a9da5bc630/MarkupSafe-3.0.2-cp312-cp312-win_amd64.whl",
+      "url": "https://download-r2.pytorch.org/whl/MarkupSafe-3.0.2-cp312-cp312-win_amd64.whl",
       "sha256": "8e06879fc22a25ca47312fbe7c8264eb0b662f6db27cb2d3bbbc74b1df4b9b87",
       "sizeBytes": 15601,
       "license": "BSD-3-Clause"
@@ -78,7 +78,7 @@
       "name": "mpmath",
       "version": "1.3.0",
       "fileName": "mpmath-1.3.0-py3-none-any.whl",
-      "url": "https://files.pythonhosted.org/packages/43/e3/7d92a15f894aa0c9c4b49b8ee9ac9850d6e63b03c9c32c0367a13ae62209/mpmath-1.3.0-py3-none-any.whl",
+      "url": "https://download-r2.pytorch.org/whl/mpmath-1.3.0-py3-none-any.whl",
       "sha256": "a0b2b9fe80bbcd81a6647ff13108738cfb482d481d826cc0e02f5b35e5c88d2c",
       "sizeBytes": 536198,
       "license": "BSD-3-Clause"
@@ -87,7 +87,7 @@
       "name": "networkx",
       "version": "3.5",
       "fileName": "networkx-3.5-py3-none-any.whl",
-      "url": "https://files.pythonhosted.org/packages/eb/8d/776adee7bbf76365fdd7f2552710282c79a4ead5d2a46408c9043a2b70ba/networkx-3.5-py3-none-any.whl",
+      "url": "https://download-r2.pytorch.org/whl/networkx-3.5-py3-none-any.whl",
       "sha256": "0030d386a9a06dee3565298b4a734b68589749a544acbb6c412dc9e2489ec6ec",
       "sizeBytes": 2034406,
       "license": "BSD-3-Clause"
@@ -96,7 +96,7 @@
       "name": "sympy",
       "version": "1.13.3",
       "fileName": "sympy-1.13.3-py3-none-any.whl",
-      "url": "https://files.pythonhosted.org/packages/99/ff/c87e0622b1dadea79d2fb0b25ade9ed98954c9033722eb707053d310d4f3/sympy-1.13.3-py3-none-any.whl",
+      "url": "https://download-r2.pytorch.org/whl/sympy-1.13.3-py3-none-any.whl",
       "sha256": "54612cf55a62755ee71824ce692986f23c88ffa77207b30c1368eda4a7060f73",
       "sizeBytes": 6189483,
       "license": "BSD-3-Clause"
@@ -105,7 +105,7 @@
       "name": "typing-extensions",
       "version": "4.15.0",
       "fileName": "typing_extensions-4.15.0-py3-none-any.whl",
-      "url": "https://files.pythonhosted.org/packages/18/67/36e9267722cc04a6b9f15c7f3441c2363321a3ea07da7ae0c0707beb2a9c/typing_extensions-4.15.0-py3-none-any.whl",
+      "url": "https://download-r2.pytorch.org/whl/typing_extensions-4.15.0-py3-none-any.whl",
       "sha256": "f0fa19c6845758ab08074a0cfa8b7aecb71c999ca73d62883bc25cc018c4e548",
       "sizeBytes": 44614,
       "license": "PSF-2.0"
@@ -114,7 +114,7 @@
       "name": "setuptools",
       "version": "80.9.0",
       "fileName": "setuptools-80.9.0-py3-none-any.whl",
-      "url": "https://files.pythonhosted.org/packages/a3/dc/17031897dae0efacfea57dfd3a82fdd2a2aeb58e0ff71b77b87e44edc772/setuptools-80.9.0-py3-none-any.whl",
+      "url": "https://raw.githubusercontent.com/pypa/virtualenv/03815342726b1a8b33b55b5057bfd46b1d6b74c1/src/virtualenv/seed/wheels/embed/setuptools-80.9.0-py3-none-any.whl",
       "sha256": "062d34222ad13e0cc312a4c02d73f059e86a4acbfbdea8f8f76b28c99f306922",
       "sizeBytes": 1201486,
       "license": "MIT"

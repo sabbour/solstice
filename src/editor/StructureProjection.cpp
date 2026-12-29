@@ -6,7 +6,9 @@
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <cmath>
 #include <map>
+#include <optional>
 #include <set>
 #include <string_view>
 #include <utility>
@@ -611,6 +613,70 @@ void projectExpression(const preset::PresetDocument& document, ui::SynthStructur
         }
 }
 
+// The stored number as the native compiler reads it: a complete, finite, fixed-format token.
+std::optional<double> fixedNumber(const std::string& token)
+{
+    double value = 0.0;
+    const auto* end = token.data() + token.size();
+    const auto [stop, error] = std::from_chars(token.data(), end, value, std::chars_format::fixed);
+    if (token.empty() || error != std::errc {} || stop != end || !std::isfinite(value))
+        return std::nullopt;
+    return value;
+}
+
+// The line that the engine plays for MM_INSTANCE<instance>. It uses the same checks as compileMultiModLane, so a shape
+// that the engine rejects shows no line. Each stored point stays in the line in file order, so a repeated X shows
+// as a vertical step. The engine evaluator gives the samples inside each bent segment. Outside the stored X range, the
+// line holds the end values to x = 0 and x = 1.
+std::vector<ui::GraphPoint> multiModShape(const preset::PresetDocument& document, std::size_t instance)
+{
+    const auto& curves = document.multiModCurves();
+    const auto matches = [instance](const preset::MultiModCurve& curve) { return curve.instance == instance; };
+    const auto found = std::find_if(curves.begin(), curves.end(), matches);
+    if (found == curves.end() || std::count_if(curves.begin(), curves.end(), matches) != 1
+        || found->points.size() < 2 || found->points.size() > synth::maxMultiModCurvePoints)
+        return {};
+
+    std::array<synth::ModulationCurveInput, synth::maxMultiModCurvePoints> input {};
+    for (std::size_t index = 0; index < found->points.size(); ++index)
+    {
+        const auto& point = found->points[index];
+        const auto x = fixedNumber(point.x.value);
+        const auto y = fixedNumber(point.y.value);
+        const auto coefficient = point.coef ? fixedNumber(point.coef->value) : std::optional<double>(0.0);
+        if (!x || !y || !coefficient)
+            return {};
+        input[index] = { static_cast<float>(*x), static_cast<float>(*y), static_cast<float>(*coefficient) };
+    }
+    const auto compiled = synth::compileMultiModCurve(input.data(), found->points.size());
+    if (!compiled.valid())
+        return {};
+
+    constexpr int pieces = 32;
+    const auto& points = compiled.curve.points;
+    const auto count = compiled.curve.pointCount;
+    std::vector<ui::GraphPoint> trace;
+    // Outside the stored X range the engine holds the nearest end value, so the line holds it to each graph edge.
+    if (points[0].x > 0.0F)
+        trace.push_back({ 0.0, points[0].y });
+    for (std::size_t index = 0; index < count; ++index)
+    {
+        const auto& from = points[index];
+        trace.push_back({ from.x, from.y });
+        if (index + 1 == count || from.coefficient == 0.0F)
+            continue;
+        const auto& to = points[index + 1];
+        for (auto piece = 1; to.x > from.x && piece < pieces; ++piece)
+        {
+            const auto x = from.x + (to.x - from.x) * static_cast<float>(piece) / pieces;
+            trace.push_back({ x, synth::evaluateMultiModCurve(compiled.curve, x) });
+        }
+    }
+    if (points[count - 1].x < 1.0F)
+        trace.push_back({ 1.0, points[count - 1].y });
+    return trace;
+}
+
 void projectEffectSettings(const preset::PresetDocument& document, ui::ControlValues& values)
 {
     std::map<std::string, const preset::ParameterRecord*> parameters;
@@ -763,6 +829,7 @@ StructureChoices projectStructure(const preset::PresetDocument& document,
     projectSpans(document, structure, values);
     projectExpression(document, structure, choices);
     projectKeytracking(document, structure);
+    structure.multiModShapes = { multiModShape(document, 1), multiModShape(document, 2) };
     projectWavetables(document, wavetables, structure, choices);
     projectInstruments(document, instruments, structure, choices);
     // Equator2 stores the per-source Pitch Bend or Glide switch as the Glidetracking:0 -> Source N:1 connection.

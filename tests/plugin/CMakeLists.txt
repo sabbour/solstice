@@ -17,7 +17,7 @@ add_executable(solstice_tests_plugin_host
 target_include_directories(solstice_tests_plugin_host
     PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(solstice_tests_plugin_host
-    PRIVATE doctest::doctest solstice_juce)
+    PRIVATE doctest::doctest solstice_juce solstice_plugin solstice_preset)
 add_dependencies(solstice_tests_plugin_host SolsticeVST3_VST3)
 add_test(
     NAME solstice_tests_plugin_host

@@ -191,10 +191,17 @@ Copy-Item -LiteralPath (Join-Path $RepositoryRoot 'tools\prism\separation-model.
     -Destination (Join-Path $prismStagePath 'separation-model.json')
 Copy-Item -LiteralPath (Join-Path $RepositoryRoot 'tools\prism\note-model.json') `
     -Destination (Join-Path $prismStagePath 'note-model.json')
+Copy-Item -LiteralPath (Join-Path $RepositoryRoot 'tools\prism\factory-match-model.json') `
+    -Destination (Join-Path $prismStagePath 'factory-match-model.json')
+Copy-Item -LiteralPath (Join-Path $RepositoryRoot 'tools\prism\factory-match-labels.json') `
+    -Destination (Join-Path $prismStagePath 'factory-match-labels.json')
+Copy-Item -LiteralPath (Join-Path $RepositoryRoot 'tools\prism\model.onnx') `
+    -Destination (Join-Path $prismStagePath 'model.onnx')
 Copy-Item -LiteralPath (Join-Path $RepositoryRoot 'tools\prism\deformer-runtime.json') `
     -Destination (Join-Path $prismStagePath 'deformer-runtime.json')
 Copy-Item -LiteralPath (Join-Path $RepositoryRoot 'tools\prism\deformer_worker.py') `
     -Destination (Join-Path $prismStagePath 'deformer_worker.py')
+& (Join-Path $PSScriptRoot 'verify-prism-factory-model.ps1') -Directory $prismStagePath
 
 $sourcePathResolver = Join-Path $PSScriptRoot 'resolve-source-path.ps1'
 $juceSourcePath = & $sourcePathResolver `
@@ -320,6 +327,9 @@ $expectedFiles = @(
     'prism/deformer-runtime.json'
     'prism/deformer_worker.py'
     'prism/note-model.json'
+    'prism/factory-match-model.json'
+    'prism/factory-match-labels.json'
+    'prism/model.onnx'
     'prism/separation-model.json'
     'prism/youtube-tools.json'
     'solstice-crash-helper.exe'

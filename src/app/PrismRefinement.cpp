@@ -1,0 +1,582 @@
+#include "PrismRefinement.h"
+
+#include "PrismCmaEs.h"
+#include "Preset.h"
+#include "RuntimePreset.h"
+#include "schema/ControlCatalog.h"
+#include "schema/ControlValue.h"
+
+#include <algorithm>
+#include <array>
+#include <charconv>
+#include <cmath>
+#include <cstdlib>
+#include <exception>
+#include <optional>
+#include <set>
+#include <string_view>
+#include <system_error>
+#include <utility>
+
+namespace solstice::app
+{
+namespace
+{
+
+constexpr std::size_t kRate = 48000;
+constexpr std::size_t kOffset = 1440;
+constexpr std::size_t kAlignmentStep = 48;
+constexpr double kMinimumGain = 0.25;
+constexpr double kMaximumGain = 4.0;
+
+bool stopped(const std::function<bool()>& callback)
+{
+    return callback && callback();
+}
+
+std::optional<double> number(const std::string& text)
+{
+    char* end = nullptr;
+    const auto value = std::strtod(text.c_str(), &end);
+    if (end == text.c_str() || *end != '\0' || ! std::isfinite(value))
+        return std::nullopt;
+    return value;
+}
+
+std::optional<double> field(const preset::PresetDocument& document, const std::string& id)
+{
+    for (const auto& parameter : document.parameters())
+        if (parameter.id == id)
+            return number(parameter.value.value);
+    return std::nullopt;
+}
+
+bool stored(const preset::PresetDocument& document, const std::string& id)
+{
+    return std::any_of(document.parameters().begin(), document.parameters().end(),
+                       [&](const auto& parameter) { return parameter.id == id; });
+}
+
+bool enabled(const preset::PresetDocument& document, const std::string& id)
+{
+    return field(document, id).value_or(0.0) > 0.5;
+}
+
+bool prefix(const std::string& text, const std::string& part)
+{
+    return text.compare(0, part.size(), part) == 0;
+}
+
+int indexed(const std::string& id, const std::string& name, const int maximum)
+{
+    const auto part = name + " ";
+    if (! prefix(id, part))
+        return 0;
+    const auto start = part.size();
+    std::size_t end = start;
+    while (end < id.size() && id[end] >= '0' && id[end] <= '9')
+        ++end;
+    if (end == start || end == id.size() || id[end] != ' ')
+        return 0;
+    const auto value = std::atoi(id.substr(start, end - start).c_str());
+    return value >= 1 && value <= maximum ? value : 0;
+}
+
+std::string suffix(const std::string& id, const std::string& name, const int index)
+{
+    const auto part = name + " " + std::to_string(index) + " ";
+    return id.substr(part.size());
+}
+
+bool routed(const preset::PresetDocument& document, const std::string& name)
+{
+    for (const auto& connection : document.connections())
+        if (prefix(connection.source, name + ":") || prefix(connection.destination, name + ":"))
+            return true;
+    return false;
+}
+
+struct Control
+{
+    prism::PrismCmaEsControl coordinate;
+    const ui::ControlSpec* spec = nullptr;
+    bool effect = false;
+};
+
+std::optional<Control> control(const preset::PresetDocument& document, const std::string& id)
+{
+    const auto* spec = ui::findSourceControl(id);
+    const auto effect = indexed(id, "Effect", 12);
+    if (effect != 0) {
+        const auto tail = suffix(id, "Effect", effect);
+        const auto effectPrefix = "Effect " + std::to_string(effect) + " ";
+        const auto type = field(document, effectPrefix + "Type").value_or(0.0);
+        if (enabled(document, "Effects Bypass") || ! enabled(document, effectPrefix + "Enabled")
+            || type < 1.0 || type > 16.0 || std::floor(type) != type)
+            return std::nullopt;
+        for (const auto& setting : preset::effectSettings(static_cast<preset::EffectType>(static_cast<int>(type)))) {
+            if (setting.name != tail || setting.step > 0.0 || setting.minimum >= setting.maximum)
+                continue;
+            const auto raw = field(document, id);
+            if (stored(document, id) && ! raw)
+                return std::nullopt;
+            const auto initial = raw ? raw : number(setting.defaultValue);
+            if (! initial || *initial < setting.minimum || *initial > setting.maximum)
+                return std::nullopt;
+            return Control {{id, setting.minimum, setting.maximum, *initial, 0.0}, nullptr, true};
+        }
+        return std::nullopt;
+    }
+    if (spec == nullptr || spec->editability != ui::Editability::Editable
+        || ! spec->rangeKnown || ! spec->choices.empty() || spec->step > 0.0
+        || spec->maximum <= spec->minimum || ! ui::dependenciesHold(document, *spec))
+        return std::nullopt;
+    const auto raw = field(document, id);
+    if (! raw || *raw < spec->minimum || *raw > spec->maximum)
+        return std::nullopt;
+
+    const auto source = indexed(id, "Source", 6);
+    if (source != 0) {
+        const auto part = "Source " + std::to_string(source) + " ";
+        const auto tail = suffix(id, "Source", source);
+        bool solo = false;
+        for (int index = 1; index <= 6; ++index) {
+            const auto other = "Source " + std::to_string(index) + " ";
+            if (enabled(document, other + "Enabled") && ! enabled(document, other + "Mute")
+                && enabled(document, other + "Solo"))
+                solo = true;
+        }
+        if (! enabled(document, part + "Enabled") || enabled(document, part + "Mute")
+            || (solo && ! enabled(document, part + "Solo")))
+            return std::nullopt;
+        const auto type = field(document, part + "Type").value_or(0.0);
+        for (const auto& [name, value] : std::array<std::pair<std::string_view, int>, 4> {{
+                 {"Wavetable", 0}, {"Sampler", 1}, {"Noise", 2}, {"Granular", 3}}}) {
+            if (prefix(tail, std::string(name) + " ") && type != value)
+                return std::nullopt;
+        }
+        if (tail == "Wavetable Unison" || tail == "Wavetable Pulse Width")
+            return std::nullopt;
+        if (prefix(tail, "Filter ") && ! enabled(document, part + "Filter Enabled"))
+            return std::nullopt;
+        if (prefix(tail, "Filter Tone ") && ! enabled(document, part + "Filter Tone Enabled"))
+            return std::nullopt;
+        if (prefix(tail, "Filter Comb ") && field(document, part + "Filter Type").value_or(0.0) != 6.0)
+            return std::nullopt;
+        if (prefix(tail, "to ") && tail.find(" Mixer Gain") != std::string::npos
+            && *raw <= 0.0)
+            return std::nullopt;
+        if (tail == "FM Source Amount 1" || tail == "FM Source Amount 2") {
+            const auto modulator = tail.back();
+            if (field(document, part + "FM Modulator " + modulator).value_or(0.0) <= 0.0)
+                return std::nullopt;
+        } else if (tail == "Ring Mod Amount") {
+            if (field(document, part + "Ring Mod Source").value_or(source - 1.0) == source - 1.0)
+                return std::nullopt;
+        } else if (prefix(tail, "FM ") || prefix(tail, "Ring Mod ")) {
+            return std::nullopt;
+        }
+    }
+    const auto filter = indexed(id, "Filter", 2);
+    if (filter != 0) {
+        const auto part = "Filter " + std::to_string(filter) + " ";
+        const auto tail = suffix(id, "Filter", filter);
+        if (! synth::runtimeFilterEnabled(document, static_cast<std::size_t>(filter - 1))
+            || (prefix(tail, "Tone ") && ! enabled(document, part + "Tone Enabled"))
+            || (prefix(tail, "Comb ") && field(document, part + "Type").value_or(0.0) != 6.0))
+            return std::nullopt;
+    }
+    if (prefix(id, "Envelope ") || prefix(id, "LFO ") || prefix(id, "Math ")) {
+        const std::string name = prefix(id, "Envelope ") ? "Envelope" : prefix(id, "LFO ") ? "LFO" : "Math";
+        const auto index = indexed(id, name, name == "LFO" ? 5 : 4);
+        if (index == 0 || ! routed(document, name + " " + std::to_string(index)))
+            return std::nullopt;
+    }
+    if (prefix(id, "Multi-mod ")) {
+        const auto index = indexed(id, "Multi-mod", 2);
+        if (index == 0 || ! routed(document, "Multi-mod " + std::to_string(index)))
+            return std::nullopt;
+    }
+    if (prefix(id, "Macro ") && ! routed(document, id))
+        return std::nullopt;
+    if (prefix(id, "Input ") || prefix(id, "Ring Mod ") || id == "Transpose"
+        || id == "Fine Tune" || id == "Portamento Duration")
+        return std::nullopt;
+    if (prefix(id, "Output to ") && *raw <= 0.0)
+        return std::nullopt;
+    if (id == "Effect Routing Feedback" && (enabled(document, "Effects Bypass")
+        || field(document, "Effect Routing Type").value_or(0.0) < 2.0))
+        return std::nullopt;
+    return Control {{id, spec->minimum, spec->maximum, *raw, 0.0}, spec, false};
+}
+
+bool releaseTail(const PrismRefinementRequest& request)
+{
+    for (const auto& clip : request.clips) {
+        double end = 0.0;
+        for (const auto& note : clip.clip.notes)
+            if (note.midiNote >= 0 && note.midiNote <= 127 && std::isfinite(note.endSeconds)
+                && note.endSeconds > note.startSeconds && std::isfinite(note.startSeconds)
+                && note.startSeconds >= 0.0)
+                end = std::max(end, note.endSeconds);
+        if (static_cast<double>(clip.clip.reference.frames) - std::ceil(end * kRate)
+            >= static_cast<double>(prismMinimumReleaseTailFrames))
+            return true;
+    }
+    return false;
+}
+
+std::vector<Control> controls(const PrismRefinementRequest& request)
+{
+    std::set<std::string> ids;
+    if (! request.controls.empty()) {
+        ids.insert(request.controls.begin(), request.controls.end());
+    } else {
+        for (const auto& parameter : request.document->parameters())
+            ids.insert(parameter.id);
+        for (int index = 1; index <= 12; ++index) {
+            const auto part = "Effect " + std::to_string(index) + " ";
+            const auto type = field(*request.document, part + "Type").value_or(0.0);
+            if (type < 1.0 || type > 16.0 || std::floor(type) != type)
+                continue;
+            for (const auto& setting : preset::effectSettings(static_cast<preset::EffectType>(static_cast<int>(type))))
+                ids.insert(part + setting.name);
+        }
+    }
+    std::vector<Control> result;
+    for (const auto& id : ids) {
+        if (std::find(request.pinned.begin(), request.pinned.end(), id) != request.pinned.end())
+            continue;
+        if ((id == "Amp Envelope Release" || id == "Amp Envelope Release Slope") && ! releaseTail(request))
+            continue;
+        const auto found = control(*request.document, id);
+        if (found)
+            result.push_back(*found);
+    }
+    return result;
+}
+
+std::string raw(const double value)
+{
+    if (! std::isfinite(value))
+        return {};
+    // Fixed form can need 324 fractional digits for a subnormal double.
+    std::array<char, 384> buffer {};
+    const auto converted = std::to_chars(
+        buffer.data(), buffer.data() + buffer.size(), value, std::chars_format::fixed);
+    if (converted.ec != std::errc {})
+        return {};
+    std::string token(buffer.data(), converted.ptr);
+    if (token.find('.') == std::string::npos)
+        token += ".0";
+    return token;
+}
+
+std::shared_ptr<const preset::PresetDocument> edit(
+    const preset::PresetDocument& document, const std::vector<Control>& controls,
+    const std::vector<double>& values)
+{
+    std::shared_ptr<const preset::PresetDocument> current {&document, [](const preset::PresetDocument*) {}};
+    for (std::size_t index = 0; index < controls.size(); ++index) {
+        const auto& item = controls[index];
+        const auto stored = field(*current, item.coordinate.id);
+        if (stored && *stored == values[index])
+            continue;
+        auto plan = item.effect
+            ? stored ? preset::planParamValue(*current, item.coordinate.id, raw(values[index]))
+                     : preset::planParamAdd(*current, item.coordinate.id, raw(values[index]))
+            : ui::storedSourceControl(*item.spec)
+                ? ui::planStoredControlRawValue(*current, *item.spec, values[index])
+                : ui::planControlRawValue(*current, *item.spec, values[index]);
+        if (! plan.valid())
+            return {};
+        const auto applied = preset::apply(*current, plan.plan);
+        if (! applied.valid())
+            return {};
+        current = applied.document;
+    }
+    return current;
+}
+
+bool prepare(const PrismRefinementClip& input, PrismRenderRequest& output)
+{
+    if (input.id.empty() || ! input.clip.reference.ok() || input.clip.reference.channels != 2
+        || input.clip.reference.sampleRate != kRate || input.clip.reference.frames > prismMaximumMatchFrames)
+        return false;
+    const auto last = static_cast<double>(input.clip.reference.frames - 1) / static_cast<double>(kRate);
+    for (auto note : input.clip.notes) {
+        note.endSeconds = std::min(note.endSeconds, last);
+        if (note.midiNote < 0 || note.midiNote > 127 || ! std::isfinite(note.startSeconds)
+            || ! std::isfinite(note.endSeconds) || note.startSeconds < 0.0
+            || note.endSeconds <= note.startSeconds)
+            continue;
+        output.notes.push_back(note);
+    }
+    if (output.notes.empty())
+        return false;
+    output.sampleRate = kRate;
+    output.frames = input.clip.reference.frames;
+    return true;
+}
+
+std::vector<double> envelope(const PrismRenderAudio& audio)
+{
+    std::vector<double> result((audio.frames + kAlignmentStep - 1) / kAlignmentStep);
+    for (std::size_t frame = 0; frame < audio.frames; ++frame)
+        for (std::size_t channel = 0; channel < 2; ++channel)
+            result[frame / kAlignmentStep] += std::abs(audio.samples[frame * 2 + channel])
+                / static_cast<double>(kAlignmentStep * 2);
+    return result;
+}
+
+double correlation(const std::vector<double>& reference, const std::vector<double>& candidate,
+                   const int offset)
+{
+    double dot = 0.0, a = 0.0, b = 0.0;
+    for (std::size_t index = 0; index < reference.size(); ++index) {
+        const auto shifted = static_cast<int>(index) - offset;
+        const auto x = reference[index];
+        const auto y = shifted < 0 || shifted >= static_cast<int>(candidate.size())
+            ? 0.0 : candidate[static_cast<std::size_t>(shifted)];
+        dot += x * y;
+        a += x * x;
+        b += y * y;
+    }
+    return dot / std::sqrt(std::max(a, 1.0e-30) * std::max(b, 1.0e-30));
+}
+
+PrismRenderAudio align(const PrismRenderAudio& reference, const std::vector<double>& referenceEnvelope,
+                       const PrismRenderAudio& candidate)
+{
+    const auto candidateEnvelope = envelope(candidate);
+    int offset = 0;
+    double highest = correlation(referenceEnvelope, candidateEnvelope, 0);
+    const auto maximum = static_cast<int>(kOffset / kAlignmentStep);
+    for (int trial = -maximum; trial <= maximum; ++trial) {
+        const auto score = correlation(referenceEnvelope, candidateEnvelope, trial);
+        if (score > highest + 1.0e-12) {
+            highest = score;
+            offset = trial;
+        }
+    }
+    const auto frames = offset * static_cast<int>(kAlignmentStep);
+    double dot = 0.0, power = 0.0;
+    for (std::size_t frame = 0; frame < reference.frames; ++frame) {
+        const auto shifted = static_cast<std::int64_t>(frame) - frames;
+        if (shifted < 0 || shifted >= static_cast<std::int64_t>(candidate.frames))
+            continue;
+        for (std::size_t channel = 0; channel < 2; ++channel) {
+            const auto a = reference.samples[frame * 2 + channel];
+            const auto b = candidate.samples[static_cast<std::size_t>(shifted) * 2 + channel];
+            dot += a * b;
+            power += b * b;
+        }
+    }
+    const auto gain = power > 1.0e-20 ? std::clamp(dot / power, kMinimumGain, kMaximumGain) : 1.0;
+    auto aligned = candidate;
+    std::fill(aligned.samples.begin(), aligned.samples.end(), 0.0F);
+    for (std::size_t frame = 0; frame < candidate.frames; ++frame) {
+        const auto shifted = static_cast<std::int64_t>(frame) - frames;
+        if (shifted < 0 || shifted >= static_cast<std::int64_t>(candidate.frames))
+            continue;
+        for (std::size_t channel = 0; channel < 2; ++channel)
+            aligned.samples[frame * 2 + channel] = static_cast<float>(
+                candidate.samples[static_cast<std::size_t>(shifted) * 2 + channel] * gain);
+    }
+    return aligned;
+}
+
+PrismAudioScore combined(const std::vector<PrismAudioScore>& scores)
+{
+    double loss = 0.0;
+    for (const auto& score : scores)
+        loss += score.loss / static_cast<double>(scores.size());
+    return {true, loss, std::floor(100.0 / (1.0 + loss))};
+}
+
+bool better(const std::vector<PrismAudioScore>& next, const std::vector<PrismAudioScore>& best)
+{
+    if (next.size() != best.size())
+        return false;
+    for (std::size_t index = 0; index < next.size(); ++index)
+        if (next[index].loss > best[index].loss)
+            return false;
+    return combined(next).loss < combined(best).loss;
+}
+
+bool finite(const PrismRenderAudio& audio)
+{
+    return std::all_of(audio.samples.begin(), audio.samples.end(),
+                       [](const float value) { return std::isfinite(value); });
+}
+
+bool clear(const PrismRefinementRequest& request, const std::string& id)
+{
+    const auto release = id == prismReleaseFieldId || id == "Amp Envelope Release Slope";
+    if (! release && id != prismMatchFieldId
+        && !(prefix(id, "Source ") && id.size() >= 6 && id.compare(id.size() - 6, 6, " Level") == 0))
+        return false;
+    for (const auto& clip : request.clips) {
+        double end = 0.0, notes = 0.0;
+        for (const auto& note : clip.clip.notes) {
+            if (note.midiNote < 0 || note.midiNote > 127 || ! std::isfinite(note.startSeconds)
+                || ! std::isfinite(note.endSeconds) || note.startSeconds < 0.0
+                || note.endSeconds <= note.startSeconds)
+                continue;
+            end = std::max(end, note.endSeconds);
+            notes += note.endSeconds - note.startSeconds;
+        }
+        if (release ? static_cast<double>(clip.clip.reference.frames) - std::ceil(end * kRate)
+                < static_cast<double>(prismClearReleaseTailFrames)
+            : notes < prismClearNoteSeconds)
+            return false;
+    }
+    return true;
+}
+
+} // namespace
+
+PrismRefinementResult runPrismRefinement(
+    const PrismRefinementRequest& request, const PrismCandidateRenderer& renderer,
+    const std::function<bool()>& current, const std::function<bool()>& cancelled)
+{
+    PrismRefinementResult result;
+    result.revision = request.revision;
+    const auto fail = [&](const PrismRefinementStatus status, std::string error) {
+        result.status = status;
+        result.error = std::move(error);
+        return result;
+    };
+    if (stopped(cancelled))
+        return fail(PrismRefinementStatus::Cancelled, "The PRISM refinement was cancelled.");
+    if (current && ! current())
+        return fail(PrismRefinementStatus::Stale, "The PRISM refinement inputs changed.");
+    if (! request.document || ! request.document->valid() || ! request.document->bytes()
+        || request.clips.empty() || request.clips.size() > 2
+        || request.generations < 150 || request.generations > 300
+        || (request.population != 0 && request.population < 2))
+        return fail(PrismRefinementStatus::InvalidInput, "The PRISM refinement inputs are invalid.");
+    if (std::set<std::string>(request.controls.begin(), request.controls.end()).size() != request.controls.size())
+        return fail(PrismRefinementStatus::InvalidInput, "A PRISM refinement control is repeated.");
+    result.releaseEstimate = ! releaseTail(request);
+    std::vector<PrismRenderRequest> requests;
+    std::vector<std::vector<double>> referenceEnvelopes;
+    std::set<std::string> clipIds;
+    for (const auto& clip : request.clips) {
+        PrismRenderRequest render;
+        if (! prepare(clip, render) || ! clipIds.insert(clip.id).second || ! finite(clip.clip.reference))
+            return fail(PrismRefinementStatus::InvalidInput, "A PRISM refinement clip is invalid.");
+        render.seed = static_cast<std::uint32_t>(requests.size());
+        requests.push_back(std::move(render));
+        referenceEnvelopes.push_back(envelope(clip.clip.reference));
+    }
+    const auto selected = controls(request);
+    if (selected.empty())
+        return fail(PrismRefinementStatus::FieldInactive, "No active continuous PRISM control is available.");
+    for (const auto& requested : request.controls) {
+        if (std::find(request.pinned.begin(), request.pinned.end(), requested) != request.pinned.end())
+            continue;
+        if (std::none_of(selected.begin(), selected.end(), [&](const auto& item) {
+                return item.coordinate.id == requested;
+            }))
+            return fail(PrismRefinementStatus::InvalidInput, "A PRISM refinement control is invalid or inactive: " + requested);
+    }
+    const auto native = renderer ? renderer : PrismCandidateRenderer(renderPrismNotes);
+    prism::PrismCmaEsRequest search;
+    search.generations = request.generations;
+    search.population = request.population;
+    search.seed = request.seed;
+    for (const auto& item : selected) {
+        result.controls.push_back(item.coordinate.id);
+        search.controls.push_back(item.coordinate);
+    }
+    std::string problem;
+    bool renderCancelled = false;
+    const auto objective = [&](const std::vector<double>& values) {
+        if (stopped(cancelled) || (current && ! current()))
+            return std::vector<double> {};
+        const bool unchanged = std::equal(values.begin(), values.end(), selected.begin(),
+            [](const double value, const auto& item) { return value == item.coordinate.initial; });
+        const auto document = unchanged ? request.document : edit(*request.document, selected, values);
+        if (! document) {
+            problem = "A PRISM refinement edit cannot be applied.";
+            return std::vector<double> {};
+        }
+        PrismRefinementSnapshot snapshot;
+        snapshot.document = document;
+        for (std::size_t index = 0; index < requests.size(); ++index) {
+            snapshot.clipIds.push_back(request.clips[index].id);
+            snapshot.requests.push_back(requests[index]);
+            PrismRenderAudio audio;
+            ++result.renders;
+            try {
+                audio = native(*document, requests[index], cancelled);
+            } catch (const std::exception& error) {
+                problem = error.what();
+                return std::vector<double> {};
+            }
+            if (stopped(cancelled) || (current && ! current()))
+                return std::vector<double> {};
+            if (! audio.ok() || ! finite(audio) || audio.sampleRate != kRate || audio.channels != 2
+                || audio.frames != requests[index].frames) {
+                problem = audio.error.empty() ? "A PRISM refinement render is invalid." : audio.error;
+                renderCancelled = audio.error == "cancelled";
+                return std::vector<double> {};
+            }
+            const auto score = scorePrismFullClip(request.clips[index].clip.reference,
+                align(request.clips[index].clip.reference, referenceEnvelopes[index], audio));
+            if (! score.valid) {
+                problem = "A PRISM refinement score is invalid.";
+                return std::vector<double> {};
+            }
+            snapshot.audio.push_back(audio);
+            snapshot.scores.push_back(score);
+        }
+        if (stopped(cancelled) || (current && ! current()))
+            return std::vector<double> {};
+        snapshot.combined = combined(snapshot.scores);
+        std::vector<double> losses;
+        for (const auto& score : snapshot.scores)
+            losses.push_back(score.loss);
+        if (! result.initial.document) {
+            result.initial = snapshot;
+            result.best = snapshot;
+        } else if (better(snapshot.scores, result.best.scores)) {
+            result.best = std::move(snapshot);
+        }
+        return losses;
+    };
+    const auto searchResult = prism::runPrismCmaEs(search, objective, [&] {
+        return stopped(cancelled) || (current && ! current());
+    });
+    result.generations = searchResult.generations;
+    result.population = searchResult.population;
+    result.evaluations = searchResult.evaluations;
+    result.improved = result.best.document && result.initial.document
+        && better(result.best.scores, result.initial.scores);
+    if (result.improved) {
+        for (const auto& item : selected) {
+            const auto start = item.coordinate.initial;
+            const auto end = field(*result.best.document, item.coordinate.id);
+            if (end && *end != start)
+                result.changes.push_back({item.coordinate.id, start, *end,
+                                          "This value scores closer to the reference.",
+                                          clear(request, item.coordinate.id)});
+        }
+    }
+    if (stopped(cancelled))
+        return fail(PrismRefinementStatus::Cancelled, "The PRISM refinement was cancelled.");
+    if (current && ! current())
+        return fail(PrismRefinementStatus::Stale, "The PRISM refinement inputs changed.");
+    if (renderCancelled)
+        return fail(PrismRefinementStatus::Cancelled, "The PRISM refinement was cancelled.");
+    if (searchResult.status == prism::PrismCmaEsStatus::EvaluationFailed)
+        return fail(PrismRefinementStatus::EvaluationFailed,
+                    problem.empty() ? "A PRISM refinement evaluation failed." : problem);
+    if (searchResult.status != prism::PrismCmaEsStatus::Completed)
+        return fail(PrismRefinementStatus::InvalidInput, "The PRISM refinement search is invalid.");
+    result.status = PrismRefinementStatus::Completed;
+    return result;
+}
+
+} // namespace solstice::app

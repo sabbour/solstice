@@ -12,6 +12,22 @@
 
 namespace solstice::ui
 {
+/** A clock action, separate from preset control events. The value is BPM for SetTempo. */
+enum class GlobalClockAction
+{
+    SetTempo,
+    PreviousTempo,
+    NextTempo,
+    Tap
+};
+
+/** A standalone clock event. Plain data that any thread can copy. It cannot fail. */
+struct GlobalClockEvent
+{
+    GlobalClockAction action;
+    double tempo { 0.0 };
+};
+
 /**
  * View model for GlobalPanel. The owner makes a copy for each update.
  * Plain data. Any thread can make or copy it. It cannot fail.
@@ -20,6 +36,8 @@ struct GlobalPanelModel
 {
     ControlValues values; // a missing ID shows the fixture value
     bool enabled { true };
+    bool clockAvailable { false };
+    double tempoBpm { 120.0 };
 };
 
 /**
@@ -33,15 +51,15 @@ struct GlobalPanelModel
  * The octave arrows send a Commit of Octave Shift one step up or down. The
  * knobs, the selectors, and the TIME SYNC toggle send the events of their
  * schema fields. The voice count shows only in Poly. In Poly, the portamento
- * controls are dimmed and send no event. The preset format has no clock
- * field, so CLOCK, TEMPO, and TAP stay unavailable.
+ * controls are dimmed and send no event. The standalone clock is separate from
+ * preset fields. CLOCK, TEMPO, and TAP send clock events when the owner enables them.
  *
  * Each control is a help target. A schema control shows the catalog help of
  * its field with the notices of the field, such as a factory or play-only
  * preset. The octave arrows and the octave value show the help of Octave
  * Shift. CLOCK, TEMPO, TAP, and Close show their own catalog topics. The
  * panel adds the reasons that it owns, each with the next action if one
- * exists: no clock field for CLOCK, TEMPO, and TAP, an octave arrow at the end
+ * exists: external clock for CLOCK, TEMPO, and TAP, an octave arrow at the end
  * of the range, and Poly for the portamento controls. A page that accepts no
  * edits or a locked preset gets no Poly reason, because the owner notices
  * give the reason. The panel itself gives the GLOBAL dialog topic. The
@@ -78,6 +96,8 @@ public:
     const GlobalPanelModel& model() const noexcept { return model_; }
     /** Sets the one callback for the control events. An empty callback drops each event. */
     void setControlCallback(ControlEventCallback callback);
+    /** Sets the standalone clock callback. An empty callback drops each event. */
+    void setClockCallback(std::function<void(const GlobalClockEvent&)> callback);
     /** Sets the callback for a close request. An empty callback drops each request. */
     void setCloseCallback(std::function<void()> callback);
     /** Sends a close request. Escape, the Close button, and a click outside the card call it. */
@@ -111,10 +131,12 @@ private:
     void update();
     void send(const ControlEvent& event) const;
     void stepOctave(int delta) const;
+    void sendClock(GlobalClockAction action, double tempo = 0.0) const;
 
     std::unique_ptr<Parts> parts_;
     GlobalPanelModel model_;
     ControlEventCallback controlCallback_;
+    std::function<void(const GlobalClockEvent&)> clockCallback_;
     std::function<void()> closeCallback_;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(GlobalPanel)

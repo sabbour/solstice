@@ -99,6 +99,45 @@ std::optional<long double> number(std::string_view token)
     return value;
 }
 
+int compareCurveTokens(std::string_view left, std::string_view right)
+{
+    const auto parts = [](std::string_view token) {
+        const bool negative = token.front() == '-';
+        if (negative)
+            token.remove_prefix(1);
+        const auto dot = token.find('.');
+        auto integer = token.substr(0, dot);
+        const auto first = integer.find_first_not_of('0');
+        integer = first == std::string_view::npos ? std::string_view{} : integer.substr(first);
+        auto fraction = dot == std::string_view::npos ? std::string_view{} : token.substr(dot + 1);
+        const auto last = fraction.find_last_not_of('0');
+        if (last == std::string_view::npos)
+            fraction = {};
+        else
+            fraction = fraction.substr(0, last + 1);
+        return std::tuple<bool, std::string_view, std::string_view>{
+            negative && (!integer.empty() || !fraction.empty()), integer, fraction};
+    };
+    const auto a = parts(left);
+    const auto b = parts(right);
+    const auto magnitude = [](const auto& a, const auto& b) {
+        if (std::get<1>(a).size() != std::get<1>(b).size())
+            return std::get<1>(a).size() < std::get<1>(b).size() ? -1 : 1;
+        if (std::get<1>(a) != std::get<1>(b))
+            return std::get<1>(a) < std::get<1>(b) ? -1 : 1;
+        const auto af = std::get<2>(a);
+        const auto bf = std::get<2>(b);
+        for (std::size_t i = 0; i < std::min(af.size(), bf.size()); ++i)
+            if (af[i] != bf[i])
+                return af[i] < bf[i] ? -1 : 1;
+        return af.size() == bf.size() ? 0 : (af.size() < bf.size() ? -1 : 1);
+    };
+    if (std::get<0>(a) != std::get<0>(b))
+        return std::get<0>(a) ? -1 : 1;
+    const int value = magnitude(a, b);
+    return std::get<0>(a) ? -value : value;
+}
+
 std::optional<double> storedNumber(std::string_view token)
 {
     return preset::parseStoredNumber(token);
@@ -502,6 +541,97 @@ bool knownConnection(const PresetDocument& document, const ModMatrixConnection& 
     return text.substr(cursor).find_first_not_of(" \t\r\n") == std::string::npos
         && ((curveOpen == 1 && curveClose == 1 && (nodeCount == 2 || (anyNodeCount && nodeCount > 2)))
             || (curveOpen == 1 && nodeCount == 0 && text.find("<CURVE_STATE/>") != std::string::npos));
+}
+
+std::optional<std::size_t> knownRouteTag(const std::string& bytes, std::size_t start,
+    std::string_view name, bool connection = false, bool node = false)
+{
+    if (bytes.compare(start, name.size(), name) != 0)
+        return std::nullopt;
+    std::size_t cursor = start + name.size();
+    unsigned seen = 0;
+    const auto space = [](char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; };
+    const auto end = bytes.find('>', cursor);
+    if (end == std::string::npos)
+        return std::nullopt;
+    while (cursor < end)
+    {
+        const std::size_t whitespace = cursor;
+        while (cursor < end && space(bytes[cursor]))
+            ++cursor;
+        if (cursor < end && bytes[cursor] == '/' && node && cursor + 1 == end)
+            return (seen & 3) == 3 ? std::optional<std::size_t>(end + 1) : std::nullopt;
+        if (cursor == end || cursor == whitespace)
+            break;
+        const std::size_t attribute = cursor;
+        while (cursor < end && ((bytes[cursor] >= 'a' && bytes[cursor] <= 'z')
+            || (bytes[cursor] >= 'A' && bytes[cursor] <= 'Z')))
+            ++cursor;
+        const std::string_view key(bytes.data() + attribute, cursor - attribute);
+        unsigned flag = 0;
+        if (connection && key == "source") flag = 1;
+        else if (connection && key == "dest") flag = 2;
+        else if (connection && key == "weight") flag = 4;
+        else if (node && key == "x") flag = 1;
+        else if (node && key == "y") flag = 2;
+        else if (node && key == "coef") flag = 4;
+        if (!flag || (seen & flag))
+            return std::nullopt;
+        seen |= flag;
+        while (cursor < end && (bytes[cursor] == ' ' || bytes[cursor] == '\t'))
+            ++cursor;
+        if (cursor == end || bytes[cursor++] != '=' || cursor == end || bytes[cursor++] != '"')
+            return std::nullopt;
+        const auto quote = bytes.find('"', cursor);
+        if (quote == std::string::npos || quote >= end)
+            return std::nullopt;
+        cursor = quote + 1;
+    }
+    if (cursor != end || (connection && seen != 7) || node)
+        return std::nullopt;
+    return end + 1;
+}
+
+std::optional<std::pair<std::size_t, std::size_t>> routeCurveWrapper(
+    const PresetDocument& document, const ModMatrixConnection& connection)
+{
+    const auto& bytes = *document.bytes();
+    const auto open = bytes.find('<', connection.span.start);
+    if (open == std::string::npos || open >= connection.span.end)
+        return std::nullopt;
+    const auto afterOpen = knownRouteTag(bytes, open, "<CONNECTION", true);
+    if (!afterOpen)
+        return std::nullopt;
+    const auto wrapper = bytes.find('<', *afterOpen);
+    if (wrapper == std::string::npos || wrapper >= connection.span.end)
+        return std::nullopt;
+    if (bytes.compare(wrapper, 14, "<CURVE_STATE/>") == 0)
+    {
+        if (!connection.nodes.empty() || bytes.find('<', wrapper + 14) == std::string::npos
+            || bytes.compare(bytes.find('<', wrapper + 14), 13, "</CONNECTION>") != 0)
+            return std::nullopt;
+        return std::pair<std::size_t, std::size_t>{wrapper, wrapper + 14};
+    }
+    if (bytes.compare(wrapper, 13, "<CURVE_STATE>") != 0 || connection.nodes.empty())
+        return std::nullopt;
+    std::size_t cursor = wrapper + 13;
+    for (const auto& node : connection.nodes)
+    {
+        const auto tag = bytes.find('<', cursor);
+        if (tag == std::string::npos || tag >= node.x.valueSpan.start)
+            return std::nullopt;
+        const auto end = knownRouteTag(bytes, tag, "<NODE", false, true);
+        if (!end || node.y.valueSpan.end >= *end || (node.coef && node.coef->valueSpan.end >= *end))
+            return std::nullopt;
+        cursor = *end;
+    }
+    const auto close = bytes.find('<', cursor);
+    if (close == std::string::npos || bytes.compare(close, 14, "</CURVE_STATE>") != 0)
+        return std::nullopt;
+    const auto routeClose = bytes.find('<', close + 14);
+    if (routeClose == std::string::npos || bytes.compare(routeClose, 13, "</CONNECTION>") != 0)
+        return std::nullopt;
+    return std::pair<std::size_t, std::size_t>{wrapper, close + 14};
 }
 
 std::string withDestination(const PresetDocument& document,
@@ -1691,6 +1821,124 @@ PlanResult planModMatrixCurveReset(const PresetDocument& document, std::size_t c
     }
     if (edits.empty())
         return {{document.revision(), {}}, {}, {}};
+    return plan(document, std::move(edits));
+}
+
+PlanResult planModMatrixCurveReplace(const PresetDocument& document, std::size_t connectionIndex,
+    const std::vector<ModMatrixCurvePoint>& points)
+{
+    if (!document.valid())
+        return {{}, {blocked("The preset contains invalid data.")}};
+    if (connectionIndex >= document.connections().size())
+        return {{}, {missing("The selected modulation connection is not present.")}};
+    if (points.size() < 2 || points.size() > 16)
+        return {{}, {{"invalid-number", "A route curve must have 2 to 16 points."}}};
+    std::optional<std::string_view> previous;
+    for (const auto& point : points)
+    {
+        if (!validNumber(point.x) || !validNumber(point.y)
+            || compareCurveTokens(point.x, "0") < 0 || compareCurveTokens(point.x, "1") > 0
+            || compareCurveTokens(point.y, "0") < 0 || compareCurveTokens(point.y, "1") > 0
+            || (point.coef && (!validNumber(*point.coef) || compareCurveTokens(*point.coef, "-1") < 0
+                || compareCurveTokens(*point.coef, "1") > 0)))
+            return {{}, {{"invalid-number", "Route curve values must be decimal tokens in their native ranges."}}};
+        if (previous && compareCurveTokens(*previous, point.x) > 0)
+            return {{}, {{"invalid-number", "Route curve x values must not decrease."}}};
+        previous = point.x;
+    }
+    const auto& connection = document.connections()[connectionIndex];
+    if (!knownConnection(document, connection, true))
+        return {{}, {blocked("The route curve contains unknown bytes.")}};
+    const auto wrapper = routeCurveWrapper(document, connection);
+    if (!wrapper)
+        return {{}, {blocked("The route curve contains unknown bytes.")}};
+    previous.reset();
+    for (const auto& node : connection.nodes)
+    {
+        if (!validNumber(node.x.value) || !validNumber(node.y.value)
+            || compareCurveTokens(node.x.value, "0") < 0 || compareCurveTokens(node.x.value, "1") > 0
+            || compareCurveTokens(node.y.value, "0") < 0 || compareCurveTokens(node.y.value, "1") > 0
+            || (node.coef && (!validNumber(node.coef->value) || compareCurveTokens(node.coef->value, "-1") < 0
+                || compareCurveTokens(node.coef->value, "1") > 0))
+            || (previous && compareCurveTokens(*previous, node.x.value) > 0))
+            return {{}, {blocked("The route curve has invalid stored points.")}};
+        previous = node.x.value;
+    }
+    const std::string field = "MODMATRIX.connection." + std::to_string(connectionIndex) + ".curve.replace";
+    const auto& bytes = *document.bytes();
+    const auto nodeText = [](const ModMatrixCurvePoint& point) {
+        return "<NODE x=\"" + point.x + "\" y=\"" + point.y + "\""
+            + (point.coef ? " coef=\"" + *point.coef + "\"" : "") + "/>";
+    };
+    if (connection.nodes.empty())
+    {
+        const auto indent = standaloneLineIndent(bytes, wrapper->first, "<CURVE_STATE/>");
+        if (!indent)
+            return {{}, {blocked("The route curve shares its line with unknown bytes.")}};
+        const auto lineEnd = newline(bytes, wrapper->first);
+        std::string output = "<CURVE_STATE>" + lineEnd;
+        for (const auto& point : points)
+            output += *indent + "  " + nodeText(point) + lineEnd;
+        output += *indent + "</CURVE_STATE>";
+        return plan(document, {replacement(document, {wrapper->first, wrapper->second}, output, field)});
+    }
+
+    std::vector<Edit> edits;
+    const auto set = [&](const AttributeValue& attribute, const std::string& value) {
+        if (compareCurveTokens(attribute.value, value) != 0)
+            edits.push_back(attributeReplacement(document, attribute, value, field));
+    };
+    const auto update = [&](const ModMatrixNode& node, const ModMatrixCurvePoint& point) {
+        set(node.x, point.x);
+        set(node.y, point.y);
+        const std::string value = point.coef ? *point.coef : "0.0";
+        if (node.coef)
+            set(*node.coef, value);
+        else if (compareCurveTokens(value, "0") != 0)
+        {
+            const auto quote = node.y.valueSpan.end;
+            if (quote >= bytes.size() || bytes[quote] != '"')
+                return false;
+            edits.push_back(replacement(document, {quote + 1, quote + 1},
+                " coef=\"" + value + "\"", field));
+        }
+        return true;
+    };
+    const auto& old = connection.nodes;
+    const auto shared = std::min(old.size(), points.size());
+    if (shared == old.size() && shared == points.size())
+    {
+        for (std::size_t i = 0; i < shared; ++i)
+            if (!update(old[i], points[i]))
+                return {{}, {blocked("The route curve node has unknown bytes.")}};
+    }
+    else
+    {
+        for (std::size_t i = 0; i < shared - 1; ++i)
+            if (!update(old[i], points[i]))
+                return {{}, {blocked("The route curve node has unknown bytes.")}};
+        if (!update(old.back(), points.back()))
+            return {{}, {blocked("The route curve node has unknown bytes.")}};
+        if (old.size() > points.size())
+        {
+            for (std::size_t i = shared - 1; i + 1 < old.size(); ++i)
+            {
+                if (!ownedNodeLineIndent(document, old[i].span))
+                    return {{}, {blocked("The route curve node shares its line with unknown bytes.")}};
+                edits.push_back(replacement(document, old[i].span, "", field));
+            }
+        }
+        else
+        {
+            const auto indent = ownedNodeLineIndent(document, old.back().span);
+            if (!indent)
+                return {{}, {blocked("The route curve node shares its line with unknown bytes.")}};
+            std::string inserted;
+            for (std::size_t i = shared - 1; i + 1 < points.size(); ++i)
+                inserted += *indent + nodeText(points[i]) + newline(bytes, old.back().span.start);
+            edits.push_back(replacement(document, {old.back().span.start, old.back().span.start}, inserted, field));
+        }
+    }
     return plan(document, std::move(edits));
 }
 

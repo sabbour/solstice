@@ -51,6 +51,22 @@ class FactoryDataTests(unittest.TestCase):
         self.assertFalse(train.time_limit_reached(100, None, 1000))
         self.assertFalse(train.time_limit_reached(100, 3, None))
 
+    @unittest.skipUnless(importlib.util.find_spec("torch"), "requires PyTorch")
+    def test_cosine_schedule_decays_after_each_epoch(self):
+        import torch
+        parameter = torch.nn.Parameter(torch.tensor(1.0))
+        optimizer = torch.optim.Adam([parameter], lr=.001)
+        self.assertIsNone(train.learning_rate_scheduler(optimizer, 4, "constant"))
+        scheduler = train.learning_rate_scheduler(optimizer, 4, "cosine")
+        rates = [optimizer.param_groups[0]["lr"]]
+        for _ in range(4):
+            optimizer.step()
+            scheduler.step()
+            rates.append(optimizer.param_groups[0]["lr"])
+        self.assertEqual(.001, rates[0])
+        self.assertAlmostEqual(.0005, rates[2])
+        self.assertAlmostEqual(0, rates[4])
+
     def test_main_metrics_uses_only_nonempty_separated_validation(self):
         validation = {"class_top4": .4}
         separated = {"class_top4": 0.0}
@@ -125,9 +141,15 @@ class FactoryDataTests(unittest.TestCase):
                     dtype=np.float16))
             with patch.object(sys, "argv", [
                     "train.py", "--dataset", str(dataset),
-                    "--output", str(output), "--epochs", "1",
+                    "--output", str(output), "--epochs", "2",
+                    "--lr-schedule", "cosine",
                     "--batch-size", "2", "--device", "cpu"]):
                 train.main()
+            metrics = [json.loads(line) for line in
+                       (output / "metrics.jsonl").read_text().splitlines()]
+            self.assertEqual(len(metrics), 2)
+            self.assertAlmostEqual(metrics[0]["learning_rate"], .001)
+            self.assertAlmostEqual(metrics[1]["learning_rate"], .0005)
             exported = json.loads(
                 (output / "labels.json").read_text())
             self.assertNotIn("dataset_binding", exported)

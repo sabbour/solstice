@@ -2,6 +2,7 @@
 #include "HostSession.h"
 #include "Preset.h"
 #include "PresetReload.h"
+#include "RawStateWait.h"
 
 #include <juce_events/juce_events.h>
 
@@ -237,6 +238,50 @@ bool loadPreset (solstice::host::HostSession& session,
     }
     std::cout << "confirmed\t" << parsed.document->uuid().value << '\n';
     return true;
+}
+
+bool restoreRawState (solstice::host::HostSession& session,
+                      const std::string& input)
+{
+    solstice::host::PluginStateBlob state;
+    const auto* data = reinterpret_cast<const std::byte*> (input.data());
+    state.bytes.assign (data, data + input.size());
+    const auto expected = solstice::host::PresetStateAdapter::readLoadedPreset (state);
+    if (! expected.error.empty() || expected.uuid.empty()
+        || expected.engineNode.empty() || expected.version.empty() || expected.values.empty())
+    {
+        std::cerr << "Raw state has no complete preset: " << expected.error << '\n';
+        return false;
+    }
+
+    for (int attempt = 0; attempt < solstice::host::presetReloadMaximumAttempts; ++attempt)
+    {
+        if (const auto result = session.setState (state); ! result.ok())
+        {
+            std::cerr << result.error << '\n';
+            return false;
+        }
+        for (int poll = 0; poll < solstice::host::presetReloadMaximumPolls; ++poll)
+        {
+            solstice::host::pumpMessages (solstice::host::presetReloadPollIntervalMilliseconds);
+            const auto current = session.getState();
+            if (! current.ok())
+            {
+                std::cerr << current.error << '\n';
+                return false;
+            }
+            const auto loaded = solstice::host::PresetStateAdapter::readLoadedPreset (current);
+            if (! loaded.error.empty() && ! loaded.transient)
+            {
+                std::cerr << loaded.error << '\n';
+                return false;
+            }
+            if (solstice::host::rawStateMatches (expected, loaded))
+                return true;
+        }
+    }
+    std::cerr << "The plugin did not restore raw state for UUID " << expected.uuid << ".\n";
+    return false;
 }
 
 double rms (const solstice::host::RenderResult& render)
@@ -659,17 +704,8 @@ int run (const Options& options)
             }
             else
             {
-                solstice::host::PluginStateBlob state;
-                const auto* data =
-                    reinterpret_cast<const std::byte*> (input.data());
-                state.bytes.assign (data, data + input.size());
-                if (const auto result =
-                        loaded.session->setState (state);
-                    ! result.ok())
-                {
-                    std::cerr << result.error << '\n';
+                if (! restoreRawState (*loaded.session, input))
                     return 1;
-                }
             }
             std::cout << "loaded\t" << step.inputPath.string() << '\n';
         }

@@ -21,6 +21,7 @@ add_library(solstice_app STATIC
     PrismDeFormer.cpp
     PrismModelCache.cpp
     PrismNoteAnalysis.cpp
+    PrismRefinement.cpp
     PrismSeparationInput.cpp
     PrismSeparation.cpp
     PrismSeparationOutput.cpp
@@ -38,6 +39,7 @@ target_link_libraries(solstice_app
         solstice_editor
         solstice_host
         solstice_preset
+        solstice_prism
         solstice_setup
         solstice_soundpacks
         solstice_synth
@@ -73,6 +75,9 @@ target_link_libraries(solstice_app PRIVATE solstice_app_covers)
 
 juce_add_gui_app(Solstice PRODUCT_NAME "Solstice")
 target_sources(Solstice PRIVATE Main.cpp)
+set(solstice_manifest "${CMAKE_CURRENT_SOURCE_DIR}/Solstice.manifest")
+target_link_options(Solstice PRIVATE "/MANIFESTINPUT:${solstice_manifest}")
+set_property(TARGET Solstice APPEND PROPERTY LINK_DEPENDS "${solstice_manifest}")
 
 # The build renders the app icon from the tracked SVG. The window and the taskbar use the first icon in the EXE.
 set(solstice_icon_svg ${PROJECT_SOURCE_DIR}/assets/solstice-app-icon.svg)
@@ -118,6 +123,15 @@ add_custom_command(TARGET Solstice POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         ${PROJECT_SOURCE_DIR}/tools/prism/note-model.json
         $<TARGET_FILE_DIR:Solstice>/prism/note-model.json
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        ${PROJECT_SOURCE_DIR}/tools/prism/factory-match-model.json
+        $<TARGET_FILE_DIR:Solstice>/prism/factory-match-model.json
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        ${PROJECT_SOURCE_DIR}/tools/prism/factory-match-labels.json
+        $<TARGET_FILE_DIR:Solstice>/prism/factory-match-labels.json
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        ${PROJECT_SOURCE_DIR}/tools/prism/model.onnx
+        $<TARGET_FILE_DIR:Solstice>/prism/model.onnx
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         ${PROJECT_SOURCE_DIR}/tools/prism/deformer-runtime.json
         $<TARGET_FILE_DIR:Solstice>/prism/deformer-runtime.json

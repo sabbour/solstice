@@ -103,6 +103,14 @@ public:
     [[nodiscard]] bool setPerformanceConfig (const synth::PerformanceConfig& config) noexcept;
 
     /**
+     * Message thread. Stores finite standalone BPM for the active and future native engine, including before open.
+     * Values clamp to 30–240. Invalid values return false and leave the stored tempo unchanged.
+     */
+    [[nodiscard]] bool setStandaloneTempo(double value) noexcept;
+    /** Any thread. Returns the stored standalone BPM, also before audio opens. It cannot fail. */
+    [[nodiscard]] double standaloneTempo() const noexcept;
+
+    /**
      * Message thread. Completes ownership retirement after the audio callback
      * adopts stateGeneration. The function returns false while the swap waits.
      * It never allocates and it does not process audio.

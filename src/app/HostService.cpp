@@ -564,6 +564,7 @@ void HostService::publishCompiledEngine(
     }
 
     const auto generation = stateGeneration_ + 1;
+    result.engine->setStandaloneTempo(liveAudio_->standaloneTempo());
     if (! audioOpen_)
     {
         static_cast<void>(applyOutputLevel());
@@ -1979,6 +1980,12 @@ host::HostResult HostService::setPerformanceConfig (const synth::PerformanceConf
 {
     return liveAudio_->setPerformanceConfig (config)
         ? host::HostResult {} : host::HostResult {"The native performance settings are invalid."};
+}
+
+host::HostResult HostService::setStandaloneTempo(const double value) noexcept
+{
+    return liveAudio_->setStandaloneTempo(value)
+        ? host::HostResult {} : host::HostResult {"The standalone tempo is invalid."};
 }
 
 host::ParameterResult HostService::listParameters()

@@ -131,7 +131,19 @@ std::optional<RuntimePins> parsePins(const std::filesystem::path& path)
 
 std::filesystem::path runtimeFolder(const PrismCache& cache, const RuntimePins& pins)
 {
-    return cache.root() / "deformer" / pins.id;
+    return cache.path(std::filesystem::path("deformer") / pins.id);
+}
+
+std::string withoutWheelUrls(std::string_view text)
+{
+    const auto json = juce::JSON::parse(juce::String::fromUTF8(text.data(), static_cast<int>(text.size())));
+    if (! json.isObject() || ! json.getProperty("wheels", {}).isArray())
+        return {};
+    auto wheels = json.getProperty("wheels", {});
+    for (auto& wheel : *wheels.getArray())
+        if (auto* object = wheel.getDynamicObject())
+            object->removeProperty("url");
+    return juce::JSON::toString(json, false).toStdString();
 }
 
 // active.json names the installed folder on its first line and holds the manifest bytes after it. On ARM64 Windows,
@@ -142,8 +154,15 @@ std::filesystem::path activeRuntime(const std::filesystem::path& folder, const R
     std::ifstream stream(folder / "active.json", std::ios::binary);
     const std::string marker((std::istreambuf_iterator<char>(stream)), std::istreambuf_iterator<char>());
     const auto line = marker.find('\n');
-    if (line == std::string::npos || marker.compare(line + 1, std::string::npos, pins.text) != 0)
+    if (line == std::string::npos)
         return {};
+    const std::string_view installed(marker.data() + line + 1, marker.size() - line - 1);
+    if (installed != std::string_view(pins.text)) {
+        // A new wheel host does not change unpacked files; every other manifest field still invalidates the runtime.
+        const auto old = withoutWheelUrls(installed);
+        if (old.empty() || old != withoutWheelUrls(pins.text))
+            return {};
+    }
     const auto name = marker.substr(0, line);
     if (name.empty() || name.find_first_not_of("0123456789abcdef") != std::string::npos)
         return {};
@@ -417,7 +436,7 @@ PrismSeparationResult separatePrismClipWithDeFormer(
         const auto start = prismDeFormerWindowStart(frames, input.clipStartFrame, input.clipEndFrame);
         const auto length = std::min(frames, prismDeFormerWindowFrames);
 
-        auto work = cache.root() / "staging" / ("deformer-" + juce::Uuid().toString().toStdString());
+        auto work = cache.path(std::filesystem::path("staging") / ("deformer-" + juce::Uuid().toString().toStdString()));
         std::error_code error;
         std::filesystem::create_directories(work, error);
         if (error)
@@ -439,8 +458,8 @@ PrismSeparationResult separatePrismClipWithDeFormer(
         request.executable = python(runtime);
         request.arguments = {
             L"-I", L"-B", workerScript.wstring(),
-            L"--checkpoint", (cache.root() / "models" / pins->checkpoint.id / pins->checkpoint.version
-                              / pins->checkpoint.fileName).wstring(),
+            L"--checkpoint", cache.path(std::filesystem::path("models") / pins->checkpoint.id / pins->checkpoint.version
+                                        / pins->checkpoint.fileName).wstring(),
             L"--input", (work / "input.f32").wstring(),
             L"--frames", std::to_wstring(length),
             L"--output", (work / "output.f32").wstring(),

@@ -1,5 +1,7 @@
 #include "PrismJobRecords.h"
 
+#include "Win.h"
+
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -219,7 +221,8 @@ template <typename Visit>
 void forEachExitedRecord(const std::filesystem::path& folder, Visit visit)
 {
     std::error_code error;
-    for (std::filesystem::directory_iterator entry(folder, error), end; !error && entry != end; entry.increment(error)) {
+    for (std::filesystem::directory_iterator entry(win::extendedPath(folder, true), error), end;
+         !error && entry != end; entry.increment(error)) {
         const auto& path = entry->path();
         const auto& native = path.native();
         const auto separator = native.find_last_of(L"\\/");
@@ -320,15 +323,15 @@ bool PrismJobRecords::claim(const std::string& from, const std::string& to) cons
 {
     if (cache_.root().empty() || !nameOwner(from) || !nameOwner(to) || from == to)
         return false;
-    const auto folder = cache_.root() / "jobs";
     // Two MoveFileExW calls on one name can both succeed, because each opens the file before the other renames it.
     // A handle without sharing stops that: a second claim cannot open the file while the first holds it, and it
     // finds no file after the rename. A rename in one folder is atomic, so a crash leaves the record under one name.
-    const auto file = CreateFileW((folder / from).c_str(), DELETE | SYNCHRONIZE, 0, nullptr, OPEN_EXISTING,
+    const auto file = CreateFileW(cache_.path(std::filesystem::path("jobs") / from).c_str(),
+                                  DELETE | SYNCHRONIZE, 0, nullptr, OPEN_EXISTING,
                                   FILE_ATTRIBUTE_NORMAL, nullptr);
     if (file == INVALID_HANDLE_VALUE)
         return false;
-    const auto target = (folder / to).wstring();
+    const auto target = cache_.path(std::filesystem::path("jobs") / to).wstring();
     const auto nameBytes = target.size() * sizeof(wchar_t);
     std::vector<std::byte> buffer(sizeof(FILE_RENAME_INFO) + nameBytes);
     auto* info = reinterpret_cast<FILE_RENAME_INFO*>(buffer.data());
@@ -347,7 +350,7 @@ void PrismJobRecords::clear(std::string name)
         return;
     post([this, name = std::move(name)] {
         std::error_code error;
-        std::filesystem::remove(cache_.root() / "jobs" / name, error);
+        std::filesystem::remove(cache_.path(std::filesystem::path("jobs") / name), error);
     });
 }
 
@@ -409,7 +412,7 @@ std::optional<PrismInterruptedJob> PrismJobRecords::findInterrupted() const
 {
     std::optional<PrismInterruptedJob> newest;
     std::filesystem::file_time_type newestTime {};
-    forEachExitedRecord(cache_.root() / "jobs", [&](const std::filesystem::directory_entry& entry, std::string name, Record record) {
+    forEachExitedRecord(cache_.path("jobs"), [&](const std::filesystem::directory_entry& entry, std::string name, Record record) {
         std::error_code fileError;
         const auto time = entry.last_write_time(fileError);
         if (fileError)
@@ -425,7 +428,7 @@ std::optional<PrismInterruptedJob> PrismJobRecords::findInterrupted() const
 void PrismJobRecords::removeSourceRecords(const std::string& sourceId) const
 {
     std::vector<std::filesystem::path> matches;
-    forEachExitedRecord(cache_.root() / "jobs", [&](const std::filesystem::directory_entry& entry, const std::string&, const Record& record) {
+    forEachExitedRecord(cache_.path("jobs"), [&](const std::filesystem::directory_entry& entry, const std::string&, const Record& record) {
         if (record.retry && record.retry->sourceId == sourceId)
             matches.push_back(entry.path());
     });

@@ -36,6 +36,7 @@
 #include <string>
 #include <thread>
 #include <utility>
+#include <utility>
 #include <vector>
 
 namespace
@@ -2341,6 +2342,98 @@ std::shared_ptr<const solstice::preset::PresetDocument> initMpeDocument()
     return parsed.document;
 }
 
+std::shared_ptr<const solstice::preset::PresetDocument> withKeytracking2Mode (
+    const std::shared_ptr<const solstice::preset::PresetDocument>& document,
+    const std::string& mode)
+{
+    const auto curve = std::find_if (
+        document->keytrackingCurves().begin(), document->keytrackingCurves().end(),
+        [] (const auto& item) { return item.curve == 2; });
+    REQUIRE(curve != document->keytrackingCurves().end());
+    const auto& span = curve->mode.valueSpan;
+    REQUIRE(span.end == span.start + 1);
+    REQUIRE(mode.size() == 1);
+    auto bytes = *document->bytes();
+    REQUIRE(bytes.substr (span.start, span.end - span.start) == curve->mode.value);
+    bytes[span.start] = mode[0];
+    const auto parsed = solstice::preset::parse (std::move (bytes));
+    REQUIRE(parsed.valid());
+    auto restored = *parsed.document->bytes();
+    restored[span.start] = curve->mode.value[0];
+    CHECK(restored == *document->bytes());
+    return parsed.document;
+}
+
+std::map<std::string, std::string> keytrackingFields (
+    const solstice::preset::PresetDocument& document)
+{
+    std::map<std::string, std::string> fields;
+    for (const auto& curve : document.keytrackingCurves())
+    {
+        const auto name = "KEYTRACKING" + std::to_string (curve.curve);
+        fields[name + ".mode"] = curve.mode.value;
+        fields[name + ".node.count"] = std::to_string (curve.points.size());
+        for (std::size_t index = 0; index < curve.points.size(); ++index)
+        {
+            const auto prefix = name + ".node." + std::to_string (index);
+            fields[prefix + ".pitch"] = curve.points[index].pitch.value;
+            fields[prefix + ".amount"] = curve.points[index].amount.value;
+        }
+    }
+    return fields;
+}
+
+void checkKeytrackingFields (
+    const solstice::host::LoadedPreset& readback,
+    const std::map<std::string, std::string>& fields)
+{
+    REQUIRE(readback.error.empty());
+    for (const auto& field : fields)
+    {
+        CAPTURE(field.first);
+        const auto found = readback.values.find (field.first);
+        REQUIRE(found != readback.values.end());
+        CHECK(found->second == field.second);
+    }
+}
+
+solstice::host::LoadedPreset restoreKeytrackingState (
+    solstice::host::HostSession& session,
+    const solstice::host::PluginStateBlob& state,
+    const std::string& uuid)
+{
+    // Let the new player graph finish its startup restore before setting a dumped state.
+    solstice::host::pumpMessages (
+        solstice::host::presetReloadFirstLoadSettlePolls
+        * solstice::host::presetReloadPollIntervalMilliseconds);
+    solstice::host::LoadedPreset last;
+    for (int attempt = 0; attempt < solstice::host::presetReloadMaximumAttempts; ++attempt)
+    {
+        const auto set = session.setState (state);
+        REQUIRE_MESSAGE(set.ok(), set.error);
+        int matches = 0;
+        for (int poll = 0; poll < solstice::host::presetReloadMaximumPolls; ++poll)
+        {
+            solstice::host::pumpMessages (solstice::host::presetReloadPollIntervalMilliseconds);
+            const auto current = session.getState();
+            REQUIRE_MESSAGE(current.ok(), current.error);
+            last = solstice::host::PresetStateAdapter::readLoadedPreset (current);
+            if (last.error.empty() && last.engineNode == "Equator2" && last.uuid == uuid)
+            {
+                if (++matches == 3)
+                    return last;
+            }
+            else
+                matches = 0;
+        }
+    }
+    const auto restored = last.error.empty() && last.engineNode == "Equator2" && last.uuid == uuid;
+    CHECK_MESSAGE(restored,
+                  "The fresh instance did not keep the dumped preset UUID: " << uuid
+                      << "; last UUID: " << last.uuid << "; last error: " << last.error);
+    return last;
+}
+
 std::optional<std::size_t> findConnection (
     const solstice::host::LoadedPreset& loaded,
     const std::string& source,
@@ -2879,6 +2972,53 @@ TEST_CASE("real host proves structural edits")
         CHECK(std::stod (readSlide.values.at ("SLIDE0.node.1.x")) == doctest::Approx (0.25));
         CHECK(std::stod (readSlide.values.at ("SLIDE0.node.1.y")) == doctest::Approx (0.6));
         CHECK(std::stod (readSlide.values.at ("SLIDE0.node.2.y")) == doctest::Approx (1.0));
+    }
+}
+
+TEST_CASE("real host proves Keytracking curve 2 mode state round trips")
+{
+    juce::ScopedJuceInitialiser_GUI initializer;
+    const auto base = initMpeDocument();
+    REQUIRE(base->keytrackingCurves().size() == 4);
+    const auto baselineFields = keytrackingFields (*base);
+    REQUIRE(baselineFields.at ("KEYTRACKING1.mode") == "0");
+    REQUIRE(baselineFields.at ("KEYTRACKING2.mode") == "2");
+    REQUIRE(baselineFields.at ("KEYTRACKING3.mode") == "2");
+    REQUIRE(baselineFields.at ("KEYTRACKING4.mode") == "2");
+    for (const auto* mode : {"0", "1", "2", "3"})
+    {
+        CAPTURE(mode);
+        auto fields = baselineFields;
+        fields["KEYTRACKING2.mode"] = mode;
+        const auto uuid = "716" + std::string (28, '0') + mode;
+        const auto identified = withUuid (base, uuid);
+        const auto preset = withKeytracking2Mode (identified, mode);
+        CHECK(keytrackingFields (*preset) == fields);
+        CHECK(preset->uuid().value == uuid);
+
+        solstice::host::PluginStateBlob dumped;
+        {
+            const auto writer = solstice::host::HostSession::load (pluginPath);
+            REQUIRE_MESSAGE(writer.ok(), writer.error);
+            const auto loaded = solstice::host::reloadBlocking (
+                *writer.session, *preset, solstice::host::presetReloadFirstLoadSettlePolls);
+            REQUIRE_MESSAGE(loaded.ok(), loaded.error);
+            dumped = writer.session->getState();
+            REQUIRE_MESSAGE(dumped.ok(), dumped.error);
+            const auto read = solstice::host::PresetStateAdapter::readLoadedPreset (dumped);
+            REQUIRE(read.error.empty());
+            CHECK(read.uuid == uuid);
+            checkKeytrackingFields (read, fields);
+        }
+
+        const auto reader = solstice::host::HostSession::load (pluginPath);
+        REQUIRE_MESSAGE(reader.ok(), reader.error);
+        const auto restored = restoreKeytrackingState (*reader.session, dumped, uuid);
+        REQUIRE(restored.error.empty());
+        CHECK(restored.uuid == uuid);
+        checkKeytrackingFields (restored, fields);
+        std::cout << "keytracking-mode\t" << mode << '\t' << uuid
+                  << "\tstate-bytes\t" << dumped.bytes.size() << '\n';
     }
 }
 

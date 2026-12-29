@@ -5,6 +5,7 @@
 #include <array>
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
@@ -17,6 +18,7 @@ struct PrismJointModel
 {
     std::filesystem::path onnx;
     std::filesystem::path labels;
+    std::string error;
 };
 
 /** Diagnostic output from one native matcher input pass. */
@@ -42,10 +44,38 @@ probePrismJointModel(
     const std::filesystem::path& cacheRoot);
 
 /**
+ * Loads the bundled factory model and verifies its size, hash, and exact labels hash on every
+ * call. The worker owns the manifest during the call. Errors are returned in
+ * PrismJointModel::error and never select another matcher.
+ */
+[[nodiscard]] PrismJointModel ensurePrismJointModel(
+    const std::filesystem::path& manifest,
+    const std::function<bool()>& cancelled = {});
+
+/**
+ * Resolves an opaque model asset digest from local factory headers without exposing identities in model metadata.
+ * Any worker can call it; root is borrowed during the scan. A missing or invalid asset returns no value.
+ */
+[[nodiscard]] std::optional<std::string> resolvePrismFactoryAsset(
+    const std::filesystem::path& root, const std::string& kind, const std::string& digest);
+
+/**
+ * Indexes readable factory files by SHA-256 without using their names.
+ *
+ * A worker owns the returned paths. The caller keeps the input paths valid
+ * during the call. Cancellation returns no index. Unreadable files are skipped.
+ */
+[[nodiscard]] std::optional<std::map<std::string, std::filesystem::path>>
+indexPrismFactoryPresets(
+    const std::vector<std::filesystem::path>& paths,
+    const std::function<bool()>& cancelled = {});
+
+/**
  * One complete proposal for joint render-and-score search.
  *
  * The proposal owns its document and change list. A worker calls the
- * search. A renderer or search failure leaves the source proposal unchanged.
+ * search. classId joins each edited proposal to its original factory
+ * proposal. A renderer or search failure leaves the proposal unchanged.
  */
 struct PrismMatchProposal
 {
@@ -53,14 +83,17 @@ struct PrismMatchProposal
     std::vector<std::string> searchFields;
     std::vector<PrismFieldChange> changes;
     std::string source;
+    int classId = -1;
+    bool original = false;
 };
 
 /**
  * Runs a bounded joint search from complete proposals.
  *
- * It renders the current document and every proposal, chooses from complete
- * audio only, then refines the selected document. Each move keeps pins and
- * every clip must improve. Model confidence is not an input.
+ * It renders factory originals and proposals, chooses from complete audio,
+ * then refines the selected document. The open document supplies pinned
+ * values and is not a starting candidate. Each edit keeps pins and cannot
+ * worsen a clip against its factory original.
  */
 struct PrismProposalMatchRequest
 {
@@ -84,7 +117,7 @@ struct PrismProposalMatchRequest
  *
  * The worker owns all files read during the call. It never downloads or
  * trains weights. Missing local weights return no optional result so the
- * controller can use its bounded field fallback.
+ * controller can report a model or proposal error.
  */
 [[nodiscard]] std::optional<PrismFieldMatchResult> runPrismJointFieldMatch(
     const PrismFieldMatchRequest& request,

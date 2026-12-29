@@ -25,7 +25,7 @@ The worker reads the [active slot](phase-286-effects.md#read-the-active-slot) in
 
 The table pairs the [2.0.11 defaults](../../src/preset/StructuralDefaults.inc) with the control updates in the local Equator2 2.5.2 AMD64 module. All addresses are hexadecimal offsets from the module base. The reference SHA-256 is `CE44F48D4A9FDE9272E8AF87702786659A3354F55AF9BB3F4F6DF3DAD1233280`.
 
-The local Binary Ninja database records a 19,181,296-byte image. The pinned module has 19,234,600 bytes. Use the pinned module for these addresses. A parameter name in the database cannot identify the active processor.
+The local binary analysis database records a 19,181,296-byte image. The pinned module has 19,234,600 bytes. Use the pinned module for these addresses. A parameter name in the database cannot identify the active processor.
 
 | Setting | Absent value | Update RVA | Quantity |
 | --- | ---: | --- | --- |
@@ -167,7 +167,7 @@ Each of the eight settings needs an [audible control](differential-parity.md#dec
 
 If a row diverges, locate the first different frame in the paired comparison. Capture that frame and its predecessor in one fresh offline run of the failing ID. Record the repeat, project frame, latency, phase, delays, tap indices, fractions, tap values, DC states, inputs and outputs. Compare the first differing quantity with the corresponding RVA before changing a coefficient.
 
-The [trace helper](../../.github/skills/vst3-dsp-trace/SKILL.md) targets the final stereo sum at `87FB2`, not the Flanger stores. Its generic doctest is absent at `c4a391ea`. The isolated selector needs its own capture layout for the Flanger loop at `823190`. At entry to `8230A0`, the state starts at the coefficient object plus `0x28`. Select the project frame from the aligned frame plus pre-roll and measured latency. Use the actual repeat order, including the dry controls. Keep the Binary Ninja database, debugger logs and audio local.
+The [trace helper](../../.github/skills/vst3-dsp-trace/SKILL.md) targets the final stereo sum at `87FB2`, not the Flanger stores. Its generic doctest is absent at `c4a391ea`. The isolated selector needs its own capture layout for the Flanger loop at `823190`. At entry to `8230A0`, the state starts at the coefficient object plus `0x28`. Select the project frame from the aligned frame plus pre-roll and measured latency. Use the actual repeat order, including the dry controls. Keep the binary analysis database, debugger logs and audio local.
 
 ### Decide the result
 

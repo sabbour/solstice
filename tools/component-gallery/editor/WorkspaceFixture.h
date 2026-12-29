@@ -99,8 +99,9 @@ struct WorkspaceState
 /**
  * Returns the workspace states in mock order: the normal workspace, MOD
  * MATRIX, faders, Standard curves, note configuration, expanded curves,
- * RANDOM, expanded envelopes, expanded LFOs, and MULTI-MOD 1. The list has
- * static lifetime. Call it on the JUCE message thread.
+ * RANDOM, expanded envelopes, expanded LFOs, MULTI-MOD 1, and expanded
+ * MULTI-MOD 1. The list has static lifetime. Call it on the JUCE message
+ * thread.
  */
 const std::vector<WorkspaceState>& workspaceStates();
 

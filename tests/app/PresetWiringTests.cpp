@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -595,6 +596,89 @@ TEST_CASE("a loaded preset gives its stored macro names to the macro knobs")
     REQUIRE(plain.valid());
     (void) app::projectStructure(*plain.document, {}, {}, true, structure, values);
     CHECK(structure.macroDescriptions.empty());
+}
+
+TEST_CASE("Multi-mod projection gives the line that the engine plays for each stored shape")
+{
+    app::PresetSession session;
+    auto bytes = *session.document()->bytes();
+    const auto block = bytes.find("<MM_INSTANCE2>");
+    const auto close = bytes.find("</MM_INSTANCE2>", block);
+    REQUIRE(block != std::string::npos);
+    REQUIRE(close != std::string::npos);
+    const auto withNodes = [&bytes, block, close](const std::string& nodes)
+    {
+        auto changed = bytes;
+        changed.replace(block, close - block,
+                        "<MM_INSTANCE2>\n    <CURVE_STATE>\n" + nodes + "    </CURVE_STATE>\n  ");
+        return changed;
+    };
+    const auto shape = [&withNodes](const std::string& nodes)
+    {
+        const auto changed = withNodes(nodes);
+        const auto parsed = preset::parse(changed);
+        REQUIRE(parsed.valid());
+        ui::SynthStructure structure;
+        auto values = ui::documentControlValues(*parsed.document);
+        (void) app::projectStructure(*parsed.document, {}, {}, true, structure, values);
+        CHECK(*parsed.document->bytes() == changed);
+        return structure.multiModShapes;
+    };
+
+    // A bent rise, then a vertical step at the repeated X, then a straight line.
+    const auto shapes = shape("      <NODE x=\"0.0\" y=\"0.0\" coef=\"0.5\"/>\n"
+                              "      <NODE x=\"0.5\" y=\"1.0\" coef=\"0.0\"/>\n"
+                              "      <NODE x=\"0.5\" y=\"0.25\"/>\n"
+                              "      <NODE x=\"1.0\" y=\"0.75\"/>\n");
+    const std::vector<ui::GraphPoint> triangle { { 0.0, 0.0 }, { 0.5, 1.0 }, { 1.0, 0.0 } };
+    CHECK(shapes[0] == triangle);
+
+    const auto& bent = shapes[1];
+    REQUIRE(bent.size() == 35);
+    CHECK(bent.front() == ui::GraphPoint { 0.0, 0.0 });
+    const auto quarter = std::find_if(bent.begin(), bent.end(), [](const auto& point) { return point.x == 0.25; });
+    REQUIRE(quarter != bent.end());
+    CHECK(quarter->y == doctest::Approx(0.25));
+    CHECK(bent[bent.size() - 3] == ui::GraphPoint { 0.5, 1.0 });
+    CHECK(bent[bent.size() - 2] == ui::GraphPoint { 0.5, 0.25 });
+    CHECK(bent.back() == ui::GraphPoint { 1.0, 0.75 });
+
+    // Interior ends: the engine holds the first Y before the first X and the last Y after the last X. The step at each
+    // repeated end X and the bend between them stay.
+    const auto inner = shape("      <NODE x=\"0.25\" y=\"0.1\"/>\n"
+                             "      <NODE x=\"0.25\" y=\"0.9\" coef=\"-0.5\"/>\n"
+                             "      <NODE x=\"0.75\" y=\"0.2\"/>\n"
+                             "      <NODE x=\"0.75\" y=\"0.6\"/>\n")[1];
+    REQUIRE(inner.size() == 37);
+    CHECK(inner[0] == ui::GraphPoint { 0.0, 0.1f });
+    CHECK(inner[1] == ui::GraphPoint { 0.25, 0.1f });
+    CHECK(inner[2] == ui::GraphPoint { 0.25, 0.9f });
+    const auto middle = std::find_if(inner.begin(), inner.end(), [](const auto& point) { return point.x == 0.5; });
+    REQUIRE(middle != inner.end());
+    CHECK(middle->y == doctest::Approx(0.9 + std::sqrt(0.5) * (0.2 - 0.9)).epsilon(0.0001));
+    CHECK(inner[inner.size() - 3] == ui::GraphPoint { 0.75, 0.2f });
+    CHECK(inner[inner.size() - 2] == ui::GraphPoint { 0.75, 0.6f });
+    CHECK(inner.back() == ui::GraphPoint { 1.0, 0.6f });
+
+    const auto scientific = withNodes("      <NODE x=\"0.0\" y=\"0.0\" coef=\"2e-1\"/>\n"
+                                      "      <NODE x=\"1.0\" y=\"1.0\"/>\n");
+    const auto parsed = preset::parse(scientific);
+    CHECK_FALSE(parsed.valid());
+    REQUIRE(parsed.document != nullptr);
+    REQUIRE(parsed.diagnostics().size() == 1);
+    CHECK(parsed.diagnostics().front().code == "invalid-number");
+    const auto coefficient = scientific.find("coef=\"2e-1\"", block);
+    REQUIRE(coefficient != std::string::npos);
+    const auto offset = coefficient + std::string("coef=\"").size();
+    REQUIRE(offset < scientific.size());
+    CHECK(parsed.diagnostics().front().offset == offset);
+    CHECK(scientific.substr(offset, 4) == "2e-1");
+    CHECK(*parsed.document->bytes() == scientific);
+
+    // The engine rejects these validly parsed shapes, so the graph shows no line.
+    CHECK(shape("      <NODE x=\"0.0\" y=\"0.0\" coef=\"1.1\"/>\n      <NODE x=\"1.0\" y=\"1.0\"/>\n")[1].empty());
+    CHECK(shape("      <NODE x=\"0.6\" y=\"0.0\"/>\n      <NODE x=\"0.4\" y=\"1.0\"/>\n")[1].empty());
+    CHECK(shape("      <NODE x=\"0.0\" y=\"0.0\"/>\n")[1].empty());
 }
 
 TEST_CASE("Keytracking projection gives the stored mode of each curve and keeps an unknown token")

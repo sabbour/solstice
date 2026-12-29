@@ -53,3 +53,11 @@ Use the [shared evidence](phase-290-keytracking.md#shared-evidence) for Hold the
 ## Not in this phase
 
 Shape library management and graph editing stay in the editor. The engine reads the embedded shape without a file lookup on the audio thread.
+
+## Standalone Multi-mod file foundation (#720)
+
+The [editor spec](../specs/EDITOR_UI.md#second-row) tracks load and save actions in [#720](https://github.com/sabbour/solstice/issues/720). The [static reference record](https://github.com/sabbour/solstice/issues/720#issuecomment-8174472682) identifies a standalone `.equatormultimod` file. It has a `MULTI_MOD_PRESET` root, `uuid` and `version` attributes, ten lane `PARAM` records, and a `CURVE_STATE` child. The Save As path copies `snapMode`, `drawMode`, and `gridSize` when present. The library load path passes the records and curve to separate routines for the destination lane. The [standalone format](../specs/PRESET_FORMAT.md#standalone-multi-mod-presets) owns the detailed contract.
+
+`src/preset/MultiModPreset.cpp` parses the standalone format without JUCE or file access. The API returns owned source bytes, known attributes and ordered lane records. It keeps unknown XML bytes and returns no emitted value on invalid input. It does not guess parameter identities, `pKind`, `pSubIndex`, saved values, or load behavior. The UI and native playback remain unchanged. The focused `solstice_tests_preset` cases use synthetic text and do not need Equator2.
+
+The reference still needs an isolated Save As and reload into the other lane. Record the exported attributes, values, and node order. Then compare both lanes and one unrelated control before and after the reload. Keep the export local. Save-overwrite, cancellation, and malformed-file behavior remain open, along with exact saved values and reference reload.

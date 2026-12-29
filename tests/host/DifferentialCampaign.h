@@ -114,6 +114,7 @@ struct DifferentialCase
     {
         int slot = 1;
         std::string assetId, assetName, uuid, hash;
+        bool expectedSilence = false;
     };
     std::optional<SourceFixture> sourceFixture;
 };
@@ -251,10 +252,12 @@ void judgeBatch (BatchResult& batch);
                                    const History& equator2History,
                                    const History& solsticeHistory);
 // Returns the first metric where the Equator2 case output differs from the
-// Equator2 control output, or no value when no metric differs.
+// Equator2 control output, or no value when no metric differs. A source-matrix
+// call can exclude a silent control; other campaigns keep the default.
 [[nodiscard]] std::optional<MetricResult> audibleChange (const CaseMeasurement& measurement,
                                                          const CaseMeasurement& control,
-                                                         const History& equator2History);
+                                                         const History& equator2History,
+                                                         bool allowSilentControl = true);
 [[nodiscard]] juce::var campaignEvidence (const BatchResult& result);
 [[nodiscard]] bool validCampaignEvidence (const juce::var& evidence);
 } // namespace differential

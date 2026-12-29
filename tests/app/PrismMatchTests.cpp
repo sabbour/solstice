@@ -4,6 +4,7 @@
 #include "PrismJointMatch.h"
 #include "PrismMatch.h"
 #include "RuntimePreset.h"
+#include "Win.h"
 
 #include <doctest/doctest.h>
 
@@ -13,6 +14,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
@@ -1471,13 +1473,14 @@ TEST_CASE("PRISM joint search chooses the complete audio proposal")
     request.clips[0] = { reference, notes };
     request.maximumRenders = 8;
     request.proposals = {
+        { proofDocument(0.25, 0.01), {}, {}, {}, 1, true },
         { proofDocument(0.65, 0.01), {}, {
-            { "Filter 1 Cutoff", 0.25, 0.65, "proposal", false } }, {} },
+            { "Filter 1 Cutoff", 0.25, 0.65, "proposal", false } }, {}, 1, false },
         { proofDocument(0.25, 0.11), {}, {
-            { "Amp Envelope Release", 0.01, 0.11, "proposal", false } }, {} },
+            { "Amp Envelope Release", 0.01, 0.11, "proposal", false } }, {}, 1, false },
         { target, {}, {
             { "Filter 1 Cutoff", 0.25, 0.65, "proposal", false },
-            { "Amp Envelope Release", 0.01, 0.11, "proposal", false } }, {} }
+            { "Amp Envelope Release", 0.01, 0.11, "proposal", false } }, {}, 1, false }
     };
 
     const auto result = app::runPrismProposalMatch(
@@ -1501,11 +1504,17 @@ TEST_CASE("PRISM joint search keeps clip order from changing seeds or the candid
 {
     PairFixture fixture;
     const auto pair = fixture.request();
+    REQUIRE(fixture.first.size() == 1);
+    REQUIRE(fixture.second.size() == 1);
+    CHECK(fixture.first.front().midiNote != fixture.second.front().midiNote);
     app::PrismProposalMatchRequest request;
     request.document = fixture.starting;
     request.clipCount = 2;
     request.maximumRenders = 4;
-    request.proposals = { { fixture.target, {}, {}, {} } };
+    request.proposals = {
+        { fixture.starting, {}, {}, {}, 1, true },
+        { fixture.target, {}, {}, {}, 1, false }
+    };
     const auto run = [&](const bool swapped) {
         request.clips = pair.clips;
         if (swapped)
@@ -1522,15 +1531,24 @@ TEST_CASE("PRISM joint search keeps clip order from changing seeds or the candid
             [] { return true; });
         REQUIRE_MESSAGE(result.status == app::PrismFieldMatchStatus::Improved, result.error);
         REQUIRE(result.candidateDocument != nullptr);
+        CHECK(result.startingDocument == fixture.starting);
+        CHECK(*result.candidateDocument->bytes() == *fixture.target->bytes());
+        CHECK(result.renders == 4);
         CHECK(seeds == std::vector<std::uint32_t>{0, 0, 0, 0});
         CHECK(result.render[0].seed == 0);
         CHECK(result.render[1].seed == 0);
+        REQUIRE(result.render[0].notes.size() == 1);
+        REQUIRE(result.render[1].notes.size() == 1);
+        CHECK(result.render[0].notes.front().midiNote
+              == (swapped ? fixture.second : fixture.first).front().midiNote);
+        CHECK(result.render[1].notes.front().midiNote
+              == (swapped ? fixture.first : fixture.second).front().midiNote);
         return result;
     };
     const auto forward = run(false);
     const auto reversed = run(true);
     CHECK(*forward.candidateDocument->bytes() == *reversed.candidateDocument->bytes());
-    CHECK(forward.after.loss == doctest::Approx(reversed.after.loss));
+    CHECK(forward.after.loss == reversed.after.loss);
 }
 
 TEST_CASE("PRISM joint search keeps a pinned control")
@@ -1549,9 +1567,10 @@ TEST_CASE("PRISM joint search keeps a pinned control")
     request.pinned = { "Amp Envelope Release" };
     request.maximumRenders = 4;
     request.proposals = {
+        { proofDocument(0.25, 0.01), {}, {}, {}, 1, true },
         { target, { "Filter 1 Cutoff", "Amp Envelope Release" }, {
             { "Filter 1 Cutoff", 0.25, 0.65, "proposal", false },
-            { "Amp Envelope Release", 0.01, 0.11, "proposal", false } }, {} }
+            { "Amp Envelope Release", 0.01, 0.11, "proposal", false } }, {}, 1, false }
     };
 
     const auto result = app::runPrismProposalMatch(
@@ -1568,6 +1587,232 @@ TEST_CASE("PRISM joint search keeps a pinned control")
         [](const auto& change) {
             return change.fieldId != "Amp Envelope Release";
         }));
+}
+
+TEST_CASE("PRISM keeps the selected factory preset without scoring the open preset")
+{
+    const auto open = proofDocument(0.25, 0.01);
+    const auto factory = proofDocument(0.65, 0.11);
+    const std::vector<app::PrismNote> notes {
+        {0.10, 0.80, 60, 261.6256, 0.95F}
+    };
+    const auto reference = renderNative(*factory, {notes, 0, 48000, 50400}, {});
+    REQUIRE(reference.ok());
+    app::PrismProposalMatchRequest request;
+    request.document = open;
+    request.clips[0] = { reference, notes };
+    request.proposals = { { factory, {}, {}, {}, 1, true } };
+    bool renderedOpen = false;
+    const auto result = app::runPrismProposalMatch(
+        request,
+        [&](const preset::PresetDocument& document,
+            const app::PrismRenderRequest& render,
+            const std::function<bool()>& cancelled) {
+            renderedOpen = renderedOpen || &document == open.get();
+            return renderNative(document, render, cancelled);
+        },
+        [] { return true; });
+    CHECK_FALSE(renderedOpen);
+    CHECK(result.status == app::PrismFieldMatchStatus::NoImprovement);
+    CHECK(result.startingDocument == factory);
+    CHECK(result.candidateDocument == factory);
+    CHECK(result.after.loss == doctest::Approx(0.0).epsilon(1.0e-12));
+}
+
+TEST_CASE("PRISM rejects a factory edit that worsens either clip")
+{
+    PairFixture fixture;
+    const auto pair = fixture.request(proofDocument(0.20, 0.01));
+    const auto factory = proofDocument(0.25, 0.01);
+    app::PrismProposalMatchRequest request;
+    request.document = fixture.starting;
+    request.clips = pair.clips;
+    request.clipCount = 2;
+    request.maximumRenders = 4;
+    request.proposals = {
+        { factory, {}, {}, {}, 1, true },
+        { fixture.target, {}, {
+            { "Filter 1 Cutoff", 0.25, 0.60, "proposal", false }
+        }, {}, 1, false }
+    };
+    const auto result = app::runPrismProposalMatch(
+        request, renderNative, [] { return true; });
+    CHECK(result.status == app::PrismFieldMatchStatus::NoImprovement);
+    CHECK(result.candidateDocument == factory);
+    CHECK(result.startingDocument == factory);
+}
+
+TEST_CASE("PRISM factory proposals use fixed seeds for both clip orders")
+{
+    PairFixture fixture;
+    const auto pair = fixture.request();
+    app::PrismProposalMatchRequest request;
+    request.document = fixture.starting;
+    request.clips = pair.clips;
+    request.clipCount = 2;
+    request.proposals = { { fixture.target, {}, {}, {}, 1, true } };
+    for (const bool reverse : { false, true }) {
+        if (reverse)
+            std::swap(request.clips[0], request.clips[1]);
+        std::vector<std::uint32_t> seeds;
+        const auto result = app::runPrismProposalMatch(
+            request,
+            [&](const preset::PresetDocument& document,
+                const app::PrismRenderRequest& render,
+                const std::function<bool()>& cancelled) {
+                seeds.push_back(render.seed);
+                return renderNative(document, render, cancelled);
+            },
+            [] { return true; });
+        REQUIRE_MESSAGE(result.status == app::PrismFieldMatchStatus::NoImprovement,
+                        result.error);
+        CHECK(seeds == std::vector<std::uint32_t> { 0, 0 });
+        CHECK(result.candidateDocument == fixture.target);
+    }
+}
+
+TEST_CASE("PRISM indexes factory presets by content and stops on cancellation")
+{
+    const auto folder = std::filesystem::current_path()
+        / ("prism-factory-index-" + std::to_string(
+              std::chrono::steady_clock::now().time_since_epoch().count()));
+    REQUIRE(std::filesystem::create_directory(folder));
+    struct Cleanup {
+        std::filesystem::path path;
+        ~Cleanup()
+        {
+            std::error_code error;
+            std::filesystem::remove_all(path, error);
+        }
+    } cleanup { folder };
+    std::filesystem::create_directory(folder / "first");
+    std::filesystem::create_directory(folder / "second");
+    const auto known = folder / "first" / "same.equatorpreset";
+    const auto changed = folder / "second" / "same.equatorpreset";
+    { std::ofstream file(known, std::ios::binary); file << "known"; }
+    { std::ofstream file(changed, std::ios::binary); file << "changed"; }
+    const auto index = app::indexPrismFactoryPresets(
+        { changed, folder / "missing.equatorpreset", known });
+    REQUIRE(index.has_value());
+    const auto found = index->find(
+        "7117fff2d0fd294462b3c802b7cb8753579f23f3946b99cf55f38e873f013f10");
+    REQUIRE(found != index->end());
+    CHECK(found->second == known);
+    CHECK(index->size() == 2);
+    CHECK_FALSE(app::indexPrismFactoryPresets(
+        { known }, [] { return true; }).has_value());
+}
+
+TEST_CASE("PRISM factory model reports a missing manifest and preserves explicit errors")
+{
+    const auto folder = std::filesystem::current_path()
+        / ("prism-model-manifest-" + std::to_string(
+              std::chrono::steady_clock::now().time_since_epoch().count()));
+    REQUIRE(std::filesystem::create_directory(folder));
+    struct Cleanup {
+        std::filesystem::path path;
+        ~Cleanup() { std::error_code error; std::filesystem::remove_all(path, error); }
+    } cleanup { folder };
+    const auto manifest = folder / "factory-match-model.json";
+    const auto model = app::ensurePrismJointModel(manifest);
+    CHECK(model.error.find("manifest") != std::string::npos);
+    app::PrismFieldMatchRequest request;
+    const auto result = app::runPrismJointFieldMatch(
+        request, {}, model, {}, [] { return true; });
+    REQUIRE(result.has_value());
+    CHECK(result->status == app::PrismFieldMatchStatus::InvalidInput);
+    CHECK(result->error == model.error);
+    CHECK(result->candidateDocument == nullptr);
+}
+
+TEST_CASE("PRISM factory model verifies its bundled file offline")
+{
+    const auto folder = std::filesystem::current_path()
+        / ("prism-model-cache-" + std::to_string(
+              std::chrono::steady_clock::now().time_since_epoch().count()));
+    REQUIRE(std::filesystem::create_directory(folder));
+    struct Cleanup {
+        std::filesystem::path path;
+        ~Cleanup() { std::error_code error; std::filesystem::remove_all(path, error); }
+    } cleanup { folder };
+    const auto manifest = folder / "factory-match-model.json";
+    const auto labels = folder / "factory-match-labels.json";
+    const std::string hash =
+        "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881";
+    const std::string labelBytes = "{\"model_version\":\"test-v1\",\"model_sha256\":\"" + hash
+        + "\",\"model_size\":1,\"controls\":[\"Filter 1 Cutoff\",\"Filter 2 Cutoff\"]}";
+    const auto labelHash = solstice::win::sha256Bytes(labelBytes).sha256;
+    std::string lowerHash = labelHash;
+    std::transform(lowerHash.begin(), lowerHash.end(), lowerHash.begin(),
+                   [](unsigned char value) { return static_cast<char>(std::tolower(value)); });
+    std::ofstream(manifest) << "{\"schemaVersion\":1,\"id\":\"prism-factory-match\","
+        "\"version\":\"test-v1\",\"fileName\":\"model.onnx\","
+        "\"delivery\":\"bundled\","
+        "\"sha256\":\"" << hash << "\",\"sizeBytes\":1,\"labels\":\"factory-match-labels.json\","
+        "\"labels_sha256\":\"" << lowerHash << "\"}";
+    std::ofstream(labels) << labelBytes;
+    const auto bundled = folder / "model.onnx";
+    std::ofstream(bundled, std::ios::binary) << "x";
+    const auto model = app::ensurePrismJointModel(manifest);
+    CHECK(model.error.empty());
+    CHECK(model.onnx == bundled);
+    CHECK(model.labels == labels);
+    auto swapped = labelBytes;
+    const auto first = swapped.find("Filter 1");
+    const auto second = swapped.find("Filter 2");
+    std::swap(swapped[first + 7], swapped[second + 7]);
+    REQUIRE(swapped.size() == labelBytes.size());
+    std::ofstream(labels, std::ios::trunc) << swapped;
+    const auto tampered = app::ensurePrismJointModel(manifest);
+    CHECK(tampered.error.find("labels checksum") != std::string::npos);
+    std::ofstream(labels, std::ios::trunc) << labelBytes;
+    std::ofstream(bundled, std::ios::binary | std::ios::trunc) << "y";
+    const auto corrupt = app::ensurePrismJointModel(manifest);
+    CHECK(corrupt.error.find("checksum") != std::string::npos);
+}
+
+TEST_CASE("PRISM resolves opaque factory asset IDs from local headers")
+{
+    const auto folder = std::filesystem::current_path()
+        / ("prism-model-assets-" + std::to_string(
+              std::chrono::steady_clock::now().time_since_epoch().count()));
+    REQUIRE(std::filesystem::create_directories(folder / "Wavetables"));
+    REQUIRE(std::filesystem::create_directories(folder / "Samples" / "granular"));
+    struct Cleanup {
+        std::filesystem::path path;
+        ~Cleanup() { std::error_code error; std::filesystem::remove_all(path, error); }
+    } cleanup { folder };
+    const std::string raw = "1234567890abcdef1234567890ABCDEF";
+    const std::string header = std::string("ROLI", 4) + std::string(4, '\0') + raw;
+    const auto digest = [](const std::string& value) {
+        auto hash = solstice::win::sha256Bytes(value).sha256;
+        std::transform(hash.begin(), hash.end(), hash.begin(),
+                       [](unsigned char character) { return static_cast<char>(std::tolower(character)); });
+        return hash;
+    };
+    std::ofstream(folder / "Wavetables" / "one.equatorwavetable", std::ios::binary) << header;
+    std::ofstream(folder / "Samples" / "one.roliinstrument", std::ios::binary) << header;
+    std::ofstream(folder / "Samples" / "granular" / "ignored.roliinstrument", std::ios::binary) << header;
+    CHECK(app::resolvePrismFactoryAsset(folder, "wavetable", digest(raw)) == raw);
+    const auto sampler = raw.substr(0, 8) + "-" + raw.substr(8, 4) + "-" + raw.substr(12, 4) + "-"
+        + raw.substr(16, 4) + "-" + raw.substr(20);
+    CHECK(app::resolvePrismFactoryAsset(folder, "sampler", digest(sampler)) == sampler);
+    CHECK_FALSE(app::resolvePrismFactoryAsset(folder, "wavetable", digest("missing")));
+}
+
+TEST_CASE("PRISM bundled model accepts finite and masked categorical outputs")
+{
+    const auto manifest = std::filesystem::path(SOLSTICE_SOURCE_DIR) / "tools" / "prism" / "factory-match-model.json";
+    const auto model = app::ensurePrismJointModel(manifest);
+    REQUIRE(model.error.empty());
+    const auto reference = app::renderPrismNotes(*proofDocument(0.25, 0.01),
+        { { { 0.10, 0.80, 60, 261.6256, 0.95F } }, 0, 48000, 57600 }, {});
+    REQUIRE(reference.ok());
+    const auto result = app::probePrismJointModel(model, reference);
+    REQUIRE(result.has_value());
+    CHECK_FALSE(result->features.empty());
+    CHECK(std::all_of(result->classLogits.begin(), result->classLogits.end(),
+                      [](float value) { return std::isfinite(value); }));
 }
 
 TEST_CASE("PRISM local matcher model renders a complete proposal")
