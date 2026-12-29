@@ -1749,8 +1749,7 @@ void PrismController::openCandidate()
         return;
     }
     stopAudition();
-    // A current result of a match that started while a PRISM candidate owned the editor started from that
-    // candidate and its pins, so it replaces the candidate in place.
+    // A new factory candidate replaces the current PRISM candidate and keeps its pins.
     std::uint64_t attachment = 0;
     if (editorCandidate_ != 0 && editor_.owns && editor_.owns(editorCandidate_) && editor_.update) {
         if (editor_.update(editorCandidate_, match_.candidateDocument, candidateMarks()))
@@ -2166,6 +2165,7 @@ void PrismController::showMatch(const PrismStartingPreset& start)
         row.clear = change.clear;
         match.changes.push_back(std::move(row));
     }
+    match.hasCandidate = match_.candidateDocument != nullptr;
     match.canSave = saver_ && match_.candidateDocument != nullptr;
     match.canOpen = editor_.open && match_.candidateDocument != nullptr;
     match.canPlay = audition_.ready() && match_.candidateDocument != nullptr && referenceAudio_ != nullptr

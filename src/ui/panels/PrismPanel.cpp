@@ -175,7 +175,7 @@ juce::String nextMatchText(const PrismPanelModel& model, const juce::String& ste
     switch (match.state)
     {
         case PrismMatchState::NoImprovement:
-            if (!match.canPlay && !match.canOpen && !match.canSave)
+            if (!match.hasCandidate)
                 return "Mark another clip or select another stem. PRISM then matches again.";
             [[fallthrough]];
         case PrismMatchState::Improved:
@@ -1155,7 +1155,7 @@ void PrismPanel::updateMatch(bool shown, bool busy)
                                    [this](const PrismStemRow& row) { return row.id == model_.selectedStem; });
     const auto name = stem == model_.stems.end() ? juce::String() : stem->name;
     const auto& match = model_.match;
-    const auto candidate = match.canSave || match.canOpen || match.canPlay;
+    const auto candidate = match.hasCandidate;
     const juce::String arrow { juce::CharPointer_UTF8("\xe2\x86\x92") };
     const juce::String kept { "The editor preset did not change." };
 

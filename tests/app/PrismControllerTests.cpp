@@ -1897,6 +1897,7 @@ TEST_CASE("PRISM shows a successful match with no improvement")
     waitForMatch(prism);
     CHECK(model.match.state == ui::PrismMatchState::NoImprovement);
     CHECK(model.error.isEmpty());
+    CHECK(model.match.hasCandidate);
     CHECK(prism.panel().saveCandidateButton().isVisible());
     prism.act({ ui::PrismActionKind::SaveCandidate, {} });
     CHECK(saved);

@@ -217,11 +217,11 @@ struct PrismChangeRow
  * is not in the editor. changes lists each control that the candidate
  * changes, in display order. An Improved or Opened result shows it as the
  * Changes list. Without changes, the change line shows control.
- * canSave shows Save As with an Improved result. canOpen shows Open Candidate
- * with an Improved result.
+ * hasCandidate marks a model-selected preset, including one without edits.
+ * canSave shows Save As. canOpen shows Open Candidate.
  * savedName is the name of the last saved copy in My presets, or empty.
  * canPlay shows Play Reference, Play Candidate, Stop, and Loop with an
- * Improved result. loop is true when playback repeats the clip. rootNote is
+ * candidate. loop is true when playback repeats the clip. rootNote is
  * the MIDI note of the first detected note of the clip, or -1. With canPlay
  * and a root note, Root, +3rd, +5th, and +Oct show, and a note above
  * prismHighestNote is unavailable. playing tells which audio plays.
@@ -254,6 +254,7 @@ struct PrismMatchModel
     std::array<int, 2> clipBefore { 0, 0 };
     std::array<int, 2> clipAfter { 0, 0 };
     int worseClip { -1 };
+    bool hasCandidate { false };
 };
 
 /**
