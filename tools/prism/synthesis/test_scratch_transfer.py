@@ -12,10 +12,33 @@ import numpy as np
 
 import scratch_model as model
 import scratch_transfer as transfer
+import scratch_dataset as data
 import test_scratch_model as fixture
 
 
 class TransferTests(unittest.TestCase):
+    def test_holdout_cannot_be_reinterpreted_as_numeric_training(self):
+        contract = fixture.contract()
+        item = fixture.row(0)
+        item["split"] = "evaluation"
+        item["family"] = "wavetable:sine"
+        with self.assertRaisesRegex(ValueError, "evaluation-only"):
+            transfer.safe_row(item, contract)
+        item["split"] = "train"
+        item["patch"] = 600000
+        with self.assertRaisesRegex(ValueError, "evaluation-only"):
+            transfer.safe_row(item, contract)
+        numeric = transfer.safe_row(fixture.row(0) | {"family": "wavetable:sine"}, contract)
+        numeric["patch"] = 601000
+        with self.assertRaisesRegex(ValueError, "evaluation-only"):
+            transfer.decode_row(numeric, contract)
+        numeric["patch"] = 0
+        numeric["split"] = 2
+        with self.assertRaisesRegex(ValueError, "invalid numeric scratch transfer label"):
+            transfer.decode_row(numeric, contract)
+        with self.assertRaisesRegex(ValueError, "evaluation-only"):
+            transfer.safe_manifest(data.manifest(68, .1, holdout=data.HOLDOUT_VERSION))
+
     def native(self, root):
         fixture.dataset(root)
         manifest = model.read_json(root / "manifest.json")

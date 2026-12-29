@@ -49,6 +49,20 @@ python tools/prism/synthesis/scratch_dataset.py --output C:\Users\asabbour\Solst
 python -m unittest discover -s tools/prism/synthesis -p test_scratch_dataset.py -v
 ```
 
+Generate the evaluation-only `waveform-holdout-v1` pilot and check its native baseline disjointness:
+
+```powershell
+python tools/prism/synthesis/scratch_dataset.py --holdout waveform-holdout-v1 --part pilot --output C:\Users\asabbour\SolsticeLocal\prism-waveform-holdout-pilot --workers 1 --verify
+python tools/prism/synthesis/scratch_dataset.py --holdout waveform-holdout-v1 --part pilot --output C:\Users\asabbour\SolsticeLocal\prism-waveform-holdout-pilot --check --base <native-baseline>
+```
+
+The pilot has 60 patches in `[600000,600060)`. Acceptance has 6,000 patches in `[601000,607000)`.
+Use `--part acceptance` and a separate output folder for acceptance. Each patch has three two-second plans at velocity 100.
+The pilot and acceptance use six families in round-robin order: sine, triangle, square, pulse, sawtooth, scratch-morph.
+The manifest and rows use `evaluation`, not `train` or `validation`. The trainer and numeric transfer reject evaluation rows.
+Repeat `--base` for available native baseline roots. The check reports partial coverage as incomplete.
+It checks canonical parameter fingerprints against native documents and their completion hashes. The fingerprint excludes the wavetable.
+
 Generate the versioned, train-only Pulse supplement in a separate folder:
 
 ```powershell

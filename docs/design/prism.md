@@ -235,6 +235,40 @@ An optional `--family-mixed` local pilot reorders the same selected training row
 It keeps the default selection, batch sizes and validator budget; it does not add rows or use validation for training.
 It rejects streaming and resume. The default shard order and the live 200k baseline stay unchanged.
 
+### Waveform holdout
+
+`waveform-holdout-v1` adds an evaluation-only corpus for #829. The 60-patch pilot uses `[600000,600060)`.
+The 6,000-patch acceptance set uses `[601000,607000)`. The two sets use separate patch IDs and the same six-family order.
+The family follows patch ID modulo six: sine, triangle, square, pulse, sawtooth, then scratch-morph.
+Each family gets 10 pilot patches and 1,000 acceptance patches. The family assignment precedes the Morph Position draw and stays fixed on redraw.
+Patch draws and render seeds use separate domains, `waveform-holdout-v1:patch` and `waveform-holdout-v1:render`.
+Each patch gets three two-second plans at 48 kHz and velocity 100. The plans are distinct from training and base validation:
+
+| Plan | Notes in seconds |
+| --- | --- |
+| A | 50 from .12 to 1.02 |
+| B | 62 from .20 to .50, then 65 from .78 to 1.18 |
+| C | 74 from .10 to .32, then 71 from .52 to .75, then 76 from .94 to 1.30 |
+
+The native generator reuses the scratch label, render, shard, replay and energy gates. The corpus manifest and every row name the `evaluation` split.
+The transfer path rejects that split instead of converting it to numeric training. Direct trainer ingress rejects it and the reserved patch IDs.
+The baseline and `pulse-v1` retain their current ranges, splits and model artifacts. The frozen stress splits stay unchanged.
+
+The canonical fingerprint excludes the wavetable and includes the remaining requested parameters. The generator rejects duplicate fingerprints within the holdout.
+Pass each available native baseline root with `--base`. The check compares patch IDs and fingerprints against native validated documents and completion hashes.
+It reports available coverage separately and does not claim full disjointness without native coverage of `[0,200000)` and `[500000,501200)`.
+It rejects incomplete or changed provenance in a supplied shard. It does not treat a transfer package as native proof.
+The separate #852 pulse-v2 draft is checked when supplied as a native baseline.
+
+For the first 60, render the local pilot with `--verify`. Require 60 completed native patches, 180 plans, and 10 patches per family.
+Each plan must pass the existing energy gate and exact replay. Check the output and supplied native roots with `--check`.
+Keep the pilot artifacts local. Do not select or tune a model on the pilot.
+
+Acceptance measures 6,000 native patches and 18,000 plans. It reports waveform precision and recall for all six families, plus macro averages.
+It reports base-versus-candidate deltas with confidence intervals from patch-level bootstrap resampling, without splitting a patch across samples.
+It also reports the 60-pilot result separately. Freeze the candidate and evaluation code before acceptance, and use the evaluation-only split.
+The 6,000-patch result is not a claim about the sealed #68 listening set. The #852 draft stays separate.
+
 The scratch tool adds a synthetic eight-cycle wavetable for initial Wavetable Position. Position varies only on that asset, with Morph fixed on. Filter 1 Drive varies on LP12, LP24, HP12, HP24, Saturation, and Wavefolder. Other filter types mask Drive as inactive.
 
 The scratch probe opts in to seeded Noise for replay. Production matching keeps the fixed native Noise stream. Clip order never changes that stream or the selected candidate.

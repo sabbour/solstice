@@ -11,6 +11,7 @@ from unittest.mock import patch
 import numpy as np
 
 import scratch_model as scratch
+import scratch_dataset as data
 
 
 def contract():
@@ -123,6 +124,26 @@ def write_labels(root, labels, prefix="000000"):
 
 
 class ScratchModelTests(unittest.TestCase):
+    def test_direct_trainer_rejects_evaluation_rows_and_reserved_ids(self):
+        for change in ({"split": "evaluation"}, {"split": "unexpected"},
+                       {"patch": 600000}, {"patch": 601000}, {"purpose": "evaluation-only"}):
+            with self.subTest(change=change), tempfile.TemporaryDirectory(dir=Path(__file__).parent) as folder:
+                item = row(0) | change
+                output = Path(folder) / "training"
+                with self.assertRaisesRegex(ValueError, "evaluation-only|invalid scratch training split"):
+                    scratch.train([(item, None, 100)], contract(), output)
+                self.assertFalse(output.exists())
+        with self.assertRaisesRegex(ValueError, "evaluation-only"):
+            scratch.compatible(data.manifest(68, .1, holdout=data.HOLDOUT_VERSION), contract())
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as folder:
+            root = Path(folder) / "dataset"
+            dataset(root)
+            manifest = scratch.read_json(root / "manifest.json")
+            manifest["holdout"] = data.HOLDOUT
+            (root / "manifest.json").write_text(json.dumps(manifest))
+            with self.assertRaisesRegex(ValueError, "evaluation-only"):
+                scratch.rows(root, contract())
+
     def test_manifest_uses_schema_ranges_and_explicit_stable_ids(self):
         data = contract()
         self.assertEqual(len(data["outputs"]), 58)

@@ -33,6 +33,15 @@ BASE_END = 500000
 SUPPLEMENTS = {"pulse-v1": dict(family="pulse", split="train", start=500000, end=501200,
                                fingerprint_version=1)}
 WAVES = lab.WAVES + ["scratch-morph"]
+HOLDOUT_VERSION = "waveform-holdout-v1"
+HOLDOUT = dict(name=HOLDOUT_VERSION, split="evaluation", pilot=[600000, 600060],
+               acceptance=[601000, 607000], families=WAVES,
+               seed_domain="waveform-holdout-v1:patch", render_seed_domain="waveform-holdout-v1:render",
+               fingerprint="canonical requested operations; wavetable excluded",
+               notes=[[[50, .12, 1.02]], [[62, .20, .50], [65, .78, 1.18]],
+                      [[74, .10, .32], [71, .52, .75], [76, .94, 1.30]]])
+HOLDOUT_NOTES = (((50, .12, 1.02),), ((62, .20, .50), (65, .78, 1.18)),
+                 ((74, .10, .32), (71, .52, .75), (76, .94, 1.30)))
 DRIVE_FILTERS = {"LP12", "LP24", "HP12", "HP24", "SATURATION", "WAVEFOLDER"}
 EFFECTS = {"Chorus": 1, "SimpleDelay": 2, "RoomReverb": 3}
 EFFECT_FIELDS = {
@@ -100,10 +109,28 @@ def validate_ops(ops, fields):
             raise ValueError(f"unsupported operation: {op}")
 
 
-def patch(seed, index, attempt=0, supplement=None):
+def holdout_bounds(index, holdout):
+    if holdout is not None and (holdout != HOLDOUT_VERSION or not any(
+            start <= index < end for start, end in (HOLDOUT["pilot"], HOLDOUT["acceptance"]))):
+        raise ValueError("patch ID is outside the waveform holdout ranges")
+
+
+def holdout_seed(seed, index, attempt, domain):
+    return int(digest(f"{domain}:{seed}:{index}:{attempt}".encode())[:8], 16)
+
+
+def patch(seed, index, attempt=0, supplement=None, holdout=None):
+    holdout_bounds(index, holdout)
+    if holdout and supplement:
+        raise ValueError("holdout and supplement cannot be combined")
     draw_seed = seed if attempt == 0 else int(digest(f"{seed}:{index}:draw:{attempt}".encode())[:8], 16)
+    if holdout:
+        draw_seed = holdout_seed(seed, index, attempt, HOLDOUT["seed_domain"])
     theta = lab.instrument(draw_seed, index)
     rng = np.random.default_rng(np.random.SeedSequence([seed, index, attempt + 1]))
+    if holdout:
+        theta["wave"] = WAVES[index % len(WAVES)]
+        rng = np.random.default_rng(np.random.SeedSequence([draw_seed, index, attempt + 1]))
     theta["unison"] = int(rng.integers(1, 6))
     if theta["unison"] == 1:
         theta["detune"] = 0.0
@@ -128,11 +155,11 @@ def patch(seed, index, attempt=0, supplement=None):
     if theta["lfo"] == "none":
         theta["lfodepth"] = 0.0
     theta["lfo_shape"] = 3
-    if rng.random() < .2:
+    if not holdout and rng.random() < .2:
         theta["wave"] = "scratch-morph"
     if supplement:
         theta["wave"] = SUPPLEMENTS[supplement]["family"]
-    if attempt:
+    if attempt and not holdout:
         held_out = not supplement and patch(seed, index)["wave"] == "pulse"
         if held_out:
             theta["wave"] = "pulse"
@@ -172,7 +199,10 @@ def operations(theta):
     return ops
 
 
-def split(seed, index, theta, validation_fraction, supplement=None):
+def split(seed, index, theta, validation_fraction, supplement=None, holdout=None):
+    if holdout:
+        holdout_bounds(index, holdout)
+        return HOLDOUT["split"]
     if supplement:
         return SUPPLEMENTS[supplement]["split"]
     if theta["wave"] in HELD_OUT_FAMILIES:
@@ -319,13 +349,22 @@ def model_rows(rows):
     return output
 
 
-def plans(seed, index, group):
+def plans(seed, index, group, holdout=None):
     rows = []
-    for plan, (pitch, velocity) in enumerate(zip(PITCHES[group], VELOCITIES[group])):
+    for plan, (pitch, velocity) in enumerate(zip(PITCHES.get(group, ()), VELOCITIES.get(group, ()))):
         notes = [[pitch, .1, 1.0]] if group == "train" else [[pitch, .15, .65], [pitch, .9, 1.4]]
         seed_value = int(digest(f"{seed}:{index}:{plan}:render".encode())[:8], 16)
         rows.append(dict(plan=plan, pitch=pitch, velocity=velocity, notes=notes,
                          frames=FRAMES, seed=seed_value, release_tail_seconds=2 - notes[-1][2]))
+    if holdout:
+        holdout_bounds(index, holdout)
+        if group != HOLDOUT["split"]:
+            raise ValueError("waveform holdout plans require the evaluation split")
+        rows = []
+        for plan, notes in enumerate(HOLDOUT_NOTES):
+            seed_value = holdout_seed(seed, index, plan, HOLDOUT["render_seed_domain"])
+            rows.append(dict(plan=plan, pitch=notes[0][0], velocity=100, notes=[list(note) for note in notes],
+                             frames=FRAMES, seed=seed_value, release_tail_seconds=2 - notes[-1][2]))
     return rows
 
 
@@ -344,18 +383,21 @@ def parameter_fingerprint(ops):
                              separators=(",", ":")).encode())
 
 
-def label(seed, index, fraction, attempt=0, supplement=None):
+def label(seed, index, fraction, attempt=0, supplement=None, holdout=None):
+    holdout_bounds(index, holdout)
+    if holdout and supplement:
+        raise ValueError("holdout and supplement cannot be combined")
     if supplement:
         if supplement not in SUPPLEMENTS:
             raise ValueError("unknown scratch supplement: " + supplement)
         if not SUPPLEMENTS[supplement]["start"] <= index < SUPPLEMENTS[supplement]["end"]:
             raise ValueError("patch ID is outside the scratch supplement range")
-    theta = patch(seed, index, attempt, supplement)
-    group = split(seed, index, theta, fraction, supplement)
+    theta = patch(seed, index, attempt, supplement, holdout)
+    group = split(seed, index, theta, fraction, supplement, holdout)
     row = dict(patch=index, split=group, family=f"wavetable:{theta['wave']}",
-               theta=theta, ops=operations(theta), masks=masks(theta), plans=plans(seed, index, group),
+               theta=theta, ops=operations(theta), masks=masks(theta), plans=plans(seed, index, group, holdout),
                validated=False, draw_attempt=attempt, draw_rejections=[])
-    if supplement:
+    if supplement or holdout:
         row["parameter_fingerprint"] = parameter_fingerprint(row["ops"])
     row["values"], row["active"] = model_values(row)
     return row
@@ -413,7 +455,7 @@ def document_label(document):
     return theta, {name: fields[name] for name in names if name in fields}
 
 
-def manifest(seed, fraction, supplement=None):
+def manifest(seed, fraction, supplement=None, holdout=None):
     result = dict(version=VERSION, seed=seed, schema_sha256=digest(SCHEMA.read_bytes()),
                 schema_version="2.0.11", outputs=contract(),
                 frames=FRAMES, rate=lab.RATE, **feature_contract(),
@@ -427,6 +469,12 @@ def manifest(seed, fraction, supplement=None):
         if supplement not in SUPPLEMENTS:
             raise ValueError("unknown scratch supplement: " + supplement)
         result["supplement"] = supplement_manifest(supplement)
+    if holdout:
+        if holdout != HOLDOUT_VERSION or supplement:
+            raise ValueError("invalid waveform holdout")
+        result.update(version=HOLDOUT_VERSION, purpose="evaluation-only", split="evaluation",
+                      holdout=dict(HOLDOUT), validation_fraction=0, held_out_families=[],
+                      pitches={"evaluation": [50, 62, 74]}, velocities={"evaluation": [100]})
     return json.loads(json.dumps(result))
 
 
@@ -436,6 +484,122 @@ def supplement_manifest(supplement):
     return dict(SUPPLEMENTS[supplement], name=supplement, base_reserved=[0, BASE_END],
                 fingerprint="canonical requested operations; wavetable excluded",
                 held_out_base_families=list(HELD_OUT_FAMILIES))
+
+
+def holdout_row(row, seed, index, holdout):
+    holdout_bounds(index, holdout)
+    if (row.get("patch") != index or row.get("split") != "evaluation" or
+            row.get("family") != "wavetable:" + WAVES[index % len(WAVES)] or
+            row.get("theta", {}).get("wave") != WAVES[index % len(WAVES)] or
+            row.get("values", {}).get("Source 1 Wavetable Asset") != WAVES[index % len(WAVES)]):
+        raise ValueError("invalid evaluation-only waveform holdout row: " + str(index))
+    if row.get("parameter_fingerprint") != parameter_fingerprint(row.get("ops", [])):
+        raise ValueError("waveform holdout parameter fingerprint differs: " + str(index))
+    for plan, expected in zip(row.get("plans", []), plans(seed, index, "evaluation", holdout)):
+        if any(plan.get(key) != expected[key] for key in expected):
+            raise ValueError("waveform holdout plans differ: " + str(index))
+    if len(row.get("plans", [])) != len(HOLDOUT_NOTES):
+        raise ValueError("waveform holdout plans differ: " + str(index))
+
+
+def native_roots(dataset):
+    dataset = Path(dataset)
+    if not dataset.is_dir():
+        raise ValueError("missing native scratch baseline: " + str(dataset))
+    paths = sorted(dataset.rglob("documents"))
+    if (dataset / "documents").is_dir():
+        paths = [dataset / "documents"]
+    if not paths:
+        raise ValueError("baseline has no native document shards: " + str(dataset))
+    return [path.parent for path in paths if path.is_dir()]
+
+
+def native_fingerprints(root):
+    manifest_path = root / "manifest.json"
+    if not manifest_path.is_file():
+        manifest_path = root.parent / "manifest.json"
+    if not manifest_path.is_file():
+        raise ValueError("missing native baseline manifest: " + str(root))
+    manifest = read_json(manifest_path)
+    if not isinstance(manifest, dict) or manifest.get("version") not in (VERSION, HOLDOUT_VERSION):
+        raise ValueError("invalid native baseline manifest: " + str(root))
+    records = sorted((root / "completion").glob("[0-9]*.json"))
+    if not records:
+        raise ValueError("missing native baseline completion: " + str(root))
+    documents = {path.name.split(".")[0] for path in (root / "documents").glob("[0-9]*.json.gz")}
+    if documents != {path.stem for path in records}:
+        raise ValueError("native baseline document and completion shards differ: " + str(root))
+    result = {}
+    for marker in records:
+        prefix = marker.stem
+        record = read_json(marker)
+        if (not isinstance(record, dict) or record.get("mode") != "render" or
+                record.get("version") != manifest["version"] or record.get("seed") != manifest.get("seed") or
+                not isinstance(record.get("probe_sha256"), str) or not re.fullmatch("[0-9a-f]{64}", record["probe_sha256"]) or
+                record.get("schema_sha256") != manifest.get("schema_sha256") or
+                record.get("feature_contract") != {key: manifest.get(key) for key in
+                    ("feature_frames", "feature_bands", "feature_hop", "feature_window", "feature_layout")}):
+            raise ValueError("native baseline completion contract differs: " + prefix)
+        relative = "documents/" + prefix + ".json.gz"
+        path = root / relative
+        if (not path.is_file() or not isinstance(record.get("files"), dict) or
+                record["files"].get(relative) != file_digest(path)):
+            raise ValueError("native baseline document hash differs: " + prefix)
+        rows = read_json(path)
+        if (not isinstance(rows, list) or not all(type(row.get("patch")) is int and row.get("validated") is True
+                                                   and isinstance(row.get("ops"), list) and row["ops"] for row in rows) or
+                [row["patch"] for row in rows] != list(range(record["start"], record["end"]))):
+            raise ValueError("native baseline patch provenance differs: " + prefix)
+        for row in rows:
+            ident = row["patch"]
+            fingerprint = parameter_fingerprint(row["ops"])
+            if "parameter_fingerprint" in row and row["parameter_fingerprint"] != fingerprint:
+                raise ValueError("native baseline parameter fingerprint differs: " + str(ident))
+            if ident in result and result[ident] != fingerprint:
+                raise ValueError("native baseline patch identities differ: " + str(ident))
+            result[ident] = fingerprint
+    return result
+
+
+def check_holdout(output, bases=()):
+    output = Path(output)
+    manifest_path = output / "manifest.json"
+    if not manifest_path.is_file():
+        raise ValueError("missing waveform holdout manifest")
+    metadata = read_json(manifest_path)
+    if (metadata.get("version") != HOLDOUT_VERSION or metadata.get("holdout") != HOLDOUT or
+            metadata.get("split") != "evaluation" or metadata.get("purpose") != "evaluation-only"):
+        raise ValueError("invalid evaluation-only waveform holdout manifest")
+    seen, fingerprints = {}, {}
+    for path in sorted((output / "documents").glob("[0-9]*.json.gz")):
+        for row in read_json(path):
+            ident = row.get("patch")
+            if type(ident) is not int or ident in seen:
+                raise ValueError("duplicate or invalid waveform holdout patch: " + str(ident))
+            holdout_row(row, metadata["seed"], ident, HOLDOUT_VERSION)
+            fingerprint = row["parameter_fingerprint"]
+            if fingerprint in fingerprints:
+                raise ValueError(f"duplicate waveform holdout parameters: {fingerprints[fingerprint]} and {ident}")
+            seen[ident] = fingerprint
+            fingerprints[fingerprint] = ident
+    if not seen:
+        raise ValueError("no waveform holdout patches")
+    baseline, baseline_ids, baseline_shards = {}, set(), set()
+    for base in bases:
+        for root in native_roots(base):
+            for marker in (root / "completion").glob("[0-9]*.json"):
+                baseline_shards.add((root, marker.stem))
+            for ident, fingerprint in native_fingerprints(root).items():
+                if ident in seen:
+                    raise ValueError("waveform holdout and baseline patch IDs overlap: " + str(ident))
+                if fingerprint in fingerprints:
+                    raise ValueError(f"waveform holdout and baseline parameters overlap: {ident} and {fingerprints[fingerprint]}")
+                baseline[ident] = fingerprint
+                baseline_ids.add(ident)
+    known = set(range(200000)) | set(range(500000, 501200))
+    return dict(patches=len(seen), unique_parameters=len(fingerprints),
+                baseline_patches=len(baseline), baseline_shards=len(baseline_shards),
+                baseline_coverage_complete=known <= baseline_ids)
 
 
 def feature_contract():
@@ -501,7 +665,7 @@ def transaction_path(prefix):
     return prefix.parent / "transactions" / (prefix.name + ".json")
 
 
-def shard_record(path):
+def shard_record(path, version=VERSION):
     if not path.exists():
         return None
     try:
@@ -510,12 +674,12 @@ def shard_record(path):
         raise ValueError(f"unrecognized dataset file: {path}") from None
     if not isinstance(record, dict) or not isinstance(record.get("files"), dict):
         raise ValueError(f"unrecognized dataset file: {path}")
-    if record.get("version") != VERSION:
+    if record.get("version") != version:
         raise ValueError("legacy or incompatible scratch shard completion; use a new output folder")
     return record
 
 
-def transaction_record(output, prefix, marker):
+def transaction_record(output, prefix, marker, version=VERSION):
     path = transaction_path(prefix)
     if not path.exists():
         return None
@@ -524,7 +688,7 @@ def transaction_record(output, prefix, marker):
             raise ValueError
         record = read_json(path)
         name = record["directory"]
-        if (record.get("version") != VERSION or record.get("shard") != prefix.name
+        if (record.get("version") != version or record.get("shard") != prefix.name
                 or not isinstance(name, str) or not re.fullmatch(re.escape(f".{prefix.name}-") + r"[A-Za-z0-9_-]+", name)
                 or not isinstance(record.get("files"), dict) or not isinstance(record.get("before"), dict)
                 or not isinstance(record.get("completion"), dict) or "marker" not in record):
@@ -578,9 +742,9 @@ def clear_staging(directory, files):
         directory.rmdir()
 
 
-def check_shard_files(output, prefix, mode):
-    marker = shard_record(completion_path(prefix))
-    transaction = transaction_record(output, prefix, marker)
+def check_shard_files(output, prefix, mode, version=VERSION):
+    marker = shard_record(completion_path(prefix), version)
+    transaction = transaction_record(output, prefix, marker, version)
     if marker and transaction and marker == transaction[0]["completion"]:
         clear_transaction(prefix, transaction)
         transaction = None
@@ -602,15 +766,15 @@ def check_shard_files(output, prefix, mode):
     return marker, transaction
 
 
-def completion(output, prefix, mode, begin, end, seed, probe=None, files=None):
+def completion(output, prefix, mode, begin, end, seed, probe=None, files=None, version=VERSION):
     paths = shard_files(prefix, mode)
-    return dict(version=VERSION, mode=mode, start=begin, end=end, seed=seed,
+    return dict(version=version, mode=mode, start=begin, end=end, seed=seed,
                 schema_sha256=digest(SCHEMA.read_bytes()), feature_contract=feature_contract(),
                 probe_sha256=probe, files=files if files is not None else
                 {path.relative_to(output).as_posix(): file_digest(path) for path in paths})
 
 
-def completed(output, prefix, mode, begin, end, seed, probe=None):
+def completed(output, prefix, mode, begin, end, seed, probe=None, version=VERSION):
     path = completion_path(prefix)
     if not path.exists():
         return False
@@ -620,7 +784,7 @@ def completed(output, prefix, mode, begin, end, seed, probe=None):
         return False
     if not isinstance(record, dict):
         return False
-    if record.get("version") != VERSION or record.get("seed") != seed:
+    if record.get("version") != version or record.get("seed") != seed:
         return False
     if record.get("mode") != mode and not (mode == "plans" and record.get("mode") == "render"):
         return False
@@ -633,7 +797,7 @@ def completed(output, prefix, mode, begin, end, seed, probe=None):
     if record["mode"] == "render" and record.get("probe_sha256") != probe:
         return False
     try:
-        expected = completion(output, prefix, record["mode"], begin, end, seed, probe)
+        expected = completion(output, prefix, record["mode"], begin, end, seed, probe, version=version)
     except OSError:
         return False
     if record != expected:
@@ -661,9 +825,10 @@ def require_seed_capability(renderer):
         raise ValueError("native probe does not report seed capability; rebuild solstice_prism_synth_probe")
 
 
-def extend_rows(rows, begin, end, seed, fraction, supplement=None):
+def extend_rows(rows, begin, end, seed, fraction, supplement=None, holdout=None):
     if not rows:
-        return begin, end, [label(seed, index, fraction, supplement=supplement) for index in range(begin, end)]
+        return begin, end, [label(seed, index, fraction, supplement=supplement, holdout=holdout)
+                            for index in range(begin, end)]
     ids = [row["patch"] for row in rows]
     if len(ids) != len(set(ids)) or ids != list(range(ids[0], ids[-1] + 1)):
         raise ValueError("existing shard patch IDs are not contiguous and unique")
@@ -671,7 +836,7 @@ def extend_rows(rows, begin, end, seed, fraction, supplement=None):
         raise ValueError("shard range differs; use a new output folder for disjoint ranges")
     begin, end = min(begin, ids[0]), max(end, ids[-1] + 1)
     known = {row["patch"]: row for row in rows}
-    return begin, end, [known[index] if index in known else label(seed, index, fraction, supplement=supplement)
+    return begin, end, [known[index] if index in known else label(seed, index, fraction, supplement=supplement, holdout=holdout)
                         for index in range(begin, end)]
 
 
@@ -699,7 +864,7 @@ def publish_transaction(output, prefix, transaction):
     clear_transaction(prefix, transaction)
 
 
-def stage_transaction(output, prefix, mode, rows, arrays, begin, end, seed, probe, marker):
+def stage_transaction(output, prefix, mode, rows, arrays, begin, end, seed, probe, marker, version=VERSION):
     if mode == "render":
         validate_rendered_rows(rows, required=True)
     root = transaction_path(prefix).parent
@@ -725,9 +890,9 @@ def stage_transaction(output, prefix, mode, rows, arrays, begin, end, seed, prob
             else:
                 write_json(staged, model_rows(rows))
             files[path.relative_to(output).as_posix()] = file_digest(staged)
-        record = dict(version=VERSION, shard=prefix.name, directory=directory.name,
+        record = dict(version=version, shard=prefix.name, directory=directory.name,
                       marker=file_digest(completion_path(prefix)) if marker else None, before=before, files=files,
-                      completion=completion(output, prefix, mode, begin, end, seed, probe, files))
+                      completion=completion(output, prefix, mode, begin, end, seed, probe, files, version))
         path = transaction_path(prefix)
         with temporary_file(path) as temporary:
             temporary.write_text(json.dumps(record, sort_keys=True))
@@ -804,18 +969,21 @@ def render(renderer, row, output, verify):
     return arrays
 
 
-def render_patch(renderer, row, output, verify, seed, fraction, max_attempts=MAX_DRAW_ATTEMPTS, supplement=None):
+def render_patch(renderer, row, output, verify, seed, fraction, max_attempts=MAX_DRAW_ATTEMPTS, supplement=None, holdout=None):
     if max_attempts < 1:
         raise ValueError("draw attempts must be positive")
     attempt = row.get("draw_attempt", 0)
     rejections = list(row.get("draw_rejections", []))
     while attempt < max_attempts:
-        candidate = row if attempt == row.get("draw_attempt", 0) else label(seed, row["patch"], fraction, attempt, supplement)
+        candidate = row if attempt == row.get("draw_attempt", 0) else label(
+            seed, row["patch"], fraction, attempt, supplement, holdout)
         candidate["draw_rejections"] = list(rejections)
         try:
             arrays = render(renderer, candidate, output, verify)
             if supplement and candidate.get("parameter_fingerprint") != parameter_fingerprint(candidate["ops"]):
                 raise ValueError("supplement parameter fingerprint changed")
+            if holdout:
+                holdout_row(candidate, seed, row["patch"], holdout)
             return candidate, arrays
         except UnusableAudio as error:
             rejections.append(dict(attempt=attempt, plan=error.plan, reason=error.reason,
@@ -829,13 +997,29 @@ def generate(args):
     if output == ROOT or ROOT in output.parents:
         raise ValueError("output must be outside the repository")
     supplement = getattr(args, "supplement", None)
+    holdout = getattr(args, "holdout", None)
+    check = getattr(args, "check", False)
+    bases = getattr(args, "base", ())
+    if holdout and supplement:
+        raise ValueError("holdout and supplement cannot be combined")
+    if check and not holdout:
+        raise ValueError("--check requires --holdout")
+    if check:
+        return check_holdout(output, bases)
+    if holdout:
+        if holdout != HOLDOUT_VERSION or not any(
+                start <= args.start < args.start + args.count <= end
+                for start, end in (HOLDOUT["pilot"], HOLDOUT["acceptance"])):
+            raise ValueError("patch range must fit in one waveform holdout range")
+        if args.validation_fraction != .1:
+            raise ValueError("waveform holdout has a fixed evaluation split")
     if supplement:
         if supplement not in SUPPLEMENTS:
             raise ValueError("unknown scratch supplement: " + supplement)
         bounds = SUPPLEMENTS[supplement]
         if not bounds["start"] <= args.start < bounds["end"] or not 1 <= args.count <= bounds["end"] - args.start:
             raise ValueError(f"patch range must fit in {bounds['start']}..{bounds['end'] - 1}")
-    elif not 0 <= args.start < 200000 or not 1 <= args.count <= 200000 - args.start:
+    elif not holdout and (not 0 <= args.start < 200000 or not 1 <= args.count <= 200000 - args.start):
         raise ValueError("patch range must fit in 0..199999")
     if not 1 <= args.shard_size <= 1000 or getattr(args, "workers", 1) < 1:
         raise ValueError("shard size must be 1..1000 and workers must be positive")
@@ -854,7 +1038,7 @@ def generate(args):
     if args.plans_only and args.render:
         raise ValueError("--plans-only and --render cannot be used together")
     fields = schema()
-    metadata = manifest(args.seed, args.validation_fraction, supplement)
+    metadata = manifest(args.seed, args.validation_fraction, supplement, holdout)
     if manifest_path.exists():
         existing = read_json(manifest_path)
         validate_policy(existing.get("energy_policy"))
@@ -865,6 +1049,12 @@ def generate(args):
         raise ValueError("scratch supplement manifest changed; use a new output folder")
     if not supplement and sidecar.exists():
         raise ValueError("output belongs to a scratch supplement; use a new output folder")
+    if (output / "holdout.json").exists() and read_json(output / "holdout.json") != HOLDOUT:
+        raise ValueError("scratch holdout manifest changed; use a new output folder")
+    if holdout and not (output / "holdout.json").exists():
+        write_json(output / "holdout.json", HOLDOUT)
+    if not holdout and (output / "holdout.json").exists():
+        raise ValueError("output belongs to a waveform holdout; use a new output folder")
     if not manifest_path.exists():
         write_json(manifest_path, metadata)
     if supplement and not sidecar.exists():
@@ -893,19 +1083,22 @@ def generate(args):
             prefix = shard(output, first, args.shard_size)
             patch_labels = output / "documents" / (prefix.name + ".json.gz")
             mode = "plans" if args.plans_only else "render"
-            marker, transaction = check_shard_files(output, prefix, mode)
+            marker, transaction = check_shard_files(output, prefix, mode, metadata["version"])
             rows = []
             if patch_labels.exists():
                 rows = read_json(patch_labels)
             validate_rendered_rows(rows, required=bool(marker and marker.get("mode") == "render"))
-            begin, end, rows = extend_rows(rows, begin, end, args.seed, args.validation_fraction, supplement)
+            begin, end, rows = extend_rows(rows, begin, end, args.seed, args.validation_fraction, supplement, holdout)
             if supplement:
                 for row in rows:
                     if (row["split"] != "train" or row["theta"]["wave"] != "pulse" or
                             row["family"] != "wavetable:pulse" or
                             row.get("parameter_fingerprint") != parameter_fingerprint(row["ops"])):
                         raise ValueError("invalid train-only Pulse supplement row: " + str(row["patch"]))
-            if completed(output, prefix, mode, begin, end, args.seed, probe):
+            if holdout:
+                for row in rows:
+                    holdout_row(row, args.seed, row["patch"], holdout)
+            if completed(output, prefix, mode, begin, end, args.seed, probe, metadata["version"]):
                 continue
             if transaction:
                 if (transaction[0]["completion"]["start"], transaction[0]["completion"]["end"]) != (begin, end):
@@ -915,11 +1108,12 @@ def generate(args):
             for row in rows:
                 validate_ops(row["ops"], fields)
             if renderer is None:
-                transaction = stage_transaction(output, prefix, mode, rows, None, begin, end, args.seed, probe, marker)
+                transaction = stage_transaction(output, prefix, mode, rows, None, begin, end, args.seed, probe, marker,
+                                                metadata["version"])
                 publish_transaction(output, prefix, transaction)
                 continue
             rendered = [render_patch(renderer, row, output, args.verify, args.seed, args.validation_fraction,
-                                     supplement=supplement)
+                                     supplement=supplement, holdout=holdout)
                         for row in rows]
             rows = [item[0] for item in rendered]
             data = [item[1] for item in rendered]
@@ -929,13 +1123,17 @@ def generate(args):
                           valid_frames=np.stack([item[2] for row in data for item in row]),
                           patches=np.asarray([row["patch"] for row in rows for _ in row["plans"]], dtype=np.int32),
                           plans=np.asarray([p["plan"] for row in rows for p in row["plans"]], dtype=np.uint8))
-            transaction = stage_transaction(output, prefix, mode, rows, arrays, begin, end, args.seed, probe, marker)
+            transaction = stage_transaction(output, prefix, mode, rows, arrays, begin, end, args.seed, probe, marker,
+                                            metadata["version"])
             publish_transaction(output, prefix, transaction)
     finally:
         if renderer:
             renderer.close()
-    return dict(output=str(output), patches=args.count, plans=args.count * 3,
-                rendered=not args.plans_only, verified=args.verify)
+    result = dict(output=str(output), patches=args.count, plans=args.count * 3,
+                  rendered=not args.plans_only, verified=args.verify)
+    if holdout:
+        result.update(check_holdout(output, bases))
+    return result
 
 
 def main():
@@ -947,13 +1145,30 @@ def main():
     parser.add_argument("--validation-fraction", type=float, default=.1)
     parser.add_argument("--shard-size", type=int, default=100)
     parser.add_argument("--supplement", choices=SUPPLEMENTS)
+    parser.add_argument("--holdout", choices=[HOLDOUT_VERSION])
+    parser.add_argument("--part", choices=("pilot", "acceptance"))
+    parser.add_argument("--base", type=Path, action="append", default=[])
+    parser.add_argument("--check", action="store_true", help="check native holdout and available baseline provenance without rendering")
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--probe", type=Path)
     parser.add_argument("--plans-only", action="store_true")
     parser.add_argument("--render", action="store_true", help="render and validate (default)")
     parser.add_argument("--verify", action="store_true")
     args = parser.parse_args()
-    if args.supplement:
+    if args.holdout and args.supplement or args.part and not args.holdout or args.base and not args.holdout:
+        parser.error("holdout cannot combine with supplement; --part and --base require --holdout")
+    if args.holdout:
+        part = args.part or "pilot"
+        start, end = HOLDOUT[part]
+        if args.start is None:
+            args.start = start
+        if args.count is None:
+            args.count = end - args.start
+        if args.check and not args.plans_only:
+            args.plans_only = True
+        if not start <= args.start < args.start + args.count <= end:
+            parser.error("patch range must fit in one waveform holdout part")
+    elif args.supplement:
         bounds = SUPPLEMENTS[args.supplement]
         if args.start is None:
             args.start = bounds["start"]
