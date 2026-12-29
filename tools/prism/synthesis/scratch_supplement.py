@@ -582,7 +582,7 @@ def run_training(dataset, pulse, output, contract, args):
         examples = view
         trained = model.train(examples, contract, output, args.epochs, args.batch_size,
                               args.learning_rate, args.seed, args.device, args.resume, examples.binding,
-                              max_steps=args.max_steps)
+                              **({"max_steps": args.max_steps} if args.max_steps is not None else {}))
         print(json.dumps(evaluate_waveforms(examples, contract, trained, args.batch_size, args.device)), flush=True)
         model.export(trained, contract, destination, checkpoint_path=output / "checkpoint.pt",
                      replace_hash=prior if destination == output else None,

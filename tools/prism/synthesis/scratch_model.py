@@ -1193,7 +1193,7 @@ def main():
     examples = rows(args.dataset, contract, store)
     model = train(examples, contract, args.output, args.epochs, args.batch_size,
                   args.learning_rate, args.seed, args.device, args.resume, examples.binding,
-                  max_steps=args.max_steps)
+                  **({"max_steps": args.max_steps} if args.max_steps is not None else {}))
     export(model, contract, destination, checkpoint_path=args.output / "checkpoint.pt",
            replace_hash=prior_hash if destination == args.output else None,
            coverage_path=args.output / "coverage.json",
