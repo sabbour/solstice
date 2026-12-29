@@ -237,9 +237,8 @@ inline constexpr double prismClearNoteSeconds = 0.2;
  * A model match can also return its original factory candidate with
  * NoImprovement. before is the score of the starting document. after is
  * the best score. fieldId, startValue, and value give the first change, or
- * the first searched field without a change. changes lists every control that
- * the candidate changes, in display order: one or two entries for an Improved
- * result, and none otherwise. The values are raw field values. renders counts
+ * the first searched field without a change. changes lists the controls that
+ * the candidate changes, in display order. The values are raw field values. renders counts
  * the offline renders, including the render of the starting document.
  */
 struct PrismFieldMatchResult {
