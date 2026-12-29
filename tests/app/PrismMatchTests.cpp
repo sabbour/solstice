@@ -10,6 +10,7 @@
 
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <juce_audio_formats/juce_audio_formats.h>
+#include <juce_data_structures/juce_data_structures.h>
 
 #include <algorithm>
 #include <array>
@@ -1782,6 +1783,130 @@ TEST_CASE("PRISM From scratch never falls back when its bundled model is absent"
     CHECK(model.error.find("pin is invalid") != std::string::npos);
     model = app::ensurePrismScratchModel(manifest, [] { return true; });
     CHECK(model.error.find("stopped") != std::string::npos);
+}
+
+app::PrismScratchPrediction scratchFixture()
+{
+    const auto path = std::filesystem::path(SOLSTICE_SOURCE_DIR) / "tools" / "prism" / "scratch-model.json";
+    std::ifstream stream(path);
+    REQUIRE(stream);
+    const std::string bytes {std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>()};
+    const auto data = juce::JSON::parse(bytes);
+    const auto* outputs = data["outputs"].getArray();
+    REQUIRE(outputs);
+    app::PrismScratchPrediction prediction;
+    prediction.continuous.assign(40, 0.5F);
+    prediction.categorical.assign(42, -10.0F);
+    prediction.topology.assign(20, -10.0F);
+    prediction.active.assign(58, -10.0F);
+    int categorical = 0, topology = 0;
+    for (int index = 0; index < outputs->size(); ++index) {
+        const auto& item = (*outputs)[index];
+        const auto id = item["id"].toString().toStdString();
+        const auto kind = item["kind"].toString().toStdString();
+        if (kind == "continuous") {
+            if (id == "Source 1 Level" || id == "Source 1 Coarse" || id == "Filter 1 Cutoff"
+                || id == "Filter 1 Resonance" || id == "Amp Envelope Attack" || id == "Amp Envelope Decay"
+                || id == "Amp Envelope Sustain" || id == "Amp Envelope Release")
+                prediction.active[index] = 10.0F;
+            continue;
+        }
+        const auto* choices = item["choices"].getArray();
+        REQUIRE(choices);
+        int selected = 0;
+        if (id == "Source 1 Enabled" || id == "Filter 1 Enabled") selected = 1;
+        if (id == "Source 1 Type" || id == "Source 2 Type" || id == "Filter 1 Type" || id == "Source 1 Wavetable Asset"
+            || id == "Source 1 Wavetable Unison") prediction.active[index] = 10.0F;
+        if (kind == "categorical") {
+            prediction.categorical[categorical + selected] = 10.0F;
+            categorical += choices->size();
+        } else {
+            prediction.topology[topology + selected] = 10.0F;
+            topology += choices->size();
+        }
+    }
+    return prediction;
+}
+
+TEST_CASE("PRISM From scratch materializes synthetic output on the neutral scaffold and keeps pins")
+{
+    const auto vocabulary = std::filesystem::path(SOLSTICE_SOURCE_DIR) / "tools" / "prism" / "scratch-model.json";
+    auto prediction = scratchFixture();
+    const auto neutral = app::decodePrismScratchPrediction(vocabulary, prediction);
+    REQUIRE(neutral.document);
+    CHECK(neutral.error.empty());
+    CHECK(value(*neutral.document, "Source 1 Enabled") == "1.0");
+    CHECK(value(*neutral.document, "Source 2 Enabled") == "0.0");
+    CHECK(value(*neutral.document, "Filter 1 Enabled") == "1.0");
+    CHECK(value(*neutral.document, "Filter 1 Cutoff") == "0.5");
+    CHECK(neutral.document->wavetableSlots().front().id.value == "sine");
+    CHECK(neutral.document->connections().empty());
+    CHECK(std::find(neutral.controls.begin(), neutral.controls.end(), "Source 1 Coarse") == neutral.controls.end());
+    CHECK(std::find(neutral.controls.begin(), neutral.controls.end(), "Filter 1 Cutoff") != neutral.controls.end());
+    const auto pin = setValue(parseFixture(), "Filter 1 Cutoff", "0.75");
+    const auto pinned = app::decodePrismScratchPrediction(vocabulary, prediction, pin, {"Filter 1 Cutoff"});
+    REQUIRE(pinned.document);
+    CHECK(value(*pinned.document, "Filter 1 Cutoff") == "0.75");
+    CHECK(value(*pin, "Filter 1 Cutoff") == "0.75");
+    prediction.continuous[0] = std::numeric_limits<float>::quiet_NaN();
+    CHECK_FALSE(app::decodePrismScratchPrediction(vocabulary, prediction).document);
+    prediction = scratchFixture();
+    prediction.categorical.pop_back();
+    CHECK_FALSE(app::decodePrismScratchPrediction(vocabulary, prediction).document);
+}
+
+TEST_CASE("PRISM From scratch rejects unsupported active topology and invalid pins")
+{
+    const auto vocabulary = std::filesystem::path(SOLSTICE_SOURCE_DIR) / "tools" / "prism" / "scratch-model.json";
+    auto prediction = scratchFixture();
+    prediction.active[1] = -10.0F;
+    CHECK_FALSE(app::decodePrismScratchPrediction(vocabulary, prediction).document);
+    prediction = scratchFixture();
+    const auto pin = parseFixture();
+    CHECK_FALSE(app::decodePrismScratchPrediction(vocabulary, prediction, pin, {"Not a control"}).document);
+}
+
+TEST_CASE("PRISM From scratch feature extraction uses training FP16 and stereo mid and side")
+{
+    const auto silence = spectralAudio(48000);
+    const auto silent = app::prismScratchFeatures(silence);
+    REQUIRE(silent.size() == 200 * 2 * 128);
+    CHECK(std::all_of(silent.begin(), silent.end(), [](const float value) { return value == -11.515625F; }));
+    const auto mono = spectralAudio(48000, [](const auto frame, const auto) { return spectralTone(frame, 440.0); });
+    const auto mid = app::prismScratchFeatures(mono);
+    CHECK(std::any_of(mid.begin(), mid.begin() + 128, [](const float value) { return value > -11.515625F; }));
+    CHECK(std::all_of(mid.begin() + 128, mid.begin() + 256, [](const float value) { return value == -11.515625F; }));
+    const auto opposite = spectralAudio(48000, [](const auto frame, const auto channel) {
+        return channel == 0 ? spectralTone(frame, 440.0) : -spectralTone(frame, 440.0);
+    });
+    const auto side = app::prismScratchFeatures(opposite);
+    CHECK(std::all_of(side.begin(), side.begin() + 128, [](const float value) { return value == -11.515625F; }));
+    CHECK(std::any_of(side.begin() + 128, side.begin() + 256, [](const float value) { return value > -11.515625F; }));
+    CHECK(std::all_of(side.begin() + 50 * 256, side.end(), [](const float value) { return value == -11.515625F; }));
+    auto invalid = mono;
+    invalid.samples[0] = std::numeric_limits<float>::infinity();
+    CHECK(app::prismScratchFeatures(invalid).empty());
+}
+
+TEST_CASE("PRISM From scratch runs actual CPU output and shared native refinement when opted in")
+{
+    const auto* delivery = std::getenv("SOLSTICE_PRISM_SCRATCH_DELIVERY");
+    if (! delivery || ! *delivery) return;
+    const auto folder = std::filesystem::path(delivery);
+    const auto model = app::ensurePrismScratchModel(folder / "scratch-match-model.json");
+    REQUIRE(model.error.empty());
+    app::PrismFieldMatchRequest request;
+    request.reference = spectralAudio(48000, [](const auto frame, const auto) { return spectralTone(frame, 440.0); });
+    request.notes = {{0.1, 0.6, 69, 440.0, 1.0F}};
+    std::vector<app::PrismPairMatchResult> snapshots;
+    const auto result = app::runPrismScratchFieldMatch(request, model, renderNative, [] { return true; }, {},
+        [&](const auto& value) { snapshots.push_back(value); });
+    REQUIRE(result);
+    REQUIRE(result->candidateDocument);
+    CHECK(result->startingDocument);
+    CHECK(result->after.valid);
+    CHECK_FALSE(snapshots.empty());
+    CHECK(result->renders >= 1);
 }
 
 TEST_CASE("PRISM From scratch rejects unsupported schemas and a different ONNX graph")

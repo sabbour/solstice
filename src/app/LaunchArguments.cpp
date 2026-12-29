@@ -82,7 +82,8 @@ void parsePrism(const juce::StringArray& arguments, int index, PrismLaunchArgume
         if (option != "--input" && option != "--source-id" && option != "--clip"
             && option != "--separator" && option != "--stem" && option != "--preset"
             && option != "--factory-root" && option != "--cache-root" && option != "--output"
-            && option != "--candidate" && option != "--pin") {
+            && option != "--candidate" && option != "--pin" && option != "--mode"
+            && option != "--scratch-model") {
             fail("Unknown PRISM option: " + option);
             continue;
         }
@@ -113,6 +114,10 @@ void parsePrism(const juce::StringArray& arguments, int index, PrismLaunchArgume
             command.preset = absoluteArgument(value);
         else if (option == "--factory-root")
             command.factoryRoot = absoluteArgument(value);
+        else if (option == "--mode")
+            command.mode = value == "from-scratch" ? "scratch" : value;
+        else if (option == "--scratch-model")
+            command.scratchModel = absoluteArgument(value);
         else if (option == "--cache-root")
             command.cacheRoot = absoluteArgument(value);
         else if (option == "--output")
@@ -130,6 +135,10 @@ void parsePrism(const juce::StringArray& arguments, int index, PrismLaunchArgume
         fail("Supply --clip start:end.");
     if (command.separator != "htdemucs" && command.separator != "deformer")
         fail("The separator must be htdemucs or deformer.");
+    if (command.mode != "factory" && command.mode != "scratch")
+        fail("The match mode must be factory or scratch.");
+    if (command.action != "match" && (!command.scratchModel.empty() || command.mode != "factory"))
+        fail("--mode and --scratch-model need the match action.");
     if (!command.stem.empty() && (command.stem.find_first_not_of("abcdefghijklmnopqrstuvwxyz_") != std::string::npos))
         fail("The stem must be a lowercase stem ID.");
     if (command.action != "match" && (!command.preset.empty() || !command.factoryRoot.empty()

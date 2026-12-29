@@ -3,6 +3,7 @@
 #include "Preset.h"
 #include "PrismRefinement.h"
 #include "RuntimePreset.h"
+#include "LiveAudioEngine.h"
 #include "Win.h"
 #include "schema/ControlCatalog.h"
 
@@ -17,6 +18,7 @@
 #include <cmath>
 #include <complex>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <limits>
@@ -1125,13 +1127,59 @@ std::vector<double> melEdges(const std::size_t bands)
     return edges;
 }
 
+float scratchHalf(const float value)
+{
+    std::uint32_t bits;
+    std::memcpy(&bits, &value, sizeof(bits));
+    const auto sign = (bits >> 16) & 0x8000U;
+    const auto exponent = static_cast<int>((bits >> 23) & 255U) - 127;
+    const auto fraction = bits & 0x7fffffU;
+    std::uint32_t half = sign;
+    if (exponent < -14) {
+        if (exponent >= -25) {
+            const auto full = fraction | 0x800000U;
+            const auto shift = static_cast<unsigned>(-exponent - 1);
+            half |= (full + (1U << (shift - 1))) >> shift;
+        }
+    } else if (exponent > 15) {
+        half |= 0x7c00U;
+    } else {
+        half |= (static_cast<unsigned>(exponent + 15) << 10) | (fraction >> 13);
+        if ((fraction & 0x1fffU) > 0x1000U || ((fraction & 0x1fffU) == 0x1000U && (half & 1U)))
+            ++half;
+    }
+    const std::uint32_t result = (half & 0x8000U) ? 0x80000000U : 0U;
+    if ((half & 0x7fffU) == 0) {
+        float zero;
+        std::memcpy(&zero, &result, sizeof(zero));
+        return zero;
+    }
+    if ((half & 0x7c00U) == 0x7c00U)
+        return std::copysign(std::numeric_limits<float>::infinity(), value);
+    const auto halfExponent = (half >> 10) & 31U;
+    const auto halfFraction = half & 1023U;
+    std::uint32_t converted = result;
+    if (halfExponent == 0) {
+        int power = -14;
+        auto mantissa = halfFraction;
+        while ((mantissa & 1024U) == 0) { mantissa <<= 1; --power; }
+        converted |= static_cast<unsigned>(power + 127) << 23 | ((mantissa & 1023U) << 13);
+    } else {
+        converted |= (halfExponent - 15U + 127U) << 23 | (halfFraction << 13);
+    }
+    float output;
+    std::memcpy(&output, &converted, sizeof(output));
+    return output;
+}
+
 std::vector<float> logMelFeatures(
     const PrismRenderAudio& audio,
-    const ModelLabels& labels)
+    const ModelLabels& labels, const bool nearestEmpty = false)
 {
     std::vector<float> features(labels.frames * 2 * labels.bands,
                                 std::log(1.0e-5F));
     if (! audio.ok() || audio.channels != 2 || audio.sampleRate != 48000
+        || std::any_of(audio.samples.begin(), audio.samples.end(), [](const float value) { return ! std::isfinite(value); })
         || labels.window < 2 || labels.window > 8192)
         return {};
     const auto subHop = labels.hop / 2;
@@ -1203,11 +1251,18 @@ std::vector<float> logMelFeatures(
                 transform();
                 for (std::size_t band = 0; band < labels.bands; ++band) {
                     double power = 0.0;
+                    double weightSum = 0.0;
+                    std::size_t nearest = 0;
+                    double distance = std::numeric_limits<double>::max();
                     for (std::size_t bin = 0;
                          bin <= labels.window / 2; ++bin) {
                         const auto frequency =
                             static_cast<double>(bin) * kSampleRate
                             / static_cast<double>(labels.window);
+                        if (std::abs(frequency - edges[band + 1]) < distance) {
+                            distance = std::abs(frequency - edges[band + 1]);
+                            nearest = bin;
+                        }
                         if (frequency < edges[band]
                             || frequency > edges[band + 2])
                             continue;
@@ -1220,8 +1275,12 @@ std::vector<float> logMelFeatures(
                                 / std::max(
                                     edges[band + 2] - edges[band + 1],
                                     1.0e-12);
-                        power += magnitude * std::max(0.0, weight);
+                        const auto applied = std::max(0.0, weight);
+                        power += magnitude * applied;
+                        weightSum += applied;
                     }
+                    if (nearestEmpty && weightSum == 0.0)
+                        power = std::abs(buffer[nearest]);
                     sums[band] += std::log(power + 1.0e-5);
                 }
                 ++used;
@@ -1234,6 +1293,15 @@ std::vector<float> logMelFeatures(
             }
         }
     }
+    return features;
+}
+
+std::vector<float> scratchFeatures(const PrismRenderAudio& audio)
+{
+    ModelLabels labels;
+    labels.frames = 200; labels.bands = 128; labels.hop = 960; labels.window = 2048;
+    auto features = logMelFeatures(audio, labels, true);
+    for (auto& feature : features) feature = scratchHalf(feature);
     return features;
 }
 
@@ -1884,7 +1952,586 @@ PrismFieldMatchResult fieldResult(const PrismPairMatchResult& pair)
     return result;
 }
 
+struct ScratchOutput
+{
+    std::string id, kind, asset;
+    std::vector<std::string> choices;
+    std::vector<double> choiceValues;
+    std::vector<std::pair<std::string, std::vector<std::string>>> all, any;
+    double minimum = 0.0, maximum = 1.0, defaultValue = 0.0;
+    int offset = 0, active = 0;
+};
+
+std::optional<std::vector<ScratchOutput>> scratchVocabulary(const std::filesystem::path& path)
+{
+    const auto bytes = readBytes(path);
+    if (! bytes)
+        return std::nullopt;
+    const auto metadata = juce::JSON::parse(juce::String::fromUTF8(bytes->data(), static_cast<int>(bytes->size())));
+    const auto* outputs = metadata["outputs"].getArray();
+    if (metadata.getDynamicObject() == nullptr || outputs == nullptr)
+        return std::nullopt;
+    if (metadata.hasProperty("model")) {
+        if (! scratchOutputs(metadata))
+            return std::nullopt;
+    } else {
+        auto model = new juce::DynamicObject();
+        auto positions = new juce::DynamicObject();
+        int continuous = 0, categorical = 0, topology = 0;
+        for (int index = 0; index < outputs->size(); ++index) {
+            const auto& item = (*outputs)[index];
+            const auto kind = text(item["kind"]);
+            const auto* choices = item["choices"].getArray();
+            auto position = new juce::DynamicObject();
+            position->setProperty("kind", juce::String::fromUTF8(kind.c_str()));
+            position->setProperty("active_index", index);
+            position->setProperty("offset", kind == "continuous" ? continuous : kind == "categorical" ? categorical : topology);
+            const auto id = text(item["id"]);
+            positions->setProperty(juce::Identifier(juce::String::fromUTF8(id.c_str())), juce::var(position));
+            if (kind == "continuous") ++continuous;
+            else if (kind == "categorical" && choices) categorical += choices->size();
+            else if (kind == "topology" && choices) topology += choices->size();
+        }
+        model->setProperty("positions", juce::var(positions));
+        metadata.getDynamicObject()->setProperty("model", juce::var(model));
+        if (! scratchOutputs(metadata))
+            return std::nullopt;
+    }
+    std::vector<ScratchOutput> result;
+    int continuous = 0, categorical = 0, topology = 0;
+    for (int index = 0; index < outputs->size(); ++index) {
+        const auto& item = (*outputs)[index];
+        ScratchOutput output;
+        output.id = text(item["id"]);
+        output.kind = text(item["kind"]);
+        output.asset = text(item["asset"]);
+        output.active = index;
+        if (output.kind == "continuous") {
+            output.offset = continuous++;
+            const auto* spec = ui::findSourceControl(output.id);
+            if (item.hasProperty("min") && item.hasProperty("max") && item.hasProperty("default")) {
+                output.minimum = static_cast<double>(item["min"]);
+                output.maximum = static_cast<double>(item["max"]);
+                output.defaultValue = static_cast<double>(item["default"]);
+            } else if (spec && spec->rangeKnown) {
+                output.minimum = spec->minimum;
+                output.maximum = spec->maximum;
+                output.defaultValue = spec->fixtureValue;
+            } else if (item.hasProperty("min") && item.hasProperty("max")) {
+                output.minimum = static_cast<double>(item["min"]);
+                output.maximum = static_cast<double>(item["max"]);
+                output.defaultValue = output.minimum;
+            } else {
+                return std::nullopt;
+            }
+            if (! std::isfinite(output.minimum) || ! std::isfinite(output.maximum)
+                || output.minimum >= output.maximum || ! std::isfinite(output.defaultValue)
+                || output.defaultValue < output.minimum || output.defaultValue > output.maximum)
+                return std::nullopt;
+        } else {
+            const auto* choices = item["choices"].getArray();
+            if (! choices)
+                return std::nullopt;
+            output.offset = output.kind == "categorical" ? categorical : topology;
+            if (output.kind == "categorical") categorical += choices->size();
+            else topology += choices->size();
+            for (const auto& choice : *choices) {
+                if (choice.isString()) {
+                    output.choices.push_back(text(choice));
+                    output.choiceValues.push_back(0.0);
+                } else if (choice.getDynamicObject()) {
+                    output.choices.push_back(text(choice["id"]));
+                    output.choiceValues.push_back(static_cast<double>(choice["value"]));
+                } else return std::nullopt;
+            }
+        }
+        for (const auto& key : { "depends_on", "depends_any" }) {
+            const auto* dependencies = item[key].getArray();
+            if (! dependencies)
+                continue;
+            for (const auto& dependency : *dependencies) {
+                const auto* choices = dependency["choices"].getArray();
+                if (! choices)
+                    return std::nullopt;
+                std::vector<std::string> values;
+                for (const auto& choice : *choices) values.push_back(text(choice));
+                (std::string(key) == "depends_on" ? output.all : output.any)
+                    .emplace_back(text(dependency["id"]), std::move(values));
+            }
+        }
+        result.push_back(std::move(output));
+    }
+    return result;
+}
+
+std::optional<double> scratchNumber(const std::string& value)
+{
+    char* end = nullptr;
+    const auto number = std::strtod(value.c_str(), &end);
+    if (end == value.c_str() || *end != '\0' || ! std::isfinite(number))
+        return std::nullopt;
+    return number;
+}
+
+bool scratchChoice(const ScratchOutput& output, const std::string& choice)
+{
+    return std::find(output.choices.begin(), output.choices.end(), choice) != output.choices.end();
+}
+
+std::shared_ptr<const preset::PresetDocument> scratchParam(
+    std::shared_ptr<const preset::PresetDocument> document, const std::string& id, const std::string& value)
+{
+    if (! document)
+        return {};
+    const auto current = number(*document, id);
+    const auto target = scratchNumber(value);
+    if (current && target && *current == *target)
+        return document;
+    return applyPlan(document, current ? preset::planParamValue(*document, id, value)
+                                       : preset::planParamAdd(*document, id, value));
+}
+
+std::optional<std::string> scratchPin(const ScratchOutput& output,
+    const std::shared_ptr<const preset::PresetDocument>& source, const std::vector<std::string>& pinned)
+{
+    if (std::find(pinned.begin(), pinned.end(), output.id) == pinned.end())
+        return std::nullopt;
+    if (! source)
+        return std::string {};
+    if (output.asset == "builtin-wavetable") {
+        for (const auto& slot : source->wavetableSlots())
+            if (slot.source == 0 && scratchChoice(output, slot.id.value))
+                return slot.id.value;
+        return std::string {};
+    }
+    if (output.id.rfind("route:enabled:", 0) == 0) {
+        const auto route = output.id.substr(14);
+        const auto separator = route.find("->");
+        if (separator == std::string::npos) return std::string {};
+        return std::any_of(source->connections().begin(), source->connections().end(), [&](const auto& connection) {
+            return connection.source == route.substr(0, separator) && connection.destination == route.substr(separator + 2);
+        }) ? "1" : "0";
+    }
+    if (output.id.find("->") != std::string::npos) {
+        const auto separator = output.id.find("->");
+        const auto route = routeValue(*source, output.id.substr(0, separator), output.id.substr(separator + 2));
+        return route.first.empty() || route.second < output.minimum || route.second > output.maximum
+            ? std::string {} : route.first;
+    }
+    const auto* field = storedField(*source, output.id);
+    if (! field)
+        return std::string {};
+    const auto raw = scratchNumber(field->value.value);
+    if (! raw)
+        return std::string {};
+    if (output.kind == "continuous")
+        return *raw >= output.minimum && *raw <= output.maximum ? field->value.value : std::string {};
+    for (std::size_t index = 0; index < output.choices.size(); ++index) {
+        const auto choice = output.choices[index];
+        if (output.id == "Source 1 Wavetable Unison") {
+            if (*raw == output.choiceValues[index]) return choice;
+        } else if (scratchNumber(choice) == raw) return choice;
+    }
+    return std::string {};
+}
+
+bool scratchDependencies(const ScratchOutput& output, const std::vector<ScratchOutput>& outputs,
+                         const std::unordered_map<std::string, std::string>& choices,
+                         const std::unordered_map<std::string, bool>& active)
+{
+    const auto matches = [&](const auto& dependency) {
+        const auto parent = active.find(dependency.first);
+        const auto choice = choices.find(dependency.first);
+        return parent != active.end() && parent->second && choice != choices.end()
+            && std::find(dependency.second.begin(), dependency.second.end(), choice->second) != dependency.second.end();
+    };
+    const auto known = [&](const auto& dependency) {
+        return std::any_of(outputs.begin(), outputs.end(), [&](const auto& item) { return item.id == dependency.first; });
+    };
+    return std::all_of(output.all.begin(), output.all.end(), [&](const auto& item) { return known(item) && matches(item); })
+        && (output.any.empty() || std::any_of(output.any.begin(), output.any.end(), [&](const auto& item) { return known(item) && matches(item); }));
+}
+
+PrismScratchDecoded scratchDecode(const std::filesystem::path& vocabulary, const PrismScratchPrediction& prediction,
+    const std::shared_ptr<const preset::PresetDocument>& pinsSource, const std::vector<std::string>& pinned)
+{
+    const auto invalid = [](std::string error) { return PrismScratchDecoded { {}, {}, std::move(error) }; };
+    auto pins = pinned;
+    for (auto& pin : pins)
+        if (pin == "Source 1 Wavetable") pin = "Source 1 Wavetable Asset";
+    const auto outputs = scratchVocabulary(vocabulary);
+    if (! outputs)
+        return invalid("The PRISM From scratch model vocabulary is invalid.");
+    if (prediction.continuous.size() != 40 || prediction.categorical.size() != 42
+        || prediction.topology.size() != 20 || prediction.active.size() != 58)
+        return invalid("The PRISM From scratch model returned an incomplete prediction.");
+    for (const auto& values : { &prediction.continuous, &prediction.categorical, &prediction.topology, &prediction.active })
+        if (std::any_of(values->begin(), values->end(), [](const float value) { return ! std::isfinite(value); }))
+            return invalid("The PRISM From scratch model returned a non-finite prediction.");
+    if (std::any_of(prediction.continuous.begin(), prediction.continuous.end(), [](const float value) { return value < 0.0F || value > 1.0F; }))
+        return invalid("The PRISM From scratch model returned a continuous value outside 0 to 1.");
+    std::unordered_map<std::string, bool> active;
+    std::unordered_map<std::string, std::string> choices;
+    std::unordered_map<std::string, double> values;
+    for (const auto& output : *outputs) {
+        if (output.kind == "continuous") {
+            values[output.id] = output.minimum + (output.maximum - output.minimum) * prediction.continuous[output.offset];
+        } else {
+            const auto& logits = output.kind == "categorical" ? prediction.categorical : prediction.topology;
+            auto best = output.offset;
+            for (int index = 1; index < static_cast<int>(output.choices.size()); ++index)
+                if (logits[output.offset + index] > logits[best]) best = output.offset + index;
+            choices[output.id] = output.choices[best - output.offset];
+        }
+        active[output.id] = output.kind == "topology" || prediction.active[output.active] >= 0.0F;
+    }
+    for (const auto& pin : pins) {
+        const auto found = std::find_if(outputs->begin(), outputs->end(), [&](const auto& output) { return output.id == pin; });
+        if (found == outputs->end()) {
+            const auto* spec = ui::findSourceControl(pin);
+            const auto* field = pinsSource ? storedField(*pinsSource, pin) : nullptr;
+            if (! spec || spec->editability != ui::Editability::Editable || ! field || ! scratchNumber(field->value.value))
+                return invalid("The PRISM From scratch pin is unsupported: " + pin);
+            continue;
+        }
+        const auto value = scratchPin(*found, pinsSource, pins);
+        if (! value || value->empty())
+            return invalid("The PRISM From scratch pin is invalid: " + pin);
+        if (found->kind == "continuous") values[pin] = *scratchNumber(*value);
+        else choices[pin] = *value;
+        active[pin] = true;
+        if (pin.find("->") != std::string::npos && pin.rfind("route:enabled:", 0) != 0) {
+            choices["route:enabled:" + pin] = "1";
+            active["route:enabled:" + pin] = true;
+        }
+    }
+    for (std::size_t pass = 0; pass < outputs->size(); ++pass)
+        for (const auto& output : *outputs)
+            if (! scratchDependencies(output, *outputs, choices, active))
+                active[output.id] = false;
+    const auto selected = [&](const std::string& id) { return choices.at(id); };
+    const auto enabled = [&](const std::string& id) { return selected(id) == "1"; };
+    for (const auto& id : { "Source 1 Type", "Source 2 Type", "Filter 1 Type", "Effect 1 Type", "Effect 2 Type", "Effect 3 Type" }) {
+        const auto output = std::find_if(outputs->begin(), outputs->end(), [&](const auto& item) { return item.id == id; });
+        const auto parent = std::string(id).substr(0, std::string(id).find(" Type")) + " Enabled";
+        if (enabled(parent) && (! active[id] || ! scratchChoice(*output, selected(id))))
+            return invalid("The PRISM From scratch model did not define active topology: " + std::string(id));
+    }
+    if (enabled("Source 1 Enabled") && selected("Source 1 Type") == "0"
+        && (! active["Source 1 Wavetable Asset"] || ! scratchChoice((*outputs)[0], selected("Source 1 Wavetable Asset"))))
+        return invalid("The PRISM From scratch model did not define the active wavetable.");
+    if (! enabled("Source 1 Enabled") && ! enabled("Source 2 Enabled"))
+        return invalid("The PRISM From scratch model selected no audible source.");
+    for (const auto& output : *outputs) {
+        if (output.id.rfind("route:enabled:", 0) != 0 || ! enabled(output.id))
+            continue;
+        const auto route = output.id.substr(14);
+        if (! active[route])
+            return invalid("The PRISM From scratch model did not define the active route: " + route);
+    }
+    for (const auto& output : *outputs) {
+        if (output.id.rfind("route:enabled:", 0) != 0 || ! enabled(output.id))
+            continue;
+        const auto route = output.id.substr(14);
+        const auto separator = route.find("->");
+        if (separator == std::string::npos)
+            return invalid("The PRISM From scratch route is invalid: " + route);
+    }
+    auto parsed = preset::parse(preset::emitInitMpe("00000000000000000000000000000000"));
+    if (! parsed.valid())
+        return invalid("The PRISM From scratch neutral scaffold is invalid.");
+    auto document = parsed.document;
+    const auto write = [&](const std::string& id, const std::string& value) {
+        document = scratchParam(document, id, value);
+        return document != nullptr;
+    };
+    for (int slot = 1; slot <= 2; ++slot) {
+        const auto prefix = "Source " + std::to_string(slot) + " ";
+        if (! write(prefix + "Enabled", enabled(prefix + "Enabled") ? "1.0" : "0.0"))
+            return invalid("The PRISM From scratch source cannot be written: " + prefix + "Enabled");
+        if (! enabled(prefix + "Enabled"))
+            continue;
+        const auto type = selected(prefix + "Type") == "2" ? preset::SourceType::Noise : preset::SourceType::Wavetable;
+        document = applyPlan(document, preset::planSourceType(*document, slot, type));
+        if (! document)
+            return invalid("The PRISM From scratch source type cannot be written: " + prefix + "Type");
+    }
+    if (enabled("Source 1 Enabled") && selected("Source 1 Type") == "0") {
+        const auto asset = selected("Source 1 Wavetable Asset");
+        if (asset != "sine" && asset != "triangle" && asset != "square" && asset != "pulse"
+            && asset != "sawtooth" && asset != "scratch-morph")
+            return invalid("The PRISM From scratch wavetable is unsupported: " + asset);
+        document = applyPlan(document, preset::planWavetableChoice(*document, 1, asset, std::nullopt));
+        if (! document)
+            return invalid("The PRISM From scratch wavetable cannot be written: " + asset);
+        if (! write("Source 1 Wavetable Morph", "1.0"))
+            return invalid("The PRISM From scratch wavetable morph cannot be written.");
+    }
+    for (int slot = 1; slot <= 3; ++slot) {
+        const auto prefix = "Effect " + std::to_string(slot) + " ";
+        const auto on = enabled(prefix + "Enabled");
+        if (! write(prefix + "Enabled", on ? "1.0" : "0.0"))
+            return invalid("The PRISM From scratch effect cannot be written: " + prefix + "Enabled");
+        if (! on)
+            continue;
+        const auto type = scratchNumber(selected(prefix + "Type"));
+        if (! type || (*type != 4.0 && *type != 5.0 && *type != 8.0))
+            return invalid("The PRISM From scratch effect type is unsupported: " + prefix + "Type");
+        document = applyPlan(document, preset::planEffectType(*document, slot, static_cast<preset::EffectType>(static_cast<int>(*type))));
+        if (! document)
+            return invalid("The PRISM From scratch effect type cannot be written: " + prefix + "Type");
+    }
+    std::vector<std::string> controls;
+    for (const auto& output : *outputs) {
+        const auto& id = output.id;
+        if (id == "Source 1 Wavetable Asset" || id.rfind("route:enabled:", 0) == 0
+            || id == "Source 1 Type" || id == "Source 2 Type" || id == "Source 1 Enabled"
+            || id == "Source 2 Enabled" || id == "Effect 1 Enabled" || id == "Effect 2 Enabled"
+            || id == "Effect 3 Enabled" || id == "Effect 1 Type" || id == "Effect 2 Type" || id == "Effect 3 Type")
+            continue;
+        if (id.find("->") != std::string::npos) {
+            if (! enabled("route:enabled:" + id)) {
+                const auto separator = id.find("->");
+                for (std::size_t index = 0; index < document->connections().size(); ++index) {
+                    const auto& connection = document->connections()[index];
+                    if (connection.source == id.substr(0, separator) && connection.destination == id.substr(separator + 2)) {
+                        document = applyPlan(document, preset::planModMatrixRemove(*document, index));
+                        if (! document) return invalid("The PRISM From scratch route cannot be removed: " + id);
+                        break;
+                    }
+                }
+                continue;
+            }
+            const auto separator = id.find("->");
+            const auto route = setRoute(document, id.substr(0, separator), id.substr(separator + 2), values.at(id));
+            if (! route)
+                return invalid("The PRISM From scratch route cannot be written: " + id);
+            document = route;
+            continue;
+        }
+        if (! active[id]) {
+            if (std::find(pins.begin(), pins.end(), id) != pins.end() && id.find("->") == std::string::npos
+                && output.kind != "topology") {
+                const auto value = output.kind == "continuous" ? rawValue(values.at(id)) : selected(id);
+                if (! write(id, value))
+                    return invalid("The PRISM From scratch pin cannot be written: " + id);
+            }
+            continue;
+        }
+        if (id == "Source 1 Wavetable Unison" || id == "Source 1 Wavetable Position"
+            || id == "Source 1 Wavetable Detune" || id == "Source 1 Wavetable Stereo Spread") {
+            if (! enabled("Source 1 Enabled") || selected("Source 1 Type") != "0")
+                continue;
+            if (id == "Source 1 Wavetable Unison" && output.kind != "categorical")
+                return invalid("The PRISM From scratch unison contract is invalid.");
+        }
+        if (id.rfind("Effect ", 0) == 0) {
+            const auto slot = static_cast<std::size_t>(id[7] - '0');
+            const auto type = selected("Effect " + std::to_string(slot) + " Type");
+            if (! enabled("Effect " + std::to_string(slot) + " Enabled")
+                || (id.find("Chorus") != std::string::npos && type != "4")
+                || (id.find("Delay") != std::string::npos && type != "5")
+                || (id.find("Reverb") != std::string::npos && type != "8"))
+                continue;
+        }
+        const auto category = output.kind == "continuous" ? std::string {} : selected(id);
+        const std::string value = output.kind == "continuous" ? rawValue(values.at(id))
+            : id == "Source 1 Wavetable Unison" ? rawValue(output.choiceValues[
+                std::find(output.choices.begin(), output.choices.end(), selected(id)) - output.choices.begin()])
+            : category.find('.') == std::string::npos && scratchNumber(category) ? category + ".0" : category;
+        if (! write(id, value))
+            return invalid("The PRISM From scratch field cannot be written: " + id);
+        if (output.kind == "continuous") {
+            const auto* spec = ui::findSourceControl(id);
+            if (id.rfind("Effect ", 0) == 0 || (spec && spec->editability == ui::Editability::Editable
+                && spec->rangeKnown && spec->choices.empty() && spec->step == 0.0))
+                controls.push_back(id);
+        }
+    }
+    for (const auto& pin : pins) {
+        if (std::any_of(outputs->begin(), outputs->end(), [&](const auto& item) { return item.id == pin; }))
+            continue;
+        if (! pinsSource || ! storedField(*pinsSource, pin) || ! write(pin, storedField(*pinsSource, pin)->value.value))
+            return invalid("The PRISM From scratch pin cannot be written: " + pin);
+    }
+    for (int slot = 3; slot <= 6; ++slot) {
+        const auto id = "Source " + std::to_string(slot) + " Enabled";
+        if (! write(id, "0.0"))
+            return invalid("The PRISM From scratch source cannot be disabled: " + id);
+    }
+    if (! document || ! document->valid())
+        return invalid("The PRISM From scratch candidate is invalid.");
+    const auto compiled = host::compilePresetEngine(*document, 48000);
+    if (! compiled.ok())
+        return invalid("The PRISM From scratch candidate cannot compile: " + compiled.error);
+    return { document, std::move(controls), {} };
+}
+
+std::optional<PrismScratchPrediction> scratchInfer(
+    const PrismJointModel& model, const std::vector<PrismPairMatchClip>& clips,
+    const std::function<bool()>& cancelled, std::string& error)
+{
+    if (! model.error.empty()) { error = model.error; return std::nullopt; }
+    if (model.onnx.empty() || model.labels.empty()) {
+        error = "The bundled PRISM From scratch model is missing. Restore the Solstice installation.";
+        return std::nullopt;
+    }
+    try {
+        const auto verified = ensurePrismScratchModel(model.labels.parent_path() / "scratch-match-model.json", cancelled);
+        if (! verified.error.empty()) { error = verified.error; return std::nullopt; }
+        if (verified.onnx != model.onnx || verified.labels != model.labels) {
+            error = "The PRISM From scratch model and metadata differ.";
+            return std::nullopt;
+        }
+        if (Ort::GetVersionString() != "1.32.0") {
+            error = "The PRISM From scratch ONNX Runtime version is incompatible.";
+            return std::nullopt;
+        }
+        Ort::Env environment(ORT_LOGGING_LEVEL_WARNING, "solstice-prism-scratch-inference");
+        Ort::SessionOptions options;
+        options.SetIntraOpNumThreads(2);
+        options.SetInterOpNumThreads(1);
+        options.SetExecutionMode(ORT_SEQUENTIAL);
+        options.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_EXTENDED);
+        options.DisableMemPattern();
+        Ort::Session session(environment, model.onnx.c_str(), options);
+        Ort::MemoryInfo memory = Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault);
+        const std::array<const char*, 2> inputs { "features", "valid_frames" };
+        const std::array<const char*, 4> names { "continuous", "categorical_logits", "topology_logits", "active_logits" };
+        PrismScratchPrediction average;
+        average.continuous.resize(40); average.categorical.resize(42); average.topology.resize(20); average.active.resize(58);
+        for (const auto& clip : clips) {
+            if (stopped(cancelled)) return std::nullopt;
+            if (! clip.reference.ok() || clip.reference.channels != 2 || clip.reference.sampleRate != 48000
+                || clip.reference.frames > prismMaximumMatchFrames) {
+                error = "The PRISM From scratch reference is invalid.";
+                return std::nullopt;
+            }
+            auto features = scratchFeatures(clip.reference);
+            if (features.empty()) { error = "The PRISM From scratch input is invalid."; return std::nullopt; }
+            const auto valid = std::min<std::int64_t>(200, (static_cast<std::int64_t>(clip.reference.frames) + 959) / 960);
+            std::int64_t count = valid;
+            std::array<Ort::Value, 2> tensors {
+                makeFloatTensor(memory, features, {1, 200, 2, 128}),
+                makeIntTensor(memory, count)
+            };
+            Ort::RunOptions run;
+            auto output = session.Run(run, inputs.data(), tensors.data(), tensors.size(), names.data(), names.size());
+            if (output.size() != 4) { error = "The PRISM From scratch output is incomplete."; return std::nullopt; }
+            std::vector<float> continuous, categorical, topology, active;
+            copyTensor(output[0], continuous); copyTensor(output[1], categorical);
+            copyTensor(output[2], topology); copyTensor(output[3], active);
+            if (continuous.size() != 40 || categorical.size() != 42 || topology.size() != 20 || active.size() != 58) {
+                error = "The PRISM From scratch output sizes differ.";
+                return std::nullopt;
+            }
+            for (std::size_t i = 0; i < continuous.size(); ++i) average.continuous[i] += continuous[i];
+            for (std::size_t i = 0; i < categorical.size(); ++i) average.categorical[i] += categorical[i];
+            for (std::size_t i = 0; i < topology.size(); ++i) average.topology[i] += topology[i];
+            for (std::size_t i = 0; i < active.size(); ++i) average.active[i] += active[i];
+        }
+        const auto divisor = static_cast<float>(clips.size());
+        for (auto& value : average.continuous) value /= divisor;
+        for (auto& value : average.categorical) value /= divisor;
+        for (auto& value : average.topology) value /= divisor;
+        for (auto& value : average.active) value /= divisor;
+        return average;
+    } catch (const std::exception& exception) {
+        error = std::string("The PRISM From scratch model failed: ") + exception.what();
+        return std::nullopt;
+    }
+}
+
+PrismPairMatchResult scratchMatch(const std::shared_ptr<const preset::PresetDocument>& pinsSource,
+    const std::vector<std::string>& pinned, const std::vector<PrismPairMatchClip>& clips,
+    const PrismJointModel& model, const PrismCandidateRenderer& renderer,
+    const std::function<bool()>& current, const std::function<bool()>& cancelled, const PrismMatchProgress& progress)
+{
+    if (stopped(cancelled)) return failure(PrismFieldMatchStatus::Cancelled);
+    if (! current || ! current()) return failure(PrismFieldMatchStatus::Stale);
+    if (clips.empty() || clips.size() > 2 || ! renderer)
+        return failure(PrismFieldMatchStatus::InvalidInput, "The PRISM From scratch match inputs are invalid.");
+    std::string error;
+    const auto prediction = scratchInfer(model, clips, cancelled, error);
+    if (! prediction)
+        return failure(stopped(cancelled) ? PrismFieldMatchStatus::Cancelled : PrismFieldMatchStatus::InvalidInput,
+                       error.empty() ? "The PRISM From scratch model returned no prediction." : error);
+    const auto decoded = scratchDecode(model.labels, *prediction, pinsSource, pinned);
+    if (! decoded.document)
+        return failure(PrismFieldMatchStatus::InvalidInput, decoded.error);
+    std::vector<MatchClip> prepared;
+    for (const auto& input : clips) {
+        MatchClip clip;
+        if (! prepareClip(input, clip))
+            return failure(PrismFieldMatchStatus::InvalidInput, "The PRISM From scratch clip is invalid.");
+        clip.render.seed = static_cast<std::uint32_t>(prepared.size());
+        prepared.push_back(std::move(clip));
+    }
+    Search search(prepared, renderer, current, cancelled, prepared.size() + 1, true);
+    ScoredDocument initial;
+    if (! search.score(decoded.document, {}, {}, initial))
+        return failure(search.problem ? search.problem->first : PrismFieldMatchStatus::RenderFailed,
+                       search.problem ? search.problem->second : "The PRISM From scratch candidate render failed.");
+    if (progress) progress(proposalResult(initial, initial, prepared, search.renders, false));
+    if (decoded.controls.empty())
+        return proposalResult(initial, initial, prepared, search.renders, false);
+    PrismRefinementRequest refinement;
+    refinement.document = decoded.document;
+    refinement.initialAudio = initial.audio;
+    refinement.pinned = pinned;
+    refinement.generations = 150;
+    refinement.population = 8;
+    refinement.controls = decoded.controls;
+    bool releaseTail = false;
+    for (const auto& clip : clips) {
+        double end = 0.0;
+        for (const auto& note : clip.notes)
+            if (note.midiNote >= 0 && note.midiNote <= 127 && std::isfinite(note.endSeconds))
+                end = std::max(end, note.endSeconds);
+        if (static_cast<double>(clip.reference.frames) - std::ceil(end * 48000.0)
+            >= static_cast<double>(prismMinimumReleaseTailFrames))
+            releaseTail = true;
+    }
+    if (! releaseTail)
+        refinement.controls.erase(std::remove(refinement.controls.begin(), refinement.controls.end(),
+            "Amp Envelope Release"), refinement.controls.end());
+    if (refinement.controls.empty())
+        return proposalResult(initial, initial, prepared, search.renders, false);
+    for (std::size_t index = 0; index < clips.size(); ++index)
+        refinement.clips.push_back({std::to_string(index), clips[index]});
+    const auto snapshot = [&](const PrismRefinementResult& native) {
+        auto best = initial;
+        if (native.best.document) {
+            best.document = native.best.document;
+            best.clips = native.best.scores;
+            best.mean = native.best.combined;
+            best.changes = native.changes;
+        }
+        auto result = proposalResult(initial, best, prepared, search.renders + native.renders, native.improved);
+        for (std::size_t index = 0; index < native.best.requests.size(); ++index)
+            result.render[index] = native.best.requests[index];
+        result.refinementIncomplete = native.status != PrismRefinementStatus::FieldInactive && native.generations < 150;
+        return result;
+    };
+    const auto native = runPrismRefinement(refinement, renderer, current, cancelled, [&](const PrismRefinementResult& value) {
+        if (progress && value.improved) progress(snapshot(value));
+    });
+    auto result = snapshot(native);
+    if (native.status == PrismRefinementStatus::Cancelled) result.status = PrismFieldMatchStatus::Cancelled;
+    else if (native.status == PrismRefinementStatus::Stale) result.status = PrismFieldMatchStatus::Stale;
+    else if (native.status == PrismRefinementStatus::EvaluationFailed || native.status == PrismRefinementStatus::InvalidInput) {
+        result.status = PrismFieldMatchStatus::RenderFailed;
+        result.error = native.error;
+    }
+    return result;
+}
+
 } // namespace
+
+std::vector<float> prismScratchFeatures(const PrismRenderAudio& audio)
+{
+    return scratchFeatures(audio);
+}
 
 std::optional<std::string> resolvePrismFactoryAsset(const std::filesystem::path& root,
                                                    const std::string& kind,
@@ -2052,6 +2699,29 @@ std::optional<PrismPairMatchResult> runPrismJointPairMatch(
     search.proposals = *proposals;
     return runPrismProposalMatch(
         search, renderer, current, cancelled, progress);
+}
+
+PrismScratchDecoded decodePrismScratchPrediction(
+    const std::filesystem::path& vocabulary, const PrismScratchPrediction& prediction,
+    const std::shared_ptr<const preset::PresetDocument>& pinsSource, const std::vector<std::string>& pinned)
+{
+    return scratchDecode(vocabulary, prediction, pinsSource, pinned);
+}
+
+std::optional<PrismFieldMatchResult> runPrismScratchFieldMatch(
+    const PrismFieldMatchRequest& request, const PrismJointModel& model, const PrismCandidateRenderer& renderer,
+    const std::function<bool()>& current, const std::function<bool()>& cancelled, const PrismMatchProgress& progress)
+{
+    return fieldResult(scratchMatch(request.document, request.pinned, {{request.reference, request.notes}},
+        model, renderer, current, cancelled, progress));
+}
+
+std::optional<PrismPairMatchResult> runPrismScratchPairMatch(
+    const PrismPairMatchRequest& request, const PrismJointModel& model, const PrismCandidateRenderer& renderer,
+    const std::function<bool()>& current, const std::function<bool()>& cancelled, const PrismMatchProgress& progress)
+{
+    return scratchMatch(request.document, request.pinned, {request.clips[0], request.clips[1]},
+        model, renderer, current, cancelled, progress);
 }
 
 } // namespace solstice::app
