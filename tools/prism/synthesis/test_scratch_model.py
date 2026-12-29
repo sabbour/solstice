@@ -577,6 +577,9 @@ class ScratchModelTests(unittest.TestCase):
                     scratch.main()
                 self.assertEqual(train.call_args.kwargs, {"max_steps": 1})
                 export.assert_called_once()
+                with patch.object(sys, "argv", base):
+                    scratch.main()
+                self.assertEqual(train.call_args.kwargs, {})
                 with patch.object(sys, "argv", [*base, "--max-steps", "5", "--resume"]), \
                      patch("sys.stderr"):
                     with self.assertRaisesRegex(SystemExit, "2"):
