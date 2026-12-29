@@ -300,7 +300,7 @@ def merge(local, state, target, target_container, prefix, contract):
     return value
 
 
-def finalize(value, target, container, prefix):
+def finalize(value, target, container, prefix, workers=8):
     if set(value["shards"]) != {f"{i:06d}" for i in range(TOTAL)}:
         raise ValueError("full corpus has missing shards")
     seen = set()
@@ -317,10 +317,17 @@ def finalize(value, target, container, prefix):
               **{"contracts/" + name: expected for name, expected in value["schemas"].items()}}
     for name, expected in common.items():
         verify_remote(target, container, prefix + "/" + name, expected, remote.get(name))
-    for key, item in value["shards"].items():
+    def verify_shard(entry):
+        key, item = entry
         for name, expected in ((key + ".npz", item["npz_sha256"]), (key + ".json.gz", item["labels_sha256"]),
                                ("completion/" + key + ".json", item["completion_sha256"])):
             verify_remote(target, container, prefix + "/" + name, expected, remote.get(name))
+
+    entries = list(value["shards"].items())
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        for offset in range(0, len(entries), workers):
+            for _ in pool.map(verify_shard, entries[offset:offset + workers]):
+                pass
     publish(target, container, prefix + "/transfer.json", json_bytes(manifest))
 
 
@@ -375,6 +382,8 @@ def main():
         parser.error("--local-package is required unless --cloud-only")
     if not 0 <= args.start_shard < args.end_shard <= TOTAL:
         parser.error("invalid shard range")
+    if args.workers < 1:
+        parser.error("--workers must be positive")
     from azure.identity import DefaultAzureCredential
     from azure.identity import ManagedIdentityCredential
     from azure.storage.blob import BlobServiceClient
@@ -389,7 +398,7 @@ def main():
         raise ValueError("cloud-only combine needs a verified state")
     save_state(args.state, value)
     if args.finalize:
-        finalize(value, target, args.target_container, args.target_prefix)
+        finalize(value, target, args.target_container, args.target_prefix, workers=args.workers)
         return
     container = source.get_container_client(args.source_container)
     while True:
