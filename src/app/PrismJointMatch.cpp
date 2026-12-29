@@ -1100,6 +1100,9 @@ std::shared_ptr<const preset::PresetDocument> readPreset(
         return parsed.document;
     if (! parsed.document)
         return {};
+    const auto& version = parsed.document->version().value;
+    if (preset::isEquator1Version(version) || startsWith(version, "1."))
+        return {};
     const auto upgraded = preset::upgradeTo2011(*parsed.document);
     return upgraded.valid() ? upgraded.document : nullptr;
 }
@@ -1853,7 +1856,7 @@ std::optional<std::vector<PrismMatchProposal>> propose(
             }
         }
         if (proposals.empty()) {
-            error = "PRISM cannot find an editable factory preset. Choose a preset that Solstice can edit.";
+            error = "PRISM cannot find an editable factory preset. Choose an Equator2 preset that Solstice can edit.";
             return std::nullopt;
         }
         return std::move(proposals);

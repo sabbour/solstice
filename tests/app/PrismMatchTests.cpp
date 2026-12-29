@@ -1738,7 +1738,7 @@ TEST_CASE("PRISM indexes factory presets by content and stops on cancellation")
         { known }, [] { return true; }).has_value());
 }
 
-TEST_CASE("PRISM factory ranking skips playable non-editable presets before the four-start limit")
+TEST_CASE("PRISM factory ranking skips Equator 1 and uneditable presets before the four-start limit")
 {
     const auto folder = std::filesystem::current_path()
         / ("prism-factory-editability-" + std::to_string(
@@ -1769,13 +1769,14 @@ TEST_CASE("PRISM factory ranking skips playable non-editable presets before the 
 
     std::vector<std::string> sourceBytes;
     std::vector<std::filesystem::path> paths;
+    const std::array<std::string, 4> unsupported { "1.9.0", "1.12.1", "1.8.0", "2.0.5" };
     for (std::size_t index = 0; index < 6; ++index) {
         const auto uuid = std::string(31, '0') + std::to_string(index + 1);
         auto bytes = preset::emitInitMpe(uuid);
         if (index < 4 || index == 5) {
             const auto version = bytes.find("2.0.11");
             REQUIRE(version != std::string::npos);
-            bytes.replace(version, 6, index < 4 ? "1.9.0" : "2.0.9");
+            bytes.replace(version, 6, index < 4 ? unsupported[index] : "2.0.9");
         }
         const auto parsed = preset::parse(bytes);
         REQUIRE(parsed.document != nullptr);
@@ -1783,6 +1784,7 @@ TEST_CASE("PRISM factory ranking skips playable non-editable presets before the 
             CHECK_FALSE(parsed.valid());
             CHECK(preset::playable(*parsed.document));
             CHECK_FALSE(preset::canUpgradeTo2011(*parsed.document));
+            CHECK(preset::isEquator1Version(parsed.document->version().value) == (index < 2));
         } else if (index == 5) {
             CHECK_FALSE(parsed.valid());
             CHECK(preset::canUpgradeTo2011(*parsed.document));
@@ -1846,13 +1848,14 @@ TEST_CASE("PRISM factory ranking skips playable non-editable presets before the 
         CHECK(std::find(rendered.begin(), rendered.end(), std::string(31, '0')
             + std::to_string(index + 1)) == rendered.end());
 
-    writeLabels(4);
+    writeLabels(3);
     rendered.clear();
     const auto none = app::runPrismJointFieldMatch(request,
-        {paths.begin(), paths.begin() + 4}, fixtureModel, renderer, [] { return true; });
+        {paths.begin(), paths.begin() + 3}, fixtureModel, renderer, [] { return true; });
     REQUIRE(none.has_value());
     CHECK(none->status == app::PrismFieldMatchStatus::InvalidInput);
     CHECK(none->error.find("editable factory preset") != std::string::npos);
+    CHECK(none->error.find("Equator2") != std::string::npos);
     CHECK(none->candidateDocument == nullptr);
     CHECK(rendered.empty());
     for (std::size_t index = 0; index < paths.size(); ++index) {
