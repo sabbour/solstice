@@ -1090,6 +1090,15 @@ std::optional<SourceType> equator1SourceType(int source) noexcept
     return source <= 3 ? SourceType::Wavetable : source <= 5 ? SourceType::Sampler : SourceType::Noise;
 }
 
+std::optional<std::string_view> equator1SourcePrefix(int source) noexcept
+{
+    static constexpr std::array<std::string_view, 6> prefixes {
+        "OSC 1", "OSC 2", "OSC 3", "Sampler 1", "Sampler 2", "Noise"};
+    if (source < 1 || source > 6)
+        return std::nullopt;
+    return prefixes[static_cast<std::size_t>(source - 1)];
+}
+
 std::optional<double> parseStoredNumber(std::string_view token) noexcept
 {
     if (token.empty())

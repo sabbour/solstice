@@ -1059,8 +1059,16 @@ TEST_CASE("an Equator 1 preset shows its fixed source types and stays play-only"
     CHECK(editor.values.at("Source 1 Type").raw == 0.0);
     CHECK(editor.values.at("Source 4 Type").raw == 1.0);
     CHECK(editor.values.at("Source 6 Type").raw == 2.0);
+    CHECK(editor.values.at("Source 4 Enabled").raw == 1.0);
+    CHECK(editor.values.at("Source 1 Enabled").present);
+    CHECK(editor.values.at("Source 1 Enabled").raw == 0.0);
     REQUIRE(editor.synth.sourceContent.size() > 3);
     CHECK(editor.synth.sourceContent[3] == "Old Keys");
+
+    // The shown power does not make the preset editable.
+    CHECK_FALSE(wiring.synth(ui::ControlEvent { "Source 1 Enabled", ui::ControlGesture::Commit, 1.0 }).ok());
+    CHECK(*session.document()->bytes() == bytes);
+    CHECK_FALSE(session.unsaved());
 }
 
 TEST_CASE("wavetable choices list the built-in tables as browser rows and store the built-in ID")

@@ -352,6 +352,12 @@ enum class SourceType
 /// Another source number gives no value. Any thread can call it. It owns no state and cannot fail.
 std::optional<SourceType> equator1SourceType(int source) noexcept;
 
+/// Returns the stored field prefix of a fixed Equator 1 source: 1 is Source 1.
+/// The prefixes are "OSC 1", "OSC 2", "OSC 3", "Sampler 1", "Sampler 2", and "Noise".
+/// For example, "OSC 1Enabled" stores the power of Source 1. Another source number gives no value.
+/// Any thread can call it. The view points to static text. It cannot fail.
+std::optional<std::string_view> equator1SourcePrefix(int source) noexcept;
+
 /// An apply result. Preflight failures leave document null and the source document unchanged.
 /// Reparse failures leave a non-null revised document with diagnostics.
 struct ApplyResult

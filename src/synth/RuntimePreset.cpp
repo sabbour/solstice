@@ -306,14 +306,13 @@ Parameters legacyParameters (const preset::PresetDocument& document)
     }
 
     constexpr std::array<std::string_view, 3> buses {"FX 1", "FX 2", "Dry"};
-    static constexpr std::array<std::string_view, 6> legacyPrefixes {
-        "OSC 1", "OSC 2", "OSC 3", "Sampler 1", "Sampler 2", "Noise"};
-    for (std::size_t source = 0; source < legacyPrefixes.size(); ++source)
+    for (std::size_t source = 0; source < 6; ++source)
     {
+        const auto sourceNumber = static_cast<int> (source + 1);
         const auto target = "Source " + std::to_string (source + 1) + " ";
-        const auto prefix = std::string (legacyPrefixes[source]);
+        const auto prefix = std::string (*preset::equator1SourcePrefix (sourceNumber));
         parameters[target + "Type"] = std::to_string (static_cast<int> (
-            *preset::equator1SourceType (static_cast<int> (source + 1))));
+            *preset::equator1SourceType (sourceNumber)));
         copy (target + "Enabled", prefix + "Enabled", "0");
         copy (target + "Level", prefix + "Level",
               source == 0 ? "0.659695" : "0.661516");
