@@ -252,7 +252,9 @@ The standalone format is separate from the full instrument preset. The `MM_INSTA
 
 The pure C++ parser keeps the original bytes and returns no output for invalid input. It requires the root and direct curve, at least ten direct parameter records, and a nonempty `id`, `pKind`, `pSubIndex`, and `value` on each. It preserves extra records and unknown attributes, text, and nested elements. It does not assign meaning to parameter IDs or to `pKind` and `pSubIndex` values. The curve uses the lane `NODE` grammar from the [Multi-mod design](../design/phase-292-multi-mod.md#compile-the-two-lanes). It checks finite numbers, coordinate ranges and order, and the coefficient range. The parser does not impose the runtime point limit on a file. It preserves optional settings on the root or direct curve when present. Synthetic examples prove only the parser and exact no-op output, not reference compatibility.
 
-The standalone parser validates the entire XML declaration, including the order and syntax of `version`, `encoding`, and `standalone`. It preserves other processing instructions as opaque bytes. The full preset scanner treats all processing instructions as opaque and keeps its nonstandard format behavior.
+The standalone parser validates the entire XML declaration, including the order and syntax of `version`, `encoding`, and `standalone`. It accepts UTF-8 encoding without regard to case and rejects other declared encodings. It preserves other processing instructions as opaque bytes. The full preset scanner treats all processing instructions as opaque and keeps its nonstandard format behavior.
+
+Standalone attribute spans and text keep the original spelling. Validation and parameter identity use decoded XML entities. This lets numeric entities work in known values and prevents two spellings of the same parameter from evading duplicate checks. XML names follow the standard start and continuation characters.
 
 ## Non-Parameter Sections
 

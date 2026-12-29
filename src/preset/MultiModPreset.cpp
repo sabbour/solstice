@@ -16,14 +16,21 @@ bool space(char c)
     return c == ' ' || c == '\t' || c == '\r' || c == '\n';
 }
 
-bool nameStart(unsigned char c)
+bool nameStart(unsigned int c)
 {
-    return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_' || c == ':' || c >= 128;
+    return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_' || c == ':'
+        || (c >= 0xC0 && c <= 0xD6) || (c >= 0xD8 && c <= 0xF6)
+        || (c >= 0xF8 && c <= 0x2FF) || (c >= 0x370 && c <= 0x37D)
+        || (c >= 0x37F && c <= 0x1FFF) || (c >= 0x200C && c <= 0x200D)
+        || (c >= 0x2070 && c <= 0x218F) || (c >= 0x2C00 && c <= 0x2FEF)
+        || (c >= 0x3001 && c <= 0xD7FF) || (c >= 0xF900 && c <= 0xFDCF)
+        || (c >= 0xFDF0 && c <= 0xFFFD) || (c >= 0x10000 && c <= 0xEFFFF);
 }
 
-bool namePart(unsigned char c)
+bool namePart(unsigned int c)
 {
-    return nameStart(c) || (c >= '0' && c <= '9') || c == '-' || c == '.';
+    return nameStart(c) || (c >= '0' && c <= '9') || c == '-' || c == '.'
+        || c == 0xB7 || (c >= 0x300 && c <= 0x36F) || (c >= 0x203F && c <= 0x2040);
 }
 
 bool xmlCharacter(unsigned int c)
@@ -32,60 +39,86 @@ bool xmlCharacter(unsigned int c)
         || (c >= 0xE000 && c <= 0xFFFD) || (c >= 0x10000 && c <= 0x10FFFF);
 }
 
+std::optional<unsigned int> codepoint(std::string_view text, std::size_t& i)
+{
+    if (i == text.size())
+        return std::nullopt;
+    const auto first = static_cast<unsigned char>(text[i++]);
+    if (first < 128)
+        return xmlCharacter(first) ? std::optional<unsigned int>(first) : std::nullopt;
+    unsigned int code = 0;
+    int remaining = 0;
+    unsigned int minimum = 0;
+    if (first >= 0xC2 && first <= 0xDF)
+    {
+        code = first & 0x1F; remaining = 1; minimum = 0x80;
+    }
+    else if (first >= 0xE0 && first <= 0xEF)
+    {
+        code = first & 0x0F; remaining = 2; minimum = 0x800;
+    }
+    else if (first >= 0xF0 && first <= 0xF4)
+    {
+        code = first & 0x07; remaining = 3; minimum = 0x10000;
+    }
+    else
+        return std::nullopt;
+    while (remaining-- > 0)
+    {
+        if (i == text.size() || (static_cast<unsigned char>(text[i]) & 0xC0) != 0x80)
+            return std::nullopt;
+        code = (code << 6) | (static_cast<unsigned char>(text[i++]) & 0x3F);
+    }
+    return code >= minimum && xmlCharacter(code) ? std::optional<unsigned int>(code) : std::nullopt;
+}
+
 bool utf8(std::string_view text, std::size_t& offset)
 {
     for (std::size_t i = 0; i < text.size();)
     {
         offset = i;
-        const auto first = static_cast<unsigned char>(text[i++]);
-        if (first < 128)
-        {
-            if (!xmlCharacter(first))
-                return false;
-            continue;
-        }
-        unsigned int code = 0;
-        int remaining = 0;
-        unsigned int minimum = 0;
-        if (first >= 0xC2 && first <= 0xDF)
-        {
-            code = first & 0x1F; remaining = 1; minimum = 0x80;
-        }
-        else if (first >= 0xE0 && first <= 0xEF)
-        {
-            code = first & 0x0F; remaining = 2; minimum = 0x800;
-        }
-        else if (first >= 0xF0 && first <= 0xF4)
-        {
-            code = first & 0x07; remaining = 3; minimum = 0x10000;
-        }
-        else
-            return false;
-        while (remaining-- > 0)
-        {
-            if (i == text.size() || (static_cast<unsigned char>(text[i]) & 0xC0) != 0x80)
-                return false;
-            code = (code << 6) | (static_cast<unsigned char>(text[i++]) & 0x3F);
-        }
-        if (code < minimum || !xmlCharacter(code))
+        if (!codepoint(text, i))
             return false;
     }
     return true;
 }
 
-bool entity(std::string_view text, std::size_t& i)
+bool scanName(std::string_view text, std::size_t& cursor, std::size_t end)
+{
+    const auto part = text.substr(0, end);
+    const auto start = cursor;
+    auto next = cursor;
+    const auto first = codepoint(part, next);
+    if (!first || !nameStart(*first))
+        return false;
+    cursor = next;
+    while (cursor < end)
+    {
+        next = cursor;
+        const auto code = codepoint(part, next);
+        if (!code || !namePart(*code))
+            break;
+        cursor = next;
+    }
+    return cursor > start;
+}
+
+std::optional<unsigned int> entity(std::string_view text, std::size_t& i)
 {
     const auto start = ++i;
     while (i < text.size() && text[i] != ';' && text[i] != '<' && text[i] != '&')
         ++i;
     if (i == text.size() || text[i] != ';')
-        return false;
+        return std::nullopt;
     const auto token = text.substr(start, i - start);
     ++i;
-    if (token == "amp" || token == "lt" || token == "gt" || token == "quot" || token == "apos")
-        return true;
+    if (token == "amp") return '&';
+    if (token == "lt") return '<';
+    if (token == "gt") return '>';
+    if (token == "quot") return '"';
+    if (token == "apos") return '\'';
     if (token.size() < 2 || token[0] != '#')
-        return false;
+        return std::nullopt;
     std::size_t at = 1;
     unsigned int base = 10;
     if (token[at] == 'x')
@@ -94,7 +127,7 @@ bool entity(std::string_view text, std::size_t& i)
         ++at;
     }
     if (at == token.size())
-        return false;
+        return std::nullopt;
     unsigned int value = 0;
     for (; at < token.size(); ++at)
     {
@@ -103,10 +136,63 @@ bool entity(std::string_view text, std::size_t& i)
             : c >= 'a' && c <= 'f' ? static_cast<unsigned int>(c - 'a' + 10)
             : c >= 'A' && c <= 'F' ? static_cast<unsigned int>(c - 'A' + 10) : 16;
         if (digit >= base || value > (0x10FFFF - digit) / base)
-            return false;
+            return std::nullopt;
         value = value * base + digit;
     }
-    return xmlCharacter(value);
+    return xmlCharacter(value) ? std::optional<unsigned int>(value) : std::nullopt;
+}
+
+void appendCodepoint(std::string& text, unsigned int code)
+{
+    if (code < 0x80)
+        text += static_cast<char>(code);
+    else if (code < 0x800)
+    {
+        text += static_cast<char>(0xC0 | (code >> 6));
+        text += static_cast<char>(0x80 | (code & 0x3F));
+    }
+    else if (code < 0x10000)
+    {
+        text += static_cast<char>(0xE0 | (code >> 12));
+        text += static_cast<char>(0x80 | ((code >> 6) & 0x3F));
+        text += static_cast<char>(0x80 | (code & 0x3F));
+    }
+    else
+    {
+        text += static_cast<char>(0xF0 | (code >> 18));
+        text += static_cast<char>(0x80 | ((code >> 12) & 0x3F));
+        text += static_cast<char>(0x80 | ((code >> 6) & 0x3F));
+        text += static_cast<char>(0x80 | (code & 0x3F));
+    }
+}
+
+std::string decoded(const AttributeValue& value)
+{
+    std::string text;
+    for (std::size_t i = 0; i < value.value.size();)
+    {
+        if (value.value[i] == '&')
+        {
+            const auto code = entity(value.value, i);
+            if (code)
+                appendCodepoint(text, *code);
+        }
+        else if (value.value[i] == '\r')
+        {
+            text += ' ';
+            ++i;
+            if (i < value.value.size() && value.value[i] == '\n')
+                ++i;
+        }
+        else if (value.value[i] == '\n' || value.value[i] == '\t')
+        {
+            text += ' ';
+            ++i;
+        }
+        else
+            text += value.value[i++];
+    }
+    return text;
 }
 
 struct Attribute
@@ -186,16 +272,14 @@ public:
             if (result.bytes.compare(offset, 2, "<?") == 0)
             {
                 const auto end = result.bytes.find("?>", offset + 2);
-                if (end == std::string::npos || end == offset + 2
-                    || !nameStartByte(result.bytes[offset + 2]))
+                if (end == std::string::npos || end == offset + 2)
                 {
                     fail("malformed-tag", "The XML instruction is invalid.", offset);
                     break;
                 }
                 auto targetEnd = offset + 2;
-                while (targetEnd < end && namePart(static_cast<unsigned char>(result.bytes[targetEnd])))
-                    ++targetEnd;
-                if (targetEnd < end && !space(result.bytes[targetEnd]))
+                if (!scanName(result.bytes, targetEnd, end)
+                    || (targetEnd < end && !space(result.bytes[targetEnd])))
                 {
                     fail("malformed-tag", "The XML instruction target is invalid.", offset);
                     break;
@@ -342,12 +426,9 @@ private:
             if (item.name == "encoding" && previous < 1)
             {
                 previous = 1;
-                if (value.empty() || !((value[0] >= 'A' && value[0] <= 'Z')
-                    || (value[0] >= 'a' && value[0] <= 'z'))
-                    || !std::all_of(value.begin() + 1, value.end(), [](char c) {
-                        return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')
-                            || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-';
-                    }))
+                if (value.size() != 5 || (value[0] != 'U' && value[0] != 'u')
+                    || (value[1] != 'T' && value[1] != 't') || (value[2] != 'F' && value[2] != 'f')
+                    || value[3] != '-' || value[4] != '8')
                     return false;
             }
             else if (item.name == "standalone" && previous < 2 && (value == "yes" || value == "no"))
@@ -367,11 +448,10 @@ private:
             tag.closing = true;
             ++i;
         }
-        const auto nameStart = i;
-        if (i == bytes.size() || !nameStartByte(bytes[i]))
+        const auto nameOffset = i;
+        if (!scanName(bytes, i, bytes.size()))
             return false;
-        while (++i < bytes.size() && namePart(static_cast<unsigned char>(bytes[i]))) {}
-        tag.name = bytes.substr(nameStart, i - nameStart);
+        tag.name = bytes.substr(nameOffset, i - nameOffset);
         while (i < bytes.size() && space(bytes[i]))
             ++i;
         if (tag.closing)
@@ -402,9 +482,8 @@ private:
         while (i < end && bytes[i] != '>' && bytes[i] != '/')
         {
             const auto attrStart = i;
-            if (!nameStartByte(bytes[i]))
+            if (!scanName(bytes, i, end))
                 return false;
-            while (++i < end && namePart(static_cast<unsigned char>(bytes[i]))) {}
             std::string name = bytes.substr(attrStart, i - attrStart);
             while (i < end && space(bytes[i]))
                 ++i;
@@ -452,8 +531,6 @@ private:
         }
         return true;
     }
-
-    static bool nameStartByte(char c) { return nameStart(static_cast<unsigned char>(c)); }
 
     bool text(std::size_t& i)
     {
@@ -506,7 +583,7 @@ private:
 
     std::optional<double> number(const AttributeValue& value)
     {
-        const auto parsed = parseStoredNumber(value.value);
+        const auto parsed = parseStoredNumber(decoded(value));
         if (!parsed)
             fail("invalid-number", "A parameter or node has an invalid number.", value.valueSpan.start);
         return parsed;
@@ -522,7 +599,7 @@ private:
             number(*value);
         if (id && kind && subIndex && value)
         {
-            if (!keys.emplace(id->value, kind->value, subIndex->value).second)
+            if (!keys.emplace(decoded(*id), decoded(*kind), decoded(*subIndex)).second)
                 fail("duplicate-param", "A PARAM identity occurs more than once.", id->valueSpan.start);
             result.parameters.push_back({*id, *kind, *subIndex, *value, {start, tag.end}});
         }
@@ -557,7 +634,7 @@ private:
             fail("invalid-multi-mod-node", "A Multi-mod coefficient is outside -1 to 1.", coef->valueSpan.start);
         if (xNumber && !result.curve->points.empty())
         {
-            const auto previous = parseStoredNumber(result.curve->points.back().x.value);
+            const auto previous = parseStoredNumber(decoded(result.curve->points.back().x));
             if (previous && *xNumber < *previous)
                 fail("invalid-multi-mod-node", "Multi-mod node x positions must not decrease.", x->valueSpan.start);
         }
