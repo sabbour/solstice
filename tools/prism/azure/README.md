@@ -89,13 +89,17 @@ and the cloud source for disjoint shards 100–1,999. The command streams one
 shard per worker, strips note grids, checks source hashes and fixed splits,
 and writes immutable sanitized blobs to the training account. It publishes the
 100 local shards and the common manifest, schemas and vocabulary before cloud
-work. It keeps a small state file for resume. A watch run stops at 2,000 shards
+work. Pass the retained tail, pilot and final native roots for the cloud
+allocations that were rendered before the storage relay. The command verifies
+their native completion hashes, reconstructs sanitized descriptors and
+reconciles any existing source objects without overwriting them. It keeps a
+small state file for resume. A watch run stops at 2,000 shards
 without publishing the final manifest. Run `--finalize` separately to verify
 every remote file and publish `transfer.json` only after all shards cover
 200,000 patches exactly once.
 
 ```powershell
-& $python "$root\tools\prism\synthesis\scratch_combine.py" --source-account <render-storage> --target-account <training-storage> --target-prefix <new-200k-prefix> --local-package $package --state <state-file> --workers 4 --watch
+& $python "$root\tools\prism\synthesis\scratch_combine.py" --source-account <render-storage> --target-account <training-storage> --target-prefix <new-200k-prefix> --local-package $package --state <state-file> --tail-root <tail-verified> --pilot-root <pilot-verified> --final-root <final-timed> --workers 4 --watch
 & $python "$root\tools\prism\synthesis\scratch_combine.py" --source-account <render-storage> --target-account <training-storage> --target-prefix <new-200k-prefix> --local-package $package --state <state-file> --finalize
 ```
 
