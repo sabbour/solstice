@@ -8,6 +8,7 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 
 import numpy as np
 
@@ -174,14 +175,21 @@ class Feature:
     def __init__(self, path, index):
         self.path, self.index = path, index
 
+    @classmethod
+    def remember(cls, path, features):
+        if path in cls.cache:
+            cls.cache.move_to_end(path)
+        else:
+            while len(cls.cache) >= cls.capacity:
+                cls.cache.popitem(last=False)
+        cls.cache[path] = features
+
     def get(self):
         if self.path in self.cache:
             self.cache.move_to_end(self.path)
         else:
             with np.load(self.path, allow_pickle=False) as archive:
-                self.cache[self.path] = archive["features"]
-            while len(self.cache) > self.capacity:
-                self.cache.popitem(last=False)
+                self.remember(self.path, archive["features"])
         return self.cache[self.path][self.index]
 
 
@@ -203,20 +211,92 @@ def frame_mask(value, contract):
     return mask, count
 
 
+def digest(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def binding_digest(binding):
+    return hashlib.sha256(json.dumps(binding, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+class DatasetRows(list):
+    def __init__(self, binding):
+        super().__init__()
+        self.binding = binding
+
+
+def shard_prefix(path):
+    name = path.name.split(".")[0]
+    return name if name.isdigit() else None
+
+
+def validated_shards(dataset, manifest, contract):
+    dataset = Path(dataset)
+    prefixes = set()
+    for folder, patterns in ((dataset, ("[0-9]*.json", "[0-9]*.json.gz", "[0-9]*.npz")),
+                             (dataset / "completion", ("[0-9]*.json",)),
+                             (dataset / "documents", ("[0-9]*.json.gz",))):
+        for pattern in patterns:
+            for path in folder.glob(pattern):
+                if (prefix := shard_prefix(path)) is not None:
+                    prefixes.add(prefix)
+    if not prefixes:
+        raise ValueError("no scratch dataset shards")
+    binding = {"manifest": digest(dataset / "manifest.json"), "shards": {}}
+    for prefix in sorted(prefixes):
+        marker = dataset / "completion" / (prefix + ".json")
+        if not marker.is_file():
+            raise ValueError("missing shard completion: " + prefix)
+        record = read_json(marker)
+        expected_files = {prefix + ".json.gz", prefix + ".json",
+                          "documents/" + prefix + ".json.gz", prefix + ".npz"}
+        if not isinstance(record, dict) or set(record) != {
+                "version", "mode", "start", "end", "seed", "schema_sha256",
+                "feature_contract", "probe_sha256", "files"}:
+            raise ValueError("invalid shard completion: " + prefix)
+        if record["version"] != manifest.get("version"):
+            raise ValueError("shard completion version differs: " + prefix)
+        if record["mode"] != "render":
+            raise ValueError("shard completion is not native rendered: " + prefix)
+        if not integer(record["start"]) or not integer(record["end"]) or record["end"] <= record["start"]:
+            raise ValueError("invalid shard completion range: " + prefix)
+        if not integer(record["seed"]) or record["seed"] != manifest.get("seed"):
+            raise ValueError("shard completion seed differs: " + prefix)
+        if record["schema_sha256"] != contract["schema_sha256"] or record["feature_contract"] != {
+                key: contract[key] for key in FEATURE_KEYS}:
+            raise ValueError("shard completion contract differs: " + prefix)
+        probe = record["probe_sha256"]
+        if not isinstance(probe, str) or not re.fullmatch("[0-9a-f]{64}", probe):
+            raise ValueError("invalid shard probe identity: " + prefix)
+        render_contract = dataset / "render-contract.json"
+        if render_contract.exists() and read_json(render_contract).get("probe_sha256") != probe:
+            raise ValueError("shard probe differs from render contract: " + prefix)
+        if not isinstance(record["files"], dict) or set(record["files"]) != expected_files:
+            raise ValueError("shard completion files differ: " + prefix)
+        for name, expected in record["files"].items():
+            path = dataset / name
+            if not path.is_file() or not isinstance(expected, str) or not re.fullmatch("[0-9a-f]{64}", expected):
+                raise ValueError("invalid shard file identity: " + name)
+            if digest(path) != expected:
+                raise ValueError("shard file hash differs: " + name)
+        if read_json(dataset / (prefix + ".json")) != read_json(dataset / (prefix + ".json.gz")):
+            raise ValueError("shard label copies differ: " + prefix)
+        binding["shards"][prefix] = {"completion": digest(marker), "files": record["files"],
+                                     "start": record["start"], "end": record["end"],
+                                     "probe_sha256": probe}
+    return binding
+
+
 def rows(dataset, contract):
     dataset = Path(dataset)
     manifest = read_json(dataset / "manifest.json")
     compatible(manifest, contract)
-    out, patches, row_ids = [], {}, set()
-    paths = sorted({path.with_suffix("") if path.suffix == ".gz" else path
-                    for path in dataset.glob("[0-9]*.json*") if path.suffix in (".json", ".gz")})
-    paths = [path.with_suffix(".json.gz") if path.with_suffix(".json.gz").exists()
-             else path.with_suffix(".json") for path in paths]
-    if not paths:
-        raise ValueError("no scratch dataset shards")
-    for path in paths:
-        archive = path.with_suffix("") if path.suffix == ".gz" else path
-        archive = archive.with_suffix(".npz")
+    binding = validated_shards(dataset, manifest, contract)
+    out, patches, row_ids, patch_shards = DatasetRows(binding), {}, set(), {}
+    for prefix, shard in binding["shards"].items():
+        path = dataset / (prefix + ".json.gz")
+        archive = dataset / (prefix + ".npz")
         labels = read_json(path)
         if isinstance(labels, dict):
             labels = labels["rows"]
@@ -230,12 +310,8 @@ def rows(dataset, contract):
         with np.load(archive, allow_pickle=False) as data:
             if not {"features", "valid", "patches", "plans", "valid_frames"} <= set(data.files):
                 raise ValueError("missing features, identities or valid frames: " + str(archive))
-            features, valid = data["features"], data["valid"]
+            valid = data["valid"]
             array_patches, plans, masks = data["patches"], data["plans"], data["valid_frames"]
-            if features.shape != (len(labels), contract["feature_frames"], 2, contract["feature_bands"]):
-                raise ValueError("feature shape differs: " + str(archive))
-            if features.dtype not in (np.float16, np.float32) or not np.isfinite(features).all():
-                raise ValueError("nonfinite or invalid feature type: " + str(archive))
             if valid.shape != (len(labels),) or not np.issubdtype(valid.dtype, np.integer):
                 raise ValueError("invalid frame mask: " + str(archive))
             if array_patches.shape != (len(labels),) or plans.shape != (len(labels),) or not (
@@ -243,7 +319,6 @@ def rows(dataset, contract):
                 raise ValueError("invalid patch or plan identities: " + str(archive))
             if masks.shape != (len(labels), contract["feature_frames"]):
                 raise ValueError("invalid valid_frames mask: " + str(archive))
-            Feature.cache.pop(archive, None)
             for index, row in enumerate(labels):
                 if not integer(row.get("patch")) or not integer(row.get("plan")) or row.get("split") not in ("train", "validation"):
                     raise ValueError("invalid patch, plan or split: " + str(path))
@@ -274,8 +349,19 @@ def rows(dataset, contract):
                 row_ids.add(row_id)
                 if patches.setdefault(row["patch"], row["split"]) != row["split"]:
                     raise ValueError("patch crosses train/validation: " + str(row["patch"]))
+                if patch_shards.setdefault(row["patch"], prefix) != prefix:
+                    raise ValueError("patch appears in multiple shards: " + str(row["patch"]))
                 values_for(row, contract)
+            if sorted({row["patch"] for row in labels}) != list(range(shard["start"], shard["end"])):
+                raise ValueError("shard patch range differs: " + prefix)
+            features = data["features"]
+            if features.shape != (len(labels), contract["feature_frames"], 2, contract["feature_bands"]):
+                raise ValueError("feature shape differs: " + str(archive))
+            if features.dtype not in (np.float16, np.float32) or not np.isfinite(features).all():
+                raise ValueError("nonfinite or invalid feature type: " + str(archive))
+            for index, row in enumerate(labels):
                 out.append((row, Feature(archive, index), int(valid[index])))
+            Feature.remember(archive, features)
     if {row["split"] for row, _, _ in out} != {"train", "validation"}:
         raise ValueError("training and validation rows required")
     return out
@@ -340,13 +426,25 @@ def coverage(examples, contract):
     return result
 
 
+def training_order(examples, generator):
+    import torch
+    shards = {}
+    for index, (_, feature, _) in enumerate(examples):
+        key = feature.path if isinstance(feature, Feature) else None
+        shards.setdefault(key, []).append(index)
+    keys = list(shards)
+    keys = [keys[index] for index in torch.randperm(len(keys), generator=generator).tolist()]
+    return [[shards[key][index] for index in torch.randperm(len(shards[key]), generator=generator).tolist()]
+            for key in keys]
+
+
 def checkpoint(path, model, optimizer, generator, contract, epoch, metrics, settings):
     import torch
     path = Path(path)
     state = {"model": model.state_dict(), "optimizer": optimizer.state_dict(),
              "contract": contract, "epoch": epoch, "metrics": metrics,
              "settings": settings, "generator": generator.get_state(),
-             "torch_rng": torch.get_rng_state()}
+             "torch_rng": torch.get_rng_state(), "dataset_binding": settings.get("dataset_binding")}
     temporary = path.with_name(path.name + ".tmp")
     torch.save(state, temporary)
     os.replace(temporary, path)
@@ -357,7 +455,9 @@ def load_checkpoint(path, contract, settings=None):
     state = torch.load(path, map_location="cpu", weights_only=True)
     if state["contract"] != contract:
         raise ValueError("checkpoint vocabulary or schema differs")
-    if settings is not None and state["settings"] != settings:
+    if settings is not None and (state["settings"] != settings or
+                                 (settings.get("dataset_binding") is not None and
+                                  state.get("dataset_binding") != settings["dataset_binding"])):
         raise ValueError("checkpoint training settings or dataset differ")
     return state
 
@@ -505,7 +605,11 @@ def train(examples, contract, output, epochs=1, batch_size=8, learning_rate=.001
     generator = torch.Generator().manual_seed(seed)
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)
-    settings = dict(batch_size=batch_size, learning_rate=learning_rate, seed=seed, dataset_hash=dataset_hash)
+    if isinstance(dataset_hash, dict):
+        settings = dict(batch_size=batch_size, learning_rate=learning_rate, seed=seed,
+                        dataset_hash=binding_digest(dataset_hash), dataset_binding=dataset_hash)
+    else:
+        settings = dict(batch_size=batch_size, learning_rate=learning_rate, seed=seed, dataset_hash=dataset_hash)
     first, metrics = 0, []
     if resume:
         state = load_checkpoint(output / "checkpoint.pt", contract, settings)
@@ -520,16 +624,16 @@ def train(examples, contract, output, epochs=1, batch_size=8, learning_rate=.001
     (output / "coverage.json").write_text(json.dumps(coverage(examples, contract), indent=2))
     for epoch in range(first, epochs):
         model.train()
-        indices = torch.randperm(len(train_rows), generator=generator).tolist()
         total = 0
-        for start in range(0, len(indices), batch_size):
-            selected = [train_rows[i] for i in indices[start:start+batch_size]]
-            features, valid, active, targets = tensors(batch(selected, contract), device)
-            optimizer.zero_grad()
-            value = loss(model(features, valid), active, targets, contract)
-            value.backward()
-            optimizer.step()
-            total += float(value.detach()) * len(selected)
+        for indices in training_order(train_rows, generator):
+            for start in range(0, len(indices), batch_size):
+                selected = [train_rows[i] for i in indices[start:start+batch_size]]
+                features, valid, active, targets = tensors(batch(selected, contract), device)
+                optimizer.zero_grad()
+                value = loss(model(features, valid), active, targets, contract)
+                value.backward()
+                optimizer.step()
+                total += float(value.detach()) * len(selected)
         model.eval()
         with torch.no_grad():
             total_valid = 0
@@ -626,9 +730,8 @@ def main():
     if not args.dataset:
         parser.error("--dataset is required unless --export-only is used")
     examples = rows(args.dataset, contract)
-    dataset_hash = hashlib.sha256((args.dataset / "manifest.json").read_bytes()).hexdigest()
     model = train(examples, contract, args.output, args.epochs, args.batch_size,
-                  args.learning_rate, args.seed, args.device, args.resume, dataset_hash)
+                  args.learning_rate, args.seed, args.device, args.resume, examples.binding)
     export(model, contract, args.output)
 
 

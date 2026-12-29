@@ -46,40 +46,73 @@ def dataset(root, gzip_labels=False, nested=False):
     root.mkdir()
     data = contract()
     (root / "manifest.json").write_text(json.dumps({
-        "version": "prism-scratch-v1", "schema_version": data["schema_version"],
+        "version": "scratch-patch-v2", "schema_version": data["schema_version"], "seed": 68,
         **{key: data[key] for key in scratch.FEATURE_KEYS},
         "outputs": [{"id": item["id"]} for item in reversed(data["outputs"])]}))
     labels = [row(0, valid=200), row(1, valid=79),
               row(2, "validation", valid=200), row(3, "validation", valid=125)]
     if nested:
         labels = [dict(item, plans=[{"plan": 0}]) for item in labels]
-    path = root / ("000000.json.gz" if gzip_labels else "000000.json")
-    if gzip_labels:
-        with gzip.open(path, "wt") as stream:
-            json.dump(labels, stream)
-    else:
-        path.write_text(json.dumps(labels))
-    if gzip_labels:
-        (root / "000000.json").write_text(json.dumps(labels))
-    valid = np.array([200, 79, 200, 125], dtype=np.int32)
-    np.savez(root / "000000.npz",
-             features=np.zeros((4, 200, 2, 128), dtype=np.float16), valid=valid,
-             patches=np.array([0, 1, 2, 3], dtype=np.int32), plans=np.zeros(4, dtype=np.uint8),
+    shard(root, "000000", labels, [200, 79, 200, 125])
+
+
+def shard(root, prefix, labels, valid):
+    (root / "completion").mkdir(exist_ok=True)
+    (root / "documents").mkdir(exist_ok=True)
+    for path in (root / (prefix + ".json"), root / (prefix + ".json.gz")):
+        if path.suffix == ".gz":
+            with gzip.open(path, "wt") as stream:
+                json.dump(labels, stream)
+        else:
+            path.write_text(json.dumps(labels))
+    with gzip.open(root / "documents" / (prefix + ".json.gz"), "wt") as stream:
+        json.dump([{"fixture": True}], stream)
+    valid = np.array(valid, dtype=np.int32)
+    np.savez(root / (prefix + ".npz"),
+             features=np.zeros((len(labels), 200, 2, 128), dtype=np.float16), valid=valid,
+             patches=np.array([item["patch"] for item in labels], dtype=np.int32),
+             plans=np.array([item.get("plan", 0) for item in labels], dtype=np.uint8),
              valid_frames=np.arange(200)[None, :] < valid[:, None])
+    refresh_completion(root, prefix)
 
 
-def replace_archive(root, **updates):
-    path = root / "000000.npz"
+def refresh_completion(root, prefix="000000"):
+    data = contract()
+    files = [prefix + ".json.gz", prefix + ".json", "documents/" + prefix + ".json.gz", prefix + ".npz"]
+    marker = root / "completion" / (prefix + ".json")
+    if marker.exists():
+        record = json.loads(marker.read_text())
+        start, end = record["start"], record["end"]
+    else:
+        start = min(item["patch"] for item in scratch.read_json(root / (prefix + ".json.gz")))
+        end = max(item["patch"] for item in scratch.read_json(root / (prefix + ".json.gz"))) + 1
+    marker.write_text(json.dumps(dict(version="scratch-patch-v2", mode="render", start=start, end=end,
+        seed=68, schema_sha256=data["schema_sha256"],
+        feature_contract={key: data[key] for key in scratch.FEATURE_KEYS},
+        probe_sha256="a" * 64, files={name: scratch.digest(root / name) for name in files})))
+
+
+def replace_archive(root, prefix="000000", refresh=True, **updates):
+    path = root / (prefix + ".npz")
     with np.load(path) as archive:
         data = {key: archive[key] for key in archive.files}
     data.update(updates)
     np.savez(path, **data)
+    if refresh:
+        refresh_completion(root, prefix)
+
+
+def write_labels(root, labels, prefix="000000"):
+    (root / (prefix + ".json")).write_text(json.dumps(labels))
+    with gzip.open(root / (prefix + ".json.gz"), "wt") as stream:
+        json.dump(labels, stream)
+    refresh_completion(root, prefix)
 
 
 class ScratchModelTests(unittest.TestCase):
     def test_manifest_uses_schema_ranges_and_explicit_stable_ids(self):
         data = contract()
-        self.assertEqual(len(data["outputs"]), 56)
+        self.assertEqual(len(data["outputs"]), 58)
         outputs = {item["id"]: item for item in data["outputs"]}
         self.assertEqual(outputs["Source 1 Coarse"]["min"], -1)
         self.assertEqual(outputs["Amp Envelope Attack"]["max"], 1)
@@ -93,6 +126,8 @@ class ScratchModelTests(unittest.TestCase):
         self.assertEqual(scratch.native_choice(outputs["Source 1 Wavetable Unison"], 4), 1)
         self.assertEqual(len(outputs["Filter 1 Type"]["choices"]), 15)
         self.assertEqual(len(data["schema_sha256"]), 64)
+        for ident in ("Source 1 Wavetable Position", "Filter 1 Drive"):
+            self.assertEqual((outputs[ident]["min"], outputs[ident]["max"], outputs[ident]["default"]), (0, 1, 0))
 
     def test_nested_gzip_rows_and_reordered_manifest_ids_align(self):
         with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as folder:
@@ -111,12 +146,12 @@ class ScratchModelTests(unittest.TestCase):
             dataset(root)
             labels = json.loads((root / "000000.json").read_text())
             labels[0]["values"]["Filter 1 Type"] = "99"
-            (root / "000000.json").write_text(json.dumps(labels))
+            write_labels(root, labels)
             with self.assertRaisesRegex(ValueError, "unsupported choice"):
                 scratch.rows(root, contract())
             labels[0] = row(0, valid=200)
             labels[0]["values"]["Filter 1 Cutoff"] = 2
-            (root / "000000.json").write_text(json.dumps(labels))
+            write_labels(root, labels)
             with self.assertRaisesRegex(ValueError, "value outside range"):
                 scratch.rows(root, contract())
             labels[0] = row(0, valid=200)
@@ -126,8 +161,20 @@ class ScratchModelTests(unittest.TestCase):
             labels[2]["id"] = "000000-1"
             replace_archive(root, patches=np.array([0, 1, 0, 3], dtype=np.int32),
                             plans=np.array([0, 0, 1, 0], dtype=np.uint8))
-            (root / "000000.json").write_text(json.dumps(labels))
+            write_labels(root, labels)
             with self.assertRaisesRegex(ValueError, "patch crosses"):
+                scratch.rows(root, contract())
+
+    def test_old_dataset_vocabulary_is_rejected(self):
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as folder:
+            root = Path(folder) / "dataset"
+            dataset(root)
+            manifest = scratch.read_json(root / "manifest.json")
+            manifest["version"] = "scratch-patch-v1"
+            manifest["outputs"] = [item for item in manifest["outputs"] if item["id"] not in (
+                "Source 1 Wavetable Position", "Filter 1 Drive")]
+            (root / "manifest.json").write_text(json.dumps(manifest))
+            with self.assertRaisesRegex(ValueError, "output IDs differ"):
                 scratch.rows(root, contract())
 
     def test_dataset_rejects_unvalidated_rows_and_shuffled_identities(self):
@@ -137,11 +184,11 @@ class ScratchModelTests(unittest.TestCase):
             path = root / "000000.json"
             labels = json.loads(path.read_text())
             labels[0]["validated"] = False
-            path.write_text(json.dumps(labels))
+            write_labels(root, labels)
             with self.assertRaisesRegex(ValueError, "unvalidated"):
                 scratch.rows(root, contract())
             labels[0]["validated"] = True
-            path.write_text(json.dumps(labels))
+            write_labels(root, labels)
             replace_archive(root, patches=np.array([2, 1, 0, 3], dtype=np.int32))
             with self.assertRaisesRegex(ValueError, "patch or plan identity differs"):
                 scratch.rows(root, contract())
@@ -157,11 +204,11 @@ class ScratchModelTests(unittest.TestCase):
             path = root / "000000.json"
             labels = json.loads(path.read_text())
             labels[0]["valid"] = 99
-            path.write_text(json.dumps(labels))
+            write_labels(root, labels)
             with self.assertRaisesRegex(ValueError, "valid frame count differs"):
                 scratch.rows(root, contract())
             labels[0]["valid"] = 200
-            path.write_text(json.dumps(labels))
+            write_labels(root, labels)
             with np.load(root / "000000.npz") as archive:
                 masks = archive["valid_frames"]
             masks[0, 100] = False
@@ -173,6 +220,57 @@ class ScratchModelTests(unittest.TestCase):
             replace_archive(root, valid_frames=masks)
             with self.assertRaisesRegex(ValueError, "valid_frames differs"):
                 scratch.rows(root, contract())
+
+    def test_interrupted_shards_require_valid_completion_and_file_hashes(self):
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as folder:
+            root = Path(folder) / "dataset"
+            dataset(root)
+            marker = root / "completion" / "000000.json"
+            record = json.loads(marker.read_text())
+            marker.unlink()
+            with self.assertRaisesRegex(ValueError, "missing shard completion"):
+                scratch.rows(root, contract())
+            marker.write_text(json.dumps(dict(record, mode="plans")))
+            with self.assertRaisesRegex(ValueError, "not native rendered"):
+                scratch.rows(root, contract())
+            marker.write_text(json.dumps(record))
+            replace_archive(root, refresh=False, features=np.ones((4, 200, 2, 128), dtype=np.float16))
+            with self.assertRaisesRegex(ValueError, "shard file hash differs"):
+                scratch.rows(root, contract())
+            refresh_completion(root)
+            self.assertEqual(len(scratch.rows(root, contract())), 4)
+            record = json.loads(marker.read_text())
+            record["files"]["000000.npz"] = "0" * 64
+            marker.write_text(json.dumps(record))
+            with self.assertRaisesRegex(ValueError, "shard file hash differs"):
+                scratch.rows(root, contract())
+            refresh_completion(root)
+            (root / "documents" / "000001.json.gz").write_bytes(b"unfinished")
+            with self.assertRaisesRegex(ValueError, "missing shard completion: 000001"):
+                scratch.rows(root, contract())
+
+    def test_shuffled_rows_keep_each_shard_contiguous(self):
+        import torch
+        scratch.Feature.cache.clear()
+        self.addCleanup(scratch.Feature.cache.clear)
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as folder:
+            root = Path(folder)
+            examples = []
+            for index in range(3):
+                path = root / f"{index}.npz"
+                np.savez(path, features=np.full((4, 2, 2, 2), index))
+                examples.extend((row(index), scratch.Feature(path, j), 100) for j in range(4))
+            order = scratch.training_order(examples, torch.Generator().manual_seed(68))
+            again = scratch.training_order(examples, torch.Generator().manual_seed(68))
+            self.assertEqual(order, again)
+            self.assertEqual(len(order), 3)
+            for group in order:
+                self.assertEqual(len({examples[index][1].path for index in group}), 1)
+            with patch.object(scratch.np, "load", wraps=np.load) as load:
+                for group in order:
+                    for index in group:
+                        examples[index][1].get()
+                self.assertEqual(load.call_count, 3)
 
     def test_feature_cache_keeps_only_bounded_shards(self):
         scratch.Feature.cache.clear()
@@ -201,6 +299,39 @@ class ScratchModelTests(unittest.TestCase):
         self.assertEqual(result["Effect 2 Type"]["missing"]["train"], ["0", "4", "8"])
         self.assertEqual(result["Effect 3 Type"]["missing"]["train"], ["0", "4", "5"])
         self.assertEqual(result["Effect 1 Room Reverb Dry / Wet"]["active"]["train"], 0)
+
+    @unittest.skipUnless(importlib.util.find_spec("torch"), "requires PyTorch")
+    def test_initial_wavetable_position_and_filter_drive_decode_with_dependencies(self):
+        import torch
+        data = contract()
+        model = scratch.model_setup(data)
+        features = torch.zeros(1, 200, 2, 128)
+        valid = torch.tensor([100])
+        outputs = [tensor[0].detach().numpy() for tensor in model(features, valid)]
+        outputs[3][:] = 10
+        continuous = scratch.groups(data)["continuous"]
+        for ident in ("Source 1 Wavetable Position", "Filter 1 Drive"):
+            outputs[0][next(i for i, item in enumerate(continuous) if item["id"] == ident)] = .75
+        categorical = scratch.groups(data)["categorical"]
+        source_offset = sum(len(item["choices"]) for item in categorical[:next(
+            i for i, item in enumerate(categorical) if item["id"] == "Source 1 Type")])
+        outputs[1][source_offset:source_offset+2] = [10, -10]
+        topology = scratch.groups(data)["topology"]
+        filter_offset = sum(len(item["choices"]) for item in topology[:next(
+            i for i, item in enumerate(topology) if item["id"] == "Filter 1 Enabled")])
+        outputs[2][filter_offset:filter_offset+2] = [-10, 10]
+        values, masks = scratch.decode(*outputs, data)
+        self.assertTrue(masks["Source 1 Wavetable Position"])
+        self.assertTrue(masks["Filter 1 Drive"])
+        self.assertEqual(values["Source 1 Wavetable Position"], .75)
+        self.assertEqual(values["Filter 1 Drive"], .75)
+        outputs[1][source_offset:source_offset+2] = [-10, 10]
+        outputs[2][filter_offset:filter_offset+2] = [10, -10]
+        values, masks = scratch.decode(*outputs, data)
+        self.assertFalse(masks["Source 1 Wavetable Position"])
+        self.assertFalse(masks["Filter 1 Drive"])
+        self.assertNotIn("Source 1 Wavetable Position", values)
+        self.assertNotIn("Filter 1 Drive", values)
 
     @unittest.skipUnless(importlib.util.find_spec("torch"), "requires PyTorch")
     def test_forward_loss_training_and_padding(self):
@@ -236,10 +367,16 @@ class ScratchModelTests(unittest.TestCase):
     def test_resume_matches_uninterrupted_training(self):
         import torch
         data = contract()
-        examples = [(row(i, "train" if i < 2 else "validation"), np.zeros((200, 2, 128)), 100)
-                    for i in range(4)]
         with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as folder:
             root = Path(folder)
+            examples = []
+            for shard_index in range(2):
+                path = root / f"{shard_index}.npz"
+                np.savez(path, features=np.zeros((2, 200, 2, 128), dtype=np.float16))
+                for index in range(2):
+                    patch = shard_index * 2 + index
+                    examples.append((row(patch, "train" if index == 0 else "validation"),
+                                     scratch.Feature(path, index), 100))
             complete = scratch.train(examples, data, root / "complete", epochs=2, batch_size=2, dataset_hash="same")
             scratch.train(examples, data, root / "resumed", epochs=1, batch_size=2, dataset_hash="same")
             resumed = scratch.train(examples, data, root / "resumed", epochs=2, batch_size=2,
@@ -251,6 +388,27 @@ class ScratchModelTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "settings or dataset differ"):
                 scratch.train(examples, data, root / "resumed", epochs=2, batch_size=2,
                               resume=True, dataset_hash="other")
+
+    @unittest.skipUnless(importlib.util.find_spec("torch"), "requires PyTorch")
+    def test_resume_rejects_changed_features_and_extended_shards(self):
+        data = contract()
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as folder:
+            root = Path(folder)
+            dataset(root / "data")
+            original = scratch.rows(root / "data", data)
+            scratch.train(original, data, root / "model", epochs=1, batch_size=2, dataset_hash=original.binding)
+            replace_archive(root / "data", features=np.ones((4, 200, 2, 128), dtype=np.float16))
+            changed = scratch.rows(root / "data", data)
+            self.assertNotEqual(original.binding, changed.binding)
+            with self.assertRaisesRegex(ValueError, "settings or dataset differ"):
+                scratch.train(changed, data, root / "model", epochs=2, batch_size=2,
+                              resume=True, dataset_hash=changed.binding)
+            shard(root / "data", "000001", [row(4), row(5, "validation")], [100, 100])
+            extended = scratch.rows(root / "data", data)
+            self.assertNotEqual(changed.binding, extended.binding)
+            with self.assertRaisesRegex(ValueError, "settings or dataset differ"):
+                scratch.train(extended, data, root / "model", epochs=2, batch_size=2,
+                              resume=True, dataset_hash=extended.binding)
 
     @unittest.skipUnless(importlib.util.find_spec("torch"), "requires PyTorch")
     def test_masked_targets_and_decode_dependencies(self):

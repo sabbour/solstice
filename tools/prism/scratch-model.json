@@ -1,5 +1,5 @@
 {
-  "version": "prism-scratch-model-v1",
+  "version": "prism-scratch-model-v2",
   "schema_version": "2.0.11",
   "feature_frames": 200,
   "feature_bands": 128,
@@ -10,6 +10,7 @@
     {"id":"Source 1 Enabled","kind":"topology","choices":["0","1"],"native":true},
     {"id":"Source 1 Type","kind":"categorical","choices":["0","2"],"native":true,"depends_on":[{"id":"Source 1 Enabled","choices":["1"]}]},
     {"id":"Source 1 Wavetable Asset","kind":"categorical","choices":["sine","triangle","square","pulse","sawtooth"],"asset":"builtin-wavetable","depends_on":[{"id":"Source 1 Type","choices":["0"]}]},
+    {"id":"Source 1 Wavetable Position","kind":"continuous","depends_on":[{"id":"Source 1 Type","choices":["0"]}]},
     {"id":"Source 1 Wavetable Unison","kind":"categorical","choices":[{"id":"1","value":0},{"id":"2","value":0.25},{"id":"3","value":0.5},{"id":"4","value":0.75},{"id":"5","value":1}],"depends_on":[{"id":"Source 1 Type","choices":["0"]}]},
     {"id":"Source 1 Wavetable Detune","kind":"continuous","depends_on":[{"id":"Source 1 Type","choices":["0"]},{"id":"Source 1 Wavetable Unison","choices":["2","3","4","5"]}]},
     {"id":"Source 1 Wavetable Stereo Spread","kind":"continuous","depends_on":[{"id":"Source 1 Type","choices":["0"]},{"id":"Source 1 Wavetable Unison","choices":["2","3","4","5"]}]},
@@ -22,6 +23,7 @@
     {"id":"Filter 1 Type","kind":"categorical","choices":["0","1","2","3","4","5","6","7","8","9","10","11","12","13","14"],"native":true,"depends_on":[{"id":"Filter 1 Enabled","choices":["1"]}]},
     {"id":"Filter 1 Cutoff","kind":"continuous","depends_on":[{"id":"Filter 1 Enabled","choices":["1"]}]},
     {"id":"Filter 1 Resonance","kind":"continuous","depends_on":[{"id":"Filter 1 Enabled","choices":["1"]}]},
+    {"id":"Filter 1 Drive","kind":"continuous","depends_on":[{"id":"Filter 1 Enabled","choices":["1"]}]},
     {"id":"Amp Envelope Attack","kind":"continuous"},
     {"id":"Amp Envelope Decay","kind":"continuous"},
     {"id":"Amp Envelope Sustain","kind":"continuous"},
