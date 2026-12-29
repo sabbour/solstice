@@ -35,6 +35,8 @@ def fake_render(renderer, row, output, verify):
     row["validated"] = True
     row["document"] = "generated"
     row["document_sha256"] = data.digest(b"generated")
+    for plan in row["plans"]:
+        plan.update(audio_peak=.1, audio_note_rms=.05)
     return [(np.zeros((200, 2, 128), dtype=np.float16), np.zeros((200, 16), dtype=np.uint8),
              np.arange(200) < 100) for _ in row["plans"]]
 
@@ -96,7 +98,7 @@ class ScratchDataTests(unittest.TestCase):
                     self.assertEqual(theta[name], 0)
                     self.assertEqual(values[field], 0)
         self.assertTrue(any(row["theta"]["wave"] == "scratch-morph" for row in rows))
-        self.assertEqual(data.VERSION, "scratch-patch-v2")
+        self.assertEqual(data.VERSION, "scratch-patch-v3")
         for field in ("Source 1 Wavetable Position", "Filter 1 Drive"):
             self.assertEqual(next(item for item in data.contract() if item["id"] == field),
                              {"id": field, "kind": "continuous", "min": 0, "max": 1})
@@ -565,6 +567,44 @@ class ScratchDataTests(unittest.TestCase):
                 data.generate(args(output, count=2))
             self.assertEqual(marker.read_bytes(), original)
             self.assertEqual(data.read_json(document_path), rows)
+
+    def test_legacy_energy_policy_and_unmeasured_completed_rows_are_rejected(self):
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as temporary:
+            root = Path(temporary)
+            output = root / "outside"
+            renderer = FakeRenderer()
+            with patch.object(data, "ROOT", root / "repo"), patch.object(lab, "PROBE", str(data.SCHEMA)), \
+                 patch.object(lab, "Renderer", return_value=renderer), patch.object(lab, "LAB", lab.LAB), \
+                 patch.object(data, "render", side_effect=fake_render):
+                data.generate(args(output, count=2))
+            manifest = data.read_json(output / "manifest.json")
+            self.assertEqual(manifest["energy_policy"], data.ENERGY_POLICY)
+            legacy = dict(manifest)
+            legacy.pop("energy_policy")
+            (output / "manifest.json").write_text(json.dumps(legacy))
+            with patch.object(data, "ROOT", root / "repo"):
+                with self.assertRaisesRegex(ValueError, "legacy or incompatible scratch energy policy; use a new output folder"):
+                    data.generate(args(output, count=2, plans_only=True))
+            (output / "manifest.json").write_text(json.dumps(manifest))
+            prefix = data.shard(output, 0, 100)
+            marker = data.completion_path(prefix)
+            completion = data.read_json(marker)
+            data.write_json(marker, dict(completion, version="scratch-patch-v2"))
+            with patch.object(data, "ROOT", root / "repo"), patch.object(lab, "PROBE", str(data.SCHEMA)), \
+                 patch.object(lab, "Renderer", return_value=renderer), patch.object(lab, "LAB", lab.LAB):
+                with self.assertRaisesRegex(ValueError, "legacy or incompatible scratch shard completion; use a new output folder"):
+                    data.generate(args(output, count=2))
+            data.write_json(marker, completion)
+            document = output / "documents" / "000000.json.gz"
+            rows = data.read_json(document)
+            rows[0]["plans"][0].pop("audio_note_rms")
+            data.write_json(document, rows)
+            data.write_json(data.completion_path(prefix), data.completion(output, prefix, "render", 0, 2, 68,
+                                                                        data.file_digest(data.SCHEMA)))
+            with patch.object(data, "ROOT", root / "repo"), patch.object(lab, "PROBE", str(data.SCHEMA)), \
+                 patch.object(lab, "Renderer", return_value=renderer), patch.object(lab, "LAB", lab.LAB):
+                with self.assertRaisesRegex(ValueError, "missing or invalid audio_note_rms.*use a new output folder"):
+                    data.generate(args(output, count=2))
 
     def test_changed_file_identity_invalidates_completion(self):
         with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as temporary:
