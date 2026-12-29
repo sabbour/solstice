@@ -187,7 +187,7 @@ std::optional<Control> control(const preset::PresetDocument& document, const std
             return std::nullopt;
     }
     if (prefix(id, "Envelope ") || prefix(id, "LFO ") || prefix(id, "Math ")) {
-        const auto name = prefix(id, "Envelope ") ? "Envelope" : prefix(id, "LFO ") ? "LFO" : "Math";
+        const std::string name = prefix(id, "Envelope ") ? "Envelope" : prefix(id, "LFO ") ? "LFO" : "Math";
         const auto index = indexed(id, name, name == "LFO" ? 5 : 4);
         if (index == 0 || ! routed(document, name + " " + std::to_string(index)))
             return std::nullopt;
