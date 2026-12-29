@@ -1218,6 +1218,7 @@ TEST_CASE("PRISM reads a cached stem as a 48 kHz stereo reference")
     };
     write(folder / "clip.wav", 44100.0, 22050);
     write(folder / "long.wav", 44100.0, 44100 * 5);
+    write(folder / "empty.wav", 44100.0, 0);
 
     const auto reference = app::readPrismReference(folder / "clip.wav");
     REQUIRE_MESSAGE(reference.ok(), reference.error);
@@ -1245,28 +1246,38 @@ TEST_CASE("PRISM reads a cached stem as a 48 kHz stereo reference")
     CHECK_FALSE(invalid.ok());
     CHECK(invalid.error == "PRISM cannot read the selected stem. WAV header is invalid.");
     CHECK(invalid.error.find(folder.u8string()) == std::string::npos);
+    const auto empty = app::readPrismReference(folder / "empty.wav");
+    CHECK_FALSE(empty.ok());
+    CHECK(empty.error == "PRISM cannot read the selected stem. WAV format is invalid.");
+    {
+        juce::File file((folder / "empty.wav").wstring().c_str());
+        auto stream = file.createInputStream();
+        REQUIRE(stream != nullptr);
+        std::unique_ptr<juce::AudioFormatReader> reader(
+            juce::WavAudioFormat().createReaderFor(stream.release(), true));
+        REQUIRE(reader != nullptr);
+        CHECK(reader->sampleRate == 44100.0);
+        CHECK(reader->lengthInSamples == 0);
+    }
     std::string bytes;
     {
         std::ifstream valid(folder / "clip.wav", std::ios::binary);
         REQUIRE(valid.is_open());
         bytes.assign(std::istreambuf_iterator<char>(valid), std::istreambuf_iterator<char>());
     }
-    REQUIRE(bytes.size() > 44);
+    const auto fmt = bytes.find("fmt ");
+    REQUIRE(fmt != std::string::npos);
+    REQUIRE(bytes.size() >= fmt + 16);
     auto invalidFormat = bytes;
-    invalidFormat[24] = 0;
-    invalidFormat[25] = 0;
-    invalidFormat[26] = 0;
-    invalidFormat[27] = 0;
+    // JUCE pads the header with JUNK. The sample rate is 12 bytes after the fmt chunk ID.
+    std::fill_n(invalidFormat.begin() + static_cast<std::ptrdiff_t>(fmt + 12), 4, '\0');
     {
         std::ofstream stream(folder / "format.wav", std::ios::binary);
         stream.write(invalidFormat.data(), static_cast<std::streamsize>(invalidFormat.size()));
     }
     const auto format = app::readPrismReference(folder / "format.wav");
     CHECK_FALSE(format.ok());
-    const bool invalidHeaderOrFormat =
-        format.error == "PRISM cannot read the selected stem. WAV header is invalid."
-        || format.error == "PRISM cannot read the selected stem. WAV format is invalid.";
-    CHECK(invalidHeaderOrFormat);
+    CHECK(format.error == "PRISM cannot read the selected stem. WAV header is invalid.");
     const auto cancelled = app::readPrismReference(folder / "clip.wav", [] { return true; });
     CHECK_FALSE(cancelled.ok());
     CHECK(cancelled.error == "cancelled");
