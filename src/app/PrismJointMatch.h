@@ -103,6 +103,8 @@ struct PrismProposalMatchRequest
     std::vector<PrismMatchProposal> proposals;
     std::vector<std::string> pinned;
     std::size_t maximumRenders = 44;
+    /** Zero keeps the legacy proposal search. A positive value runs native CMA-ES after initialization. */
+    std::size_t refinementGenerations = 0;
 };
 
 /** The pair-shaped result of one local proposal search. */
