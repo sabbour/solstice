@@ -1696,14 +1696,60 @@ TEST_CASE("PRISM factory integration uses native full scoring and keeps a comple
     REQUIRE(result.status == app::PrismFieldMatchStatus::Cancelled);
     REQUIRE(result.candidateDocument != nullptr);
     CHECK(result.candidateDocument == factory);
+    CHECK(result.candidateDocument->valid());
     CHECK(result.startingDocument == factory);
     CHECK(result.renders == 3);
     CHECK(result.refinementIncomplete);
+    CHECK(result.after.valid);
     REQUIRE_FALSE(updates.empty());
+    CHECK(updates.front().renders == 1);
+    CHECK_FALSE(updates.front().refinementIncomplete);
     CHECK(updates.front().status == app::PrismFieldMatchStatus::NoImprovement);
     CHECK(updates.front().candidateDocument == factory);
     CHECK(updates.front().after.valid);
     CHECK(updates.front().after.loss > 0.0);
+    CHECK(result.renders == updates.front().renders + 2);
+    CHECK(result.renders < updates.front().renders + 150 * 8);
+}
+
+TEST_CASE("PRISM factory refinement failure keeps the initialized candidate")
+{
+    const auto factory = proofDocument(0.25, 0.01);
+    const auto target = proofDocument(0.65, 0.11);
+    const std::vector<app::PrismNote> notes { {0.10, 0.80, 60, 261.6256, 0.95F} };
+    const auto reference = renderNative(*target, {notes, 0, 48000, 50400}, {});
+    REQUIRE(reference.ok());
+    app::PrismProposalMatchRequest request;
+    request.document = factory;
+    request.clips[0] = {reference, notes};
+    request.proposals = {{factory, {}, {}, {}, 1, true}};
+    request.refinementGenerations = 150;
+    std::size_t calls = 0;
+    std::vector<app::PrismPairMatchResult> updates;
+    const auto result = app::runPrismProposalMatch(request,
+        [&](const preset::PresetDocument& document, const app::PrismRenderRequest& render,
+            const std::function<bool()>& cancelled) {
+            if (++calls == 2)
+                return app::PrismRenderAudio {{}, {}, {}, {}, "synthetic refinement failure"};
+            return renderNative(document, render, cancelled);
+        },
+        [] { return true; }, {},
+        [&](const app::PrismPairMatchResult& update) { updates.push_back(update); });
+    REQUIRE(result.status == app::PrismFieldMatchStatus::RenderFailed);
+    CHECK(result.error == "synthetic refinement failure");
+    REQUIRE(result.candidateDocument != nullptr);
+    CHECK(result.candidateDocument == factory);
+    CHECK(result.candidateDocument->valid());
+    CHECK(result.startingDocument == factory);
+    CHECK(result.renders == 2);
+    CHECK(result.renders == calls);
+    CHECK(result.refinementIncomplete);
+    REQUIRE(updates.size() == 1);
+    CHECK(updates.front().renders == 1);
+    CHECK_FALSE(updates.front().refinementIncomplete);
+    CHECK(updates.front().candidateDocument == factory);
+    CHECK(result.before.valid);
+    CHECK(result.after.valid);
 }
 
 TEST_CASE("PRISM indexes factory presets by content and stops on cancellation")
@@ -2160,14 +2206,45 @@ TEST_CASE("PRISM local matcher model renders a complete proposal")
     request.reference = renderNative(
         *target, {notes, 0, 48000, 50400}, {});
     REQUIRE(request.reference.ok());
+    std::optional<std::size_t> initializationRenders;
+    std::size_t calls = 0;
     const auto result = app::runPrismJointFieldMatch(
-        request, factory, *model, renderNative, [] { return true; });
+        request, factory, *model,
+        [&](const preset::PresetDocument& document, const app::PrismRenderRequest& render,
+            const std::function<bool()>& cancelled) {
+            ++calls;
+            return renderNative(document, render, cancelled);
+        },
+        [] { return true; }, {},
+        [&](const app::PrismPairMatchResult& update) {
+            if (! initializationRenders.has_value())
+                initializationRenders = update.renders;
+        });
     REQUIRE(result.has_value());
     const auto completed =
         result->status == app::PrismFieldMatchStatus::Improved
         || result->status == app::PrismFieldMatchStatus::NoImprovement;
     CHECK(completed);
-    CHECK(result->renders <= 44);
+    CHECK(result->error.empty());
+    REQUIRE(result->candidateDocument != nullptr);
+    CHECK(result->candidateDocument->valid());
+    REQUIRE(result->startingDocument != nullptr);
+    CHECK(result->startingDocument->valid());
+    CHECK(result->before.valid);
+    CHECK(result->after.valid);
+    if (result->status == app::PrismFieldMatchStatus::Improved)
+        CHECK(result->after.loss < result->before.loss);
+    else
+        CHECK(result->after.loss == doctest::Approx(result->before.loss));
+    REQUIRE(initializationRenders.has_value());
+    constexpr std::size_t maximumInitializationRenders = 4 * 2;
+    constexpr std::size_t generations = 150;
+    constexpr std::size_t population = 8;
+    CHECK(*initializationRenders > 0);
+    CHECK(*initializationRenders <= maximumInitializationRenders);
+    CHECK_FALSE(result->refinementIncomplete);
+    CHECK(result->renders == *initializationRenders + generations * population);
+    CHECK(result->renders == calls);
 }
 
 TEST_CASE("PRISM native matcher matches exported fine features and ONNX")
