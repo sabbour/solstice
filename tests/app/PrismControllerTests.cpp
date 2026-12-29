@@ -1705,6 +1705,27 @@ TEST_CASE("The PRISM render gives the same audio bytes for the same document and
     CHECK(sameAudio(lowFirst, app::renderPrismNotes(*parsed.document, low, {})));
 }
 
+TEST_CASE("PRISM native Noise repeats a render seed and separates distinct seeds")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    const auto parsed = preset::parse(preset::emitInitMpe("0123456789abcdef0123456789abcdef"));
+    REQUIRE(parsed.valid());
+    const auto planned = preset::planSourceType(*parsed.document, 1, preset::SourceType::Noise);
+    REQUIRE(planned.valid());
+    const auto applied = preset::apply(*parsed.document, planned.plan);
+    REQUIRE(applied.valid());
+    app::PrismRenderRequest request { { { 0.10, 0.45, 60, 261.6256, 0.95F } }, 7, 48000, 24000 };
+    const auto first = app::renderPrismNotes(*applied.document, request, {});
+    const auto repeat = app::renderPrismNotes(*applied.document, request, {});
+    REQUIRE(first.ok());
+    REQUIRE(repeat.ok());
+    CHECK(sameAudio(first, repeat));
+    request.seed = 8;
+    const auto different = app::renderPrismNotes(*applied.document, request, {});
+    REQUIRE(different.ok());
+    CHECK_FALSE(sameAudio(first, different));
+}
+
 TEST_CASE("PRISM matches the notes of a selected stem and keeps the editor preset and the audio unchanged")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;

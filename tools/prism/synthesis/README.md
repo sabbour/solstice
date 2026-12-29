@@ -42,6 +42,43 @@ Generate independent From scratch labels and fixed-pitch plans with
 schema. It writes patch labels and plans under a local output folder outside Git.
 It does not need a factory library, assets, or a cloud account.
 
+```powershell
+python tools/prism/synthesis/scratch_dataset.py --output C:\Users\asabbour\SolsticeLocal\prism-scratch-unique --count 4 --workers 1 --verify
+python tools/prism/synthesis/scratch_dataset.py --output C:\Users\asabbour\SolsticeLocal\prism-scratch-unique --count 4 --plans-only
+python tools/prism/synthesis/scratch_dataset.py --output C:\Users\asabbour\SolsticeLocal\prism-scratch-corpus --count 50000 --workers 8
+python -m unittest discover -s tools/prism/synthesis -p test_scratch_dataset.py -v
+```
+
+Use a unique output folder for each corpus. The default count is 50,000 and the
+maximum patch index is 199,999. Start with `--count 4 --verify` before a large run.
+Set `--probe` to an existing native `solstice_prism_synth_probe.exe` when it is
+outside the worktree. `--plans-only` writes proposals without a native document
+or render. The default renders and validates each patch, saves its exact document
+in compressed local labels, and records stereo features, note grids, and masks.
+The native probe must include the render-seed change in this slice. The command
+resumes complete shards. Keep shards from different starts separate.
+Each `000000.json.gz` shard holds three model rows per patch, aligned with
+`000000.npz` features. Rows contain `patch`, `split`, `values`, `active`,
+notes, velocity, seed, and `valid=100`. The archive has `valid` counts and a
+`valid_frames` mask. `documents/000000.json.gz` holds the exact local documents.
+
+Each patch gets three two-second plans at 48 kHz. Training uses MIDI pitches
+48, 60, 72 and velocities 48, 80, 112. Validation reserves pitches 53, 65, 77
+and velocities 64, 96, 104. Validation also uses two notes per plan, not the one
+note in training. The pulse family stays out of training. Other patches get an
+independent 10% validation draw before any render. All plans of a patch stay
+together. The 128-band mid/side features use 200 frames, a 960-sample hop, and
+a 2,048-sample window. The first 100 frame starts are valid; the rest are padding.
+The native engine supports 1–5 unison voices. Their canonical raw values are
+0, 0.25, 0.5, 0.75, and 1. Labels and masks come from the validated document.
+
+The first slice varies the five built-in wavetable choices, optional Noise in
+source 2, all 15 native filter types, envelopes, LFO target with sine shape, unison, spread,
+and Chorus, Simple Delay, and Room Reverb in fixed slots. It does not include
+Sampler or Granular assets. The two-second clips give one second of training
+tail and 0.6 seconds of validation tail. They cannot expose a 32-second release.
+Raw audio is not stored. Keep labels, documents, and features local.
+
 Generate factory training data with installed presets and assets:
 
 ```powershell

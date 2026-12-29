@@ -214,6 +214,13 @@ private:
     const preset::PresetDocument& document, double sampleRate);
 
 /**
+ * Worker thread. Compiles as above and XORs the seed into native Noise source salts.
+ * Zero keeps the normal stream. The caller owns the result and its assets.
+ */
+[[nodiscard]] LiveAudioEngineResult compilePresetEngine (
+    const preset::PresetDocument& document, double sampleRate, std::uint32_t seed);
+
+/**
  * Compiles one native engine with explicit catalog roots. Tests call this
  * function on a worker thread. It follows the same failure contract as
  * compilePresetEngine.

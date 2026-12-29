@@ -454,7 +454,7 @@ PrismRenderAudio renderPrismNotes(
         result.error = "The PRISM render request is invalid.";
         return result;
     }
-    auto compiled = host::compilePresetEngine(document, request.sampleRate);
+    auto compiled = host::compilePresetEngine(document, request.sampleRate, request.seed);
     if (! compiled.ok()) {
         result.error = compiled.error;
         return result;
