@@ -16,6 +16,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <iomanip>
+#include <limits>
 #include <map>
 #include <optional>
 #include <sstream>
@@ -382,13 +383,19 @@ PrismRenderAudio readPrismReference(
     PrismRenderAudio audio;
     juce::File file(stem.wstring().c_str());
     auto stream = file.createInputStream();
+    if (stream == nullptr) {
+        audio.error = "PRISM cannot read the selected stem. File open failed.";
+        return audio;
+    }
     std::unique_ptr<juce::AudioFormatReader> reader(
-        stream == nullptr
-            ? nullptr
-            : juce::WavAudioFormat().createReaderFor(stream.release(), true));
-    if (reader == nullptr || reader->sampleRate <= 0.0
+        juce::WavAudioFormat().createReaderFor(stream.release(), true));
+    if (reader == nullptr) {
+        audio.error = "PRISM cannot read the selected stem. WAV header is invalid.";
+        return audio;
+    }
+    if (! std::isfinite(reader->sampleRate) || reader->sampleRate <= 0.0
         || reader->numChannels == 0 || reader->lengthInSamples <= 0) {
-        audio.error = "PRISM cannot read the selected stem.";
+        audio.error = "PRISM cannot read the selected stem. WAV format is invalid.";
         return audio;
     }
     const auto sourceRate = reader->sampleRate;
@@ -399,12 +406,16 @@ PrismRenderAudio readPrismReference(
         audio.error = "The selected stem is longer than one clip.";
         return audio;
     }
+    if (sourceFrames > std::numeric_limits<int>::max() - 8) {
+        audio.error = "PRISM cannot read the selected stem. WAV format is invalid.";
+        return audio;
+    }
     juce::AudioBuffer<float> input(
         2, static_cast<int>(sourceFrames));
     const auto channels = std::min(2, static_cast<int>(reader->numChannels));
     if (! reader->read(&input, 0, static_cast<int>(sourceFrames), 0,
                        true, channels > 1)) {
-        audio.error = "PRISM cannot read the selected stem.";
+        audio.error = "PRISM cannot read the selected stem. Sample read failed.";
         return audio;
     }
     if (channels == 1) {

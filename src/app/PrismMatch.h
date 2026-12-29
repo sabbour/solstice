@@ -158,6 +158,7 @@ inline constexpr std::size_t prismMaximumMatchFrames = 4 * 48000 + 1;
  * plays on both channels. A stem with more channels uses its first two. A job
  * worker can call it. The file is only read. A missing, unreadable, empty, or
  * longer than four seconds file, or a cancel, returns audio with an error.
+ * The error names the failed file-open, WAV header, format, or sample-read stage.
  */
 [[nodiscard]] PrismRenderAudio readPrismReference(
     const std::filesystem::path& stem,

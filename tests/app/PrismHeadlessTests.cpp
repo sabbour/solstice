@@ -135,7 +135,9 @@ TEST_CASE("Headless PRISM publishes and reopens real deep cache entries without 
     const std::filesystem::path stemPath(stem);
     CHECK(stemPath.native().size() > 260);
     CHECK(std::filesystem::is_regular_file(stemPath));
-    CHECK(app::readPrismReference(stemPath).ok());
+    const auto reference = app::readPrismReference(stemPath);
+    INFO(stemPath.filename().u8string());
+    CHECK_MESSAGE(reference.ok(), reference.error);
     std::filesystem::remove(input);
     command.input.clear();
     command.sourceId = source;

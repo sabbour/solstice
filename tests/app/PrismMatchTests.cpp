@@ -1230,8 +1230,40 @@ TEST_CASE("PRISM reads a cached stem as a 48 kHz stereo reference")
         peak = std::max(peak, std::abs(reference.samples[frame * 2]));
     }
     CHECK(peak == doctest::Approx(0.5F).epsilon(0.01));
-    CHECK_FALSE(app::readPrismReference(folder / "long.wav").ok());
-    CHECK_FALSE(app::readPrismReference(folder / "missing.wav").ok());
+    const auto longReference = app::readPrismReference(folder / "long.wav");
+    CHECK_FALSE(longReference.ok());
+    CHECK(longReference.error == "The selected stem is longer than one clip.");
+    const auto missing = app::readPrismReference(folder / "missing.wav");
+    CHECK_FALSE(missing.ok());
+    CHECK(missing.error == "PRISM cannot read the selected stem. File open failed.");
+    CHECK(missing.error.find(folder.u8string()) == std::string::npos);
+    {
+        std::ofstream stream(folder / "invalid.wav", std::ios::binary);
+        stream << "not a WAV file";
+    }
+    const auto invalid = app::readPrismReference(folder / "invalid.wav");
+    CHECK_FALSE(invalid.ok());
+    CHECK(invalid.error == "PRISM cannot read the selected stem. WAV header is invalid.");
+    CHECK(invalid.error.find(folder.u8string()) == std::string::npos);
+    std::ifstream valid(folder / "clip.wav", std::ios::binary);
+    const std::string bytes((std::istreambuf_iterator<char>(valid)), std::istreambuf_iterator<char>());
+    REQUIRE(bytes.size() > 44);
+    auto invalidFormat = bytes;
+    invalidFormat[24] = 0;
+    invalidFormat[25] = 0;
+    invalidFormat[26] = 0;
+    invalidFormat[27] = 0;
+    {
+        std::ofstream stream(folder / "format.wav", std::ios::binary);
+        stream.write(invalidFormat.data(), static_cast<std::streamsize>(invalidFormat.size()));
+    }
+    const auto format = app::readPrismReference(folder / "format.wav");
+    CHECK_FALSE(format.ok());
+    CHECK(format.error == "PRISM cannot read the selected stem. WAV header is invalid."
+          || format.error == "PRISM cannot read the selected stem. WAV format is invalid.");
+    const auto cancelled = app::readPrismReference(folder / "clip.wav", [] { return true; });
+    CHECK_FALSE(cancelled.ok());
+    CHECK(cancelled.error == "cancelled");
     std::filesystem::remove_all(folder);
 }
 

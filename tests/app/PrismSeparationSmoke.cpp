@@ -184,6 +184,7 @@ TEST_CASE("PRISM runs pinned HTDemucs CPU separation on a synthetic clip")
     const auto reused = app::separatePrismClip(
         cache, manifest, imported.source->sourceId,
         { 22050, 44100 });
+    INFO(reused.error);
     CHECK(reused.status == app::PrismSeparationStatus::Ready);
     CHECK(reused.stems == result.stems);
 
@@ -242,6 +243,7 @@ TEST_CASE("PRISM DeFormer smoke downloads the runtime and separates 12 stems wit
     writeSyntheticWav(wav);
     app::PrismCache cache(root);
     const auto imported = app::importPrismWavFile(cache, wav, "mix.wav");
+    INFO(imported.error);
     REQUIRE(imported.status == app::PrismLocalImportStatus::Ready);
     // The cache persists between runs, so the saved stems of an earlier run go first and the worker runs again.
     std::error_code ignored;
@@ -263,8 +265,10 @@ TEST_CASE("PRISM DeFormer smoke downloads the runtime and separates 12 stems wit
     INFO(result.error);
     REQUIRE(result.status == app::PrismSeparationStatus::Ready);
     REQUIRE(result.stems.size() == 12);
-    for (const auto& stem : result.stems)
+    for (const auto& stem : result.stems) {
+        INFO(stem.filename().u8string());
         CHECK(std::filesystem::is_regular_file(stem));
+    }
     CHECK(std::find(stages.begin(), stages.end(), "Separating with DeFormer") != stages.end());
     CHECK(last == doctest::Approx(1.0));
 }

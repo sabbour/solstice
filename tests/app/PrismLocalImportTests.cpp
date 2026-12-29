@@ -191,7 +191,8 @@ TEST_CASE("PRISM imports and separates a clip when cache descendants exceed MAX_
         CHECK(path.wstring().rfind(L"\\\\?\\", 0) == 0);
         CHECK(std::filesystem::is_regular_file(path));
         const auto reference = app::readPrismReference(path);
-        REQUIRE(reference.ok());
+        INFO(path.filename().u8string());
+        REQUIRE_MESSAGE(reference.ok(), reference.error);
         CHECK(reference.frames == 6);
         CHECK(reference.channels == 2);
     }
