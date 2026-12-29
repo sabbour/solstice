@@ -13,12 +13,58 @@ param(
     [string]$LabelMap = '',
     [switch]$Scratch,
     [switch]$Resume,
-    [string]$Image = ''
+    [string]$Image = '',
+    [switch]$Pilot,
+    [string]$JobName = '',
+    [int]$MaxSteps = 0,
+    [string]$TransferSha256 = '',
+    [string]$CodeManifest = '',
+    [string]$CodeManifestSha256 = ''
 )
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 $allowed = '.npz', '.npy', '.json', '.jsonl'
 $scratchFiles = @('tools/prism/scratch-model.json', 'tools/prism/synthesis/scratch_model.py', 'tools/prism/synthesis/scratch_energy.py', 'tools/prism/synthesis/scratch_transfer.py', 'tools/prism/azure/runner.py', 'preset-schema/2.0.11.document.json', 'preset-schema/2.0.11.field-values.json')
+function Assert-Hash($value, $name) {
+    if ($value -notmatch '^[0-9a-f]{64}$') { throw "$name must be a lowercase SHA256." }
+}
+function Azure-List($arguments) {
+    $result = & az @arguments
+    if ($LASTEXITCODE) { throw 'Azure list failed.' }
+    if ($null -eq $result) { throw 'Azure list returned no response.' }
+    $items = ($result -join "`n") | ConvertFrom-Json -NoEnumerate
+    if ($items -isnot [array]) { throw 'Azure list must return an array.' }
+    return ,$items
+}
+function Assert-Empty($storage, $container, $prefix) {
+    $items = Azure-List @('storage', 'blob', 'list', '--account-name', $storage, '--auth-mode', 'login',
+        '-c', $container, '--prefix', "$prefix/", '--query', '[].name', '-o', 'json')
+    if (@($items).Count) { throw "$container/$prefix is not empty." }
+}
+if (-not $Pilot -and ($JobName -or $MaxSteps -or $TransferSha256 -or $CodeManifest -or $CodeManifestSha256)) { throw 'Bounded launch parameters require -Pilot.' }
+if ($Pilot) {
+    if (-not $Scratch -or -not $DatasetPrefix -or $Resume) { throw 'Pilot requires Scratch, an immutable DatasetPrefix and no Resume.' }
+    if ($JobName -notmatch '^[a-z][a-z0-9-]{1,30}[a-z0-9]$' -or $JobName -in @('job-prism-train', 'job-prism-scratch-200k', 'job-prism-train-200k', 'job-prism-200k')) { throw 'Pilot requires a separately provisioned JobName, not the shared or baseline job.' }
+    if ($DatasetPrefix -notmatch '^[a-z0-9][a-z0-9-]*$' -or $RunId -notmatch '^[a-z0-9][a-z0-9-]*$' -or $RunId -eq $DatasetPrefix) { throw 'Pilot requires distinct safe immutable dataset and run prefixes.' }
+    if ($Image -notmatch '^[^/@\s]+/[^\s@]+@sha256:[0-9a-f]{64}$') { throw 'Pilot requires an immutable image digest (name@sha256:<64 lowercase hex>).' }
+    if ($MaxSteps -le 0) { throw 'Pilot requires a positive MaxSteps.' }
+    if ($Arguments -match '(?:^|\s)--(?:max-steps|resume)(?:=|\s|$)') { throw 'Pass pilot max steps through -MaxSteps exactly once and do not pass --resume.' }
+    Assert-Hash $TransferSha256 'TransferSha256'
+    Assert-Hash $CodeManifestSha256 'CodeManifestSha256'
+    if (-not $CodeManifest -or -not (Test-Path $CodeManifest -PathType Leaf)) { throw 'Pilot requires a public CodeManifest.' }
+    if ((Get-FileHash $CodeManifest -Algorithm SHA256).Hash.ToLowerInvariant() -ne $CodeManifestSha256) { throw 'Public code manifest SHA256 differs.' }
+    $manifest = Get-Content $CodeManifest -Raw | ConvertFrom-Json -AsHashtable
+    if ($manifest.format -ne 'prism-scratch-code-v1' -or $manifest.files -isnot [System.Collections.IDictionary] -or
+        @($manifest.files.Keys | Where-Object { $_ -notin $scratchFiles }).Count -or
+        @($scratchFiles | Where-Object { $_ -notin $manifest.files.Keys }).Count) { throw 'Public code manifest must list exactly the public trainer and schema files.' }
+    foreach ($file in $scratchFiles) {
+        Assert-Hash $manifest.files[$file] "Code hash for $file"
+        $path = Join-Path $CodeFolder $file
+        if (-not (Test-Path $path -PathType Leaf) -or (Get-FileHash $path -Algorithm SHA256).Hash.ToLowerInvariant() -ne $manifest.files[$file]) { throw "Public code hash differs: $file" }
+    }
+    if (-not $LabelMap -or -not (Test-Path $LabelMap -PathType Leaf)) { throw 'Pilot requires a packaged transfer.json.' }
+    if ((Get-FileHash $LabelMap -Algorithm SHA256).Hash.ToLowerInvariant() -ne $TransferSha256) { throw 'Local scratch transfer SHA256 differs.' }
+}
 if ($Scratch) {
     if ($Entry -ne 'tools/prism/synthesis/scratch_model.py' -or -not $DatasetPrefix) { throw 'Scratch requires a frozen DatasetPrefix and the scratch trainer entry.' }
     $files = @(Get-ChildItem $CodeFolder -Recurse -File | ForEach-Object { $_.FullName.Substring((Resolve-Path $CodeFolder).Path.Length).TrimStart('\', '/') -replace '\\', '/' })
@@ -27,8 +73,25 @@ if ($Scratch) {
 $codeBlocked = Get-ChildItem $CodeFolder -Recurse -File | Where-Object { '.py', '.json', '.txt' -notcontains $_.Extension.ToLower() -and $_.FullName -notmatch '__pycache__' }
 if ($codeBlocked) { $codeBlocked | ForEach-Object { Write-Host "Not allowed: $($_.FullName)" }; throw 'The code folder holds files that are not code.' }
 $storage = az storage account list -g $ResourceGroup --query "[0].name" -o tsv
-$job = 'job-prism-train'
-$container = az containerapp job show -g $ResourceGroup -n $job --query "properties.template.containers[0]" -o json | ConvertFrom-Json
+$job = if ($Pilot) { $JobName } else { 'job-prism-train' }
+if ($Pilot) {
+    $definition = az containerapp job show -g $ResourceGroup -n $job -o json | ConvertFrom-Json -AsHashtable
+    if ($LASTEXITCODE -or -not $definition -or $definition.name -ne $job -or $definition.properties.provisioningState -ne 'Succeeded' -or $definition.properties.configuration.triggerType -ne 'Manual') { throw 'Pilot requires an existing writable, provisioned Manual job.' }
+    $container = $definition.properties.template.containers[0]
+    if (-not $container -or -not $container.name -or -not $container.resources.cpu -or -not $container.resources.memory) { throw 'Pilot job has no writable container resources.' }
+    $identity = $definition.identity
+    $assigned = @($identity.userAssignedIdentities.Keys)
+    $client = @($container.env | Where-Object name -eq 'AZURE_CLIENT_ID')
+    if ($identity.type -notmatch 'UserAssigned' -or $assigned.Count -ne 1 -or $client.Count -ne 1 -or -not $client[0].value -or $identity.userAssignedIdentities[$assigned[0]].clientId -ne $client[0].value) { throw 'Pilot job must own its configured user-assigned identity.' }
+    $executions = Azure-List @('containerapp', 'job', 'execution', 'list', '-g', $ResourceGroup, '-n', $job, '--query', '[].properties.status', '-o', 'json')
+    foreach ($status in $executions) {
+        if ($status -notin @('Succeeded', 'Failed', 'Stopped', 'Cancelled', 'Canceled', 'Completed')) { throw "Pilot job has an active or unknown execution: $status" }
+    }
+    Assert-Empty $storage 'code' $RunId
+    Assert-Empty $storage 'models' $RunId
+} else {
+    $container = az containerapp job show -g $ResourceGroup -n $job --query "properties.template.containers[0]" -o json | ConvertFrom-Json
+}
 $clientId = ($container.env | Where-Object name -eq 'AZURE_CLIENT_ID').value
 $dataPrefix = if ($DatasetPrefix) { $DatasetPrefix } else { $RunId }
 $codePrefix = "$RunId"
@@ -37,12 +100,14 @@ if ($Scratch) {
     if (-not $LabelMap -or -not (Test-Path $LabelMap)) { throw 'Scratch requires -LabelMap pointing to the packaged transfer.json.' }
     $transfer = Get-Content $LabelMap -Raw | ConvertFrom-Json
     if ($transfer.format -ne 'prism-scratch-transfer-v1' -or $transfer.shards.PSObject.Properties.Count -lt 1) { throw 'Invalid frozen scratch transfer.' }
+    if ($Pilot -and $RunId -eq $DatasetPrefix) { throw 'Pilot data and code prefixes must differ.' }
     $remote = Join-Path (Split-Path $LabelMap -Parent) ".prism-$RunId-transfer.json"
     az storage blob download --account-name $storage --auth-mode login -c data -n "$DatasetPrefix/transfer.json" -f $remote --overwrite -o none
     try {
         $localHash = (Get-FileHash $LabelMap -Algorithm SHA256).Hash.ToLower()
         $remoteHash = (Get-FileHash $remote -Algorithm SHA256).Hash.ToLower()
         if ($localHash -ne $remoteHash) { throw 'Frozen scratch dataset differs from the local transfer.' }
+        if ($Pilot -and $remoteHash -ne $TransferSha256) { throw 'Frozen scratch transfer SHA256 differs.' }
     } finally { Remove-Item $remote -Force -ErrorAction SilentlyContinue }
 } elseif ($DatasetPrefix) {
     if (-not $LabelMap -or -not (Test-Path $LabelMap)) {
@@ -154,7 +219,14 @@ if ($Scratch) {
 }
 if ($Scratch) {
     foreach ($file in $scratchFiles) {
-        az storage blob upload --account-name $storage --auth-mode login -c code -n "$codePrefix/$file" -f (Join-Path $CodeFolder $file) --overwrite -o none --only-show-errors
+        if ($Pilot) {
+            az storage blob upload --account-name $storage --auth-mode login -c code -n "$codePrefix/$file" -f (Join-Path $CodeFolder $file) --overwrite false -o none --only-show-errors
+        } else {
+            az storage blob upload --account-name $storage --auth-mode login -c code -n "$codePrefix/$file" -f (Join-Path $CodeFolder $file) --overwrite -o none --only-show-errors
+        }
+    }
+    if ($Pilot) {
+        az storage blob upload --account-name $storage --auth-mode login -c code -n "$codePrefix/manifest.json" -f $CodeManifest --overwrite false -o none --only-show-errors
     }
 } else {
     az storage blob upload-batch --account-name $storage --auth-mode login -d code --destination-path $codePrefix -s $CodeFolder --pattern '*.py' --overwrite -o none --only-show-errors
@@ -170,12 +242,17 @@ $startup = @()
 if ($Scratch) {
     $startup = @('--command', 'python', '--args', '/opt/prism/scratch_bootstrap.py')
 }
+$pilotEnv = @()
+if ($Pilot) {
+    $Arguments += " --max-steps $MaxSteps"
+    $pilotEnv = @("PRISM_PILOT=1", "PRISM_TRANSFER_SHA256=$TransferSha256", "PRISM_CODE_MANIFEST_SHA256=$CodeManifestSha256", "PRISM_MAX_STEPS=$MaxSteps")
+}
 if (-not $Image) { $Image = $container.image }
 $execution = az containerapp job start -g $ResourceGroup -n $job --image $Image `
     --cpu $container.resources.cpu --memory $container.resources.memory `
     --env-vars "AZURE_CLIENT_ID=$clientId" "PRISM_STORAGE_ACCOUNT=$storage" "PRISM_RUN_ID=$RunId" `
     "PRISM_DATASET=$dataPrefix" "PRISM_CODE=$codePrefix" "PRISM_ENTRY=$Entry" "PRISM_ARGS=$Arguments" "PRISM_STREAM=$stream" "PRISM_RESUME=$resumeValue" `
-    @startup --query name -o tsv
+    @pilotEnv @startup --query name -o tsv
 Write-Host "Started $execution. Outputs go to models/$RunId in $storage."
 Write-Host "Follow: az containerapp job logs show -g $ResourceGroup -n $job --execution $execution --container $($container.name) --follow"
 Write-Host "Fetch:  az storage blob download-batch --account-name $storage --auth-mode login -s models --pattern '$RunId/*' -d <folder>"

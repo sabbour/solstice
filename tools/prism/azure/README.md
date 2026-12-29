@@ -82,6 +82,49 @@ different frozen dataset. The 7,500-patch run is not full-corpus proof.
 Add `-Resume` to the launch command to restore the checkpoint and metrics from
 the same run ID.
 
+### Bounded isolated Scratch pilot
+
+The opt-in pilot leaves the shared `job-prism-train` and its defaults unchanged.
+It requires a separately provisioned Manual ACA job, an empty output run ID,
+an immutable dataset prefix, and a full image digest.
+It refuses an active or unknown job execution and any existing code or output
+under the run ID. It also refuses an output ID equal to the dataset prefix.
+The job must use a user-assigned managed identity with storage access.
+The caller uses standard Azure login and needs blob read and code write access.
+The caller must independently provision the job, quota and registry access.
+Use a new run ID for each attempt. The pilot does not support resume.
+
+Generate the public code folder and manifest from the exact commit. Keep the
+manifest outside the code folder. Pin the exact bytes of the sanitized v1
+`transfer.json` and the generated manifest. The launcher checks both local and
+remote transfer hashes and all public files before it uploads code or starts
+the job. The bootstrap then checks the downloaded public runner against the
+manifest before execution. The runner checks the full code and transfer again.
+No data upload is part of this launch.
+
+```powershell
+$pilotJob = 'job-prism-pilot-829-unique'
+$runId = 'scratch-pilot-829-unique'
+$code = Join-Path $work 'pilot-public-code'
+$codeManifest = Join-Path $work 'public-code-manifest.json'
+& "$root\tools\prism\azure\scratch-cloud.ps1" -Action code -Root $root -Code $code -CodeManifest $codeManifest
+$transferSha = (Get-FileHash (Join-Path $package 'transfer.json') -Algorithm SHA256).Hash.ToLowerInvariant()
+$codeSha = (Get-FileHash $codeManifest -Algorithm SHA256).Hash.ToLowerInvariant()
+# Resolve the separately built image tag to its immutable digest before launch.
+$image = az acr repository show -n $registry --image "prism-train:$imageTag" --query digest -o tsv
+$image = "$registry.azurecr.io/prism-train@$image"
+& "$root\tools\prism\azure\scratch-cloud.ps1" -Action launch -Pilot -JobName $pilotJob -Package $package -Code $code -Prefix $prefix -RunId $runId -ResourceGroup $resourceGroup -Image $image -MaxSteps 2500 -TransferSha256 $transferSha -CodeManifest $codeManifest -CodeManifestSha256 $codeSha -Epochs 1 -BatchSize 8
+```
+
+Build the pilot image from this candidate's `tools/prism/azure` folder and pin
+its digest. The updated `scratch_bootstrap.py` must be present in that image.
+An older pinned job image without that file, or with the old unverified
+bootstrap, cannot run this pilot. The old bootstrap fails closed when the
+downloaded runner sees that no bootstrap verification took place. Do not bypass
+that failure with another entry point or edit the shared job. The script does
+not inspect image contents; confirm the build and digest independently before
+launch.
+
 ## Combine 200,000 patches
 
 Run `scratch_combine.py` with a local package for completed patches 0–9,999

@@ -14,6 +14,7 @@ Environment:
   PRISM_ENTRY            script path inside the code prefix
   PRISM_ARGS             extra arguments for the script; {data} and {out} name the folders
 """
+import hashlib
 import json
 import os
 import re
@@ -31,6 +32,66 @@ WORK = Path("/work")
 DATA, CODE, OUT = WORK / "data", WORK / "code", WORK / "out"
 # Each sync uploads only changed files, so metrics.jsonl in blob storage shows each epoch soon after it ends.
 SYNC_SECONDS = int(os.environ.get("PRISM_SYNC_SECONDS", "60"))
+PUBLIC_FILES = {
+    "tools/prism/scratch-model.json", "tools/prism/synthesis/scratch_model.py",
+    "tools/prism/synthesis/scratch_energy.py", "tools/prism/synthesis/scratch_transfer.py",
+    "tools/prism/azure/runner.py", "preset-schema/2.0.11.document.json",
+    "preset-schema/2.0.11.field-values.json",
+}
+
+
+def pin(value):
+    if not isinstance(value, str) or not re.fullmatch("[0-9a-f]{64}", value):
+        raise ValueError("invalid pilot SHA256")
+    return value
+
+
+def digest(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def verify_code(directory, expected, runner):
+    manifest_path = directory / "manifest.json"
+    if digest(manifest_path) != pin(expected):
+        raise ValueError("public code manifest SHA256 differs")
+    manifest = json.loads(manifest_path.read_bytes())
+    if (not isinstance(manifest, dict) or set(manifest) != {"format", "files"} or
+            manifest["format"] != "prism-scratch-code-v1" or
+            not isinstance(manifest["files"], dict) or set(manifest["files"]) != PUBLIC_FILES):
+        raise ValueError("public code manifest must list exactly the public trainer and schema files")
+    if {path.relative_to(directory).as_posix() for path in directory.rglob("*") if path.is_file()} != PUBLIC_FILES | {"manifest.json"}:
+        raise ValueError("downloaded public code files differ from the manifest")
+    for name, value in manifest["files"].items():
+        if digest(directory / name) != pin(value):
+            raise ValueError("downloaded public code SHA256 differs: " + name)
+    if digest(runner) != manifest["files"]["tools/prism/azure/runner.py"]:
+        raise ValueError("executing public runner SHA256 differs")
+
+
+def verify_transfer(directory, expected):
+    path = directory / "transfer.json"
+    if digest(path) != pin(expected):
+        raise ValueError("sanitized scratch transfer SHA256 differs")
+    transfer = json.loads(path.read_bytes())
+    if (not isinstance(transfer, dict) or transfer.get("format") != "prism-scratch-transfer-v1" or
+            not isinstance(transfer.get("shards"), dict) or not transfer["shards"]):
+        raise ValueError("pilot requires a sanitized v1 scratch transfer")
+
+
+def pilot_steps(arguments, expected):
+    if not isinstance(expected, str) or not re.fullmatch("[1-9][0-9]*", expected):
+        raise ValueError("pilot requires a positive max steps")
+    values = []
+    for index, argument in enumerate(arguments):
+        if argument == "--max-steps" and index + 1 < len(arguments):
+            values.append(arguments[index + 1])
+        elif argument.startswith("--max-steps="):
+            values.append(argument.split("=", 1)[1])
+        elif argument == "--max-steps":
+            values.append("")
+    if values != [expected] or "--resume" in arguments:
+        raise ValueError("pilot max steps must be forwarded exactly once without resume")
 
 
 def service():
@@ -118,13 +179,20 @@ def gpu_name():
 
 def main():
     run_id = os.environ["PRISM_RUN_ID"]
+    pilot = os.environ.get("PRISM_PILOT") == "1"
+    if pilot and os.environ.get("PRISM_BOOTSTRAP_VERIFIED") != "1":
+        raise ValueError("pilot image bootstrap cannot verify the public runner; use an image built with the updated bootstrap")
     client = service()
     for d in (DATA, CODE, OUT):
         d.mkdir(parents=True, exist_ok=True)
     started = time.time()
     download(client, "code", os.environ["PRISM_CODE"], CODE)
+    if pilot:
+        verify_code(CODE, os.environ.get("PRISM_CODE_MANIFEST_SHA256"), Path(__file__).resolve())
     if os.environ.get("PRISM_STREAM") == "1":
         download_metadata(client, os.environ["PRISM_DATASET"], DATA)
+        if pilot:
+            verify_transfer(DATA, os.environ.get("PRISM_TRANSFER_SHA256"))
         if os.environ.get("PRISM_RESUME") == "1":
             download_resume(client, run_id, OUT)
     else:
@@ -147,6 +215,8 @@ def main():
         extra = [a.replace("{data}", str(DATA)).replace("{out}", str(OUT)) for a in shlex.split(arguments)]
     else:
         extra = ["--data", str(DATA), "--out", str(OUT), *shlex.split(arguments)]
+    if pilot:
+        pilot_steps(extra, os.environ.get("PRISM_MAX_STEPS"))
     command = [sys.executable, "-u", str(CODE / os.environ["PRISM_ENTRY"]), *extra]
     print("running:", " ".join(command), flush=True)
     scratch = os.environ.get("PRISM_STREAM") == "1"
