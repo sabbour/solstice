@@ -43,6 +43,6 @@ add_custom_command(
     VERBATIM
 )
 
-add_library(solstice_preset STATIC CurveFile.cpp EffectChainFile.cpp Preset.cpp MultiModPreset.cpp Structural.cpp Upgrade.cpp "${preset_baseline_source}")
+add_library(solstice_preset STATIC CurveFile.cpp EffectChainFile.cpp Preset.cpp MultiModPreset.cpp Structural.cpp Upgrade.cpp EffectPreset.cpp "${preset_baseline_source}")
 add_dependencies(solstice_preset solstice_verify_schema)
 target_include_directories(solstice_preset PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
