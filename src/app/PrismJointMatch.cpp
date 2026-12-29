@@ -1233,7 +1233,7 @@ std::vector<float> logMelFeatures(
                 for (std::size_t sample = 0;
                      sample < labels.window; ++sample) {
                     const auto input = start + sample;
-                    if (input >= audio.frames)
+                    if (input >= audio.frames || (nearestEmpty && input >= 168000))
                         break;
                     const auto left =
                         static_cast<double>(audio.samples[input * 2]);
