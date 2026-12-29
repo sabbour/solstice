@@ -2,6 +2,6 @@
 
 int main()
 {
-    Sleep(1000);
+    Sleep(INFINITE);
     return 0;
 }
