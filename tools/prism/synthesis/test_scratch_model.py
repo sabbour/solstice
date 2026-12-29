@@ -29,7 +29,7 @@ def row(patch, split="train", plan=0, valid=100):
         elif ident in ("Source 1 Type", "Filter 1 Type"):
             values[ident] = "0"
         elif ident == "Source 1 Wavetable Asset":
-            values[ident] = "sine"
+            values[ident] = "scratch-morph"
         elif ident == "Source 1 Wavetable Unison":
             values[ident] = "3"
         elif output["kind"] == "continuous" and not ident.startswith(("LFO", "Effect")) and "->" not in ident and ident not in ("Envelope 2 Decay", "Source 2 Level"):
@@ -128,6 +128,9 @@ class ScratchModelTests(unittest.TestCase):
         self.assertEqual(len(data["schema_sha256"]), 64)
         for ident in ("Source 1 Wavetable Position", "Filter 1 Drive"):
             self.assertEqual((outputs[ident]["min"], outputs[ident]["max"], outputs[ident]["default"]), (0, 1, 0))
+        self.assertIn("scratch-morph", outputs["Source 1 Wavetable Asset"]["choices"])
+        self.assertEqual(outputs["Source 1 Wavetable Position"]["depends_on"][1]["choices"], ["scratch-morph"])
+        self.assertEqual(outputs["Filter 1 Drive"]["depends_on"][1]["choices"], ["0", "1", "4", "5", "13", "14"])
 
     def test_nested_gzip_rows_and_reordered_manifest_ids_align(self):
         with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as folder:
@@ -316,7 +319,17 @@ class ScratchModelTests(unittest.TestCase):
         source_offset = sum(len(item["choices"]) for item in categorical[:next(
             i for i, item in enumerate(categorical) if item["id"] == "Source 1 Type")])
         outputs[1][source_offset:source_offset+2] = [10, -10]
+        asset_offset = sum(len(item["choices"]) for item in categorical[:next(
+            i for i, item in enumerate(categorical) if item["id"] == "Source 1 Wavetable Asset")])
+        outputs[1][asset_offset:asset_offset+6] = [-10, -10, -10, -10, -10, 10]
+        filter_type_offset = sum(len(item["choices"]) for item in categorical[:next(
+            i for i, item in enumerate(categorical) if item["id"] == "Filter 1 Type")])
+        outputs[1][filter_type_offset:filter_type_offset+15] = -10
+        outputs[1][filter_type_offset] = 10
         topology = scratch.groups(data)["topology"]
+        source_enabled_offset = sum(len(item["choices"]) for item in topology[:next(
+            i for i, item in enumerate(topology) if item["id"] == "Source 1 Enabled")])
+        outputs[2][source_enabled_offset:source_enabled_offset+2] = [-10, 10]
         filter_offset = sum(len(item["choices"]) for item in topology[:next(
             i for i, item in enumerate(topology) if item["id"] == "Filter 1 Enabled")])
         outputs[2][filter_offset:filter_offset+2] = [-10, 10]
@@ -325,6 +338,16 @@ class ScratchModelTests(unittest.TestCase):
         self.assertTrue(masks["Filter 1 Drive"])
         self.assertEqual(values["Source 1 Wavetable Position"], .75)
         self.assertEqual(values["Filter 1 Drive"], .75)
+        outputs[1][asset_offset:asset_offset+6] = [10, -10, -10, -10, -10, -10]
+        outputs[1][filter_type_offset] = -10
+        outputs[1][filter_type_offset+2] = 10
+        values, masks = scratch.decode(*outputs, data)
+        self.assertFalse(masks["Source 1 Wavetable Position"])
+        self.assertFalse(masks["Filter 1 Drive"])
+        outputs[1][asset_offset:asset_offset+6] = [-10, -10, -10, -10, -10, 10]
+        outputs[1][filter_type_offset+2] = -10
+        outputs[1][filter_type_offset+13] = 10
+        self.assertTrue(scratch.decode(*outputs, data)[1]["Filter 1 Drive"])
         outputs[1][source_offset:source_offset+2] = [-10, 10]
         outputs[2][filter_offset:filter_offset+2] = [10, -10]
         values, masks = scratch.decode(*outputs, data)
@@ -332,6 +355,14 @@ class ScratchModelTests(unittest.TestCase):
         self.assertFalse(masks["Filter 1 Drive"])
         self.assertNotIn("Source 1 Wavetable Position", values)
         self.assertNotIn("Filter 1 Drive", values)
+        item = row(0)
+        item["values"]["Source 1 Wavetable Asset"] = "sine"
+        with self.assertRaisesRegex(ValueError, "violates dependency"):
+            scratch.values_for(item, data)
+        item = row(0)
+        item["values"]["Filter 1 Type"] = "2"
+        with self.assertRaisesRegex(ValueError, "violates dependency"):
+            scratch.values_for(item, data)
 
     @unittest.skipUnless(importlib.util.find_spec("torch"), "requires PyTorch")
     def test_forward_loss_training_and_padding(self):

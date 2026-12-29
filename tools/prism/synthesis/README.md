@@ -169,6 +169,9 @@ native range, choice and topology dependency. The trainer reads schema ranges
 from `preset-schema/2.0.11.field-values.json`.
 Model contract v2 adds initial wavetable position and filter drive.
 It requires matching dataset output IDs and does not train on the older vocabulary.
+Position is active only for the generated `scratch-morph` asset. Drive is
+active for LP12, LP24, HP12, HP24, Saturation and Wavefolder.
+Wavetable Morph stays On and is not a model output.
 
 The dataset manifest names the 200-frame, 128-band stereo mid/side features,
 960-sample hop and 2048-sample window at 48 kHz. Each shard has gzip or plain
