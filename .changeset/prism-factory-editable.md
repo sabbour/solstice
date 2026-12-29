@@ -2,4 +2,4 @@
 "solstice": patch
 ---
 
-Skip Factory presets that PRISM cannot edit so they no longer block valid matches.
+Skip Equator 1 and other Factory presets that PRISM cannot edit so they no longer block valid matches.
