@@ -103,3 +103,26 @@ TEST_CASE("Headless PRISM selects Factory or From scratch explicitly")
     CHECK_FALSE(app::parseLaunchArguments("--prism match --input x.wav --clip 0:1 --mode bad").prism->error.empty());
     CHECK_FALSE(app::parseLaunchArguments("--prism separate --input x.wav --clip 0:1 --mode scratch").prism->error.empty());
 }
+
+TEST_CASE("Headless PRISM validates an optional match deadline in whole seconds")
+{
+    const auto base = std::string("--prism match --input x.wav --clip 0:1");
+    const auto ordinary = app::parseLaunchArguments(base);
+    REQUIRE(ordinary.prism);
+    CHECK(ordinary.prism->error.empty());
+    CHECK(ordinary.prism->matchDeadlineSeconds == 0);
+    const auto deadline = app::parseLaunchArguments(base + " --match-deadline-seconds 12");
+    REQUIRE(deadline.prism);
+    CHECK(deadline.prism->error.empty());
+    CHECK(deadline.prism->matchDeadlineSeconds == 12);
+    for (const auto* value : { "0", "-1", "+1", "1.5", "abc", "18446744073709551616" }) {
+        const auto invalid = app::parseLaunchArguments(base + " --match-deadline-seconds " + value);
+        REQUIRE(invalid.prism);
+        CHECK_FALSE(invalid.prism->error.empty());
+    }
+    CHECK_FALSE(app::parseLaunchArguments(base + " --match-deadline-seconds").prism->error.empty());
+    CHECK_FALSE(app::parseLaunchArguments(base + " --match-deadline-seconds 1 --match-deadline-seconds 2")
+        .prism->error.empty());
+    CHECK_FALSE(app::parseLaunchArguments("--prism separate --input x.wav --clip 0:1 --match-deadline-seconds 1")
+        .prism->error.empty());
+}

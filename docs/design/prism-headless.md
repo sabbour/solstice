@@ -20,7 +20,9 @@ The output writer stages a new file and publishes it without replacement. A comp
 
 Matching needs the bundled Factory model, its labels, and an installed Factory Library. The command uses the same factory library scan as the desktop and accepts an explicit root for a redirected installation. It reports model and factory errors instead of substituting another matcher. The command writes an improved candidate only when the user supplies an explicit destination. It does not write to the Factory Library.
 
-The matcher shares the desktop progress callback contract. Headless keeps the latest usable snapshot and reports incomplete native refinement. If cancellation follows that snapshot, it keeps the candidate and returns exit 3.
+The matcher shares the desktop progress callback contract. Headless keeps the best valid scored snapshot and reports incomplete native refinement. If cancellation follows that snapshot, it keeps the candidate and returns exit 3. An optional `--match-deadline-seconds` uses the same cancellation checks for match operations. The clock starts after notes and preset reads, before model loading. It includes model loading, Factory scanning, reference reading, and the matcher. It excludes import, separation, stem choice, and notes. The check uses elapsed whole seconds and fires at the exact boundary. The command checks between stages and at matcher cancellation points, not during a render. The default remains 150 generations.
+
+The deadline reports `deadline_exceeded`, `refinementIncomplete: true`, and exit 3. It saves the best valid snapshot to an explicit new candidate path, and writes no candidate before one exists. A later render failure keeps its original error and exit 1. If a valid snapshot exists, it can still save it and reports incomplete refinement. The command holds progress in RAM and publishes JSON only after return. An external hard kill loses that progress and output.
 
 ## Work and tests
 

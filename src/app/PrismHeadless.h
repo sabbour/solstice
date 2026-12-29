@@ -4,6 +4,7 @@
 #include "PrismController.h"
 #include "Win.h"
 
+#include <chrono>
 #include <filesystem>
 #include <functional>
 #include <string>
@@ -46,11 +47,13 @@ struct PrismHeadlessResult
 /**
  * Runs the production PRISM operations without UI. A worker calls it once, with a cache that outlives the call.
  * The command owns its inputs and result. Cancellation is cooperative. Errors return a result and never throw
- * for workflow failures. The command never writes a factory preset or an existing candidate.
+ * for workflow failures. The command never writes a factory preset or an existing candidate. The optional steady
+ * clock lets tests advance match time without sleeping; it must not go backwards.
  */
 [[nodiscard]] PrismHeadlessResult runPrismHeadless(
     const PrismLaunchArguments& command, PrismCache& cache, const PrismHeadlessServices& services,
-    const std::function<bool()>& cancelled = {});
+    const std::function<bool()>& cancelled = {},
+    const std::function<std::chrono::steady_clock::time_point()>& clock = std::chrono::steady_clock::now);
 
 /**
  * Writes the owned JSON to stdout and, if supplied, to the output file. The message thread can call it.

@@ -6,6 +6,7 @@
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <juce_data_structures/juce_data_structures.h>
 
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -100,6 +101,50 @@ app::PrismHeadlessServices separator()
         return app::separatePrismClipWith(cache, model, names, source, clip, prepare, infer, cancel);
     };
     return services;
+}
+
+app::PrismHeadlessServices matcher()
+{
+    auto services = separator();
+    services.analyze = [](app::PrismCache&, std::string_view, const app::PrismNoteAnalysisInput&,
+                          const std::function<bool()>&) {
+        return app::PrismNoteAnalysisResult { app::PrismNoteAnalysisStatus::Ready, {}, {}, {}, {}, {}, {}, 0, true,
+            { { 0.0, 0.1, 60, 261.6, 1.0F } } };
+    };
+    services.model = [](const std::function<bool()>&) { return app::PrismJointModel {}; };
+    services.factory = [](const auto&) { return std::vector<std::filesystem::path> { "factory" }; };
+    return services;
+}
+
+app::PrismPairMatchResult snapshot(const std::shared_ptr<const solstice::preset::PresetDocument>& document,
+                                    double loss, bool valid = true)
+{
+    app::PrismPairMatchResult value;
+    value.candidateDocument = document;
+    value.before = { true, 2.0, 10.0 };
+    value.after = { valid, loss, 100.0 - loss };
+    return value;
+}
+
+std::shared_ptr<const solstice::preset::PresetDocument> cutoff(
+    const std::shared_ptr<const solstice::preset::PresetDocument>& document, const std::string& value)
+{
+    const auto plan = solstice::preset::planParamValue(*document, "Filter 1 Cutoff", value);
+    REQUIRE(plan.valid());
+    const auto edited = solstice::preset::apply(*document, plan.plan);
+    REQUIRE(edited.valid());
+    return edited.document;
+}
+
+std::string cutoff(const std::filesystem::path& path)
+{
+    const auto parsed = solstice::preset::parse(bytes(path));
+    REQUIRE(parsed.valid());
+    for (const auto& parameter : parsed.document->parameters())
+        if (parameter.id == "Filter 1 Cutoff")
+            return parameter.value.value;
+    FAIL("The saved preset has no cutoff.");
+    return {};
 }
 } // namespace
 
@@ -372,4 +417,153 @@ TEST_CASE("Headless From scratch never scans Factory and saves a valid initial c
     REQUIRE(result.code == 0);
     CHECK(json(result)["mode"].toString() == "scratch");
     CHECK(std::filesystem::is_regular_file(command.candidate));
+}
+
+TEST_CASE("Headless PRISM match deadline saves the best scored snapshot and keeps the output safe")
+{
+    HeadlessDirectory directory;
+    const auto input = directory.path / "input.wav";
+    wav(input);
+    app::PrismCache cache(directory.path / "cache");
+    app::PrismLaunchArguments command;
+    command.action = "match";
+    command.input = input;
+    command.end = 8;
+    command.stem = "other";
+    command.matchDeadlineSeconds = 2;
+    command.candidate = directory.path / "candidate.equatorpreset";
+    command.output = directory.path / "result.json";
+    auto services = matcher();
+    auto now = std::chrono::steady_clock::time_point {};
+    const auto clock = [&] { return now; };
+    services.separate = [original = services.separate, &now](auto& cache, auto source, auto clip, const auto& stop,
+                                                              const auto& progress) {
+        now += std::chrono::seconds(10);
+        if (stop)
+            CHECK_FALSE(stop());
+        return original(cache, source, clip, stop, progress);
+    };
+    services.match.field = [&](const auto& request, const auto&, const auto&, const auto&,
+                               const std::function<bool()>& stop, const auto& progress) {
+        CHECK_FALSE(stop());
+        progress(snapshot(cutoff(request.document, "0.3"), 0.8));
+        progress(snapshot(cutoff(request.document, "0.6"), 0.4));
+        progress(snapshot(cutoff(request.document, "0.8"), 0.6));
+        progress(snapshot(nullptr, 0.1));
+        progress(snapshot(request.document, 0.2, false));
+        now += std::chrono::seconds(1);
+        CHECK_FALSE(stop());
+        now += std::chrono::seconds(1);
+        CHECK(stop());
+        return std::optional<app::PrismFieldMatchResult> {};
+    };
+    const auto result = app::runPrismHeadless(command, cache, services, {}, clock);
+    REQUIRE(result.code == 3);
+    const auto report = json(result);
+    CHECK_FALSE(static_cast<bool>(report["ok"]));
+    CHECK(report["stage"].toString() == "match");
+    CHECK(report["status"].toString() == "deadline_exceeded");
+    CHECK(report["error"].toString() == "The PRISM match deadline was reached.");
+    CHECK(static_cast<bool>(report["refinementIncomplete"]));
+    CHECK(report["score"] == 99.6);
+    CHECK(report["candidate"].toString() == juce::String(command.candidate.wstring().c_str()));
+    const auto saved = bytes(command.candidate);
+    CHECK(solstice::preset::parse(saved).valid());
+    CHECK(cutoff(command.candidate) == "0.6");
+    REQUIRE(app::publishPrismHeadlessOutput(command.output, result.json).ok);
+    CHECK(bytes(command.output) == result.json);
+    CHECK_FALSE(app::publishPrismHeadlessOutput(command.output, "replacement").ok);
+    CHECK(bytes(command.output) == result.json);
+    CHECK(bytes(command.candidate) == saved);
+}
+
+TEST_CASE("Headless PRISM deadline saves nothing without a valid scored snapshot")
+{
+    HeadlessDirectory directory;
+    const auto input = directory.path / "input.wav";
+    wav(input);
+    app::PrismCache cache(directory.path / "cache");
+    app::PrismLaunchArguments command;
+    command.action = "match";
+    command.input = input;
+    command.end = 8;
+    command.stem = "other";
+    command.matchDeadlineSeconds = 1;
+    command.candidate = directory.path / "candidate.equatorpreset";
+    auto services = matcher();
+    auto now = std::chrono::steady_clock::time_point {};
+    services.match.field = [&](const auto& request, const auto&, const auto&, const auto&,
+                               const std::function<bool()>& stop, const auto& progress) {
+        progress(snapshot(nullptr, 0.1));
+        progress(snapshot(request.document, 0.2, false));
+        now += std::chrono::seconds(1);
+        CHECK(stop());
+        return std::optional<app::PrismFieldMatchResult> {};
+    };
+    const auto result = app::runPrismHeadless(command, cache, services, {}, [&] { return now; });
+    REQUIRE(result.code == 3);
+    const auto report = json(result);
+    CHECK(report["status"].toString() == "deadline_exceeded");
+    CHECK(static_cast<bool>(report["refinementIncomplete"]));
+    CHECK_FALSE(report.hasProperty("candidate"));
+    CHECK_FALSE(report.hasProperty("score"));
+    CHECK_FALSE(std::filesystem::exists(command.candidate));
+    command.candidate.clear();
+    CHECK(app::runPrismHeadless(command, cache, services, {}, [&] { return now; }).code == 3);
+    services.model = [&](const std::function<bool()>& stop) {
+        now += std::chrono::seconds(1);
+        CHECK(stop());
+        return app::PrismJointModel { {}, {}, "The model load stopped." };
+    };
+    const auto loading = app::runPrismHeadless(command, cache, services, {}, [&] { return now; });
+    CHECK(loading.code == 3);
+    CHECK(json(loading)["status"].toString() == "deadline_exceeded");
+}
+
+TEST_CASE("Headless PRISM preserves later render errors and keeps a scored snapshot when possible")
+{
+    HeadlessDirectory directory;
+    const auto input = directory.path / "input.wav";
+    wav(input);
+    app::PrismCache cache(directory.path / "cache");
+    app::PrismLaunchArguments command;
+    command.action = "match";
+    command.input = input;
+    command.end = 8;
+    command.stem = "other";
+    command.matchDeadlineSeconds = 1;
+    command.candidate = directory.path / "candidate.equatorpreset";
+    auto services = matcher();
+    auto now = std::chrono::steady_clock::time_point {};
+    services.match.field = [&](const auto& request, const auto&, const auto&, const auto&,
+                               const auto&, const auto& progress) {
+        progress(snapshot(request.document, 0.5));
+        now += std::chrono::seconds(1);
+        app::PrismFieldMatchResult failed;
+        failed.status = app::PrismFieldMatchStatus::RenderFailed;
+        failed.error = "The later render failed.";
+        return std::optional<app::PrismFieldMatchResult>(failed);
+    };
+    const auto result = app::runPrismHeadless(command, cache, services, {}, [&] { return now; });
+    REQUIRE(result.code == 1);
+    const auto report = json(result);
+    CHECK_FALSE(static_cast<bool>(report["ok"]));
+    CHECK(report["stage"].toString() == "match");
+    CHECK(report["status"].toString() == "render_failed");
+    CHECK(report["error"].toString() == "The later render failed.");
+    CHECK(static_cast<bool>(report["refinementIncomplete"]));
+    CHECK(report["candidate"].toString() == juce::String(command.candidate.wstring().c_str()));
+    CHECK(solstice::preset::parse(bytes(command.candidate)).valid());
+    command.candidate = directory.path / "second.equatorpreset";
+    services.match.field = [](const auto&, const auto&, const auto&, const auto&, const auto&, const auto&) {
+        app::PrismFieldMatchResult failed;
+        failed.status = app::PrismFieldMatchStatus::InvalidInput;
+        failed.error = "The matcher input is invalid.";
+        return std::optional<app::PrismFieldMatchResult>(failed);
+    };
+    const auto invalid = app::runPrismHeadless(command, cache, services);
+    CHECK(invalid.code == 1);
+    CHECK(json(invalid)["status"].toString() == "invalid_input");
+    CHECK(json(invalid)["error"].toString() == "The matcher input is invalid.");
+    CHECK_FALSE(std::filesystem::exists(command.candidate));
 }
