@@ -81,6 +81,11 @@ a 2,048-sample window. The first 100 frame starts are valid; the rest are paddin
 The native engine supports 1–5 unison voices. Their canonical raw values are
 0, 0.25, 0.5, 0.75, and 1. Labels and masks come from the validated document.
 
+The renderer rejects silent audio and patches with too little sustained energy.
+Each plan must pass the peak and note-window RMS limits. If one plan fails, the
+generator draws the whole patch again with the same patch ID and split. It records
+the accepted draw attempt and stops after a bounded number of attempts.
+
 The first slice varies five built-in wavetable choices and the synthetic eight-cycle
 `scratch-morph` table, optional Noise in source 2, all 15 native filter types,
 envelopes, LFO target with sine shape, unison, spread, and Chorus, Simple Delay,
