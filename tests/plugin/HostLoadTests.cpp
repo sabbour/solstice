@@ -18,6 +18,7 @@ namespace
 {
 constexpr double sampleRate = 48000.0;
 constexpr int keyFrame = 6000;
+constexpr juce::uint8 keyVelocity = 100;
 
 std::unique_ptr<juce::AudioPluginInstance> loadSolstice (
     juce::VST3PluginFormat& format, const int blockSize)
@@ -100,7 +101,11 @@ std::vector<float> hostGridRender (
         juce::AudioBuffer<float> audio (2, size);
         juce::MidiBuffer midi;
         if (keyFrame >= position && keyFrame < position + size)
-            midi.addEvent (juce::MidiMessage::noteOn (2, 60, 100.0F), keyFrame - position);
+        {
+            const auto key = juce::MidiMessage::noteOn (2, 60, keyVelocity);
+            CHECK(key.getVelocity() == 100);
+            midi.addEvent (key, keyFrame - position);
+        }
         playHead.frame = position;
         instance->processBlock (audio, midi);
         output.insert (output.end(), audio.getReadPointer (0), audio.getReadPointer (0) + size);
@@ -170,9 +175,9 @@ TEST_CASE("VST3 host loads Solstice and renders MIDI")
     juce::AudioBuffer<float> audio (2, 2048);
     juce::MidiBuffer midi;
     midi.addEvent (
-        juce::MidiMessage::noteOn (2, 60, 100.0F), 512);
+        juce::MidiMessage::noteOn (2, 60, keyVelocity), 512);
     midi.addEvent (
-        juce::MidiMessage::noteOff (2, 60, 100.0F), 1536);
+        juce::MidiMessage::noteOff (2, 60, keyVelocity), 1536);
     instance->processBlock (audio, midi);
 
     double peak = 0.0;
