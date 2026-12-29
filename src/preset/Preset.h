@@ -161,7 +161,7 @@ struct MultiModReference
     ByteSpan span;
 };
 
-/// One standalone lane parameter. Attribute text and spans are owned and use the source bytes.
+/// One standalone lane parameter. Attribute text keeps its raw XML spelling and spans use the source bytes.
 struct MultiModParameter
 {
     AttributeValue id;
@@ -171,7 +171,7 @@ struct MultiModParameter
     ByteSpan span;
 };
 
-/// A standalone lane curve. The optional settings and ordered points own their text and source spans.
+/// A standalone lane curve. The optional settings and ordered points own their raw text and source spans.
 struct MultiModCurveState
 {
     ByteSpan span;

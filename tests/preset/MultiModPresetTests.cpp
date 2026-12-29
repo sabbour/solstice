@@ -134,7 +134,6 @@ TEST_CASE("standalone Multi-mod validates complete XML declarations and preserve
         "<?xml version='1.0'?>",
         "<?xml version=\"1.0\" encoding=\"utf-8\" standalone=\"yes\"?>",
         "<?xml version='1.1' standalone='no' ?>",
-        "<?xml version='1.0' encoding='future-8'?>",
         "<?xml-stylesheet bogus?>",
         "<?future arbitrary content < & unquoted ?>",
     };
@@ -156,6 +155,10 @@ TEST_CASE("standalone Multi-mod validates complete XML declarations and preserve
         "<?xml version='1.0' standalone=''?>",
         "<?xml version='1.0' encoding=''?>",
         "<?xml version='1.0' encoding='UTF 8'?>",
+        "<?xml version='1.0' encoding='UTF-16'?>",
+        "<?xml version='1.0' encoding='utf-16le'?>",
+        "<?xml version='1.0' encoding='ISO-8859-1'?>",
+        "<?xml version='1.0' encoding='future-8'?>",
         "<?xml version='1.0' encoding='&amp;'?>",
         "<?xml version='1.0' version='1.0'?>",
         "<?xml version='1.0'encoding='UTF-8'?>",
@@ -181,6 +184,100 @@ TEST_CASE("standalone Multi-mod validates complete XML declarations and preserve
         replace(bytes, original, " " + original));
     CHECK_FALSE(leading.valid());
     CHECK(diagnostic(leading, "malformed-tag"));
+}
+
+TEST_CASE("standalone Multi-mod decodes numeric entities without changing spans or bytes")
+{
+    auto bytes = fixture();
+    bytes = replace(bytes, "value='0.125'", "value='&#48;&#x2e;&#49;&#50;&#53;'");
+    bytes = replace(bytes, "x='0.5' y='1.0' coef='-0.5'",
+        "x='&#x30;&#46;&#53;' y='&#49;' coef='&#45;&#x30;&#46;&#53;'");
+    bytes = replace(bytes, "x='0.5' y='0.25'", "x='&#48;&#x2E;&#53;' y='0.25'");
+    bytes = replace(bytes, "x='1.0' y='0.0'", "x='&#49;' y='0.0'");
+    const auto document = solstice::preset::parseMultiModPreset(bytes);
+    REQUIRE(document.valid());
+    REQUIRE(document.parameters.size() == 10);
+    const auto& value = document.parameters[0].value;
+    CHECK(value.value == "&#48;&#x2e;&#49;&#50;&#53;");
+    CHECK(value.valueSpan.start == bytes.find("&#48;&#x2e;&#49;&#50;&#53;"));
+    CHECK(bytes.substr(value.valueSpan.start, value.valueSpan.end - value.valueSpan.start) == value.value);
+    REQUIRE(document.curve);
+    REQUIRE(document.curve->points.size() == 4);
+    CHECK(document.curve->points[1].x.value == "&#x30;&#46;&#53;");
+    CHECK(document.curve->points[1].y.value == "&#49;");
+    REQUIRE(document.curve->points[1].coef);
+    CHECK(document.curve->points[1].coef->value == "&#45;&#x30;&#46;&#53;");
+    CHECK(solstice::preset::emitMultiModPreset(document) == bytes);
+
+    for (const auto* invalid : {"&amp;", "&#x20;", "&#x2B;", "&#0;"})
+    {
+        const auto input = replace(bytes, "&#48;&#x2e;&#49;&#50;&#53;", invalid);
+        const auto parsed = solstice::preset::parseMultiModPreset(input);
+        CHECK_FALSE(parsed.valid());
+        CHECK(diagnostic(parsed, std::string(invalid) == "&#0;" ? "malformed-tag" : "invalid-number"));
+        CHECK(parsed.bytes == input);
+        CHECK_FALSE(solstice::preset::emitMultiModPreset(parsed));
+    }
+}
+
+TEST_CASE("standalone Multi-mod compares decoded parameter identities")
+{
+    const auto bytes = fixture();
+    const auto duplicate = [&](const std::string& input, const std::string& secondId) {
+        const auto document = solstice::preset::parseMultiModPreset(input);
+        CHECK_FALSE(document.valid());
+        CHECK(diagnostic(document, "duplicate-param"));
+        REQUIRE_FALSE(document.diagnostics.empty());
+        CHECK(document.diagnostics.front().offset == input.find(secondId) + 4);
+        CHECK(document.bytes == input);
+        CHECK_FALSE(solstice::preset::emitMultiModPreset(document));
+    };
+    duplicate(replace(replace(bytes, "id='Mode'", "id='M&#111;de'"),
+        "id='Trigger'", "id='Mo&#x64;e'"), "id='Mo&#x64;e'");
+    duplicate(replace(replace(bytes, "id='Mode'", "id='A&amp;B'"),
+        "id='Trigger'", "id='A&#38;B'"), "id='A&#38;B'");
+    duplicate(replace(replace(bytes, "id='Mode'", "id='caf\u00E9'"),
+        "id='Trigger'", "id='caf&#xE9;'"), "id='caf&#xE9;'");
+    duplicate(replace(replace(bytes, "id='Mode'", "id='A B'"),
+        "id='Trigger'", "id='A&#32;B'"), "id='A&#32;B'");
+    duplicate(replace(replace(bytes, "id='Mode'", "id='A\tB'"),
+        "id='Trigger'", "id='A&#32;B'"), "id='A&#32;B'");
+    auto fields = replace(bytes, "id='Trigger'", "id='M&#111;de'");
+    fields = replace(fields, "<PARAM id='M&#111;de' pKind='opaque-kind' pSubIndex='opaque-index'",
+        "<PARAM id='M&#111;de' pKind='opaque&#45;kind' pSubIndex='opaque&#45;index'");
+    duplicate(fields, "id='M&#111;de'");
+
+    auto distinct = replace(bytes, "id='Trigger'", "id='M&#111;de'");
+    distinct = replace(distinct, "<PARAM id='M&#111;de' pKind='opaque-kind'",
+        "<PARAM id='M&#111;de' pKind='other'");
+    const auto distinctDocument = solstice::preset::parseMultiModPreset(distinct);
+    REQUIRE(distinctDocument.valid());
+    CHECK(distinctDocument.parameters[1].id.value == "M&#111;de");
+    CHECK(solstice::preset::emitMultiModPreset(distinctDocument) == distinct);
+}
+
+TEST_CASE("standalone Multi-mod accepts only XML name characters at each position")
+{
+    const auto bytes = fixture();
+    const auto valid = replace(bytes, "<Future flag='preserve'>",
+        "<\xC3\x80\xC2\xB7\xCC\x81 A\xC2\xB7\xCC\x81='keep'/><Future flag='preserve'>");
+    const auto parsed = solstice::preset::parseMultiModPreset(valid);
+    REQUIRE(parsed.valid());
+    CHECK(solstice::preset::emitMultiModPreset(parsed) == valid);
+    const char* invalid[] = {
+        "<\xC2\xB7""bad/>",
+        "<A \xC2\xB7""bad='keep'/>",
+        "<\xCC\x81""bad/>",
+        "<?\xC2\xB7""bad?>",
+    };
+    for (const auto* tag : invalid)
+    {
+        const auto input = replace(bytes, "<!---->", tag);
+        const auto document = solstice::preset::parseMultiModPreset(input);
+        CHECK_FALSE(document.valid());
+        CHECK(diagnostic(document, "malformed-tag"));
+        CHECK(document.bytes == input);
+    }
 }
 
 TEST_CASE("standalone Multi-mod rejects malformed input without emitting it")
