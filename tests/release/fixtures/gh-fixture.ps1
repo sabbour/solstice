@@ -23,7 +23,7 @@ function Invoke-MockGh {
         $transport = {
             param($Operation, $Key)
             if (-not $env:MOCK_GH_TRANSPORT) { return $null }
-            $rules = @($env:MOCK_GH_TRANSPORT | ConvertFrom-Json)
+            $rules = [object[]] (ConvertFrom-Json -InputObject $env:MOCK_GH_TRANSPORT)
             for ($index = 0; $index -lt $rules.Count; ++$index) {
                 $rule = $rules[$index]
                 if ($rule.operation -cne $Operation -or $rule.key -cne $Key) { continue }
