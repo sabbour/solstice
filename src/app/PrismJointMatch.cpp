@@ -493,7 +493,6 @@ namespace
 struct ClassLabel
 {
     int id = 0;
-    std::string name;
     std::string sha256;
 };
 
@@ -564,10 +563,9 @@ std::optional<ModelLabels> parseLabels(const std::filesystem::path& path)
             return std::nullopt;
         ClassLabel label {
             static_cast<int>(classId),
-            text(property.value["name"]),
             text(property.value["sha256"])
         };
-        if (label.name.empty() || label.sha256.size() != 64)
+        if (label.sha256.size() != 64)
             return std::nullopt;
         labels.presets.emplace(label.id, std::move(label));
     }
