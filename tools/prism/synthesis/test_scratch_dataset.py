@@ -447,11 +447,98 @@ class ScratchDataTests(unittest.TestCase):
                 prefix = data.shard(output, 0, 100)
                 self.assertTrue(data.completed(output, prefix, "plans", 0, 2, 68))
                 labels = data.suffix(prefix, ".json.gz")
+                original = labels.read_bytes()
                 labels.write_bytes(labels.read_bytes() + b"changed")
                 self.assertFalse(data.completed(output, prefix, "plans", 0, 2, 68))
+                with self.assertRaisesRegex(ValueError, "recorded dataset file changed"):
+                    data.generate(args(output, count=4, plans_only=True))
+                self.assertEqual(labels.read_bytes(), original + b"changed")
+                labels.write_bytes(original)
                 data.generate(args(output, count=4, plans_only=True))
             self.assertTrue(data.completed(output, prefix, "plans", 0, 4, 68))
             self.assertEqual(len(data.read_json(data.suffix(prefix, ".json.gz"))), 12)
+
+    def test_modified_completed_shard_refuses_unrelated_replacements(self):
+        for target in ("npz", "documents", "model-gzip", "model-json"):
+            with self.subTest(target=target), tempfile.TemporaryDirectory(dir=Path(__file__).parent) as temporary:
+                root = Path(temporary)
+                output = root / "outside"
+                renderer = FakeRenderer()
+                with patch.object(data, "ROOT", root / "repo"), patch.object(lab, "PROBE", str(data.SCHEMA)), \
+                     patch.object(lab, "Renderer", return_value=renderer), patch.object(lab, "LAB", lab.LAB), \
+                     patch.object(data, "render", side_effect=fake_render):
+                    data.generate(args(output, count=2))
+                prefix = data.shard(output, 0, 100)
+                marker = data.completion_path(prefix)
+                original_marker = marker.read_bytes()
+                path = {"npz": data.suffix(prefix, ".npz"), "documents": output / "documents" / "000000.json.gz",
+                        "model-gzip": data.suffix(prefix, ".json.gz"), "model-json": data.suffix(prefix, ".json")}[target]
+                path.write_bytes(b"user replacement")
+                with patch.object(data, "ROOT", root / "repo"), patch.object(lab, "PROBE", str(data.SCHEMA)), \
+                     patch.object(lab, "Renderer", return_value=renderer), patch.object(lab, "LAB", lab.LAB), \
+                     patch.object(data, "render", side_effect=fake_render):
+                    with self.assertRaisesRegex(ValueError, "recorded dataset file changed"):
+                        data.generate(args(output, count=4))
+                self.assertEqual(path.read_bytes(), b"user replacement")
+                self.assertEqual(marker.read_bytes(), original_marker)
+
+    def test_interrupted_completed_shard_extension_resumes_owned_staging(self):
+        for fail_at in ("documents", "model-gzip"):
+            with self.subTest(fail_at=fail_at), tempfile.TemporaryDirectory(dir=Path(__file__).parent) as temporary:
+                root = Path(temporary)
+                output = root / "outside"
+                renderer = FakeRenderer()
+                calls = []
+                def render(renderer, row, output, verify):
+                    calls.append(row["patch"])
+                    return fake_render(renderer, row, output, verify)
+                original_replace = data.os.replace
+                failed = False
+                def replace(source, destination):
+                    nonlocal failed
+                    if not failed and ((fail_at == "documents" and destination.parent == output / "documents")
+                                       or (fail_at == "model-gzip" and destination.parent == output
+                                           and destination.name == "000000.json.gz")):
+                        failed = True
+                        raise RuntimeError("interrupted publication")
+                    return original_replace(source, destination)
+                with patch.object(data, "ROOT", root / "repo"), patch.object(lab, "PROBE", str(data.SCHEMA)), \
+                     patch.object(lab, "Renderer", return_value=renderer), patch.object(lab, "LAB", lab.LAB), \
+                     patch.object(data, "render", side_effect=render):
+                    data.generate(args(output, count=2))
+                    with patch.object(data.os, "replace", side_effect=replace):
+                        with self.assertRaisesRegex(RuntimeError, "interrupted publication"):
+                            data.generate(args(output, count=4))
+                    self.assertTrue(data.transaction_path(data.shard(output, 0, 100)).exists())
+                    data.generate(args(output, count=4))
+                self.assertEqual(calls, [0, 1, 0, 1, 2, 3])
+                prefix = data.shard(output, 0, 100)
+                self.assertTrue(data.completed(output, prefix, "render", 0, 4, 68, data.file_digest(data.SCHEMA)))
+                self.assertFalse(data.transaction_path(prefix).exists())
+                self.assertFalse(list((output / "transactions").iterdir()))
+
+    def test_unrelated_replacement_during_owned_extension_is_not_repaired(self):
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as temporary:
+            root = Path(temporary)
+            output = root / "outside"
+            with patch.object(data, "ROOT", root / "repo"):
+                data.generate(args(output, count=2, plans_only=True))
+                original_replace = data.os.replace
+                failed = False
+                def replace(source, destination):
+                    nonlocal failed
+                    if not failed and destination.parent == output and destination.name == "000000.json.gz":
+                        failed = True
+                        raise RuntimeError("interrupted publication")
+                    return original_replace(source, destination)
+                with patch.object(data.os, "replace", side_effect=replace):
+                    with self.assertRaisesRegex(RuntimeError, "interrupted publication"):
+                        data.generate(args(output, count=4, plans_only=True))
+                sentinel = output / "documents" / "000000.json.gz"
+                sentinel.write_bytes(b"user replacement during interruption")
+                with self.assertRaisesRegex(ValueError, "recorded dataset file changed"):
+                    data.generate(args(output, count=4, plans_only=True))
+                self.assertEqual(sentinel.read_bytes(), b"user replacement during interruption")
 
 
 if __name__ == "__main__":

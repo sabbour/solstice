@@ -7,6 +7,7 @@ import math
 import os
 from pathlib import Path
 import re
+import shutil
 import tempfile
 import zipfile
 from contextlib import contextmanager
@@ -442,6 +443,10 @@ def completion_path(prefix):
     return prefix.parent / "completion" / (prefix.name + ".json")
 
 
+def transaction_path(prefix):
+    return prefix.parent / "transactions" / (prefix.name + ".json")
+
+
 def shard_record(path):
     if not path.exists():
         return None
@@ -452,6 +457,40 @@ def shard_record(path):
     if not isinstance(record, dict) or record.get("version") != VERSION or not isinstance(record.get("files"), dict):
         raise ValueError(f"unrecognized dataset file: {path}")
     return record
+
+
+def transaction_record(output, prefix, marker):
+    path = transaction_path(prefix)
+    if not path.exists():
+        return None
+    try:
+        record = read_json(path)
+        name = record["directory"]
+        if (record.get("version") != VERSION or not isinstance(name, str) or not re.fullmatch(r"\.[0-9]{6}-[A-Za-z0-9_-]+", name)
+                or not isinstance(record.get("files"), dict) or not isinstance(record.get("before"), dict)
+                or not isinstance(record.get("completion"), dict)):
+            raise ValueError
+        directory = path.parent / name
+        for relative, value in record["files"].items():
+            if not isinstance(relative, str) or not re.fullmatch(r"(documents/)?[0-9]{6}\.(json|json\.gz|npz)", relative):
+                raise ValueError
+            if not isinstance(value, str) or not re.fullmatch(r"[0-9a-f]{64}", value):
+                raise ValueError
+        if not set(record["before"]) <= set(record["files"]):
+            raise ValueError
+        if marker != record["completion"] and digest(completion_path(prefix).read_bytes()) != record.get("marker"):
+            raise ValueError
+    except (KeyError, OSError, TypeError, ValueError):
+        raise ValueError(f"unrecognized dataset transaction: {path}") from None
+    return record, directory
+
+
+def clear_transaction(prefix, transaction):
+    if transaction:
+        _, directory = transaction
+        if directory.exists():
+            shutil.rmtree(directory)
+        transaction_path(prefix).unlink(missing_ok=True)
 
 
 def owned_rows(rows):
@@ -469,9 +508,25 @@ def owned_models(rows):
 
 def check_shard_files(output, prefix, mode):
     marker = shard_record(completion_path(prefix))
-    known = {path for path in marker["files"]} if marker else set()
+    transaction = transaction_record(output, prefix, marker) if marker else None
+    if not marker and transaction_path(prefix).exists():
+        raise ValueError(f"unrecognized dataset transaction: {transaction_path(prefix)}")
+    if marker and transaction and marker == transaction[0]["completion"]:
+        clear_transaction(prefix, transaction)
+        transaction = None
     for path in shard_files(prefix, mode):
-        if not path.exists() or path.relative_to(output).as_posix() in known:
+        relative = path.relative_to(output).as_posix()
+        if marker and relative in marker["files"]:
+            expected = marker["files"][relative]
+            if not path.is_file() or file_digest(path) != expected:
+                if not transaction or not path.is_file() or file_digest(path) != transaction[0]["files"].get(relative):
+                    raise ValueError(f"recorded dataset file changed: {path}; use a new output folder")
+            continue
+        if not path.exists():
+            continue
+        if transaction and relative in transaction[0]["files"]:
+            if file_digest(path) not in (transaction[0]["before"].get(relative), transaction[0]["files"][relative]):
+                raise ValueError(f"recorded dataset file changed: {path}; use a new output folder")
             continue
         try:
             if path.suffix == ".npz":
@@ -484,14 +539,15 @@ def check_shard_files(output, prefix, mode):
             valid = False
         if not valid:
             raise ValueError(f"unrecognized dataset file: {path}; use a new output folder")
+    return marker, transaction
 
 
-def completion(output, prefix, mode, begin, end, seed, probe=None):
+def completion(output, prefix, mode, begin, end, seed, probe=None, files=None):
     paths = shard_files(prefix, mode)
     return dict(version=VERSION, mode=mode, start=begin, end=end, seed=seed,
                 schema_sha256=digest(SCHEMA.read_bytes()), feature_contract=feature_contract(),
-                probe_sha256=probe, files={path.relative_to(output).as_posix(): file_digest(path)
-                                           for path in paths})
+                probe_sha256=probe, files=files if files is not None else
+                {path.relative_to(output).as_posix(): file_digest(path) for path in paths})
 
 
 def completed(output, prefix, mode, begin, end, seed, probe=None):
@@ -544,6 +600,60 @@ def extend_rows(rows, begin, end, seed, fraction):
     known = {row["patch"]: row for row in rows}
     return begin, end, [known[index] if index in known else label(seed, index, fraction)
                         for index in range(begin, end)]
+
+
+def stage_path(output, directory, path):
+    return directory / path.relative_to(output)
+
+
+def publish_transaction(output, prefix, transaction):
+    record, directory = transaction
+    for relative, expected in record["files"].items():
+        path = output / relative
+        staged = directory / relative
+        current = file_digest(path) if path.is_file() else None
+        if current == expected:
+            continue
+        if current is not None and current != record["before"].get(relative):
+            raise ValueError(f"recorded dataset file changed: {path}; use a new output folder")
+        if not staged.is_file() or file_digest(staged) != expected:
+            raise ValueError(f"missing or changed dataset staging file: {staged}")
+    for relative in record["files"]:
+        path = output / relative
+        if not path.is_file() or file_digest(path) != record["files"][relative]:
+            os.replace(directory / relative, path)
+    write_json(completion_path(prefix), record["completion"])
+    clear_transaction(prefix, transaction)
+
+
+def stage_transaction(output, prefix, mode, rows, arrays, begin, end, seed, probe, marker):
+    root = transaction_path(prefix).parent
+    root.mkdir(exist_ok=True)
+    directory = Path(tempfile.mkdtemp(prefix=f".{prefix.name}-", dir=root))
+    try:
+        files = {}
+        before = {}
+        for path in shard_files(prefix, mode):
+            staged = stage_path(output, directory, path)
+            staged.parent.mkdir(parents=True, exist_ok=True)
+            if path.exists():
+                before[path.relative_to(output).as_posix()] = file_digest(path)
+            if path.suffix == ".npz":
+                with staged.open("wb") as stream:
+                    np.savez(stream, **arrays)
+            elif path.parent.name == "documents":
+                write_json(staged, rows)
+            else:
+                write_json(staged, model_rows(rows))
+            files[path.relative_to(output).as_posix()] = file_digest(staged)
+        record = dict(version=VERSION, directory=directory.name,
+                      marker=file_digest(completion_path(prefix)), before=before, files=files,
+                      completion=completion(output, prefix, mode, begin, end, seed, probe, files))
+        write_json(transaction_path(prefix), record)
+        return record, directory
+    except BaseException:
+        shutil.rmtree(directory)
+        raise
 
 
 def render(renderer, row, output, verify):
@@ -631,16 +741,25 @@ def generate(args):
             patch_labels = output / "documents" / (prefix.name + ".json.gz")
             archive = suffix(prefix, ".npz")
             mode = "plans" if args.plans_only else "render"
-            check_shard_files(output, prefix, mode)
+            marker, transaction = check_shard_files(output, prefix, mode)
             rows = []
             if patch_labels.exists():
                 rows = read_json(patch_labels)
             begin, end, rows = extend_rows(rows, begin, end, args.seed, args.validation_fraction)
             if completed(output, prefix, mode, begin, end, args.seed, probe):
                 continue
+            if transaction:
+                if (transaction[0]["completion"]["start"], transaction[0]["completion"]["end"]) != (begin, end):
+                    raise ValueError("interrupted dataset transaction has a different shard range")
+                publish_transaction(output, prefix, transaction)
+                continue
             for row in rows:
                 validate_ops(row["ops"], fields)
             if renderer is None:
+                if marker:
+                    transaction = stage_transaction(output, prefix, mode, rows, None, begin, end, args.seed, probe, marker)
+                    publish_transaction(output, prefix, transaction)
+                    continue
                 write_json(patch_labels, rows)
                 write_json(labels, model_rows(rows))
                 write_json(suffix(prefix, ".json"), model_rows(rows))
@@ -653,6 +772,10 @@ def generate(args):
                           valid_frames=np.stack([item[2] for row in data for item in row]),
                           patches=np.asarray([row["patch"] for row in rows for _ in row["plans"]], dtype=np.int32),
                           plans=np.asarray([p["plan"] for row in rows for p in row["plans"]], dtype=np.uint8))
+            if marker:
+                transaction = stage_transaction(output, prefix, mode, rows, arrays, begin, end, args.seed, probe, marker)
+                publish_transaction(output, prefix, transaction)
+                continue
             with temporary_file(archive) as temporary:
                 with temporary.open("wb") as stream:
                     np.savez(stream, **arrays)
