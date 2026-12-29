@@ -25,6 +25,14 @@ std::filesystem::path tempDirectory(const char* name)
     return path;
 }
 
+std::wstring expectedExtendedPath(const std::filesystem::path& path)
+{
+    const auto name = path.lexically_normal().wstring();
+    if (name.rfind(L"\\\\", 0) == 0)
+        return L"\\\\?\\UNC\\" + name.substr(2);
+    return L"\\\\?\\" + name;
+}
+
 std::vector<std::byte> bytes(std::string text)
 {
     std::vector<std::byte> result(text.size());
@@ -71,18 +79,18 @@ TEST_CASE("Windows extended paths publish and clean up without a long-path manif
     const auto native = solstice::win::extendedPath(deep);
     const auto target = deep / "stem.wav";
     REQUIRE(target.native().size() > MAX_PATH);
-    REQUIRE(native.wstring() == L"\\\\?\\" + deep.lexically_normal().wstring());
+    REQUIRE(native.wstring() == expectedExtendedPath(deep));
     REQUIRE(std::filesystem::create_directories(native));
     CHECK(solstice::win::extendedPath(native) == native);
     CHECK(solstice::win::extendedPath(directory) == directory);
-    CHECK(solstice::win::extendedPath(directory, true)
-          == L"\\\\?\\" + directory.lexically_normal().wstring());
+    CHECK(solstice::win::extendedPath(directory, true) == expectedExtendedPath(directory));
     CHECK(solstice::win::extendedPath({}).empty());
     CHECK(solstice::win::extendedPath({}, true).empty());
     CHECK(solstice::win::extendedPath("relative") == "relative");
     CHECK(solstice::win::extendedPath("relative", true)
           == solstice::win::extendedPath(std::filesystem::absolute("relative"), true));
     CHECK(solstice::win::extendedPath(L"\\\\.\\C:\\test") == L"\\\\.\\C:\\test");
+    CHECK(solstice::win::extendedPath(L"C:\\test", true) == L"\\\\?\\C:\\test");
     const std::filesystem::path unc = L"\\\\server\\share\\" + std::wstring(260, L'x');
     CHECK(solstice::win::extendedPath(unc) == L"\\\\?\\UNC\\server\\share\\" + std::wstring(260, L'x'));
     CHECK(solstice::win::extendedPath(L"\\\\server\\share") == L"\\\\server\\share");
