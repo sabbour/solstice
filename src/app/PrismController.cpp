@@ -42,6 +42,9 @@ const juce::String kRetryAudio { "The audio of this source changed. Open the sou
 const juce::String kRetryTaken { "Another Solstice process took this job." };
 const juce::String kRetryRecord { "Solstice cannot take the record of this job." };
 const juce::String kSourceRemoved { "You removed the source of this job." };
+const juce::String kMatchModelUnavailable {
+    "PRISM cannot use its match model or find a usable factory preset. Restore the model and factory library."
+};
 
 juce::String fromUtf8(const std::string& text)
 {
@@ -1820,16 +1823,22 @@ void PrismController::startMatch()
                 outcome.error = fromUtf8(request.reference.error);
                 return outcome;
             }
-            if (joint) {
-                const auto proposed =
-                    joint(request, factoryPresets, renderer, current, cancelled);
-                if (proposed)
-                    outcome.match = *proposed;
+            std::optional<PrismFieldMatchResult> proposed;
+            if (joint)
+                proposed = joint(request, factoryPresets, renderer, current, cancelled);
+            if (cancelled()) {
+                outcome.cancelled = true;
+                return outcome;
             }
-            if (outcome.match.status == PrismFieldMatchStatus::InvalidInput
-                && outcome.match.error.empty())
-                outcome.match = runPrismFieldMatch(
-                    request, renderer, current, cancelled);
+            if (!current()) {
+                outcome.stale = true;
+                return outcome;
+            }
+            if (!proposed) {
+                outcome.error = kMatchModelUnavailable;
+                return outcome;
+            }
+            outcome.match = *proposed;
             // A/B needs the candidate audio. The match keeps only scores, so the job renders the candidate once more.
             if (audition && outcome.match.status == PrismFieldMatchStatus::Improved) {
                 auto candidate = renderer(*outcome.match.candidateDocument, outcome.match.render, cancelled);
@@ -1997,16 +2006,22 @@ void PrismController::startPairMatch()
                     return outcome;
                 }
             }
-            if (joint) {
-                const auto proposed =
-                    joint(request, factoryPresets, renderer, current, cancelled);
-                if (proposed)
-                    outcome.pair = *proposed;
+            std::optional<PrismPairMatchResult> proposed;
+            if (joint)
+                proposed = joint(request, factoryPresets, renderer, current, cancelled);
+            if (cancelled()) {
+                outcome.cancelled = true;
+                return outcome;
             }
-            if (outcome.pair.status == PrismFieldMatchStatus::InvalidInput
-                && outcome.pair.error.empty())
-                outcome.pair = runPrismPairMatch(
-                    request, renderer, current, cancelled);
+            if (!current()) {
+                outcome.stale = true;
+                return outcome;
+            }
+            if (!proposed) {
+                outcome.error = kMatchModelUnavailable;
+                return outcome;
+            }
+            outcome.pair = *proposed;
             // A/B plays the clip that was selected at the start, so the job renders the candidate for that clip.
             if (audition && outcome.pair.status == PrismFieldMatchStatus::Improved) {
                 auto candidate = renderer(*outcome.pair.candidateDocument, outcome.pair.render[launch], cancelled);
