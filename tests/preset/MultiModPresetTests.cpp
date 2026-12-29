@@ -1,0 +1,167 @@
+#include "Preset.h"
+
+#include <doctest/doctest.h>
+
+#include <string>
+
+namespace
+{
+
+std::string fixture()
+{
+    std::string bytes = "\xEF\xBB\xBF<?xml version='1.0' encoding='UTF-8'?>\r\n"
+        "<!----><MULTI_MOD_PRESET version='synthetic' uuid='synthetic-uuid' snapMode='opaque' "
+        "drawMode='future' gridSize='8' future='A &amp; B &gt; C'>\r\n";
+    const char* ids[] = {"Mode", "Trigger", "Release", "Level", "BPM Sync", "Polarity",
+        "Frequency", "Loop Start", "Loop End", "Sustain"};
+    for (const auto* id : ids)
+    {
+        bytes += "  <PARAM id='";
+        bytes += id;
+        bytes += "' pKind='opaque-kind' pSubIndex='opaque-index' value='0.125' future='keep'/>\r\n";
+    }
+    bytes += "  <Future flag='preserve'><PARAM broken='opaque'/><Inner>café &#x41; &#65;</Inner></Future>\r\n"
+        "  <CURVE_STATE future='preserve'>\r\n"
+        "    <NODE x='0.0' y='0.0' coef='0.0' future='keep'/>\r\n"
+        "    <NODE x='0.5' y='1.0' coef='-0.5'/>\r\n"
+        "    <NODE x='0.5' y='0.25'/>\r\n"
+        "    <NODE x='1.0' y='0.0'/>\r\n"
+        "  </CURVE_STATE>\r\n</MULTI_MOD_PRESET>\r\n";
+    return bytes;
+}
+
+std::string replace(std::string text, const std::string& before, const std::string& after)
+{
+    const auto offset = text.find(before);
+    REQUIRE(offset != std::string::npos);
+    text.replace(offset, before.size(), after);
+    return text;
+}
+
+bool diagnostic(const solstice::preset::MultiModPreset& document, const std::string& code)
+{
+    return !document.diagnostics.empty() && document.diagnostics.front().code == code;
+}
+
+} // namespace
+
+TEST_CASE("standalone Multi-mod parses and emits exact synthetic bytes")
+{
+    const auto bytes = fixture();
+    const auto document = solstice::preset::parseMultiModPreset(bytes);
+    REQUIRE(document.valid());
+    CHECK(document.bytes == bytes);
+    REQUIRE(document.root);
+    CHECK(document.root->start == bytes.find("<MULTI_MOD_PRESET"));
+    CHECK(document.root->end == bytes.find("</MULTI_MOD_PRESET>") + 19);
+    REQUIRE(document.uuid);
+    REQUIRE(document.version);
+    CHECK(document.uuid->value == "synthetic-uuid");
+    CHECK(document.version->value == "synthetic");
+    REQUIRE(document.snapMode);
+    REQUIRE(document.drawMode);
+    REQUIRE(document.gridSize);
+    CHECK(document.snapMode->value == "opaque");
+    CHECK(document.drawMode->value == "future");
+    CHECK(document.gridSize->value == "8");
+    REQUIRE(document.parameters.size() == 10);
+    CHECK(document.parameters[0].id.value == "Mode");
+    CHECK(document.parameters[9].id.value == "Sustain");
+    CHECK(document.parameters[0].pKind.value == "opaque-kind");
+    CHECK(document.parameters[0].pSubIndex.value == "opaque-index");
+    CHECK(document.parameters[0].value.value == "0.125");
+    CHECK(bytes.substr(document.parameters[0].value.valueSpan.start, 5) == "0.125");
+    REQUIRE(document.curve);
+    REQUIRE(document.curve->points.size() == 4);
+    REQUIRE(document.curve->points[1].coef);
+    CHECK(document.curve->points[1].coef->value == "-0.5");
+    CHECK_FALSE(document.curve->points[2].coef);
+    CHECK(document.curve->points[1].x.value == document.curve->points[2].x.value);
+    const auto emitted = solstice::preset::emitMultiModPreset(document);
+    REQUIRE(emitted);
+    CHECK(*emitted == bytes);
+    const auto again = solstice::preset::parseMultiModPreset(*emitted);
+    REQUIRE(again.valid());
+    CHECK(again.bytes == bytes);
+}
+
+TEST_CASE("standalone Multi-mod keeps unknown records and optional attributes opaque")
+{
+    auto bytes = fixture();
+    bytes = replace(bytes, " snapMode='opaque' drawMode='future' gridSize='8'", "");
+    bytes = replace(bytes, "<CURVE_STATE future='preserve'>",
+        "<CURVE_STATE snapMode='curve' drawMode='future' gridSize='9' future='preserve'>");
+    bytes = replace(bytes, "<Future flag='preserve'>",
+        "<PARAM id='Future' pKind='new' pSubIndex='new' value='-2e-3' unknown='keep'/>\r\n  <Future flag='preserve'>");
+    bytes = replace(bytes, "<NODE x='1.0' y='0.0'/>", "<NODE x='1.0' y='0.0'></NODE>");
+    bytes = replace(bytes, "<Inner>café &#x41; &#65;</Inner>", "<Inner><![CDATA[café < &]]> &#x41; &#65;</Inner>");
+    bytes = replace(bytes, "value='0.125' future='keep'/>", "value='0.125' future='keep'></PARAM>");
+    const auto document = solstice::preset::parseMultiModPreset(bytes);
+    REQUIRE(document.valid());
+    CHECK_FALSE(document.snapMode);
+    REQUIRE(document.curve);
+    REQUIRE(document.curve->snapMode);
+    REQUIRE(document.curve->drawMode);
+    REQUIRE(document.curve->gridSize);
+    CHECK(document.curve->snapMode->value == "curve");
+    CHECK(document.curve->drawMode->value == "future");
+    CHECK(document.curve->gridSize->value == "9");
+    REQUIRE(document.parameters.size() == 11);
+    CHECK(document.parameters[10].value.value == "-2e-3");
+    CHECK(solstice::preset::emitMultiModPreset(document) == bytes);
+
+    const auto missing = solstice::preset::parseMultiModPreset(
+        replace(bytes, " snapMode='curve' drawMode='future' gridSize='9'", ""));
+    REQUIRE(missing.valid());
+    CHECK_FALSE(missing.curve->snapMode);
+    CHECK_FALSE(missing.curve->drawMode);
+    CHECK_FALSE(missing.curve->gridSize);
+
+    const auto noBom = solstice::preset::parseMultiModPreset(bytes.substr(3));
+    REQUIRE(noBom.valid());
+    CHECK(solstice::preset::emitMultiModPreset(noBom) == bytes.substr(3));
+}
+
+TEST_CASE("standalone Multi-mod rejects malformed input without emitting it")
+{
+    const auto bytes = fixture();
+    const auto invalid = [&](std::string input, const std::string& code) {
+        const auto parsed = solstice::preset::parseMultiModPreset(input);
+        CHECK_FALSE(parsed.valid());
+        CHECK(diagnostic(parsed, code));
+        CHECK(parsed.bytes == input);
+        CHECK_FALSE(solstice::preset::emitMultiModPreset(parsed));
+    };
+    invalid(replace(bytes, "MULTI_MOD_PRESET", "EQUATOR_PRESET"), "invalid-root");
+    invalid(replace(bytes, " uuid='synthetic-uuid'", ""), "missing-attribute");
+    invalid(replace(bytes, " version='synthetic'", ""), "missing-attribute");
+    invalid(replace(bytes, " pKind='opaque-kind'", ""), "missing-attribute");
+    invalid(replace(bytes, " pSubIndex='opaque-index'", ""), "missing-attribute");
+    invalid(replace(bytes, " value='0.125'", ""), "missing-attribute");
+    invalid(replace(bytes, "value='0.125'", "value='NaN'"), "invalid-number");
+    invalid(replace(bytes, "value='0.125'", "value='1e99999'"), "invalid-number");
+    invalid(replace(bytes, "pKind='opaque-kind'", "pKind='opaque-kind' pKind='again'"), "malformed-tag");
+    invalid(replace(bytes, "id='Mode'", "id='Trigger'"), "duplicate-param");
+    invalid(replace(bytes, "  <PARAM id='Mode' pKind='opaque-kind' pSubIndex='opaque-index' value='0.125' future='keep'/>\r\n", ""),
+        "invalid-param-count");
+    invalid(replace(bytes, "<CURVE_STATE future='preserve'>", "<WRONG future='preserve'>"), "unbalanced-tag");
+    invalid(replace(replace(bytes, "<CURVE_STATE future='preserve'>", "<WRONG future='preserve'>"),
+        "</CURVE_STATE>", "</WRONG>"), "missing-curve");
+    invalid(replace(bytes, "</CURVE_STATE>", "</CURVE_STATE><CURVE_STATE/>"), "duplicate-curve");
+    invalid(replace(bytes, "<NODE x='0.5' y='1.0' coef='-0.5'/>\r\n    <NODE x='0.5' y='0.25'/>\r\n    <NODE x='1.0' y='0.0'/>", ""),
+        "invalid-multi-mod-node");
+    invalid(replace(bytes, "x='0.5' y='1.0'", "x='0.5'"), "missing-attribute");
+    invalid(replace(bytes, "y='1.0'", "y='1.1'"), "invalid-multi-mod-node");
+    invalid(replace(bytes, "coef='-0.5'", "coef='-1.1'"), "invalid-multi-mod-node");
+    invalid(replace(bytes, "x='0.5' y='0.25'", "x='0.25' y='0.25'"), "invalid-multi-mod-node");
+    invalid(replace(bytes, "x='0.5' y='0.25'", "x='broken' y='0.25'"), "invalid-number");
+    invalid(replace(bytes, "coef='-0.5'", "coef=''"), "invalid-number");
+    invalid(replace(bytes, "</MULTI_MOD_PRESET>", ""), "unclosed-tag");
+    invalid(replace(bytes, "future='keep'", "future='&missing;'"), "malformed-tag");
+    invalid(replace(bytes, "future='keep'", "future='bad<value'"), "malformed-tag");
+    invalid(bytes + "garbage", "invalid-root");
+    invalid(replace(bytes, "café", std::string("caf") + static_cast<char>(0xFF)), "invalid-utf8");
+    invalid(replace(bytes, "<!---->", "<!-- bad -- comment -->"), "malformed-tag");
+    invalid(replace(bytes, "<!---->", "<!DOCTYPE MULTI_MOD_PRESET>"), "malformed-tag");
+    CHECK_FALSE(solstice::preset::emitMultiModPreset({}));
+}

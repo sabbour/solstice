@@ -161,6 +161,53 @@ struct MultiModReference
     ByteSpan span;
 };
 
+/// One standalone lane parameter. Attribute text and spans are owned and use the source bytes.
+struct MultiModParameter
+{
+    AttributeValue id;
+    AttributeValue pKind;
+    AttributeValue pSubIndex;
+    AttributeValue value;
+    ByteSpan span;
+};
+
+/// A standalone lane curve. The optional settings and ordered points own their text and source spans.
+struct MultiModCurveState
+{
+    ByteSpan span;
+    std::vector<CurvePoint> points;
+    std::optional<AttributeValue> snapMode;
+    std::optional<AttributeValue> drawMode;
+    std::optional<AttributeValue> gridSize;
+};
+
+/// An owned standalone `.equatormultimod` document. It is safe to read from any thread.
+/// The parser owns the exact bytes; invalid input keeps its bytes and diagnostics and cannot be emitted.
+struct MultiModPreset
+{
+    std::string bytes;
+    std::optional<ByteSpan> root;
+    std::optional<AttributeValue> uuid;
+    std::optional<AttributeValue> version;
+    std::optional<AttributeValue> snapMode;
+    std::optional<AttributeValue> drawMode;
+    std::optional<AttributeValue> gridSize;
+    std::vector<MultiModParameter> parameters;
+    std::optional<MultiModCurveState> curve;
+    std::vector<Diagnostic> diagnostics;
+
+    /// Returns true when the root and known data pass validation. It cannot fail.
+    bool valid() const;
+};
+
+/// Parses standalone UTF-8 XML without an XML DOM. Any non-audio thread can call it.
+/// It returns errors as diagnostics and preserves input bytes. Allocation exceptions propagate.
+MultiModPreset parseMultiModPreset(std::string bytes);
+
+/// Returns the exact owned bytes, or no value for an invalid document. It allocates a copy.
+/// Any thread can call it, and it does not retain the document.
+std::optional<std::string> emitMultiModPreset(const MultiModPreset& document);
+
 /// One source slot in WAVETABlE.
 struct WavetableSlot
 {
