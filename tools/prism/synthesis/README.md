@@ -56,6 +56,8 @@ python tools/prism/synthesis/scratch_dataset.py --output <outside-repository>/pu
 python tools/prism/synthesis/scratch_dataset.py --output <outside-repository>/pulse-v1 --supplement pulse-v1 --workers 8
 python tools/prism/synthesis/scratch_supplement.py check --dataset <outside-repository>/pulse-v1 --base <outside-repository>/frozen-7500 --base <outside-repository>/frozen-200k
 python tools/prism/synthesis/scratch_supplement.py package --dataset <outside-repository>/pulse-v1 --start 500000 --end 501200 --output <new-folder>
+python tools/prism/synthesis/scratch_supplement.py train --dataset <outside-repository>/frozen-200k --supplement <outside-repository>/pulse-v1 --output <new-output> --epochs 40
+python tools/prism/synthesis/scratch_supplement.py evaluate --dataset <outside-repository>/frozen-200k --supplement <outside-repository>/pulse-v1 --output <training-output>
 python -m unittest discover -s tools/prism/synthesis -p test_scratch_supplement.py -v
 ```
 
@@ -75,9 +77,25 @@ supplement identity. The check and package command reject missing or mismatched
 native supplement metadata. The check compares patch IDs and canonical parameter
 fingerprints against supplied base folders. It excludes the wavetable from the
 fingerprint so identical parameter combinations cannot hide behind a waveform
-change. It does not read raw audio or change base files. The base and supplement
-can be passed separately to a future trainer integration. The current trainer
-requires both splits in one dataset; it does not combine these folders itself.
+change. It does not read raw audio or change base files.
+New packages add `parameter-fingerprints.json` so native base folders can also
+be compared with a packaged supplement. Older packages without that sidecar
+keep ID and contract checks. Use the native supplement for parameter comparison
+with those packages.
+
+The optional `train` action combines a frozen baseline and a train-only
+supplement in a temporary view. It uses the existing trainer, checkpoint,
+resume and ONNX export. It accepts native or packaged inputs. It leaves the
+baseline and supplement unchanged and refuses output inside either dataset.
+The baseline keeps its own training and validation rows, including Pulse in
+validation. The supplement adds only Pulse training rows. The action rejects
+overlapping IDs or incompatible contracts. It reports waveform precision and
+recall by split as JSON. The `evaluate` action reports the same metrics from
+an existing checkpoint. Omit `--supplement` to evaluate a baseline alone.
+Resume requires a checkpoint from the same combined dataset binding. It does
+not extend a baseline-only checkpoint.
+Use local shards for supplement training. The regular trainer and the live
+200k baseline keep their existing command and cloud prefix.
 
 Use a unique output folder for each corpus. The default count is 50,000 and the
 maximum patch index is 199,999. Start with `--count 4 --verify` before a large run.
