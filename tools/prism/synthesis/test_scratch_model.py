@@ -12,6 +12,7 @@ from unittest.mock import patch
 import numpy as np
 
 import scratch_model as scratch
+import scratch_dataset as data
 
 
 def contract():
@@ -124,6 +125,43 @@ def write_labels(root, labels, prefix="000000"):
 
 
 class ScratchModelTests(unittest.TestCase):
+    def test_direct_trainer_rejects_evaluation_rows_and_reserved_ids(self):
+        for change in ({"split": "evaluation"}, {"split": "unexpected"},
+                       {"patch": 600000}, {"patch": 601000}, {"purpose": "evaluation-only"}):
+            with self.subTest(change=change), tempfile.TemporaryDirectory(dir=Path(__file__).parent) as folder:
+                item = row(0) | change
+                output = Path(folder) / "training"
+                with self.assertRaisesRegex(ValueError, "evaluation-only|invalid scratch training split"):
+                    scratch.train([(item, None, 100)], contract(), output)
+                self.assertFalse(output.exists())
+        with self.assertRaisesRegex(ValueError, "evaluation-only"):
+            scratch.compatible(data.manifest(68, .1, holdout=data.HOLDOUT_VERSION), contract())
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as folder:
+            root = Path(folder) / "dataset"
+            dataset(root)
+            manifest = scratch.read_json(root / "manifest.json")
+            manifest["holdout"] = data.HOLDOUT
+            (root / "manifest.json").write_text(json.dumps(manifest))
+            with self.assertRaisesRegex(ValueError, "evaluation-only"):
+                scratch.rows(root, contract())
+
+    def test_streamed_family_mixed_rejects_holdout_before_cache_changes(self):
+        class Store:
+            capacity = 3
+        store = Store()
+        previous = scratch.Feature.capacity
+        item = row(600000) | {"split": "evaluation"}
+        examples = [(item, scratch.Feature(Path("006000.npz"), 0, store), 100)]
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as folder:
+            output = Path(folder) / "training"
+            with patch.object(scratch, "_train") as train:
+                with self.assertRaisesRegex(ValueError, "evaluation-only"):
+                    scratch.train(examples, contract(), output, family_mixed=True)
+                train.assert_not_called()
+            self.assertFalse(output.exists())
+        self.assertEqual(scratch.Feature.capacity, previous)
+        self.assertEqual(store.capacity, 3)
+
     def test_manifest_uses_schema_ranges_and_explicit_stable_ids(self):
         data = contract()
         self.assertEqual(len(data["outputs"]), 58)
