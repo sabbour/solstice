@@ -61,6 +61,9 @@ to seeded Noise; production matching keeps its fixed native stream. It resumes o
 shards with a completion record and matching file hashes. The record is written
 last, under `completion/`. A partial shard can extend without losing its rows.
 Keep disjoint ranges in the same shard in separate output folders.
+The output folder must be empty for a new dataset. Existing datasets resume from
+their manifest and completion records. Probe files and staging files use unique
+names, so a run leaves unrelated files intact.
 Each `000000.json.gz` shard holds three model rows per patch, aligned with
 `000000.npz` features. Rows contain `patch`, `split`, `values`, `active`,
 notes, velocity, seed, and `valid=100`. The archive has `valid` counts and a

@@ -8,6 +8,7 @@ work folder given by PRISM_LAB_DIR.
 import json
 import os
 import subprocess
+import tempfile
 import threading
 import queue
 import numpy as np
@@ -311,8 +312,11 @@ class Renderer:
 
     def render(self, ops, notes, frames, save=None, preset=None, velocity=100, seed=None):
         index, proc = self.procs.get()
+        out = None
         try:
-            out = os.path.join(LAB, "scratch", "r%d-%d.f32" % (os.getpid(), index))
+            fd, out = tempfile.mkstemp(prefix=f"r{os.getpid()}-{index}-", suffix=".f32",
+                                       dir=os.path.join(LAB, "scratch"))
+            os.close(fd)
             request = {"ops": ops, "notes": notes, "frames": int(frames), "out": out,
                        "velocity": int(velocity)}
             if save:
@@ -328,6 +332,11 @@ class Renderer:
                 raise RuntimeError(reply + " " + json.dumps(ops)[:400])
             audio = np.fromfile(out, dtype=np.float32).reshape(-1, 2).astype(np.float64)
         finally:
+            if out is not None:
+                try:
+                    os.unlink(out)
+                except FileNotFoundError:
+                    pass
             self.procs.put((index, proc))
         with self.lock:
             self.count += 1
