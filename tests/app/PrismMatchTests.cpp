@@ -1808,21 +1808,21 @@ TEST_CASE("PRISM From scratch rejects unsupported schemas and a different ONNX g
         return value;
     };
     const auto write = [&](const std::filesystem::path& path, const juce::var& value) {
-        std::ofstream(path) << juce::JSON::toString(value).toStdString();
+        std::ofstream(path, std::ios::binary) << juce::JSON::toString(value).toStdString();
     };
     const auto vocabularyPath = root / "tools" / "prism" / "scratch-model.json";
     std::ifstream source(vocabularyPath);
     REQUIRE(source.good());
     const std::string text { std::istreambuf_iterator<char>(source), std::istreambuf_iterator<char>() };
-    const auto metadata = juce::JSON::parse(text);
+    auto metadata = juce::JSON::parse(text);
     REQUIRE(metadata.getDynamicObject() != nullptr);
-    const auto* object = metadata.getDynamicObject();
+    auto* object = metadata.getDynamicObject();
     object->setProperty("schema_sha256", juce::String(hash(root / "preset-schema" / "2.0.11.document.json")));
     object->setProperty("field_schema_sha256", juce::String(hash(root / "preset-schema" / "2.0.11.field-values.json")));
     object->setProperty("vocabulary_sha256", juce::String(hash(vocabularyPath)));
     object->setProperty("checkpoint_sha256", juce::String(std::string(64, 'a')));
     juce::var model = new juce::DynamicObject();
-    const auto* modelObject = model.getDynamicObject();
+    auto* modelObject = model.getDynamicObject();
     modelObject->setProperty("format", "onnx");
     modelObject->setProperty("opset", 17);
     modelObject->setProperty("file", "model.onnx");
@@ -1868,10 +1868,10 @@ TEST_CASE("PRISM From scratch rejects unsupported schemas and a different ONNX g
     std::filesystem::copy_file(weights, modelPath);
     const auto writePin = [&] {
         write(metadataPath, metadata);
-        std::ifstream stream(metadataPath);
+        std::ifstream stream(metadataPath, std::ios::binary);
         const std::string bytes { std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>() };
         juce::var pin = new juce::DynamicObject();
-        const auto* value = pin.getDynamicObject();
+        auto* value = pin.getDynamicObject();
         value->setProperty("schemaVersion", 1);
         value->setProperty("id", "prism-scratch-match");
         value->setProperty("version", "prism-scratch-model-v2");
@@ -1886,11 +1886,13 @@ TEST_CASE("PRISM From scratch rejects unsupported schemas and a different ONNX g
     };
     writePin();
     auto result = app::ensurePrismScratchModel(pinPath);
+    INFO(result.error);
     CHECK(result.onnx.empty());
     CHECK(result.error.find("ONNX tensor contract") != std::string::npos);
     object->setProperty("schema_sha256", juce::String(std::string(64, '0')));
     writePin();
     result = app::ensurePrismScratchModel(pinPath);
+    INFO(result.error);
     CHECK(result.onnx.empty());
     CHECK(result.error.find("metadata contract differs") != std::string::npos);
 }
