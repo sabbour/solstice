@@ -100,7 +100,7 @@ function Invoke-MockGh {
             $notes = $Arguments[[Array]::IndexOf($Arguments, '--notes-file') + 1]
             $state.release = [pscustomobject] @{
                 id = 1234; tag_name = 'dev'; target_commitish = $target; prerelease = $true
-                draft = $true; title = 'Solstice dev'; body = [IO.File]::ReadAllText($notes); assets = @()
+                draft = $true; name = 'Solstice dev'; body = [IO.File]::ReadAllText($notes); assets = @()
             }
             & $save
             return
@@ -129,7 +129,7 @@ function Invoke-MockGh {
             }
             $state.release.body = [IO.File]::ReadAllText($notes)
             $state.release.target_commitish = $Arguments[[Array]::IndexOf($Arguments, '--target') + 1]
-            $state.release.title = $Arguments[[Array]::IndexOf($Arguments, '--title') + 1]
+            $state.release.name = $Arguments[[Array]::IndexOf($Arguments, '--title') + 1]
             $draft = @($Arguments | Where-Object { $_ -like '--draft=*' }) |
                 Select-Object -First 1
             $state.release.draft = $draft -ceq '--draft=true'
@@ -151,9 +151,12 @@ function Invoke-MockGh {
             throw 'MOCK_GH_RELEASE_JSON is not set.'
         }
         $release = $env:MOCK_GH_RELEASE_JSON | ConvertFrom-Json
-        foreach ($field in @('body', 'title')) {
+        if ($release.PSObject.Properties.Name -contains 'title') {
+            $release.PSObject.Properties.Remove('title')
+        }
+        foreach ($field in @('body', 'name')) {
             if ($release.PSObject.Properties.Name -notcontains $field) {
-                $value = if ($field -ceq 'title') { 'Solstice dev' } else { '' }
+                $value = if ($field -ceq 'name') { 'Solstice dev' } else { '' }
                 $release | Add-Member -NotePropertyName $field -NotePropertyValue $value
             }
         }
@@ -223,6 +226,9 @@ function Invoke-MockGh {
                 } elseif ($line -match '^release edit dev .*--notes-file (\S+) .*--draft=(true|false)') {
                     $notes = $Matches[1]
                     $draft = $Matches[2]
+                    if ($line -match '--title (.+?) --notes-file ') {
+                        $release.name = $Matches[1]
+                    }
                     $release.body = [IO.File]::ReadAllText($notes)
                     $release.draft = $draft -ceq 'true'
                     $release.target_commitish = $env:MOCK_GIT_COMMIT

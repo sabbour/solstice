@@ -104,7 +104,7 @@ try {
         target_commitish = $commit
         prerelease = $true
         draft = $false
-        title = 'Solstice dev'
+        name = 'Solstice dev'
         body = 'Previous dev notes'
         assets = $assets
     }
@@ -187,6 +187,7 @@ try {
             throw 'The publisher did not bind the selected-worktree installer.'
         }
         Assert-Equal $commit $release.target_commitish 'The durable release target changed.'
+        Assert-Equal 'Solstice dev' $release.name 'The durable release name changed.'
         if ($release.draft -or -not $release.prerelease) {
             throw 'The durable release did not publish as a prerelease.'
         }
