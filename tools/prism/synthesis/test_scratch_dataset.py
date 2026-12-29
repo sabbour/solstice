@@ -379,7 +379,7 @@ class ScratchDataTests(unittest.TestCase):
             with self.subTest(target=target), tempfile.TemporaryDirectory(dir=Path(__file__).parent) as temporary:
                 output = Path(temporary) / "outside"
                 renderer = FakeRenderer()
-                original_write, original_replace = data.write_json, data.os.replace
+                original_replace = data.os.replace
                 failed = False
                 calls = []
                 def render(renderer, row, output, verify):
@@ -387,33 +387,27 @@ class ScratchDataTests(unittest.TestCase):
                     return fake_render(renderer, row, output, verify)
                 def fail(path):
                     if target == "documents":
-                        return path.parent.name == "documents"
+                        return path.parent == output / "documents"
                     if target == "model-gzip":
                         return path.parent == output and path.name.endswith(".json.gz")
                     if target == "model-json":
                         return path.parent == output and path.name.startswith("000000") and path.suffix == ".json"
-                    return target == "completion" and path.parent.name == "completion"
-                def write(path, value):
-                    nonlocal failed
-                    if not failed and fail(path):
-                        failed = True
-                        raise RuntimeError("interrupted")
-                    return original_write(path, value)
+                    return target == "completion" and path.parent == output / "completion"
                 def replace(source, destination):
                     nonlocal failed
-                    if not failed and target == "npz" and str(destination).endswith(".npz"):
+                    if not failed and ((target == "npz" and destination == output / "000000.npz") or
+                                       (target != "npz" and fail(destination))):
                         failed = True
                         raise RuntimeError("interrupted")
                     return original_replace(source, destination)
                 with patch.object(data, "ROOT", Path(temporary) / "repo"), \
                      patch.object(lab, "PROBE", str(data.SCHEMA)), patch.object(lab, "Renderer", return_value=renderer), \
                      patch.object(lab, "LAB", lab.LAB), patch.object(data, "render", side_effect=render):
-                    with patch.object(data, "write_json", side_effect=write), \
-                         patch.object(data.os, "replace", side_effect=replace):
+                    with patch.object(data.os, "replace", side_effect=replace):
                         with self.assertRaisesRegex(RuntimeError, "interrupted"):
                             data.generate(args(output))
                     data.generate(args(output))
-                self.assertEqual(calls, [0, 1, 0, 1])
+                self.assertEqual(calls, [0, 1])
                 prefix = data.shard(output, 0, 100)
                 self.assertTrue(data.completed(output, prefix, "render", 0, 2, 68, data.file_digest(data.SCHEMA)))
                 self.assertTrue(data.suffix(prefix, ".npz").exists())
@@ -481,6 +475,62 @@ class ScratchDataTests(unittest.TestCase):
                         data.generate(args(output, count=4))
                 self.assertEqual(path.read_bytes(), b"user replacement")
                 self.assertEqual(marker.read_bytes(), original_marker)
+
+    def test_unmarked_dataset_shaped_files_are_rejected_without_transaction(self):
+        for name in ("000000.json", "000000.json.gz", "documents/000000.json.gz"):
+            with self.subTest(name=name), tempfile.TemporaryDirectory(dir=Path(__file__).parent) as temporary:
+                root = Path(temporary)
+                output = root / "outside"
+                with patch.object(data, "ROOT", root / "repo"):
+                    data.generate(args(output, start=100, count=2, plans_only=True))
+                    sentinel = output / name
+                    sentinel.parent.mkdir(parents=True, exist_ok=True)
+                    if name.startswith("documents"):
+                        value = [data.label(68, 0, .1)]
+                    else:
+                        value = [{"patch": 0, "plan": 0, "values": {}, "active": {}}]
+                    data.write_json(sentinel, value)
+                    original = sentinel.read_bytes()
+                    with self.assertRaisesRegex(ValueError, "unrecognized dataset file"):
+                        data.generate(args(output, count=2, plans_only=True))
+                    self.assertEqual(sentinel.read_bytes(), original)
+
+    def test_transaction_cleanup_preserves_unrelated_staging_entries(self):
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as temporary:
+            root = Path(temporary)
+            output = root / "outside"
+            with patch.object(data, "ROOT", root / "repo"):
+                data.generate(args(output, start=100, count=2, plans_only=True))
+                prefix = data.shard(output, 0, 100)
+                rows = [data.label(68, 0, .1)]
+                transaction = data.stage_transaction(output, prefix, "plans", rows, None, 0, 1, 68, None, None)
+                record, directory = transaction
+                sentinel = directory / "unrelated.txt"
+                sentinel.write_bytes(b"user staging")
+                changed = directory / "000000.json"
+                changed.write_bytes(b"user replacement")
+                data.clear_transaction(prefix, transaction)
+                self.assertEqual(sentinel.read_bytes(), b"user staging")
+                self.assertEqual(changed.read_bytes(), b"user replacement")
+                self.assertTrue(directory.exists())
+                self.assertFalse(data.transaction_path(prefix).exists())
+
+    def test_transaction_rejects_another_shard_directory(self):
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as temporary:
+            root = Path(temporary)
+            output = root / "outside"
+            with patch.object(data, "ROOT", root / "repo"):
+                data.generate(args(output, start=100, count=2, plans_only=True))
+                prefix = data.shard(output, 0, 100)
+                rows = [data.label(68, 0, .1)]
+                record, directory = data.stage_transaction(output, prefix, "plans", rows, None, 0, 1, 68, None, None)
+                sentinel = directory / "unrelated.txt"
+                sentinel.write_bytes(b"user staging")
+                record["directory"] = ".000001-foreign"
+                data.write_json(data.transaction_path(prefix), record)
+                with self.assertRaisesRegex(ValueError, "unrecognized dataset transaction"):
+                    data.generate(args(output, count=2, plans_only=True))
+                self.assertEqual(sentinel.read_bytes(), b"user staging")
 
     def test_interrupted_completed_shard_extension_resumes_owned_staging(self):
         for fail_at in ("documents", "model-gzip"):
