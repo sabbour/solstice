@@ -116,6 +116,8 @@ def publish(client, container, name, data):
     from azure.core.exceptions import ResourceExistsError, ServiceRequestError, ServiceResponseError
     target = blob(client, container, name)
     expected = remote_info(data)
+    if remote_matches(client, container, name, digest(data), expected):
+        return expected
     for attempt in range(4):
         try:
             target.upload_blob(data, overwrite=False, metadata={"sha256": digest(data)},

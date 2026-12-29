@@ -78,12 +78,26 @@ class CombineTests(unittest.TestCase):
                 if self.attempts == 1:
                     raise ServiceResponseError("write timed out")
             def get_blob_properties(self):
+                from azure.core.exceptions import ResourceNotFoundError
+                if self.attempts == 0:
+                    raise ResourceNotFoundError("missing")
                 return SimpleNamespace(size=len(data), content_settings=SimpleNamespace(
                     content_md5=base64.b64decode(combine.md5(data))), metadata={"sha256": combine.digest(data)})
         target = Target()
         with patch.object(combine, "blob", return_value=target), patch.object(combine.time, "sleep"):
             combine.publish(None, "data", "shard", data)
         self.assertEqual(target.attempts, 2)
+
+    def test_publish_skips_existing_bytes_with_matching_md5(self):
+        data = b"safe"
+        class Target:
+            def upload_blob(self, data, **kwargs):
+                raise AssertionError("must not upload existing bytes")
+            def get_blob_properties(self):
+                return SimpleNamespace(size=len(data), content_settings=SimpleNamespace(
+                    content_md5=base64.b64decode(combine.md5(data))), metadata={})
+        with patch.object(combine, "blob", return_value=Target()):
+            self.assertEqual(combine.publish(None, "data", "shard", data), combine.remote_info(data))
 
     def test_fresh_target_publishes_local_cloud_and_contracts_before_finalization(self):
         from azure.core.exceptions import ResourceExistsError, ResourceNotFoundError
