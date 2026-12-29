@@ -164,6 +164,29 @@ TEST_CASE("PRISM refinement pins controls and rejects inactive or categorical co
     CHECK(std::find(result.controls.begin(), result.controls.end(), "Source 2 Level") == result.controls.end());
 }
 
+TEST_CASE("PRISM refinement selects a routed fifth LFO control")
+{
+    auto input = request();
+    input.controls = {"LFO 5 Fade"};
+    CHECK(app::runPrismRefinement(input, fake()).status == app::PrismRefinementStatus::FieldInactive);
+
+    const auto plan = preset::planModMatrixAdd(*input.document, "LFO 5:0", "Filter 1:0");
+    REQUIRE(plan.valid());
+    const auto applied = preset::apply(*input.document, plan.plan);
+    REQUIRE(applied.valid());
+    input.document = applied.document;
+    std::size_t calls = 0;
+    const auto result = app::runPrismRefinement(input,
+        [&](const preset::PresetDocument& doc, const app::PrismRenderRequest& render,
+            const std::function<bool()>& cancelled) {
+            ++calls;
+            return fake()(doc, render, cancelled);
+        }, {}, [&] { return calls >= 1; });
+    CHECK(result.status == app::PrismRefinementStatus::Cancelled);
+    REQUIRE(result.controls == std::vector<std::string> {"LFO 5 Fade"});
+    CHECK(result.renders == 1);
+}
+
 TEST_CASE("PRISM refinement preserves completed pairs on cancellation, stale input and failure")
 {
     auto input = request(2);
