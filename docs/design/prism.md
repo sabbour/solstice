@@ -288,6 +288,10 @@ The first stronger-encoder comparison used `factory-v2` features and the fixed s
 
 The baseline `factory-v2-r2` run reached top-4 0.196384 at epoch 27 and top-1 0.111196 at epoch 29. The deep execution then failed ONNX export because its PyTorch exporter did not support the encoder's adaptive pooling output size. The checkpoint and epoch metrics remain under `models/factory-v2-deep-v1/`. The source bundle remains under `code/factory-v2-deep-v1/`. That export produced no `model.onnx` or `labels.json`.
 
+The Equator 2-only bundle uses `factory-eq2-only-20261229-134521`, epoch 29, and 1,042 mapped classes. The fixed output still has 1,835 positions for compatibility. The 1,042 mapped classes are the only Factory candidates. The trainer used 106,024 clean and 53,189 separated rows. It reported separated top-1 0.3245487765 and top-4 0.4661720740. The clean validation top-1 was 0.6340961013 and top-4 was 0.7584734654. CPU ONNX parity was 0.00002288818359375, below 0.0001. The checkpoint SHA-256 is `b9e4248fde41a5ae12c9c4b0e6b2e523185ece3a372786ceba012f8bfab7d5c7`.
+
+The delivery keeps the existing `model.onnx`, `factory-match-model.json`, and `factory-match-labels.json` names. The pin records exact model and LF label hashes. The sanitized labels contain numeric preset hashes and opaque asset digests, not Factory names, paths, samples, or private maps. The checkpoint and training data stay local. Factory weights never go to Hugging Face.
+
 These are historical factory-classification results. They do not measure fresh-patch prediction or listening acceptance. The fresh model needs its own development and acceptance evidence.
 
 ## One blind listening test

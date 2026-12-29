@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "id": "prism-factory-match",
-  "version": "factory-v2-valid-cosine-epoch-27",
+  "version": "factory-eq2-only-20261229-134521",
   "delivery": "bundled",
   "fileName": "model.onnx",
-  "sha256": "2bc29e013a75ad6ba31be0e0bc556a3c9202834af15efa955d1174b1d0b1040a",
+  "sha256": "ed13292fce9171d49ccd484d2e25e4de72776689b93e2d7e99456aeef267a4bf",
   "sizeBytes": 12529865,
   "labels": "factory-match-labels.json",
-  "labels_sha256": "17af491f74c6270adf57ab9a61a06e6ff53c3742f01aa1296bb92aa21b66cdc2"
+  "labels_sha256": "d8b9670d7a6eea0b1223307c17ae51fa08c3e6e08a2136e5378cefcd7227edbf"
 }

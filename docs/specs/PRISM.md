@@ -159,6 +159,8 @@ PRISM uses editable fields and host state readback from [Phase 4](https://github
 
 The first match slice delivers Factory initialization with bundled ONNX weights, native CMA-ES, and multiresolution audio scoring. The next slice adds selectable From scratch initialization and its independently trained, bundled model. The installer ships both weights and pinned metadata. Neither match model uses a download or user cache. Each slice keeps the current editor safe on errors. The full #68 sound acceptance remains the sealed listening test.
 
+The Factory bundle matches 1,042 Equator 2 classes and excludes Equator 1. It uses the same offline package and model pin. The [training evidence](../design/prism.md#factory-training-evidence) records the epoch, held-out metrics, and CPU ONNX parity.
+
 | Feature | Issue | Release | Design | What it adds |
 | --- | --- | --- | --- | --- |
 | PRISM | [#68](https://github.com/sabbour/solstice/issues/68) | 0.2.0 | [PRISM design](../design/prism.md) | One full page for audio clips, automatic matching, and preset changes. |

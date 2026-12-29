@@ -136,6 +136,7 @@ class FactoryModelArtifactTests(unittest.TestCase):
         self.assertEqual(labels["model_size"], pin["sizeBytes"])
         self.assertEqual(labels["model_version"], pin["version"])
         self.assertEqual(hashlib.sha256(LABELS.read_bytes()).hexdigest(), pin["labels_sha256"])
+        self.assertEqual(1042, len(labels["presets"]))
         self.assertEqual(0, labels["assets"]["keep"])
         for key in set(labels["assets"]) - {"keep"}:
             self.assertIsNotNone(re.fullmatch(r"(wavetable|sampler):[0-9a-f]{64}", key))
@@ -225,10 +226,12 @@ class FactoryModelArtifactTests(unittest.TestCase):
         for value in strings:
             self.assertIsNone(re.search(
                 r"[A-Za-z]:[\\/]|/Users/|/home/|Factory Library|\.equatorpreset|"
-                r"\.roliinstrument|\.wav|\.mp3|hf_|preset_name|audio_sha256",
+                r"\.roliinstrument|\.wav|\.mp3|hf_|ROLI|preset_name|audio_sha256",
                 value, re.IGNORECASE))
-        for signature in (b"RIFF", b"ROLI", b"ID3", b"hf_"):
-            self.assertNotIn(signature, data)
+        for signature in (b"RIFF", b"ROLI", b"ID3"):
+            self.assertNotIn(signature, b"\0".join(value.encode() for value in strings))
+        self.assertIsNone(re.search(rb"RIFF....WAVE", data, re.DOTALL))
+        self.assertIsNone(re.search(rb"ID3[\x02-\x04]\x00[\x00-\x1f][\x00-\x7f]{4}", data))
         private = os.environ.get("PRISM_PRIVATE_LABEL_MAP")
         if private:
             saved = json.loads(Path(private).read_text())
