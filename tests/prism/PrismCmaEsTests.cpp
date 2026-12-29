@@ -135,7 +135,7 @@ TEST_CASE("CMA-ES compares each accepted edit to the previous best for both clip
         return std::vector<double> {0.9, 0.6};
     }, [&]() { return calls >= 2; });
     CHECK(result.status == PrismCmaEsStatus::Cancelled);
-    CHECK(result.generations == 1);
+    CHECK(result.generations == 0);
     CHECK(result.evaluations == 2);
     CHECK(result.bestValues == first);
     CHECK(result.bestLosses == std::vector<double> {0.8, 1.0});
@@ -167,7 +167,7 @@ TEST_CASE("CMA-ES cancellation preserves the best completed candidate and partia
         return quadratic(point);
     }, [&]() { return calls >= 5; });
     CHECK(boundary.status == PrismCmaEsStatus::Cancelled);
-    CHECK(boundary.generations == 1);
+    CHECK(boundary.generations == 0);
     CHECK(boundary.evaluations == 5);
 
     input.initialLosses = quadratic({-2.0, 11.0});
@@ -189,7 +189,7 @@ TEST_CASE("CMA-ES cancellation preserves the best completed candidate and partia
     CHECK(duringBaseline.bestValues == std::vector<double> {-2.0, 11.0});
 }
 
-TEST_CASE("CMA-ES reports cancellation in the last objective at full budget")
+TEST_CASE("CMA-ES reports cancellation before updating the last generation at full budget")
 {
     auto input = request();
     input.population = 2;
@@ -206,10 +206,23 @@ TEST_CASE("CMA-ES reports cancellation in the last objective at full budget")
         return quadratic(point);
     }, [&]() { return calls >= total; });
     CHECK(result.status == PrismCmaEsStatus::Cancelled);
-    CHECK(result.generations == input.generations);
+    CHECK(result.generations == input.generations - 1);
     CHECK(result.evaluations == total);
     CHECK(result.bestValues == last);
     CHECK(result.bestLosses == std::vector<double> {0.0});
+
+    calls = 0;
+    const auto invalid = runPrismCmaEs(input, [&](const auto& point) {
+        ++calls;
+        if (calls == total)
+            return std::vector<double> {};
+        return quadratic(point);
+    }, [&]() { return calls >= total; });
+    CHECK(invalid.status == PrismCmaEsStatus::Cancelled);
+    CHECK(invalid.generations == input.generations - 1);
+    CHECK(invalid.evaluations == total);
+    CHECK(invalid.bestValues.size() == 2);
+    CHECK(invalid.bestLosses[0] < input.initialLosses[0]);
 }
 
 TEST_CASE("CMA-ES rejects invalid requests and objective results without fallback")
