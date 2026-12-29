@@ -26,6 +26,24 @@ namespace {
 
 constexpr DWORD kNoCreateShare = 0;
 
+std::filesystem::path nativePath(const std::filesystem::path& path)
+{
+    const auto& name = path.native();
+    if (name.rfind(L"\\\\?\\", 0) == 0 || name.rfind(L"\\\\.\\", 0) == 0)
+        return path;
+    std::error_code error;
+    const auto absolute = path.is_absolute() ? path : std::filesystem::absolute(path, error);
+    if (error || absolute.native().size() < MAX_PATH)
+        return path;
+    const auto normalized = absolute.lexically_normal();
+    const auto& root = normalized.root_name().native();
+    if (root.size() >= 2 && root[0] == L'\\' && root[1] == L'\\')
+        return L"\\\\?\\UNC\\" + normalized.native().substr(2);
+    if (root.size() == 2 && root[1] == L':')
+        return L"\\\\?\\" + normalized.native();
+    return path;
+}
+
 WinResult resultFromError(DWORD error)
 {
     if (error == 0)
@@ -78,7 +96,8 @@ PathResult writeHandleToTemp(const std::filesystem::path& target, HANDLE source,
     if (!pathResult.status.ok)
         return pathResult;
 
-    const HANDLE output = CreateFileW(pathResult.path.c_str(), GENERIC_WRITE, kNoCreateShare,
+    const auto native = nativePath(pathResult.path);
+    const HANDLE output = CreateFileW(native.c_str(), GENERIC_WRITE, kNoCreateShare,
                                       nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (output == INVALID_HANDLE_VALUE)
         return { resultFromError(GetLastError()), {} };
@@ -111,7 +130,7 @@ PathResult writeHandleToTemp(const std::filesystem::path& target, HANDLE source,
         status = resultFromError(GetLastError());
 
     if (!status.ok) {
-        DeleteFileW(pathResult.path.c_str());
+        DeleteFileW(native.c_str());
         return { status, {} };
     }
     return pathResult;
@@ -138,7 +157,8 @@ const KNOWNFOLDERID& knownFolderId(KnownFolder folder)
 
 WinResult deleteIfPresent(const std::filesystem::path& path)
 {
-    if (DeleteFileW(path.c_str()))
+    const auto native = nativePath(path);
+    if (DeleteFileW(native.c_str()))
         return { true, 0, {} };
     const DWORD error = GetLastError();
     if (error == ERROR_FILE_NOT_FOUND)
@@ -147,6 +167,11 @@ WinResult deleteIfPresent(const std::filesystem::path& path)
 }
 
 } // namespace
+
+std::filesystem::path extendedPath(const std::filesystem::path& path)
+{
+    return nativePath(path);
+}
 
 bool WinResult::busy() const
 {
@@ -455,7 +480,8 @@ PathResult writeTempFile(const std::filesystem::path& target,
         return pathResult;
 
     // CREATE_NEW prevents overwrite. A zero share mode keeps incomplete data private.
-    const HANDLE file = CreateFileW(pathResult.path.c_str(), GENERIC_WRITE, kNoCreateShare,
+    const auto native = nativePath(pathResult.path);
+    const HANDLE file = CreateFileW(native.c_str(), GENERIC_WRITE, kNoCreateShare,
                                     nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (file == INVALID_HANDLE_VALUE)
         return { tempFileFailure("CreateFileW", pathResult.path, GetLastError()), {} };
@@ -473,7 +499,7 @@ PathResult writeTempFile(const std::filesystem::path& target,
         status = tempFileFailure("CloseHandle", pathResult.path, GetLastError());
 
     if (!status.ok) {
-        DeleteFileW(pathResult.path.c_str());
+        DeleteFileW(native.c_str());
         return { status, {} };
     }
     return pathResult;
@@ -506,7 +532,9 @@ WinResult replaceFile(const std::filesystem::path& temp, const std::filesystem::
     // One name change is atomic. WRITE_THROUGH asks Windows to flush metadata,
     // while each caller flushes file bytes before this operation.
     // REPLACE_EXISTING preserves the target name during the staged replacement.
-    if (MoveFileExW(temp.c_str(), target.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+    const auto nativeTemp = nativePath(temp);
+    const auto nativeTarget = nativePath(target);
+    if (MoveFileExW(nativeTemp.c_str(), nativeTarget.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
         return { true, 0, {} };
     return resultFromError(GetLastError());
 }
@@ -514,7 +542,9 @@ WinResult replaceFile(const std::filesystem::path& temp, const std::filesystem::
 WinResult publishNewFile(const std::filesystem::path& temp, const std::filesystem::path& target)
 {
     // No replace flag makes this move fail if another process created the backup first.
-    if (MoveFileExW(temp.c_str(), target.c_str(), MOVEFILE_WRITE_THROUGH))
+    const auto nativeTemp = nativePath(temp);
+    const auto nativeTarget = nativePath(target);
+    if (MoveFileExW(nativeTemp.c_str(), nativeTarget.c_str(), MOVEFILE_WRITE_THROUGH))
         return { true, 0, {} };
     return resultFromError(GetLastError());
 }
