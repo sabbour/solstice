@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import scratch_delivery as delivery
 
@@ -82,28 +83,38 @@ class ScratchDeliveryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "metadata hashes"):
             delivery.check_manifest(vocabulary)
 
-    def test_crlf_manifest_bytes_survive_git_commit_and_checkout(self):
-        original = (ROOT / "tools" / "prism" / "scratch-model.json").read_bytes()
-        original = original.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
-        canonical = original.replace(b"\r\n", b"\n")
+    def test_crlf_pin_and_verify_survive_git_commit_and_checkout(self):
         with tempfile.TemporaryDirectory(dir=ROOT / "tools" / "prism") as folder:
             base = Path(folder)
             source, repository = base / "source", base / "repo"
             source.mkdir()
             repository.mkdir()
+            weights = source / "model.onnx"
+            weights.write_bytes(b"mocked ONNX contract fixture")
+            data = metadata(weights)
+            original = json.dumps(data, indent=2).replace("\n", "\r\n").encode("utf-8")
+            canonical = original.replace(b"\r\n", b"\n")
             (source / "manifest.json").write_bytes(original)
             output = repository / "tools" / "prism"
-            output.mkdir(parents=True)
-            (output / delivery.MANIFEST).write_bytes(delivery.canonical_manifest(source / "manifest.json"))
-            self.assertEqual(original, (source / "manifest.json").read_bytes())
-            self.assertEqual(canonical, (output / delivery.MANIFEST).read_bytes())
-            git_manifest(repository, output, canonical)
-            for setting in ("false", "true"):
-                checkout = base / ("checkout-" + setting)
-                git(base, "-c", "core.autocrlf=" + setting, "clone", "-q", "--no-hardlinks",
-                    str(repository), str(checkout))
-                folder = checkout / "tools" / "prism"
-                self.assertEqual(canonical, (folder / delivery.MANIFEST).read_bytes())
+            with patch.object(delivery, "check_onnx") as contract:
+                pin = delivery.pin(source, output)
+                self.assertEqual(original, (source / "manifest.json").read_bytes())
+                self.assertEqual(canonical, (output / delivery.MANIFEST).read_bytes())
+                self.assertEqual(hashlib.sha256(canonical).hexdigest(), pin["manifest_sha256"])
+                self.assertNotEqual(hashlib.sha256(original).hexdigest(), pin["manifest_sha256"])
+                git_manifest(repository, output, canonical)
+                for setting in ("false", "true"):
+                    checkout = base / ("checkout-" + setting)
+                    git(base, "-c", "core.autocrlf=" + setting, "clone", "-q", "--no-hardlinks",
+                        str(repository), str(checkout))
+                    folder = checkout / "tools" / "prism"
+                    shutil.copyfile(weights, folder / delivery.MODEL)
+                    self.assertEqual(canonical, (folder / delivery.MANIFEST).read_bytes())
+                    self.assertEqual(pin, delivery.verify(folder))
+                    (folder / delivery.MANIFEST).write_bytes(original)
+                    with self.assertRaisesRegex(ValueError, "must use LF"):
+                        delivery.verify(folder)
+                self.assertEqual(4, contract.call_count)
 
     def test_rejects_wrong_schema_and_vocabulary_with_valid_looking_hashes(self):
         weights = ROOT / "tools" / "prism" / "model.onnx"
