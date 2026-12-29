@@ -9,9 +9,13 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
 #include <memory>
+#include <optional>
 #include <set>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace
@@ -19,6 +23,65 @@ namespace
 constexpr double sampleRate = 48000.0;
 constexpr int keyFrame = 6000;
 constexpr juce::uint8 keyVelocity = 100;
+constexpr std::string_view hostPrivateMarker = "JUCEPrivateData";
+constexpr std::size_t hostPrivateLengthSize = 8;
+
+struct HostComponentState
+{
+    std::vector<std::uint8_t> payload;
+    std::vector<std::uint8_t> trailer;
+};
+
+std::optional<HostComponentState> splitHostComponentState (
+    const void* data, const std::size_t size)
+{
+    // JUCE writes eight zero bytes, private data, then a little-endian size and marker.
+    const auto minimum = hostPrivateLengthSize + hostPrivateLengthSize + hostPrivateMarker.size();
+    if (data == nullptr || size < minimum)
+        return std::nullopt;
+    const auto* const bytes = static_cast<const std::uint8_t*> (data);
+    const auto markerStart = size - hostPrivateMarker.size();
+    if (std::string_view (
+            reinterpret_cast<const char*> (bytes + markerStart), hostPrivateMarker.size())
+        != hostPrivateMarker)
+        return std::nullopt;
+
+    const auto lengthStart = markerStart - hostPrivateLengthSize;
+    std::uint64_t privateSize = 0;
+    for (std::size_t index = 0; index < hostPrivateLengthSize; ++index)
+        privateSize |= static_cast<std::uint64_t> (bytes[lengthStart + index]) << (index * 8);
+    if (privateSize > size - minimum)
+        return std::nullopt;
+
+    const auto payloadSize = size - minimum - static_cast<std::size_t> (privateSize);
+    return HostComponentState {
+        std::vector<std::uint8_t> (bytes, bytes + payloadSize),
+        std::vector<std::uint8_t> (bytes + payloadSize, bytes + size)};
+}
+
+std::vector<std::uint8_t> replaceHostComponentPayload (
+    const HostComponentState& state, const std::vector<std::uint8_t>& payload)
+{
+    auto bytes = payload;
+    bytes.insert (bytes.end(), state.trailer.begin(), state.trailer.end());
+    return bytes;
+}
+
+std::vector<std::uint8_t> hostComponentFixture (
+    const std::vector<std::uint8_t>& payload, const std::vector<std::uint8_t>& privateData)
+{
+    auto bytes = payload;
+    bytes.insert (bytes.end(), hostPrivateLengthSize, 0);
+    bytes.insert (bytes.end(), privateData.begin(), privateData.end());
+    auto length = static_cast<std::uint64_t> (privateData.size());
+    for (std::size_t index = 0; index < hostPrivateLengthSize; ++index)
+    {
+        bytes.push_back (static_cast<std::uint8_t> (length & 0xFF));
+        length >>= 8;
+    }
+    bytes.insert (bytes.end(), hostPrivateMarker.begin(), hostPrivateMarker.end());
+    return bytes;
+}
 
 std::unique_ptr<juce::AudioPluginInstance> loadSolstice (
     juce::VST3PluginFormat& format, const int blockSize)
@@ -65,7 +128,10 @@ std::vector<float> hostGridRender (
     REQUIRE(component != nullptr);
     juce::MemoryBlock componentBytes;
     REQUIRE(componentBytes.fromBase64Encoding (component->getAllSubText()));
-    auto decoded = solstice::plugin::decodePluginState (componentBytes.getData(), componentBytes.getSize());
+    const auto componentState = splitHostComponentState (componentBytes.getData(), componentBytes.getSize());
+    REQUIRE(componentState.has_value());
+    auto decoded = solstice::plugin::decodePluginState (
+        componentState->payload.data(), componentState->payload.size());
     REQUIRE(decoded.valid());
     const auto sine = solstice::plugin::test::assetFreeSinePreset (decoded.state.requestedPreset);
     const auto parsed = solstice::preset::parse (sine);
@@ -78,8 +144,9 @@ std::vector<float> hostGridRender (
     decoded.state.acceptedPreset = decoded.state.requestedPreset;
     decoded.state.performanceConfig = config;
     const auto state = solstice::plugin::encodePluginState (decoded.state);
+    const auto edited = replaceHostComponentPayload (*componentState, state);
     component->deleteAllChildElements();
-    component->addTextElement (juce::MemoryBlock (state.data(), state.size()).toBase64Encoding());
+    component->addTextElement (juce::MemoryBlock (edited.data(), edited.size()).toBase64Encoding());
     juce::MemoryBlock wrapped;
     juce::AudioProcessor::copyXmlToBinary (*wrapper, wrapped);
     instance->setStateInformation (wrapped.getData(), static_cast<int> (wrapped.getSize()));
@@ -159,6 +226,68 @@ double hostPitchEnergy (const std::vector<float>& samples, const int frame, cons
     return std::hypot (real, imaginary) * 4.0 / size;
 }
 } // namespace
+
+TEST_CASE("VST3 host test separates the Solstice state from the JUCE trailer")
+{
+    solstice::plugin::PluginState state;
+    state.requestedPreset = "original";
+    const auto payload = solstice::plugin::encodePluginState (state);
+    const std::vector<std::uint8_t> privateData {
+        0, 1, 0xFF, 'J', 'U', 'C', 'E', 'P', 'r', 'i', 'v', 'a', 't', 'e', 'D', 'a', 't', 'a', 0};
+    const auto wrapped = hostComponentFixture (payload, privateData);
+    const auto split = splitHostComponentState (wrapped.data(), wrapped.size());
+    REQUIRE(split.has_value());
+    CHECK(split->payload == payload);
+    CHECK(split->trailer == std::vector<std::uint8_t> (
+        wrapped.begin() + static_cast<std::ptrdiff_t> (payload.size()), wrapped.end()));
+    CHECK_FALSE(solstice::plugin::decodePluginState (wrapped.data(), wrapped.size()).valid());
+    CHECK(solstice::plugin::decodePluginState (split->payload.data(), split->payload.size()).valid());
+
+    state.requestedPreset = "a different preset length";
+    const auto edited = solstice::plugin::encodePluginState (state);
+    const auto replaced = replaceHostComponentPayload (*split, edited);
+    CHECK(replaced == hostComponentFixture (edited, privateData));
+    const auto restored = splitHostComponentState (replaced.data(), replaced.size());
+    REQUIRE(restored.has_value());
+    CHECK(restored->trailer == split->trailer);
+    const auto decoded = solstice::plugin::decodePluginState (
+        restored->payload.data(), restored->payload.size());
+    REQUIRE(decoded.valid());
+    CHECK(decoded.state.requestedPreset == state.requestedPreset);
+
+    const auto empty = hostComponentFixture (payload, {});
+    const auto emptySplit = splitHostComponentState (empty.data(), empty.size());
+    REQUIRE(emptySplit.has_value());
+    CHECK(emptySplit->payload == payload);
+    CHECK(replaceHostComponentPayload (*emptySplit, edited) == hostComponentFixture (edited, {}));
+}
+
+TEST_CASE("VST3 host test rejects malformed JUCE trailers")
+{
+    const std::vector<std::uint8_t> payload {1, 2, 3};
+    const std::vector<std::uint8_t> privateData {4, 5, 6};
+    auto bytes = hostComponentFixture (payload, privateData);
+    CHECK_FALSE(splitHostComponentState (nullptr, bytes.size()).has_value());
+    for (const auto size : {std::size_t {0}, hostPrivateMarker.size(), hostPrivateMarker.size() + 8})
+        CHECK_FALSE(splitHostComponentState (bytes.data(), size).has_value());
+
+    bytes.back() = 'X';
+    CHECK_FALSE(splitHostComponentState (bytes.data(), bytes.size()).has_value());
+    bytes = hostComponentFixture (payload, privateData);
+    const auto lengthStart = bytes.size() - hostPrivateMarker.size() - hostPrivateLengthSize;
+    bytes[lengthStart] = static_cast<std::uint8_t> (privateData.size() + payload.size() + 1);
+    CHECK_FALSE(splitHostComponentState (bytes.data(), bytes.size()).has_value());
+    bytes = hostComponentFixture (payload, privateData);
+    bytes[lengthStart + 7] = 0x80;
+    CHECK_FALSE(splitHostComponentState (bytes.data(), bytes.size()).has_value());
+    bytes = hostComponentFixture (payload, privateData);
+    bytes[lengthStart] = 0;
+    const auto wrongLength = splitHostComponentState (bytes.data(), bytes.size());
+    REQUIRE(wrongLength.has_value());
+    CHECK(wrongLength->payload == std::vector<std::uint8_t> ({1, 2, 3, 0, 0, 0, 0, 0, 0, 0, 0, 4, 5, 6}));
+    CHECK_FALSE(solstice::plugin::decodePluginState (
+        wrongLength->payload.data(), wrongLength->payload.size()).valid());
+}
 
 TEST_CASE("VST3 host loads Solstice and renders MIDI")
 {
