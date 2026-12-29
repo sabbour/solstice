@@ -1026,6 +1026,43 @@ TEST_CASE("instrument choices list local sample sets and stored references and w
     CHECK(editor.synth.sourceContent[2] == "Glass Pad");
 }
 
+TEST_CASE("an Equator 1 preset shows its fixed source types and stays play-only")
+{
+    TestDirectory directory;
+    app::PresetSession session;
+    auto editor = app::makeEditorViewState();
+    int reloads = 0;
+    int macros = 0;
+    std::uint64_t generation = 1;
+    std::vector<host::PresetReadbackField> fields;
+    bool preserve = false;
+    app::PresetWiring wiring(
+        session, editor,
+        testHost(
+            reloads, macros, generation, fields, preserve));
+
+    const std::string bytes =
+        "<EQUATOR_PRESET version=\"1.9.0\" uuid=\"00000000000000000000000000000749\" tags=\"fixture\">\r\n"
+        "  <PARAM id=\"Sampler 1Enabled\" value=\"1\"/>\r\n"
+        "  <SAMPLER><Module_0><Instrument Name=\"Old Keys\" UUID=\"11111111-2222-3333-4444-555555555555\"/>"
+        "</Module_0></SAMPLER>\r\n"
+        "</EQUATOR_PRESET>\r\n";
+    const auto file = directory.path() / "equator1.equatorpreset";
+    std::ofstream output(file, std::ios::binary);
+    output.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+    output.close();
+    REQUIRE(session.open(file).ok);
+    wiring.documentReplaced();
+
+    CHECK(app::presetAccess(*session.document()) == app::PresetAccess::PlayOnly);
+    CHECK(*session.document()->bytes() == bytes);
+    CHECK(editor.values.at("Source 1 Type").raw == 0.0);
+    CHECK(editor.values.at("Source 4 Type").raw == 1.0);
+    CHECK(editor.values.at("Source 6 Type").raw == 2.0);
+    REQUIRE(editor.synth.sourceContent.size() > 3);
+    CHECK(editor.synth.sourceContent[3] == "Old Keys");
+}
+
 TEST_CASE("wavetable choices list the built-in tables as browser rows and store the built-in ID")
 {
     app::PresetSession session;

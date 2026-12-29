@@ -523,7 +523,10 @@ void projectInstruments(const preset::PresetDocument& document, const std::vecto
     // A Sampler or Granular source shows the name of its stored instrument instead of its wavetable.
     for (std::size_t source = 0; source < structure.sourceInstrument.size(); ++source)
     {
-        const auto type = parameterNumber(document, "Source " + std::to_string(source + 1) + " Type");
+        auto type = parameterNumber(document, "Source " + std::to_string(source + 1) + " Type");
+        if (!type && preset::isEquator1Version(document.version().value))
+            if (const auto fixed = preset::equator1SourceType(static_cast<int>(source + 1)))
+                type = static_cast<double>(*fixed);
         if (!type || (*type != static_cast<double>(preset::SourceType::Sampler)
                       && *type != static_cast<double>(preset::SourceType::Granular)))
             continue;

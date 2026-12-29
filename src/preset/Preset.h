@@ -347,6 +347,11 @@ enum class SourceType
     Granular = 3,
 };
 
+/// Returns the type of a fixed Equator 1 source: 1 is Source 1. Equator 1 stores no source type.
+/// Source 1 to 3 are Wavetable, Source 4 and 5 are Sampler, and Source 6 is Noise.
+/// Another source number gives no value. Any thread can call it. It owns no state and cannot fail.
+std::optional<SourceType> equator1SourceType(int source) noexcept;
+
 /// An apply result. Preflight failures leave document null and the source document unchanged.
 /// Reparse failures leave a non-null revised document with diagnostics.
 struct ApplyResult

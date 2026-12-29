@@ -42,13 +42,29 @@ ControlValues documentControlValues(const solstice::preset::PresetDocument& docu
     for (const auto& parameter : document.parameters())
         parameters.emplace(parameter.id, &parameter);
 
+    // An Equator 1 document stores no source type. Each source has the fixed type that the engine plays.
+    const auto legacy = solstice::preset::isEquator1Version(document.version().value);
+    const auto legacyType = [&](std::string_view id) -> std::optional<int>
+    {
+        for (int source = 1; legacy && source <= 6; ++source)
+            if (id == "Source " + std::to_string(source) + " Type")
+                if (const auto type = solstice::preset::equator1SourceType(source))
+                    return static_cast<int>(*type);
+        return std::nullopt;
+    };
+
     ControlValues values;
     const auto add = [&](const ControlSpec& spec)
     {
         FieldValue field;
         const auto found = parameters.find(spec.schemaId);
 
-        if (found == parameters.end())
+        if (const auto type = found == parameters.end() ? legacyType(spec.schemaId) : std::nullopt)
+        {
+            field.token = juce::String(*type);
+            field.raw = *type;
+        }
+        else if (found == parameters.end())
         {
             field.present = false;
             // A control drag of a missing field starts at the default.
@@ -71,8 +87,10 @@ ControlValues documentControlValues(const solstice::preset::PresetDocument& docu
     constexpr std::string_view typeNames[] { "", "Sampler", "Noise", "Granular" };
     for (int source = 1; source <= 6; ++source)
     {
-        const auto type = parameters.find("Source " + std::to_string(source) + " Type");
-        const auto index = type != parameters.end() ? specText(type->second->value.value).getIntValue() : 0;
+        const auto id = "Source " + std::to_string(source) + " Type";
+        const auto type = parameters.find(id);
+        const auto index = type != parameters.end() ? specText(type->second->value.value).getIntValue()
+                                                    : legacyType(id).value_or(0);
         if (index >= 1 && index <= 3)
             for (const auto* spec : sourceTypeControls(source, typeNames[index]))
                 add(*spec);

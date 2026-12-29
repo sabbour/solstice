@@ -6,6 +6,7 @@
 #include "components/Toggle.h"
 #include "panels/ControlFactory.h"
 #include "panels/SchemaControls.h"
+#include "panels/SourceParts.h"
 #include "schema/ControlValue.h"
 
 #include <filesystem>
@@ -313,6 +314,52 @@ TEST_CASE("A document field gets the editable, read-only, or absent control stat
     CHECK(grid.preferredWidth() < fullWidth);
     grid.setSize(600, grid.heightForWidth(600));
     CHECK_FALSE(absent->getBounds().intersects(editable->getBounds()));
+}
+
+TEST_CASE("An Equator 1 source gets its fixed type, and an unknown stored type stays unknown")
+{
+    const std::string legacy =
+        "<EQUATOR_PRESET version=\"1.9.0\" uuid=\"00000000000000000000000000000749\" tags=\"fixture\">\n"
+        "  <PARAM id=\"OSC 1Enabled\" value=\"1\"/>\n"
+        "  <PARAM id=\"Sampler 1Level\" value=\"0.7\"/>\n"
+        "  <PARAM id=\"NoiseWaveform\" value=\"1\"/>\n"
+        "</EQUATOR_PRESET>\n";
+    const auto parsed = solstice::preset::parse(legacy);
+    REQUIRE(parsed.document);
+    REQUIRE(solstice::preset::playable(*parsed.document));
+
+    const auto values = documentControlValues(*parsed.document);
+    const SourceKind expected[] { SourceKind::Wavetable, SourceKind::Wavetable, SourceKind::Wavetable,
+                                  SourceKind::Sampler, SourceKind::Sampler, SourceKind::Noise };
+    for (int source = 1; source <= 6; ++source)
+    {
+        CAPTURE(source);
+        CHECK(values.at("Source " + juce::String(source) + " Type").present);
+        CHECK(sourceKind(values, source) == expected[source - 1]);
+    }
+
+    // A stored type value wins over the fixed type.
+    auto stored = legacy;
+    stored.insert(stored.find("  <PARAM"), "  <PARAM id=\"Source 1 Type\" value=\"7\"/>\n");
+    const auto storedParsed = solstice::preset::parse(stored);
+    REQUIRE(storedParsed.document);
+    CHECK(sourceKind(documentControlValues(*storedParsed.document), 1) == SourceKind::Unknown);
+
+    // An Equator2 document gets no fixed type. A missing or unknown type stays unknown.
+    const auto missing = solstice::preset::parse(withoutField(initMpe(), "Source 1 Type"));
+    REQUIRE(missing.document);
+    const auto missingValues = documentControlValues(*missing.document);
+    CHECK_FALSE(missingValues.at("Source 1 Type").present);
+    CHECK(sourceKind(missingValues, 1) == SourceKind::Unknown);
+
+    auto unknownBytes = initMpe();
+    const std::string typeLine = "<PARAM id=\"Source 1 Type\" value=\"0.0\"/>";
+    const auto at = unknownBytes.find(typeLine);
+    REQUIRE(at != std::string::npos);
+    unknownBytes.replace(at, typeLine.size(), "<PARAM id=\"Source 1 Type\" value=\"7.0\"/>");
+    const auto unknown = solstice::preset::parse(unknownBytes);
+    REQUIRE(unknown.document);
+    CHECK(sourceKind(documentControlValues(*unknown.document), 1) == SourceKind::Unknown);
 }
 
 TEST_CASE("A read-only choice field shows its choice label in a selector that opens no menu")
