@@ -724,6 +724,8 @@ def checkpoint(path, model, optimizer, generator, contract, epoch, metrics, sett
              "settings": settings, "generator": generator.get_state(),
              "torch_rng": torch.get_rng_state(), "dataset_binding": settings.get("dataset_binding"),
              "checkpoint_history": history}
+    if settings.get("max_steps") is not None:
+        state["optimizer_steps"] = metrics[-1]["optimizer_steps"]
     with tempfile.TemporaryDirectory(dir=path.parent, prefix=".scratch-checkpoint-") as temporary:
         staged = Path(temporary) / path.name
         torch.save(state, staged)
@@ -740,6 +742,9 @@ def load_checkpoint(path, contract, settings=None):
         raise ValueError("invalid checkpoint: " + str(path))
     if state["contract"] != contract:
         raise ValueError("checkpoint vocabulary or schema differs")
+    if settings is not None and isinstance(state.get("settings"), dict) and (
+            state["settings"].get("max_steps") is not None and settings.get("max_steps") is None):
+        raise ValueError("max-steps does not support resume")
     if settings is not None and (state["settings"] != settings or
                                  (settings.get("dataset_binding") is not None and
                                   state.get("dataset_binding") != settings["dataset_binding"])):
@@ -910,8 +915,12 @@ def decode(continuous, categorical, topology, active_logits, contract):
 
 
 def train(examples, contract, output, epochs=1, batch_size=8, learning_rate=.001, seed=68, device="cpu",
-          resume=False, dataset_hash=None):
+          resume=False, dataset_hash=None, max_steps=None):
     import torch
+    if max_steps is not None and (type(max_steps) is not int or max_steps <= 0):
+        raise ValueError("max steps must be a positive integer")
+    if resume and max_steps is not None:
+        raise ValueError("max-steps does not support resume")
     if any(row.get("validated") is not True for row, _, _ in examples):
         raise ValueError("training requires native-validated rows")
     torch.manual_seed(seed)
@@ -928,6 +937,8 @@ def train(examples, contract, output, epochs=1, batch_size=8, learning_rate=.001
                         dataset_hash=binding_digest(dataset_hash), dataset_binding=dataset_hash)
     else:
         settings = dict(batch_size=batch_size, learning_rate=learning_rate, seed=seed, dataset_hash=dataset_hash)
+    if max_steps is not None:
+        settings["max_steps"] = max_steps
     first, metrics = 0, []
     if resume:
         state = resume_output(output, contract, settings, examples)
@@ -940,9 +951,10 @@ def train(examples, contract, output, epochs=1, batch_size=8, learning_rate=.001
     else:
         new_output(output)
     atomic_text(output / "coverage.json", json.dumps(coverage(examples, contract), indent=2))
+    steps = 0
     for epoch in range(first, epochs):
         model.train()
-        total = 0
+        total, seen, epoch_steps = 0, 0, 0
         for indices in training_order(train_rows, generator):
             for start in range(0, len(indices), batch_size):
                 selected = [train_rows[i] for i in indices[start:start+batch_size]]
@@ -951,7 +963,14 @@ def train(examples, contract, output, epochs=1, batch_size=8, learning_rate=.001
                 value = loss(model(features, valid), active, targets, contract)
                 value.backward()
                 optimizer.step()
+                steps += 1
+                epoch_steps += 1
+                seen += len(selected)
                 total += float(value.detach()) * len(selected)
+                if max_steps is not None and steps >= max_steps:
+                    break
+            if max_steps is not None and steps >= max_steps:
+                break
         model.eval()
         with torch.no_grad():
             total_valid = 0
@@ -959,11 +978,15 @@ def train(examples, contract, output, epochs=1, batch_size=8, learning_rate=.001
                 selected = valid_rows[start:start+batch_size]
                 features, valid, active, targets = tensors(batch(selected, contract), device)
                 total_valid += float(loss(model(features, valid), active, targets, contract)) * len(selected)
-        record = {"epoch": epoch+1, "train_loss": total/len(train_rows),
+        record = {"epoch": epoch+1, "train_loss": total/seen,
                   "validation_loss": total_valid/len(valid_rows)}
+        if max_steps is not None:
+            record.update(optimizer_steps=steps, epoch_steps=epoch_steps, train_examples=seen)
         metrics.append(record)
         checkpoint(output / "checkpoint.pt", model, optimizer, generator, contract, epoch+1, metrics, settings)
         atomic_text(output / "metrics.jsonl", metrics_text(metrics))
+        if max_steps is not None and steps >= max_steps:
+            break
     model.cpu().eval()
     return model
 
@@ -1097,6 +1120,7 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--epochs", type=int, default=1)
     parser.add_argument("--batch-size", type=int, default=8)
+    parser.add_argument("--max-steps", type=int, help="maximum total optimizer updates; does not support resume")
     parser.add_argument("--learning-rate", type=float, default=.001)
     parser.add_argument("--seed", type=int, default=68)
     parser.add_argument("--device", default="cpu")
@@ -1109,6 +1133,10 @@ def main():
     args = parser.parse_args()
     if min(args.epochs, args.batch_size, args.learning_rate) <= 0:
         parser.error("epochs, batch size and learning rate must be positive")
+    if args.max_steps is not None and args.max_steps <= 0:
+        parser.error("max steps must be a positive integer")
+    if args.max_steps is not None and (args.resume or args.export_only):
+        parser.error("max-steps does not support resume or export-only")
     if args.shard_cache <= 0:
         parser.error("shard cache must be positive")
     Feature.capacity = args.shard_cache
@@ -1152,7 +1180,8 @@ def main():
                                    args.output.parent / ".scratch-shards")
     examples = rows(args.dataset, contract, store)
     model = train(examples, contract, args.output, args.epochs, args.batch_size,
-                  args.learning_rate, args.seed, args.device, args.resume, examples.binding)
+                  args.learning_rate, args.seed, args.device, args.resume, examples.binding,
+                  max_steps=args.max_steps)
     export(model, contract, destination, checkpoint_path=args.output / "checkpoint.pt",
            replace_hash=prior_hash if destination == args.output else None,
            coverage_path=args.output / "coverage.json",
