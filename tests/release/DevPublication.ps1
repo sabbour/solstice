@@ -23,6 +23,7 @@ $oldCommit = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
 $commit = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'
 $priorCommit = 'cccccccccccccccccccccccccccccccccccccccc'
 $oldRecord = 'Previous dev record'
+$oldName = 'Previous Dev release name'
 $output = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory)
 New-Item -ItemType Directory -Path $output -Force | Out-Null
 
@@ -44,7 +45,7 @@ function New-Fixture([string] $Case, [switch] $First) {
     if (-not $First) {
         $release = [pscustomobject] @{
             id = 1234; tag_name = 'dev'; target_commitish = $oldCommit; prerelease = $true
-            draft = $false; title = 'Solstice dev'; body = $oldRecord; assets = @()
+            draft = $false; name = $oldName; body = $oldRecord; assets = @()
         }
         $id = 100
         foreach ($name in $names) {
@@ -123,7 +124,8 @@ function Assert-Sentinels {
 function Assert-Previous {
     $state = Read-Fixture
     if ($state.release.body -cne $oldRecord -or $state.release.target_commitish -cne $oldCommit `
-            -or $state.release.draft -or -not $state.release.prerelease) { throw 'Previous record changed.' }
+            -or $state.release.name -cne $oldName -or $state.release.draft `
+            -or -not $state.release.prerelease) { throw 'Previous record changed.' }
     $tag = Get-Content -Raw -LiteralPath $env:MOCK_GIT_STATE_FILE | ConvertFrom-Json
     if ($tag.tag -cne $oldCommit) { throw 'Previous tag changed.' }
     $id = 100
@@ -147,7 +149,8 @@ function Assert-New {
     $state = Read-Fixture
     $record = if ($state.release.body -match '(?s)<!-- solstice-dev-record\s*(\{[^\r\n]+\})') { $Matches[1] | ConvertFrom-Json } else { $null }
     if ($null -eq $record -or $record.commit -cne $commit -or $state.release.target_commitish -cne $commit `
-            -or $state.release.draft -or -not $state.release.prerelease) { throw 'New record is inconsistent.' }
+            -or $state.release.name -cne 'Solstice dev' -or $state.release.draft `
+            -or -not $state.release.prerelease) { throw 'New record is inconsistent.' }
     $tag = Get-Content -Raw -LiteralPath $env:MOCK_GIT_STATE_FILE | ConvertFrom-Json
     if ($tag.tag -cne $commit) { throw 'New tag is inconsistent.' }
     foreach ($name in $names) {
@@ -189,7 +192,7 @@ function Add-PriorJournal {
     $journal = [pscustomobject] @{
         schema = 1; release = 1234; commit = $priorCommit
         tag = [pscustomobject] @{ ref = $oldCommit; commit = $oldCommit }
-        record = [pscustomobject] @{ body = $oldRecord; target = $oldCommit; title = 'Solstice dev'; prerelease = $true; draft = $false }
+        record = [pscustomobject] @{ body = $oldRecord; target = $oldCommit; title = $oldName; prerelease = $true; draft = $false }
         artifacts = @()
     }
     foreach ($name in $names) {
@@ -228,6 +231,36 @@ function Add-PriorJournal {
 try {
     $script:expectPrevious = $true
     $script:sentinels = @{}
+    New-Fixture 'release-name'
+    $release = (Read-Fixture).release
+    if ($release.PSObject.Properties.Name -contains 'title' `
+            -or (Get-DevRecord -Release $release).title -cne $oldName) {
+        throw 'The publisher did not map the GitHub REST release name to the internal title.'
+    }
+    $journal = [pscustomobject] @{
+        record = (Get-DevRecord -Release $release)
+        tag = (Get-DevTag -RepositoryRoot $SourceDirectory)
+        artifacts = @()
+    }
+    $release.name = 'Solstice dev'
+    if (Test-DevRecord -Release $release -State $journal.record) {
+        throw 'A changed GitHub release name passed record verification.'
+    }
+    $state = Read-Fixture
+    $state.release.name = $release.name
+    [IO.File]::WriteAllText($env:MOCK_GH_STATE_FILE, ($state | ConvertTo-Json -Depth 15 -Compress))
+    $stage = Join-Path $script:casePath 'restore-stage'
+    New-Item -ItemType Directory -Path $stage -Force | Out-Null
+    Restore-DevTransaction -RepositoryRoot $SourceDirectory -ReleaseId 1234 -Journal $journal -StageDirectory $stage
+    Assert-Previous
+    $env:MOCK_GH_FAILURE = 'edit:final'
+    $failed = $false
+    try { Invoke-Publish } catch { $failed = $true }
+    if (-not $failed) { throw 'A failed final edit did not trigger rollback.' }
+    Assert-Previous
+    $env:MOCK_GH_FAILURE = ''
+    Invoke-Publish
+    Assert-New
     foreach ($when in @('before', 'after')) {
         New-Fixture "rename-$when"
         Add-Sentinels
@@ -297,7 +330,7 @@ try {
     $journal = [pscustomobject] @{
         schema = 1; release = 1234; commit = $commit
         tag = [pscustomobject] @{ ref = $oldCommit; commit = $oldCommit }
-        record = [pscustomobject] @{ body = $oldRecord; target = $oldCommit; title = 'Solstice dev'; prerelease = $true; draft = $false }
+        record = [pscustomobject] @{ body = $oldRecord; target = $oldCommit; title = $oldName; prerelease = $true; draft = $false }
         artifacts = @()
     }
     $state = Read-Fixture
