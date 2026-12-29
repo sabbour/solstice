@@ -23,6 +23,8 @@
 namespace solstice::app {
 namespace {
 
+constexpr std::size_t maximumPackageIndexBytes = 8 * 1024 * 1024;
+
 bool cancelled(const std::function<bool()>& cancellation)
 {
     return cancellation && cancellation();
@@ -584,7 +586,7 @@ std::string packageWheelUrl(
     const auto url = index + name + "/";
     std::string html;
     const auto sink = [&](std::string_view bytes) {
-        if (html.size() + bytes.size() > 1024 * 1024) {
+        if (bytes.size() > maximumPackageIndexBytes - html.size()) {
             error = hostNameFromUrl(url, "The package index") + " sent too much package index data.";
             return false;
         }
