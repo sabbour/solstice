@@ -49,6 +49,36 @@ struct PrismAudioScore {
     const PrismRenderAudio& reference,
     const PrismRenderAudio& candidate);
 
+/**
+ * Full-clip stereo distance for the new matching pipeline. The caller owns the
+ * audio through the call. Any thread can call it. It requires finite, matching
+ * 48 kHz stereo lengths, at most prismMaximumMatchFrames. It returns an invalid
+ * score on invalid input. It does not fit gain or onset; integration must apply
+ * the same bounded alignment to every candidate before calling it. It does not
+ * change scorePrismAudio.
+ */
+[[nodiscard]] PrismAudioScore scorePrismFullClip(
+    const PrismRenderAudio& reference,
+    const PrismRenderAudio& candidate);
+
+/** Equal-weight full-clip distances. Any thread can own and read the results. */
+struct PrismFullClipPairScore {
+    std::array<PrismAudioScore, 2> clips;
+    PrismAudioScore combined;
+};
+
+/**
+ * Scores two clips independently and averages their distances before mapping
+ * the combined score. The caller owns all audio through the call. Any thread
+ * can call it. A failure in either clip makes the combined score invalid.
+ * The individual clips keep their own results.
+ */
+[[nodiscard]] PrismFullClipPairScore scorePrismFullClipPair(
+    const PrismRenderAudio& firstReference,
+    const PrismRenderAudio& firstCandidate,
+    const PrismRenderAudio& secondReference,
+    const PrismRenderAudio& secondCandidate);
+
 enum class PrismMatchStepStatus {
     Ready,
     NoImprovement,
