@@ -61,10 +61,11 @@ inline constexpr std::array<std::string_view, 12> prismDeFormerStemIds {
  * Downloads and installs the pinned DeFormer runtime below the PRISM cache.
  *
  * Worker code can call this function. The cache must outlive the call. A
- * runtime whose active.json marker ends with the manifest bytes returns Ready
- * with no network request. Otherwise each pinned file downloads with ensurePrismModel, Python
- * and the wheels unpack in a staging folder, and a smoke start of the private
- * Python must pass before the folder becomes active. The marker goes last.
+ * runtime whose active.json marker matches the manifest returns Ready with no
+ * network request. Wheel URL changes alone keep it ready. Otherwise each
+ * pinned file downloads with ensurePrismModel, Python and the wheels unpack in
+ * a staging folder, and a smoke start of the private Python must pass before
+ * the folder becomes active. The marker goes last.
  * modelPath of a Ready result is the runtime folder. With download Refused, a
  * missing runtime returns ModelUnavailable. Download, hash, unpack, and smoke
  * failures leave no active runtime and return an error. A download error names
