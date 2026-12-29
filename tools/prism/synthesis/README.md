@@ -85,6 +85,9 @@ The renderer rejects silent audio and patches with too little sustained energy.
 Each plan must pass the peak and note-window RMS limits. If one plan fails, the
 generator draws the whole patch again with the same patch ID and split. It records
 the accepted draw attempt and stops after a bounded number of attempts.
+The peak must exceed `1e-6`, and the RMS over the note intervals must reach `1e-4`.
+The generator tries eight draws, including draw zero. It records rejected draws
+and the accepted plan peaks and RMS values. It never normalizes the audio.
 
 The first slice varies five built-in wavetable choices and the synthetic eight-cycle
 `scratch-morph` table, optional Noise in source 2, all 15 native filter types,

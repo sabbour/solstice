@@ -22,6 +22,9 @@ ROOT = Path(__file__).resolve().parents[3]
 SCHEMA = ROOT / "preset-schema" / "2.0.11.document.json"
 FRAMES = 96000
 FEATURE_BANDS, FEATURE_HOP, FEATURE_WINDOW = 128, 960, 2048
+MIN_PEAK = 1e-6
+MIN_NOTE_RMS = 1e-4
+MAX_DRAW_ATTEMPTS = 8
 PITCHES = {"train": (48, 60, 72), "validation": (53, 65, 77)}
 VELOCITIES = {"train": (48, 80, 112), "validation": (64, 96, 104)}
 HELD_OUT_FAMILIES = ("pulse",)
@@ -93,9 +96,10 @@ def validate_ops(ops, fields):
             raise ValueError(f"unsupported operation: {op}")
 
 
-def patch(seed, index):
-    theta = lab.instrument(seed, index)
-    rng = np.random.default_rng(np.random.SeedSequence([seed, index, 1]))
+def patch(seed, index, attempt=0):
+    draw_seed = seed if attempt == 0 else int(digest(f"{seed}:{index}:draw:{attempt}".encode())[:8], 16)
+    theta = lab.instrument(draw_seed, index)
+    rng = np.random.default_rng(np.random.SeedSequence([seed, index, attempt + 1]))
     theta["unison"] = int(rng.integers(1, 6))
     if theta["unison"] == 1:
         theta["detune"] = 0.0
@@ -122,6 +126,12 @@ def patch(seed, index):
     theta["lfo_shape"] = 3
     if rng.random() < .2:
         theta["wave"] = "scratch-morph"
+    if attempt:
+        held_out = patch(seed, index)["wave"] == "pulse"
+        if held_out:
+            theta["wave"] = "pulse"
+        elif theta["wave"] == "pulse":
+            theta["wave"] = str(rng.choice([wave for wave in WAVES if wave != "pulse"]))
     theta["position"] = float(rng.uniform(0, 1)) if theta["wave"] == "scratch-morph" else 0.0
     theta["drive"] = float(rng.uniform(0, 1)) if theta["filter"] in DRIVE_FILTERS else 0.0
     return theta
@@ -294,8 +304,10 @@ def model_rows(rows):
                                patch=row["patch"], split=row["split"], family=row["family"], values=values, active=active,
                                output_values=values, output_active=active, theta=row["theta"],
                                validated=row.get("validated", False), valid=(FRAMES + FEATURE_HOP - 1) // FEATURE_HOP,
+                               draw_attempt=row.get("draw_attempt", 0), draw_rejections=row.get("draw_rejections", []),
                                **{key: plan[key] for key in ("plan", "pitch", "velocity", "notes", "frames", "seed",
-                                                              "release_tail_seconds")}))
+                                                              "release_tail_seconds")},
+                               **{key: plan[key] for key in ("audio_peak", "audio_note_rms") if key in plan}))
     return output
 
 
@@ -309,12 +321,12 @@ def plans(seed, index, group):
     return rows
 
 
-def label(seed, index, fraction):
-    theta = patch(seed, index)
+def label(seed, index, fraction, attempt=0):
+    theta = patch(seed, index, attempt)
     group = split(seed, index, theta, fraction)
     row = dict(patch=index, split=group, family=f"wavetable:{theta['wave']}",
                theta=theta, ops=operations(theta), masks=masks(theta), plans=plans(seed, index, group),
-               validated=False)
+               validated=False, draw_attempt=attempt, draw_rejections=[])
     row["values"], row["active"] = model_values(row)
     return row
 
@@ -668,6 +680,28 @@ def stage_transaction(output, prefix, mode, rows, arrays, begin, end, seed, prob
         raise
 
 
+class UnusableAudio(ValueError):
+    def __init__(self, row, plan, reason, peak, rms):
+        self.plan = plan
+        self.reason = reason
+        self.peak = peak
+        self.rms = rms
+        super().__init__(f"{reason} native render for patch {row['patch']} plan {plan}: peak={peak:.9g}, note_rms={rms:.9g}")
+
+
+def audio_energy(audio, notes):
+    peak = float(np.max(np.abs(audio)))
+    total, frames = 0.0, 0
+    for _, start, end in notes:
+        first, last = max(0, int(round(start * lab.RATE))), min(len(audio), int(round(end * lab.RATE)))
+        if last > first:
+            total += float(np.sum(np.square(audio[first:last], dtype=np.float64)))
+            frames += (last - first) * audio.shape[1]
+    if not frames:
+        total, frames = float(np.sum(np.square(audio, dtype=np.float64))), audio.size
+    return peak, math.sqrt(total / frames) if frames else 0.0
+
+
 def render(renderer, row, output, verify):
     arrays = []
     probe = output / "probe"
@@ -692,17 +726,38 @@ def render(renderer, row, output, verify):
                 audio = renderer.render([], plan["notes"], plan["frames"], preset=saved, **kwargs)
             if audio.shape != (FRAMES, 2) or not np.isfinite(audio).all():
                 raise ValueError(f"invalid native render for patch {row['patch']} plan {plan['plan']}")
-            if not np.any(np.abs(audio) > 1e-6):
-                raise ValueError(f"silent native render for patch {row['patch']} plan {plan['plan']}")
+            peak, rms = audio_energy(audio, plan["notes"])
+            if peak <= MIN_PEAK:
+                raise UnusableAudio(row, plan["plan"], "silent", peak, rms)
+            if rms < MIN_NOTE_RMS:
+                raise UnusableAudio(row, plan["plan"], "quiet", peak, rms)
             if verify:
                 replay = renderer.render([], plan["notes"], plan["frames"], preset=saved, **kwargs)
                 if not np.array_equal(audio, replay):
                     raise ValueError(f"native replay differs for patch {row['patch']} plan {plan['plan']}")
             plan["audio_sha256"] = digest(audio.astype("<f4").tobytes())
+            plan["audio_peak"], plan["audio_note_rms"] = peak, rms
             valid = np.arange(features.feature_frames(FEATURE_HOP)) * FEATURE_HOP < plan["frames"]
             arrays.append((features.pooled(audio, FEATURE_BANDS, FEATURE_HOP, FEATURE_WINDOW),
                            features.note_grid(plan["notes"], FEATURE_HOP), valid))
     return arrays
+
+
+def render_patch(renderer, row, output, verify, seed, fraction, max_attempts=MAX_DRAW_ATTEMPTS):
+    if max_attempts < 1:
+        raise ValueError("draw attempts must be positive")
+    attempt = row.get("draw_attempt", 0)
+    rejections = list(row.get("draw_rejections", []))
+    while attempt < max_attempts:
+        candidate = row if attempt == row.get("draw_attempt", 0) else label(seed, row["patch"], fraction, attempt)
+        candidate["draw_rejections"] = list(rejections)
+        try:
+            return candidate, render(renderer, candidate, output, verify)
+        except UnusableAudio as error:
+            rejections.append(dict(attempt=attempt, plan=error.plan, reason=error.reason,
+                                   peak=error.peak, note_rms=error.rms))
+            attempt += 1
+    raise ValueError(f"patch {row['patch']} has no usable draw after {max_attempts} attempts: {rejections}")
 
 
 def generate(args):
@@ -769,7 +824,10 @@ def generate(args):
                 transaction = stage_transaction(output, prefix, mode, rows, None, begin, end, args.seed, probe, marker)
                 publish_transaction(output, prefix, transaction)
                 continue
-            data = [render(renderer, row, output, args.verify) for row in rows]
+            rendered = [render_patch(renderer, row, output, args.verify, args.seed, args.validation_fraction)
+                        for row in rows]
+            rows = [item[0] for item in rendered]
+            data = [item[1] for item in rendered]
             arrays = dict(features=np.stack([item[0] for row in data for item in row]),
                           grids=np.stack([item[1] for row in data for item in row]),
                           valid=np.asarray([sum(item[2]) for row in data for item in row], dtype=np.int32),
