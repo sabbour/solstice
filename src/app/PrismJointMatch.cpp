@@ -1175,7 +1175,7 @@ float scratchHalf(const float value)
 
 std::vector<float> logMelFeatures(
     const PrismRenderAudio& audio,
-    const ModelLabels& labels, const bool nearestEmpty = false)
+    const ModelLabels& labels, const bool scratch = false)
 {
     std::vector<float> features(labels.frames * 2 * labels.bands,
                                 std::log(1.0e-5F));
@@ -1234,7 +1234,7 @@ std::vector<float> logMelFeatures(
                 for (std::size_t sample = 0;
                      sample < labels.window; ++sample) {
                     const auto input = start + sample;
-                    if (input >= audio.frames || (nearestEmpty && input >= 168000))
+                    if (input >= audio.frames || (scratch && input >= 192000))
                         break;
                     const auto left =
                         static_cast<double>(audio.samples[input * 2]);
@@ -1280,7 +1280,7 @@ std::vector<float> logMelFeatures(
                         power += magnitude * applied;
                         weightSum += applied;
                     }
-                    if (nearestEmpty && weightSum == 0.0)
+                    if (scratch && weightSum == 0.0)
                         power = std::abs(buffer[nearest]);
                     sums[band] += std::log(power + 1.0e-5);
                 }
@@ -1304,6 +1304,11 @@ std::vector<float> scratchFeatures(const PrismRenderAudio& audio)
     auto features = logMelFeatures(audio, labels, true);
     for (auto& feature : features) feature = scratchHalf(feature);
     return features;
+}
+
+std::int64_t scratchValidFrames(const std::size_t frames)
+{
+    return static_cast<std::int64_t>(std::min<std::size_t>(200, frames / 960 + (frames % 960 != 0)));
 }
 
 struct ModelPrediction
@@ -2191,6 +2196,19 @@ PrismScratchDecoded scratchDecode(const std::filesystem::path& vocabulary, const
         if (found == outputs->end()) {
             const auto* spec = ui::findSourceControl(pin);
             const auto* field = pinsSource ? storedField(*pinsSource, pin) : nullptr;
+            for (int slot = 3; slot <= 6; ++slot) {
+                if (pin == "Source " + std::to_string(slot) + " Enabled") {
+                    const auto value = field ? scratchNumber(field->value.value) : std::nullopt;
+                    if (! value)
+                        return invalid("The PRISM From scratch pin is invalid: " + pin);
+                    if (*value != 0.0)
+                        return invalid("The PRISM From scratch model does not support an enabled source pin: " + pin);
+                    break;
+                }
+            }
+            if (pin == "Source 3 Enabled" || pin == "Source 4 Enabled"
+                || pin == "Source 5 Enabled" || pin == "Source 6 Enabled")
+                continue;
             if (! spec || spec->editability != ui::Editability::Editable || ! field || ! scratchNumber(field->value.value))
                 return invalid("The PRISM From scratch pin is unsupported: " + pin);
             continue;
@@ -2357,6 +2375,8 @@ PrismScratchDecoded scratchDecode(const std::filesystem::path& vocabulary, const
     }
     for (int slot = 3; slot <= 6; ++slot) {
         const auto id = "Source " + std::to_string(slot) + " Enabled";
+        if (std::find(pins.begin(), pins.end(), id) != pins.end())
+            continue;
         if (! write(id, "0.0"))
             return invalid("The PRISM From scratch source cannot be disabled: " + id);
     }
@@ -2410,8 +2430,7 @@ std::optional<PrismScratchPrediction> scratchInfer(
             }
             auto features = scratchFeatures(clip.reference);
             if (features.empty()) { error = "The PRISM From scratch input is invalid."; return std::nullopt; }
-            const auto valid = std::min<std::int64_t>(200, (static_cast<std::int64_t>(clip.reference.frames) + 959) / 960);
-            std::int64_t count = valid;
+            std::int64_t count = scratchValidFrames(clip.reference.frames);
             std::array<Ort::Value, 2> tensors {
                 makeFloatTensor(memory, features, {1, 200, 2, 128}),
                 makeIntTensor(memory, count)
@@ -2532,6 +2551,11 @@ PrismPairMatchResult scratchMatch(const std::shared_ptr<const preset::PresetDocu
 std::vector<float> prismScratchFeatures(const PrismRenderAudio& audio)
 {
     return scratchFeatures(audio);
+}
+
+std::int64_t prismScratchValidFrames(const std::size_t frames)
+{
+    return scratchValidFrames(frames);
 }
 
 std::optional<std::string> resolvePrismFactoryAsset(const std::filesystem::path& root,
