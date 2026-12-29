@@ -25,6 +25,9 @@ class VoiceCountReadbackTests(unittest.TestCase):
 
     def test_readback_rejects_stale_or_ambiguous_state(self):
         path = Path("state")
+        with patch.object(probe, "loaded_preset", side_effect=StopIteration):
+            with self.assertRaisesRegex(ValueError, "readable Equator2 preset tree"):
+                probe.read_voice_count(path, "new")
         with patch.object(probe, "loaded_preset", return_value=(
             {"uuid": "old"}, [("Voice Count", 2)]
         )):
@@ -106,10 +109,11 @@ class VoiceCountReadbackTests(unittest.TestCase):
 
     def test_records_changed_load_and_reopen_values(self):
         data = b'<EQUATOR_PRESET uuid="abc"><PARAM id="Voice Count" value="7"/></EQUATOR_PRESET>'
-        with patch.object(probe, "make_preset", return_value=data), \
+        baseline = b'<EQUATOR_PRESET uuid="def"><PARAM id="Voice Count" value="16.0"/></EQUATOR_PRESET>'
+        with patch.object(probe, "make_preset", side_effect=[data, baseline]) as make, \
              patch.object(probe, "read_voice_count", side_effect=["7.0", "4.0"]) as read, \
              patch.object(probe.subprocess, "run") as run, \
-             patch.object(Path, "write_bytes"), patch.object(Path, "write_text") as write, \
+             patch.object(Path, "write_bytes") as copies, patch.object(Path, "write_text") as write, \
              patch.object(Path, "read_bytes", return_value=b"fixture"), \
              patch.object(Path, "open", mock_open()):
             result = probe.run_probe(Path("probe.exe"), Path("owned"), [7])
@@ -121,12 +125,31 @@ class VoiceCountReadbackTests(unittest.TestCase):
             call(Path("owned/case-000.state"), "abc"),
             call(Path("owned/case-000.reopened.state"), "abc"),
         ])
+        self.assertEqual(make.call_args_list, [
+            call("init", {"Voice Count": "7"}), call("init"),
+        ])
+        self.assertEqual(copies.call_args_list, [call(data), call(baseline)])
         self.assertEqual(run.call_count, 2)
-        self.assertEqual(run.call_args_list[0].args[0][1::2],
-                         ["--load-preset", "--dump-state"])
-        self.assertEqual(run.call_args_list[1].args[0][1::2],
-                         ["--set-state-file", "--dump-state"])
+        self.assertEqual(run.call_args_list[0].args[0], [
+            "probe.exe", "--load-preset", str(Path("owned/case-000.equatorpreset")),
+            "--dump-state", str(Path("owned/case-000.state")),
+        ])
+        self.assertEqual(run.call_args_list[1].args[0], [
+            "probe.exe", "--load-preset", str(Path("owned/case-000.bootstrap.equatorpreset")),
+            "--set-state-file", str(Path("owned/case-000.state")), "--pump-ms", "8000",
+            "--dump-state", str(Path("owned/case-000.reopened.state")),
+        ])
+        self.assertTrue(all(item.kwargs["cwd"] == probe.ROOT for item in run.call_args_list))
         self.assertEqual(write.call_count, 1)
+
+    def test_bootstrap_preserves_init_but_uses_a_distinct_uuid(self):
+        baseline = effect_readback.SOURCES["init"].read_bytes()
+        candidate = probe.make_preset("init", {"Voice Count": "2"})
+        bootstrap = probe.make_preset("init")
+        uuid = lambda data: re.search(rb'<EQUATOR_PRESET [^>]*?uuid="([0-9a-f]+)"', data).group(1)
+        self.assertNotEqual(uuid(candidate), uuid(bootstrap))
+        self.assertNotEqual(uuid(baseline), uuid(bootstrap))
+        self.assertEqual(bootstrap.replace(uuid(bootstrap), uuid(baseline)), baseline)
 
     def test_process_failure_does_not_write_report(self):
         data = b'<EQUATOR_PRESET uuid="abc"></EQUATOR_PRESET>'
