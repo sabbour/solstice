@@ -2,8 +2,8 @@
   "schemaVersion": 1,
   "id": "prism-factory-match",
   "version": "factory-v2-valid-cosine-epoch-27",
+  "delivery": "bundled",
   "fileName": "model.onnx",
-  "url": "https://huggingface.co/sabbour/solstice-prism-factory/resolve/main/model.onnx",
   "sha256": "2bc29e013a75ad6ba31be0e0bc556a3c9202834af15efa955d1174b1d0b1040a",
   "sizeBytes": 12529865,
   "labels": "factory-match-labels.json"

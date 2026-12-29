@@ -129,7 +129,7 @@ def variation_features(folder, source, variations):
 
 def bind(source, sanitized, map_path, labels_path, model, output,
          feature_source, feature_training, feature_shard, expected_variations=0,
-         feature_proof=None):
+         feature_proof=None, provenance=None):
     saved = json.loads(Path(map_path).read_text())
     labels = json.loads(Path(labels_path).read_text())
     classes, assets, renders, variations = validate(
@@ -137,7 +137,9 @@ def bind(source, sanitized, map_path, labels_path, model, output,
     feature_rows = json.loads((Path(source) / f"{feature_shard}.json").read_text())
     feature = feature_binding(feature_source, feature_training, feature_shard, feature_rows)
     variation_features(feature_proof, source, variations)
-    labels["presets"] = classes
+    labels["presets"] = {
+        key: {"sha256": row["sha256"]} for key, row in classes.items()
+    }
     labels["assets"] = {
         key if key == "keep" else key.split(":", 1)[0] + ":" + next(
             identity.split(":", 1)[1] for identity in assets
@@ -148,13 +150,17 @@ def bind(source, sanitized, map_path, labels_path, model, output,
     labels["model_sha256"] = digest(model)
     labels["model_size"] = Path(model).stat().st_size
     labels["license"] = "unspecified"
-    labels["feature_binding"] = feature
-    labels["render_hashes"] = len(renders)
-    labels["render_binding_sha256"] = hashlib.sha256(json.dumps(
-        sorted((preset, variant, value) for (preset, variant), value in renders.items()),
-        separators=(",", ":")).encode()).hexdigest()
-    labels["corrected_asset_variations"] = variations
     labels.pop("dataset_binding", None)
+    if provenance:
+        provenance = Path(provenance)
+        provenance.parent.mkdir(parents=True, exist_ok=True)
+        provenance.write_text(json.dumps({
+            "feature_binding": feature, "render_hashes": len(renders),
+            "render_binding_sha256": hashlib.sha256(json.dumps(
+                sorted((preset, variant, value) for (preset, variant), value in renders.items()),
+                separators=(",", ":")).encode()).hexdigest(),
+            "corrected_asset_variations": variations,
+        }, indent=2) + "\n")
     output = Path(output)
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(labels, separators=(",", ":")) + "\n")
@@ -170,11 +176,12 @@ def main():
     parser.add_argument("--feature-shard", default="0000")
     parser.add_argument("--expected-variations", type=int, default=0)
     parser.add_argument("--feature-proof", type=Path)
+    parser.add_argument("--provenance", type=Path)
     args = parser.parse_args()
     classes, assets, renders = bind(
         args.source, args.sanitized, args.map, args.labels, args.model, args.output,
         args.feature_source, args.feature_training, args.feature_shard,
-        args.expected_variations, args.feature_proof)
+        args.expected_variations, args.feature_proof, args.provenance)
     print(json.dumps({"classes": classes, "assets": assets, "render_hashes": renders}))
 
 

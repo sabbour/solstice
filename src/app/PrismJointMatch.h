@@ -44,13 +44,11 @@ probePrismJointModel(
     const std::filesystem::path& cacheRoot);
 
 /**
- * Downloads the Hugging Face model on first use and verifies the cached file
- * on every call. The worker owns the manifest and cache during the call.
- * An explicit local override skips the download. Errors are returned in
+ * Loads the bundled factory model and verifies its size and hash on every
+ * call. The worker owns the manifest during the call. Errors are returned in
  * PrismJointModel::error and never select another matcher.
  */
 [[nodiscard]] PrismJointModel ensurePrismJointModel(
-    const std::filesystem::path& cacheRoot,
     const std::filesystem::path& manifest,
     const std::function<bool()>& cancelled = {});
 

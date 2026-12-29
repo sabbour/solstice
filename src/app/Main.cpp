@@ -1048,8 +1048,7 @@ private:
                const app::PrismCandidateRenderer& renderer,
                const std::function<bool()>& current,
                const std::function<bool()>& cancelled) {
-                const auto model = app::ensurePrismJointModel(
-                    prismCacheRoot(), manifest, cancelled);
+                const auto model = app::ensurePrismJointModel(manifest, cancelled);
                 return app::runPrismJointFieldMatch(
                     request, factory, model, renderer, current, cancelled);
             },
@@ -1059,8 +1058,7 @@ private:
                const app::PrismCandidateRenderer& renderer,
                const std::function<bool()>& current,
                const std::function<bool()>& cancelled) {
-                const auto model = app::ensurePrismJointModel(
-                    prismCacheRoot(), manifest, cancelled);
+                const auto model = app::ensurePrismJointModel(manifest, cancelled);
                 return app::runPrismJointPairMatch(
                     request, factory, model, renderer, current, cancelled);
             }

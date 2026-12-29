@@ -1697,7 +1697,7 @@ TEST_CASE("PRISM factory model reports a missing manifest and preserves explicit
         ~Cleanup() { std::error_code error; std::filesystem::remove_all(path, error); }
     } cleanup { folder };
     const auto manifest = folder / "factory-match-model.json";
-    const auto model = app::ensurePrismJointModel(folder / "cache", manifest);
+    const auto model = app::ensurePrismJointModel(manifest);
     CHECK(model.error.find("manifest") != std::string::npos);
     app::PrismFieldMatchRequest request;
     const auto result = app::runPrismJointFieldMatch(
@@ -1708,7 +1708,7 @@ TEST_CASE("PRISM factory model reports a missing manifest and preserves explicit
     CHECK(result->candidateDocument == nullptr);
 }
 
-TEST_CASE("PRISM factory model reuses its verified Hugging Face cache offline")
+TEST_CASE("PRISM factory model verifies its bundled file offline")
 {
     const auto folder = std::filesystem::current_path()
         / ("prism-model-cache-" + std::to_string(
@@ -1724,17 +1724,19 @@ TEST_CASE("PRISM factory model reuses its verified Hugging Face cache offline")
         "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881";
     std::ofstream(manifest) << "{\"schemaVersion\":1,\"id\":\"prism-factory-match\","
         "\"version\":\"test-v1\",\"fileName\":\"model.onnx\","
-        "\"url\":\"https://huggingface.co/sabbour/solstice-prism-factory/resolve/main/model.onnx\","
+        "\"delivery\":\"bundled\","
         "\"sha256\":\"" << hash << "\",\"sizeBytes\":1,\"labels\":\"factory-match-labels.json\"}";
     std::ofstream(labels) << "{\"model_version\":\"test-v1\",\"model_sha256\":\""
         << hash << "\",\"model_size\":1}";
-    const auto cached = folder / "cache" / "models" / "prism-factory-match" / "test-v1" / "model.onnx";
-    std::filesystem::create_directories(cached.parent_path());
-    std::ofstream(cached, std::ios::binary) << "x";
-    const auto model = app::ensurePrismJointModel(folder / "cache", manifest);
+    const auto bundled = folder / "model.onnx";
+    std::ofstream(bundled, std::ios::binary) << "x";
+    const auto model = app::ensurePrismJointModel(manifest);
     CHECK(model.error.empty());
-    CHECK(model.onnx == cached);
+    CHECK(model.onnx == bundled);
     CHECK(model.labels == labels);
+    std::ofstream(bundled, std::ios::binary | std::ios::trunc) << "y";
+    const auto corrupt = app::ensurePrismJointModel(manifest);
+    CHECK(corrupt.error.find("checksum") != std::string::npos);
 }
 
 TEST_CASE("PRISM local matcher model renders a complete proposal")
