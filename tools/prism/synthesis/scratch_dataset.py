@@ -115,6 +115,22 @@ def holdout_bounds(index, holdout):
         raise ValueError("patch ID is outside the waveform holdout ranges")
 
 
+def holdout_range(part=None, start=None, end=None):
+    if part is None:
+        if start is None:
+            part = "pilot"
+        else:
+            part = next((key for key, (low, high) in (("pilot", HOLDOUT["pilot"]), ("acceptance", HOLDOUT["acceptance"]))
+                         if low <= start < high), None)
+    if part not in ("pilot", "acceptance"):
+        raise ValueError("patch ID is outside the waveform holdout ranges")
+    low, high = HOLDOUT[part]
+    start, end = low if start is None else start, high if end is None else end
+    if not low <= start < end <= high:
+        raise ValueError("patch range must fit in one waveform holdout part")
+    return part, start, end
+
+
 def holdout_seed(seed, index, attempt, domain):
     return int(digest(f"{domain}:{seed}:{index}:{attempt}".encode())[:8], 16)
 
@@ -345,7 +361,9 @@ def model_rows(rows):
                                draw_attempt=row.get("draw_attempt", 0), draw_rejections=row.get("draw_rejections", []),
                                **{key: plan[key] for key in ("plan", "pitch", "velocity", "notes", "frames", "seed",
                                                               "release_tail_seconds")},
-                               **{key: plan[key] for key in ("audio_peak", "audio_note_rms") if key in plan}))
+                               **{key: plan[key] for key in ("audio_peak", "audio_note_rms") if key in plan},
+                               **{key: plan[key] for key in ("audio_sha256", "replay_sha256")
+                                  if row["split"] == "evaluation" and key in plan}))
     return output
 
 
@@ -561,8 +579,18 @@ def native_fingerprints(root):
     return result
 
 
-def check_holdout(output, bases=()):
+def validate_holdout_replay(rows):
+    for row in rows:
+        for plan in row["plans"]:
+            replay = plan.get("replay_sha256")
+            if (not isinstance(replay, str) or not re.fullmatch("[0-9a-f]{64}", replay) or
+                    replay != plan.get("audio_sha256")):
+                raise ValueError(f"native waveform holdout replay missing or differs for patch {row['patch']} plan {plan['plan']}")
+
+
+def check_holdout(output, bases=(), part=None, start=None, end=None, native=True, exact=True):
     output = Path(output)
+    part, start, end = holdout_range(part, start, end)
     manifest_path = output / "manifest.json"
     if not manifest_path.is_file():
         raise ValueError("missing waveform holdout manifest")
@@ -571,11 +599,43 @@ def check_holdout(output, bases=()):
             metadata.get("split") != "evaluation" or metadata.get("purpose") != "evaluation-only"):
         raise ValueError("invalid evaluation-only waveform holdout manifest")
     seen, fingerprints = {}, {}
-    for path in sorted((output / "documents").glob("[0-9]*.json.gz")):
-        for row in read_json(path):
+    document_paths = sorted((output / "documents").glob("[0-9]*.json.gz"))
+    if native:
+        from scratch_transfer import validate_documents
+        markers = sorted((output / "completion").glob("[0-9]*.json"))
+        if {path.name.split(".")[0] for path in document_paths} != {path.stem for path in markers}:
+            raise ValueError("native waveform holdout document and completion shards differ")
+        if any(shard_record(path, HOLDOUT_VERSION).get("mode") != "render" for path in markers):
+            raise ValueError("waveform holdout plans-only output has no native render completion")
+        binding = output / "render-contract.json"
+        if not binding.is_file():
+            raise ValueError("missing native waveform holdout render contract")
+        contract = read_json(binding)
+        probe = contract.get("probe_sha256")
+        if (not isinstance(probe, str) or not re.fullmatch("[0-9a-f]{64}", probe) or
+                contract != dict(metadata, probe_sha256=probe)):
+            raise ValueError("native waveform holdout render contract differs")
+    for path in document_paths:
+        rows = read_json(path)
+        if native:
+            prefix = path.name.split(".")[0]
+            marker = shard_record(completion_path(output / prefix), HOLDOUT_VERSION)
+            if marker is None or marker.get("mode") != "render":
+                raise ValueError("missing native waveform holdout render completion: " + prefix)
+            if (marker.get("start") not in range(*HOLDOUT[part]) or marker.get("end") not in range(HOLDOUT[part][0] + 1, HOLDOUT[part][1] + 1)):
+                raise ValueError("native waveform holdout completion is outside the requested part: " + prefix)
+            if marker.get("probe_sha256") != probe or not completed(
+                    output, output / prefix, "render", marker["start"], marker["end"], metadata["seed"], probe, HOLDOUT_VERSION):
+                raise ValueError("native waveform holdout render completion or digest differs: " + prefix)
+            validate_documents(output, prefix, marker)
+            validate_rendered_rows(rows, required=True)
+            validate_holdout_replay(rows)
+        for row in rows:
             ident = row.get("patch")
             if type(ident) is not int or ident in seen:
                 raise ValueError("duplicate or invalid waveform holdout patch: " + str(ident))
+            if not HOLDOUT[part][0] <= ident < HOLDOUT[part][1]:
+                raise ValueError("waveform holdout patch is outside the requested part: " + str(ident))
             holdout_row(row, metadata["seed"], ident, HOLDOUT_VERSION)
             fingerprint = row["parameter_fingerprint"]
             if fingerprint in fingerprints:
@@ -584,6 +644,10 @@ def check_holdout(output, bases=()):
             fingerprints[fingerprint] = ident
     if not seen:
         raise ValueError("no waveform holdout patches")
+    if exact and set(seen) != set(range(start, end)):
+        raise ValueError(f"waveform holdout {part} patch IDs differ from requested range [{start},{end}): "
+                         f"found {len(seen)}, missing {len(set(range(start, end)) - set(seen))}, "
+                         f"unexpected {len(set(seen) - set(range(start, end)))}")
     baseline, baseline_ids, baseline_shards = {}, set(), set()
     for base in bases:
         for root in native_roots(base):
@@ -599,6 +663,7 @@ def check_holdout(output, bases=()):
     known = set(range(200000)) | set(range(500000, 501200))
     return dict(patches=len(seen), unique_parameters=len(fingerprints),
                 baseline_patches=len(baseline), baseline_shards=len(baseline_shards),
+                baseline_coverage_scope={"base": [0, 200000], "pulse-v1": [500000, 501200]},
                 baseline_coverage_complete=known <= baseline_ids)
 
 
@@ -774,7 +839,7 @@ def completion(output, prefix, mode, begin, end, seed, probe=None, files=None, v
                 {path.relative_to(output).as_posix(): file_digest(path) for path in paths})
 
 
-def completed(output, prefix, mode, begin, end, seed, probe=None, version=VERSION):
+def completed(output, prefix, mode, begin, end, seed, probe=None, version=VERSION, verify=False):
     path = completion_path(prefix)
     if not path.exists():
         return False
@@ -803,7 +868,13 @@ def completed(output, prefix, mode, begin, end, seed, probe=None, version=VERSIO
     if record != expected:
         return False
     if record["mode"] == "render":
-        validate_rendered_rows(read_json(output / "documents" / (prefix.name + ".json.gz")), required=True)
+        rows = read_json(output / "documents" / (prefix.name + ".json.gz"))
+        validate_rendered_rows(rows, required=True)
+        if version == HOLDOUT_VERSION and verify:
+            try:
+                validate_holdout_replay(rows)
+            except ValueError:
+                return False
     return True
 
 
@@ -961,6 +1032,8 @@ def render(renderer, row, output, verify):
                 replay = renderer.render([], plan["notes"], plan["frames"], preset=saved, **kwargs)
                 if not np.array_equal(audio, replay):
                     raise ValueError(f"native replay differs for patch {row['patch']} plan {plan['plan']}")
+                if row["split"] == "evaluation":
+                    plan["replay_sha256"] = digest(replay.astype("<f4").tobytes())
             plan["audio_sha256"] = digest(audio.astype("<f4").tobytes())
             plan["audio_peak"], plan["audio_note_rms"] = peak, rms
             valid = np.arange(features.feature_frames(FEATURE_HOP)) * FEATURE_HOP < plan["frames"]
@@ -1005,7 +1078,10 @@ def generate(args):
     if check and not holdout:
         raise ValueError("--check requires --holdout")
     if check:
-        return check_holdout(output, bases)
+        if args.plans_only or args.render or args.verify:
+            raise ValueError("--check reads native proof; do not combine with --plans-only, --render or --verify")
+        return check_holdout(output, bases, getattr(args, "part", None), args.start, args.start + args.count
+                             if args.start is not None and args.count is not None else None)
     if holdout:
         if holdout != HOLDOUT_VERSION or not any(
                 start <= args.start < args.start + args.count <= end
@@ -1098,7 +1174,8 @@ def generate(args):
             if holdout:
                 for row in rows:
                     holdout_row(row, args.seed, row["patch"], holdout)
-            if completed(output, prefix, mode, begin, end, args.seed, probe, metadata["version"]):
+            if completed(output, prefix, mode, begin, end, args.seed, probe, metadata["version"],
+                         verify=bool(holdout and args.verify)):
                 continue
             if transaction:
                 if (transaction[0]["completion"]["start"], transaction[0]["completion"]["end"]) != (begin, end):
@@ -1132,7 +1209,8 @@ def generate(args):
     result = dict(output=str(output), patches=args.count, plans=args.count * 3,
                   rendered=not args.plans_only, verified=args.verify)
     if holdout:
-        result.update(check_holdout(output, bases))
+        part, _, _ = holdout_range(getattr(args, "part", None), args.start, args.start + args.count)
+        result.update(check_holdout(output, bases, part, native=False, exact=False))
     return result
 
 
@@ -1158,16 +1236,19 @@ def main():
     if args.holdout and args.supplement or args.part and not args.holdout or args.base and not args.holdout:
         parser.error("holdout cannot combine with supplement; --part and --base require --holdout")
     if args.holdout:
-        part = args.part or "pilot"
-        start, end = HOLDOUT[part]
-        if args.start is None:
-            args.start = start
-        if args.count is None:
-            args.count = end - args.start
-        if args.check and not args.plans_only:
-            args.plans_only = True
-        if not start <= args.start < args.start + args.count <= end:
+        try:
+            part, start, end = holdout_range(args.part, args.start,
+                                             args.start + args.count if args.start is not None and args.count is not None else None)
+        except ValueError:
             parser.error("patch range must fit in one waveform holdout part")
+        args.part = part
+        if args.check and args.start is None and args.count is not None:
+            args.start = HOLDOUT[part][0]
+        if not args.check:
+            if args.start is None:
+                args.start = start
+            if args.count is None:
+                args.count = end - args.start
     elif args.supplement:
         bounds = SUPPLEMENTS[args.supplement]
         if args.start is None:

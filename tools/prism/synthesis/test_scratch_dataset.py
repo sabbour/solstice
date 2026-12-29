@@ -39,6 +39,8 @@ def fake_render(renderer, row, output, verify):
     row["document_sha256"] = data.digest(b"generated")
     for plan in row["plans"]:
         plan.update(audio_peak=.1, audio_note_rms=.05)
+        if row["split"] == "evaluation" and verify:
+            plan.update(audio_sha256=data.digest(b"native"), replay_sha256=data.digest(b"native"))
     return [(np.zeros((200, 2, 128), dtype=np.float16), np.zeros((200, 16), dtype=np.uint8),
              np.arange(200) < 100) for _ in row["plans"]]
 
@@ -147,19 +149,21 @@ class ScratchDataTests(unittest.TestCase):
                           schema_sha256=native_manifest["schema_sha256"], feature_contract=data.feature_contract(), probe_sha256="a" * 64,
                           files={"documents/000000.json.gz": data.file_digest(document)})
             data.write_json(native / "completion" / "000000.json", marker)
-            self.assertEqual(data.check_holdout(output, [native])["baseline_patches"], 1)
+            self.assertEqual(data.check_holdout(output, [native], native=False, exact=False)["baseline_patches"], 1)
+            with self.assertRaisesRegex(ValueError, "plans-only.*no native render completion"):
+                data.check_holdout(output, [native], start=600000, end=600006)
             row["ops"] = data.read_json(output / "documents" / "006000.json.gz")[0]["ops"]
             data.write_json(document, [row])
             marker["files"]["documents/000000.json.gz"] = data.file_digest(document)
             data.write_json(native / "completion" / "000000.json", marker)
             with self.assertRaisesRegex(ValueError, "parameters overlap"):
-                data.check_holdout(output, [native])
+                data.check_holdout(output, [native], native=False, exact=False)
             document.write_bytes(b"changed")
             with self.assertRaisesRegex(ValueError, "document hash differs"):
-                data.check_holdout(output, [native])
+                data.check_holdout(output, [native], native=False, exact=False)
             (native / "completion" / "000000.json").unlink()
             with self.assertRaisesRegex(ValueError, "missing native baseline completion"):
-                data.check_holdout(output, [native])
+                data.check_holdout(output, [native], native=False, exact=False)
 
     def test_holdout_native_replay_and_render_shards_keep_evaluation(self):
         with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as temporary:
@@ -173,10 +177,16 @@ class ScratchDataTests(unittest.TestCase):
             self.assertTrue(result["rendered"])
             self.assertTrue(result["verified"])
             self.assertEqual(result["unique_parameters"], 1)
+            self.assertEqual(data.check_holdout(output, start=600000, end=600001)["patches"], 1)
             row = data.read_json(output / "documents" / "006000.json.gz")[0]
             self.assertEqual(row["split"], "evaluation")
             self.assertTrue(row["validated"])
             self.assertEqual({plan["audio_peak"] for plan in row["plans"]}, {.1})
+            self.assertTrue(all(plan["replay_sha256"] == plan["audio_sha256"] for plan in row["plans"]))
+            with self.assertRaisesRegex(ValueError, "patch IDs differ"):
+                data.check_holdout(output)
+            with self.assertRaisesRegex(ValueError, "outside the requested part"):
+                data.check_holdout(output, part="acceptance")
             calls = []
             class Renderer:
                 def render(self, ops, notes, frames, **kwargs):
@@ -186,12 +196,82 @@ class ScratchDataTests(unittest.TestCase):
                     return np.full((frames, 2), .1, dtype=np.float32)
             data.render(Renderer(), row, output, True)
             self.assertEqual(len(calls), 6)
+            self.assertTrue(all(plan["replay_sha256"] == plan["audio_sha256"] for plan in row["plans"]))
             for index, plan in enumerate(row["plans"]):
                 self.assertEqual(calls[index * 2][0], plan["notes"])
                 self.assertEqual(calls[index * 2][0], calls[index * 2 + 1][0])
                 self.assertEqual(calls[index * 2][1]["velocity"], 100)
                 self.assertEqual(calls[index * 2][1]["seed"], plan["seed"])
                 self.assertEqual(calls[index * 2 + 1][1]["seed"], plan["seed"])
+
+    def test_native_holdout_check_requires_exact_ids_completion_digests_and_replay(self):
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as temporary:
+            root = Path(temporary)
+            output = root / "holdout"
+            with patch.object(data, "ROOT", root / "repo"), patch.object(lab, "PROBE", str(data.SCHEMA)), \
+                 patch.object(lab, "Renderer", return_value=FakeRenderer()), patch.object(lab, "LAB", lab.LAB), \
+                 patch.object(data, "render", side_effect=fake_render):
+                data.generate(args(output, start=600000, count=2, holdout=data.HOLDOUT_VERSION, verify=True))
+            with self.assertRaisesRegex(ValueError, "patch IDs differ"):
+                data.check_holdout(output, start=600000, end=600003)
+            self.assertEqual(data.check_holdout(output, start=600000, end=600002)["patches"], 2)
+            prefix = output / "006000"
+            marker = data.completion_path(prefix)
+            saved = marker.read_bytes()
+            marker.unlink()
+            with self.assertRaisesRegex(ValueError, "completion shards differ"):
+                data.check_holdout(output, start=600000, end=600002)
+            marker.write_bytes(saved)
+            labels = data.suffix(prefix, ".json.gz")
+            original = labels.read_bytes()
+            labels.write_bytes(b"changed")
+            with self.assertRaisesRegex(ValueError, "completion or digest differs"):
+                data.check_holdout(output, start=600000, end=600002)
+            labels.write_bytes(original)
+            documents = output / "documents" / "006000.json.gz"
+            original_documents = documents.read_bytes()
+            rows = data.read_json(documents)
+            rows[1] = rows[0]
+            data.write_json(documents, rows)
+            record = data.read_json(marker)
+            record["files"]["documents/006000.json.gz"] = data.file_digest(documents)
+            data.write_json(marker, record)
+            with self.assertRaisesRegex(ValueError, "native document patch identities differ"):
+                data.check_holdout(output, start=600000, end=600002)
+            documents.write_bytes(original_documents)
+            marker.write_bytes(saved)
+            rows = data.read_json(documents)
+            rows[0]["plans"][1]["replay_sha256"] = "f" * 64
+            data.write_json(documents, rows)
+            record = data.read_json(marker)
+            record["files"]["documents/006000.json.gz"] = data.file_digest(documents)
+            data.write_json(marker, record)
+            with self.assertRaisesRegex(ValueError, "replay missing or differs"):
+                data.check_holdout(output, start=600000, end=600002)
+            rows[0]["plans"][1].pop("replay_sha256")
+            data.write_json(documents, rows)
+            record["files"]["documents/006000.json.gz"] = data.file_digest(documents)
+            data.write_json(marker, record)
+            with self.assertRaisesRegex(ValueError, "replay missing or differs"):
+                data.check_holdout(output, start=600000, end=600002)
+
+    def test_native_holdout_without_replay_is_rejected_then_verified_on_resume(self):
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as temporary:
+            root = Path(temporary)
+            output = root / "holdout"
+            calls = []
+            def render(renderer, row, output, verify):
+                calls.append(verify)
+                return fake_render(renderer, row, output, verify)
+            with patch.object(data, "ROOT", root / "repo"), patch.object(lab, "PROBE", str(data.SCHEMA)), \
+                 patch.object(lab, "Renderer", return_value=FakeRenderer()), patch.object(lab, "LAB", lab.LAB), \
+                 patch.object(data, "render", side_effect=render):
+                data.generate(args(output, start=600000, count=1, holdout=data.HOLDOUT_VERSION))
+                with self.assertRaisesRegex(ValueError, "replay missing or differs"):
+                    data.check_holdout(output, start=600000, end=600001)
+                data.generate(args(output, start=600000, count=1, holdout=data.HOLDOUT_VERSION, verify=True))
+            self.assertEqual(calls, [False, True])
+            self.assertEqual(data.check_holdout(output, start=600000, end=600001)["patches"], 1)
 
     def test_four_second_features_and_training_mask_keep_the_last_frames(self):
         silence = np.float16(np.log(1e-5))

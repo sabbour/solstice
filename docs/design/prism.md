@@ -256,12 +256,15 @@ The baseline and `pulse-v1` retain their current ranges, splits and model artifa
 
 The canonical fingerprint excludes the wavetable and includes the remaining requested parameters. The generator rejects duplicate fingerprints within the holdout.
 Pass each available native baseline root with `--base`. The check compares patch IDs and fingerprints against native validated documents and completion hashes.
-It reports available coverage separately and does not claim full disjointness without native coverage of `[0,200000)` and `[500000,501200)`.
+The `baseline_coverage_complete` field covers only the current 200k base `[0,200000)` and pulse-v1 `[500000,501200)`.
+It does not claim present or future pulse-v2 completeness. The check reports that scope and the supplied native coverage separately.
 It rejects incomplete or changed provenance in a supplied shard. It does not treat a transfer package as native proof.
 The separate #852 pulse-v2 draft is checked when supplied as a native baseline.
 
 For the first 60, render the local pilot with `--verify`. Require 60 completed native patches, 180 plans, and 10 patches per family.
-Each plan must pass the existing energy gate and exact replay. Check the output and supplied native roots with `--check`.
+Each plan must pass the existing energy gate and exact replay. The holdout records each replay digest beside its audio digest.
+`--check` requires exact requested IDs, native render completion and file hashes, and matching replay digests.
+It rejects plans-only proposals and missing or changed proof. An explicit smaller `--start` and `--count` checks that exact range.
 Keep the pilot artifacts local. Do not select or tune a model on the pilot.
 
 Acceptance measures 6,000 native patches and 18,000 plans. It reports waveform precision and recall for all six families, plus macro averages.
