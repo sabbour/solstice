@@ -48,6 +48,9 @@ std::optional<std::size_t> invalidUtf8(std::string_view text)
             if (b < 0x80 || b > 0xbf || (j == 0 && ((a == 0xe0 && b < 0xa0)
                 || (a == 0xed && b > 0x9f) || (a == 0xf0 && b < 0x90) || (a == 0xf4 && b > 0x8f))))
                 return start;
+            if (a == 0xef && j == 1 && b >= 0xbe
+                && static_cast<unsigned char>(text[i - 2]) == 0xbf)
+                return start;
         }
     }
     return std::nullopt;
@@ -99,14 +102,18 @@ public:
             const auto start = pos_;
             pos_ += 5;
             Tag declaration;
-            if (!attributes(declaration, true) || !take('?') || !take('>'))
+            if (pos_ == bytes_.size() || !space(bytes_[pos_]) || !attributes(declaration, true)
+                || !take('?') || !take('>'))
                 return fail("invalid-declaration", "The XML declaration is malformed.", start);
             const auto* version = attribute(declaration, "version");
-            if (!version || version->value != "1.0")
+            if (!version || version->value != "1.0" || declaration.attributes.front().name != "version")
                 return fail("invalid-declaration", "The XML declaration needs version 1.0.", start);
-            for (const auto& attr : declaration.attributes)
-                if (attr.name != "version" && attr.name != "encoding" && attr.name != "standalone")
-                    return fail("invalid-declaration", "The XML declaration has an unknown attribute.", attr.offset);
+            for (std::size_t i = 1; i < declaration.attributes.size(); ++i)
+            {
+                const auto& attr = declaration.attributes[i];
+                if ((attr.name != "encoding" || i != 1) && (attr.name != "standalone" || i > 2))
+                    return fail("invalid-declaration", "The XML declaration has an unknown or misplaced attribute.", attr.offset);
+            }
             const auto* encoding = attribute(declaration, "encoding");
             if (encoding)
             {
@@ -142,7 +149,7 @@ public:
                     std::transform(lower.begin(), lower.end(), lower.begin(),
                         [](unsigned char c) { return c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c; });
                     if (name.empty() || lower == "xml" || (pos_ < bytes_.size() && !space(bytes_[pos_])
-                        && bytes_[pos_] != '?'))
+                        && (bytes_[pos_] != '?' || pos_ + 1 == bytes_.size() || bytes_[pos_ + 1] != '>')))
                         return fail("invalid-instruction", "The XML instruction is malformed.", start);
                     const auto end = bytes_.find("?>", pos_);
                     if (end == std::string::npos)
@@ -154,6 +161,8 @@ public:
                     const auto end = bytes_.find("]]>", pos_ + 9);
                     if (stack_.empty() || end == std::string::npos)
                         return fail("invalid-cdata", "The XML CDATA is misplaced or unclosed.", pos_);
+                    if (directParam())
+                        return fail("invalid-param", "A PARAM cannot have content.", pos_);
                     pos_ = end + 3;
                 }
                 else
@@ -175,6 +184,8 @@ public:
                     }
                     else
                     {
+                        if (directParam())
+                            return fail("invalid-param", "A PARAM cannot have content.", start);
                         if (closed_ || (stack_.empty() && !effect_ && tag.name != "EQUATOR_EFFECT_PRESET"))
                             return fail("invalid-root", "Expected the EQUATOR_EFFECT_PRESET root.", start);
                         if (stack_.empty() && effect_)
@@ -194,8 +205,6 @@ public:
                         {
                             if (const auto error = parameter(tag))
                                 return *error;
-                            if (!tag.empty)
-                                return fail("invalid-param", "A PARAM must be self-closing.", start);
                         }
                         if (tag.empty)
                         {
@@ -213,6 +222,8 @@ public:
                 const auto end = bytes_.find('<', pos_);
                 pos_ = end == std::string::npos ? bytes_.size() : end;
                 const auto text = std::string_view(bytes_).substr(start, pos_ - start);
+                if (directParam() && text.find_first_not_of(" \t\r\n") != std::string_view::npos)
+                    return fail("invalid-param", "A PARAM cannot have content.", start);
                 if (stack_.size() <= 1 && text.find_first_not_of(" \t\r\n") != std::string_view::npos)
                     return fail("invalid-text", "Text is not allowed outside an unknown element.", start);
                 if (text.find("]]>") != std::string_view::npos)
@@ -232,6 +243,11 @@ private:
     std::vector<std::string> stack_;
     bool closed_ = false;
     std::optional<EffectPreset> effect_;
+
+    bool directParam() const
+    {
+        return stack_.size() == 2 && stack_.back() == "PARAM";
+    }
 
     EffectPresetResult fail(std::string code, std::string message, std::size_t offset)
     {
@@ -380,7 +396,7 @@ private:
             std::string value;
             while (pos_ < bytes_.size() && bytes_[pos_] != quote)
             {
-                if (bytes_[pos_] == '<')
+                if (bytes_[pos_] == '<' || (declaration && bytes_[pos_] == '&'))
                     return false;
                 if (bytes_[pos_] == '&')
                 {
