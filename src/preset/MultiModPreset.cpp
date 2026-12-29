@@ -187,14 +187,57 @@ public:
             {
                 const auto end = result.bytes.find("?>", offset + 2);
                 if (end == std::string::npos || end == offset + 2
-                    || (result.bytes.compare(offset, 5, "<?xml") == 0
-                        && (stack.empty() ? seenRoot || seenDeclaration : true)))
+                    || !nameStartByte(result.bytes[offset + 2]))
                 {
                     fail("malformed-tag", "The XML instruction is invalid.", offset);
                     break;
                 }
-                if (result.bytes.compare(offset, 5, "<?xml") == 0)
+                auto targetEnd = offset + 2;
+                while (targetEnd < end && namePart(static_cast<unsigned char>(result.bytes[targetEnd])))
+                    ++targetEnd;
+                if (targetEnd < end && !space(result.bytes[targetEnd]))
+                {
+                    fail("malformed-tag", "The XML instruction target is invalid.", offset);
+                    break;
+                }
+                const auto target = std::string_view(result.bytes).substr(offset + 2, targetEnd - offset - 2);
+                if (target == "xml")
+                {
+                    auto cursor = targetEnd;
+                    while (cursor < end && space(result.bytes[cursor]))
+                        ++cursor;
+                    bool version = cursor < end && result.bytes.compare(cursor, 7, "version") == 0;
+                    cursor += 7;
+                    while (version && cursor < end && space(result.bytes[cursor]))
+                        ++cursor;
+                    version = version && cursor < end && result.bytes[cursor++] == '=';
+                    while (version && cursor < end && space(result.bytes[cursor]))
+                        ++cursor;
+                    if (version && cursor < end && (result.bytes[cursor] == '"' || result.bytes[cursor] == '\''))
+                    {
+                        const char quote = result.bytes[cursor++];
+                        version = cursor + 2 < end && result.bytes[cursor] == '1' && result.bytes[cursor + 1] == '.';
+                        cursor += 2;
+                        const auto digits = cursor;
+                        while (version && cursor < end && result.bytes[cursor] >= '0' && result.bytes[cursor] <= '9')
+                            ++cursor;
+                        version = version && cursor > digits && cursor < end && result.bytes[cursor] == quote;
+                    }
+                    else
+                        version = false;
+                    if (seenRoot || seenDeclaration || !stack.empty() || !version)
+                    {
+                        fail("malformed-tag", "The XML declaration is invalid.", offset);
+                        break;
+                    }
                     seenDeclaration = true;
+                }
+                else if (target == "XML" || target == "Xml" || target == "xMl" || target == "xmL"
+                    || target == "XMl" || target == "xML" || target == "XmL")
+                {
+                    fail("malformed-tag", "The XML target is reserved.", offset);
+                    break;
+                }
                 offset = end + 2;
                 continue;
             }

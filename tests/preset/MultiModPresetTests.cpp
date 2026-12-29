@@ -96,6 +96,7 @@ TEST_CASE("standalone Multi-mod keeps unknown records and optional attributes op
     bytes = replace(bytes, "<NODE x='1.0' y='0.0'/>", "<NODE x='1.0' y='0.0'></NODE>");
     bytes = replace(bytes, "<Inner>café &#x41; &#65;</Inner>", "<Inner><![CDATA[café < &]]> &#x41; &#65;</Inner>");
     bytes = replace(bytes, "value='0.125' future='keep'/>", "value='0.125' future='keep'></PARAM>");
+    bytes = replace(bytes, "<!---->", "<!----><?xml-stylesheet opaque='keep'?>");
     const auto document = solstice::preset::parseMultiModPreset(bytes);
     REQUIRE(document.valid());
     CHECK_FALSE(document.snapMode);
@@ -163,5 +164,8 @@ TEST_CASE("standalone Multi-mod rejects malformed input without emitting it")
     invalid(replace(bytes, "café", std::string("caf") + static_cast<char>(0xFF)), "invalid-utf8");
     invalid(replace(bytes, "<!---->", "<!-- bad -- comment -->"), "malformed-tag");
     invalid(replace(bytes, "<!---->", "<!DOCTYPE MULTI_MOD_PRESET>"), "malformed-tag");
+    invalid(replace(bytes, "<?xml version='1.0' encoding='UTF-8'?>", "<?xml?>"), "malformed-tag");
+    invalid(replace(bytes, "<?xml version='1.0' encoding='UTF-8'?>", "<?xml wrong='1.0'?>"), "malformed-tag");
+    invalid(replace(bytes, "<!---->", "<? bad?>"), "malformed-tag");
     CHECK_FALSE(solstice::preset::emitMultiModPreset({}));
 }
