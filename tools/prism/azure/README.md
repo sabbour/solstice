@@ -103,6 +103,11 @@ every remote file and publish `transfer.json` only after all shards cover
 & $python "$root\tools\prism\synthesis\scratch_combine.py" --source-account <render-storage> --target-account <training-storage> --target-prefix <new-200k-prefix> --local-package $package --state <state-file> --finalize
 ```
 
+Use `--cloud-only --start-shard 500 --end-shard 1999 --reverse` with a copy
+of the verified local state for a separate cloud worker. It writes the same
+immutable target and never finalizes. Merge its output state with `--merge-state`
+before explicit finalization. The merge rejects conflicting shard hashes.
+
 The 7,500-patch T4 pilot took 3m40s including startup. The live run measured
 about two minutes per epoch. At that rate, 200,000 patches take about
 53 minutes per epoch, or 35 hours for 40 epochs. The 24-hour deadline needs

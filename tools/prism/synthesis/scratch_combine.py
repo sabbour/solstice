@@ -324,6 +324,26 @@ def finalize(value, target, container, prefix):
     publish(target, container, prefix + "/transfer.json", json_bytes(manifest))
 
 
+def merge_states(path, other):
+    path = Path(path)
+    value = json.loads(path.read_text())
+    incoming = json.loads(Path(other).read_text())
+    for key in ("format", "manifest_sha256", "native_manifest", "schemas", "vocabulary_sha256"):
+        if value[key] != incoming[key]:
+            raise ValueError("combine state contracts differ: " + key)
+    for key, item in incoming["shards"].items():
+        if key in value["shards"] and value["shards"][key] != item:
+            raise ValueError("combine shard differs: " + key)
+        value["shards"][key] = item
+    remote = value.setdefault("remote", {})
+    for key, item in incoming.get("remote", {}).items():
+        if key in remote and remote[key] != item:
+            raise ValueError("combine remote identity differs: " + key)
+        remote[key] = item
+    save_state(path, value)
+    return value
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source-account", required=True)
@@ -332,7 +352,7 @@ def main():
     parser.add_argument("--target-account", required=True)
     parser.add_argument("--target-container", default="data")
     parser.add_argument("--target-prefix", required=True)
-    parser.add_argument("--local-package", type=Path, required=True)
+    parser.add_argument("--local-package", type=Path)
     parser.add_argument("--state", type=Path, required=True)
     parser.add_argument("--workers", type=int, default=8)
     parser.add_argument("--finalize", action="store_true")
@@ -341,14 +361,32 @@ def main():
     parser.add_argument("--tail-root", type=Path)
     parser.add_argument("--pilot-root", type=Path)
     parser.add_argument("--final-root", type=Path)
+    parser.add_argument("--cloud-only", action="store_true")
+    parser.add_argument("--start-shard", type=int, default=LOCAL)
+    parser.add_argument("--end-shard", type=int, default=TOTAL)
+    parser.add_argument("--reverse", action="store_true")
+    parser.add_argument("--merge-state", type=Path)
     args = parser.parse_args()
+    if args.merge_state:
+        value = merge_states(args.state, args.merge_state)
+        print(json.dumps({"shards": len(value["shards"])}))
+        return
+    if not args.local_package and not args.cloud_only:
+        parser.error("--local-package is required unless --cloud-only")
+    if not 0 <= args.start_shard < args.end_shard <= TOTAL:
+        parser.error("invalid shard range")
     from azure.identity import DefaultAzureCredential
+    from azure.identity import ManagedIdentityCredential
     from azure.storage.blob import BlobServiceClient
-    credential = DefaultAzureCredential()
+    import os
+    credential = ManagedIdentityCredential(client_id=os.environ["AZURE_CLIENT_ID"]) if os.environ.get("AZURE_CLIENT_ID") else DefaultAzureCredential()
     source = BlobServiceClient(f"https://{args.source_account}.blob.core.windows.net", credential=credential)
     target = BlobServiceClient(f"https://{args.target_account}.blob.core.windows.net", credential=credential)
     contract = model.vocabulary()
-    value = merge(args.local_package, args.state, target, args.target_container, args.target_prefix, contract)
+    value = (json.loads(args.state.read_text()) if args.cloud_only else
+             merge(args.local_package, args.state, target, args.target_container, args.target_prefix, contract))
+    if args.cloud_only and set(value) != {"format", "manifest_sha256", "native_manifest", "schemas", "vocabulary_sha256", "shards", "remote"}:
+        raise ValueError("cloud-only combine needs a verified state")
     save_state(args.state, value)
     if args.finalize:
         finalize(value, target, args.target_container, args.target_prefix)
@@ -365,7 +403,7 @@ def main():
                     if not (root / "completion" / (prefix + ".json")).is_file():
                         raise ValueError("missing retained native completion: " + prefix)
                     available.add(prefix)
-        available = sorted(prefix for prefix in available if LOCAL <= int(prefix) < TOTAL)
+        available = sorted((prefix for prefix in available if args.start_shard <= int(prefix) < args.end_shard), reverse=args.reverse)
         if args.limit is not None:
             available = available[:args.limit]
         def process(prefix):
@@ -390,7 +428,7 @@ def main():
                         raise ValueError("cloud shard changed: " + prefix)
                     value["shards"][prefix] = item
                     save_state(args.state, value)
-        if not args.watch or len(value["shards"]) == TOTAL:
+        if not args.watch or all(f"{index:06d}" in value["shards"] for index in range(args.start_shard, args.end_shard)):
             break
         time.sleep(60)
     print(json.dumps({"shards": len(value["shards"]), "patches": sum(item["end"] - item["start"] for item in value["shards"].values())}))
