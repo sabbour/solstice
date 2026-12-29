@@ -9,7 +9,7 @@
 
 namespace solstice::app {
 
-/** Values of one verified, manifest-pinned ONNX model. */
+/** The caller owns the values of one verified model or runtime file. */
 struct PrismModelPin
 {
     std::string id;
@@ -18,6 +18,7 @@ struct PrismModelPin
     std::string url;
     std::string sha256;
     std::uint64_t sizeBytes = 0;
+    std::string packageName; // Empty for files outside a Python package index.
 };
 
 enum class PrismModelInstallStatus
@@ -45,12 +46,17 @@ enum class PrismModelDownload
 };
 
 /**
- * Test hook for the current request URL. Production leaves it empty and reads
- * the URL from WinHTTP. A test can supply the URL that a redirect selected.
+ * Optional worker-thread test hooks. Production leaves them empty. A test can
+ * supply the URL that a redirect selected, a package index or config path, or
+ * an HTTPS transfer. The transfer calls its sink with response bytes and
+ * returns false with a reason on failure.
  */
 struct PrismModelDownloadTestHooks
 {
     std::function<std::string()> requestUrl;
+    std::function<std::string()> packageIndex;
+    std::function<bool(const std::string&, const std::function<bool(std::string_view)>&, std::string&)> transfer;
+    std::filesystem::path packageConfig;
 };
 
 /**
@@ -60,8 +66,11 @@ struct PrismModelDownloadTestHooks
  * cached model is reused. A new model is staged, size-checked, hashed, and
  * atomically published. Download, pin, hash, I/O, and cancellation failures
  * leave no newly activated model. A download error names the server and
- * explains DNS, TLS, timeout, connection, and HTTP failures. With download
- * Refused, a missing or invalid model returns Unavailable without a request.
+ * explains DNS, TLS, timeout, connection, and HTTP failures. A wheel with a
+ * package name can use the configured Python package index when its pinned
+ * source fails. It keeps the same filename, size, hash, and cache path.
+ * With download Refused, a missing or invalid model returns Unavailable without
+ * a request.
  */
 [[nodiscard]] PrismModelInstallResult ensurePrismModel(
     PrismCache& cache,
