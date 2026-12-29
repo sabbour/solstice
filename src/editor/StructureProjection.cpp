@@ -622,7 +622,8 @@ std::optional<double> fixedNumber(const std::string& token)
 
 // The line that the engine plays for MM_INSTANCE<instance>. It uses the same checks as compileMultiModLane, so a shape
 // that the engine rejects shows no line. Each stored point stays in the line in file order, so a repeated X shows
-// as a vertical step. The engine evaluator gives the samples inside each bent segment.
+// as a vertical step. The engine evaluator gives the samples inside each bent segment. Outside the stored X range, the
+// line holds the end values to x = 0 and x = 1.
 std::vector<ui::GraphPoint> multiModShape(const preset::PresetDocument& document, std::size_t instance)
 {
     const auto& curves = document.multiModCurves();
@@ -651,6 +652,9 @@ std::vector<ui::GraphPoint> multiModShape(const preset::PresetDocument& document
     const auto& points = compiled.curve.points;
     const auto count = compiled.curve.pointCount;
     std::vector<ui::GraphPoint> trace;
+    // Outside the stored X range the engine holds the nearest end value, so the line holds it to each graph edge.
+    if (points[0].x > 0.0F)
+        trace.push_back({ 0.0, points[0].y });
     for (std::size_t index = 0; index < count; ++index)
     {
         const auto& from = points[index];
@@ -664,6 +668,8 @@ std::vector<ui::GraphPoint> multiModShape(const preset::PresetDocument& document
             trace.push_back({ x, synth::evaluateMultiModCurve(compiled.curve, x) });
         }
     }
+    if (points[count - 1].x < 1.0F)
+        trace.push_back({ 1.0, points[count - 1].y });
     return trace;
 }
 
