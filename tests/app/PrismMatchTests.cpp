@@ -1967,7 +1967,16 @@ TEST_CASE("PRISM From scratch materializes synthetic output on the neutral scaff
     CHECK(value(*neutral.document, "Filter 1 Enabled") == "1.0");
     CHECK(value(*neutral.document, "Filter 1 Cutoff") == "0.5");
     CHECK(neutral.document->wavetableSlots().front().id.value == "sine");
-    CHECK(neutral.document->connections().empty());
+    const auto scaffold = preset::parse(preset::emitInitMpe("00000000000000000000000000000000"));
+    REQUIRE(scaffold.valid());
+    REQUIRE(neutral.document->connections().size() == scaffold.document->connections().size());
+    for (std::size_t index = 0; index < scaffold.document->connections().size(); ++index) {
+        const auto& expected = scaffold.document->connections()[index];
+        const auto& actual = neutral.document->connections()[index];
+        CHECK(actual.source == expected.source);
+        CHECK(actual.destination == expected.destination);
+        CHECK(actual.weight.value == expected.weight.value);
+    }
     CHECK(std::find(neutral.controls.begin(), neutral.controls.end(), "Source 1 Coarse") == neutral.controls.end());
     CHECK(std::find(neutral.controls.begin(), neutral.controls.end(), "Filter 1 Cutoff") != neutral.controls.end());
     const auto pin = setValue(parseFixture(), "Filter 1 Cutoff", "0.75");
@@ -1979,6 +1988,71 @@ TEST_CASE("PRISM From scratch materializes synthetic output on the neutral scaff
     CHECK_FALSE(app::decodePrismScratchPrediction(vocabulary, prediction).document);
     prediction = scratchFixture();
     prediction.categorical.pop_back();
+    CHECK_FALSE(app::decodePrismScratchPrediction(vocabulary, prediction).document);
+}
+
+TEST_CASE("PRISM From scratch route topology owns the weight and rejects malformed predictions")
+{
+    const auto vocabulary = std::filesystem::path(SOLSTICE_SOURCE_DIR) / "tools" / "prism" / "scratch-model.json";
+    auto prediction = scratchFixture();
+    std::ifstream stream(vocabulary);
+    REQUIRE(stream);
+    const std::string bytes {std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>()};
+    const auto data = juce::JSON::parse(bytes);
+    const auto* outputs = data["outputs"].getArray();
+    REQUIRE(outputs);
+    int continuous = 0, topology = 0;
+    int routeActive = -1, routeWeightActive = -1, routeTopology = -1, routeWeight = -1, frequency = -1;
+    for (int index = 0; index < outputs->size(); ++index) {
+        const auto& output = (*outputs)[index];
+        const auto id = output["id"].toString().toStdString();
+        const auto kind = output["kind"].toString().toStdString();
+        if (id == "route:enabled:LFO 1:0->Filter 1:0") {
+            routeActive = index;
+            routeTopology = topology;
+        } else if (id == "LFO 1:0->Filter 1:0") {
+            routeWeightActive = index;
+            routeWeight = continuous;
+            prediction.active[index] = -10.0F;
+        } else if (id == "LFO 1 Frequency") {
+            frequency = index;
+            prediction.active[index] = 10.0F;
+        }
+        if (kind == "continuous") ++continuous;
+        else if (kind == "topology") topology += output["choices"].getArray()->size();
+    }
+    REQUIRE(routeActive >= 0);
+    REQUIRE(routeWeightActive >= 0);
+    REQUIRE(routeTopology >= 0);
+    REQUIRE(routeWeight >= 0);
+    REQUIRE(frequency >= 0);
+    prediction.topology[routeTopology] = -10.0F;
+    prediction.topology[routeTopology + 1] = 10.0F;
+    prediction.active[routeActive] = -10.0F;
+    prediction.continuous[routeWeight] = 0.75F;
+    const auto route = [](const preset::PresetDocument& document) {
+        const auto& connections = document.connections();
+        return std::find_if(connections.begin(), connections.end(), [](const auto& item) {
+            return item.source == "LFO 1:0" && item.destination == "Filter 1:0";
+        });
+    };
+    const auto enabled = app::decodePrismScratchPrediction(vocabulary, prediction);
+    REQUIRE(enabled.document);
+    CHECK(enabled.error.empty());
+    REQUIRE(route(*enabled.document) != enabled.document->connections().end());
+    CHECK(std::stod(route(*enabled.document)->weight.value) == 1.0);
+    CHECK(std::find(enabled.controls.begin(), enabled.controls.end(), "LFO 1 Frequency") != enabled.controls.end());
+    prediction.topology[routeTopology] = 10.0F;
+    prediction.topology[routeTopology + 1] = -10.0F;
+    prediction.active[routeWeightActive] = 10.0F;
+    prediction.active[frequency] = 10.0F;
+    const auto disabled = app::decodePrismScratchPrediction(vocabulary, prediction);
+    REQUIRE(disabled.document);
+    CHECK(route(*disabled.document) == disabled.document->connections().end());
+    CHECK(std::find(disabled.controls.begin(), disabled.controls.end(), "LFO 1 Frequency") == disabled.controls.end());
+    prediction.topology[routeTopology] = -10.0F;
+    prediction.topology[routeTopology + 1] = 10.0F;
+    prediction.continuous[routeWeight] = std::numeric_limits<float>::quiet_NaN();
     CHECK_FALSE(app::decodePrismScratchPrediction(vocabulary, prediction).document);
 }
 

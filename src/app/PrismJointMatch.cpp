@@ -2245,8 +2245,12 @@ PrismScratchDecoded scratchDecode(const std::filesystem::path& vocabulary, const
         if (output.id.rfind("route:enabled:", 0) != 0 || ! enabled(output.id))
             continue;
         const auto route = output.id.substr(14);
-        if (! active[route])
+        const auto weight = std::find_if(outputs->begin(), outputs->end(),
+            [&](const auto& item) { return item.id == route && item.kind == "continuous"; });
+        if (weight == outputs->end())
             return invalid("The PRISM From scratch model did not define the active route: " + route);
+        // The topology choice defines whether a route exists; its weight has its own continuous tensor.
+        active[route] = true;
     }
     for (const auto& output : *outputs) {
         if (output.id.rfind("route:enabled:", 0) != 0 || ! enabled(output.id))
