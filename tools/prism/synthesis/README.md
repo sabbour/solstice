@@ -56,11 +56,16 @@ outside the worktree. `--plans-only` writes proposals without a native document
 or render. The default renders and validates each patch, saves its exact document
 in compressed local labels, and records stereo features, note grids, and masks.
 The native probe must include the render-seed change in this slice. The command
-resumes complete shards. Keep shards from different starts separate.
+checks that the probe reports seed support before it renders. It resumes only
+shards with a completion record and matching file hashes. The record is written
+last, under `completion/`. A partial shard can extend without losing its rows.
+Keep disjoint ranges in the same shard in separate output folders.
 Each `000000.json.gz` shard holds three model rows per patch, aligned with
 `000000.npz` features. Rows contain `patch`, `split`, `values`, `active`,
 notes, velocity, seed, and `valid=100`. The archive has `valid` counts and a
 `valid_frames` mask. `documents/000000.json.gz` holds the exact local documents.
+The feature settings are fixed at 128 bands, a 960-sample hop, and a
+2,048-sample window. The model contract stays fixed when environment settings differ.
 
 Each patch gets three two-second plans at 48 kHz. Training uses MIDI pitches
 48, 60, 72 and velocities 48, 80, 112. Validation reserves pitches 53, 65, 77

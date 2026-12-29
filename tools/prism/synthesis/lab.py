@@ -297,6 +297,18 @@ class Renderer:
         self.count = 0
         self.lock = threading.Lock()
 
+    def capabilities(self):
+        index, proc = self.procs.get()
+        try:
+            proc.stdin.write(json.dumps({"capabilities": True}) + "\n")
+            proc.stdin.flush()
+            reply = proc.stdout.readline().strip()
+            if not reply.startswith("ok "):
+                return {}
+            return json.loads(reply[3:])
+        finally:
+            self.procs.put((index, proc))
+
     def render(self, ops, notes, frames, save=None, preset=None, velocity=100, seed=None):
         index, proc = self.procs.get()
         try:
