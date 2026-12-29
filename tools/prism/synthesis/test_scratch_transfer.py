@@ -160,6 +160,35 @@ class TransferTests(unittest.TestCase):
             runner.download_resume(client, "run", root)
             self.assertEqual(client.container.names, ["run/checkpoint.pt", "run/coverage.json"])
 
+    @unittest.skipUnless(importlib.util.find_spec("azure"), "requires Azure SDK")
+    def test_runner_scratch_log_does_not_populate_new_training_output(self):
+        path = Path(__file__).resolve().parents[1] / "azure" / "runner.py"
+        spec = importlib.util.spec_from_file_location("scratch_runner_log", path)
+        runner = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(runner)
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as folder:
+            root = Path(folder)
+            work = root / "work"
+            for name in ("data", "code", "out"):
+                (work / name).mkdir(parents=True)
+            (work / "code" / "entry.py").write_text(
+                "from pathlib import Path\n"
+                "p=Path(__file__).resolve().parents[1]/'out'\n"
+                "assert not list(p.iterdir())\n"
+                "print('empty output')\n")
+            import os
+            env = {"PRISM_RUN_ID": "run", "PRISM_DATASET": "data", "PRISM_CODE": "code",
+                   "PRISM_ENTRY": "entry.py", "PRISM_ARGS": "", "PRISM_STREAM": "1",
+                   "PRISM_SYNC_SECONDS": "3600"}
+            with patch.dict(os.environ, env), patch.object(runner, "WORK", work), \
+                    patch.object(runner, "DATA", work / "data"), patch.object(runner, "CODE", work / "code"), \
+                    patch.object(runner, "OUT", work / "out"), patch.object(runner, "service"), \
+                    patch.object(runner, "download"), patch.object(runner, "download_metadata"), \
+                    patch.object(runner, "upload"), patch.object(runner, "gpu_name", return_value="test"):
+                with self.assertRaisesRegex(SystemExit, "^0$"):
+                    runner.main()
+            self.assertEqual((work / "out" / "train.log").read_text(), "empty output\n")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -149,7 +149,9 @@ def main():
         extra = ["--data", str(DATA), "--out", str(OUT), *shlex.split(arguments)]
     command = [sys.executable, "-u", str(CODE / os.environ["PRISM_ENTRY"]), *extra]
     print("running:", " ".join(command), flush=True)
-    with open(OUT / "train.log", "wb") as log, subprocess.Popen(
+    scratch = os.environ.get("PRISM_STREAM") == "1"
+    log_path = WORK / "train.log" if scratch else OUT / "train.log"
+    with open(log_path, "wb") as log, subprocess.Popen(
             command, cwd=CODE, stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT) as process:
         for line in process.stdout:
@@ -159,6 +161,9 @@ def main():
             log.flush()
         code = process.wait()
     stop.set()
+    if scratch:
+        import shutil
+        shutil.copyfile(log_path, OUT / "train.log")
     (OUT / "job.json").write_text(json.dumps({
         "run_id": run_id, "exit_code": code, "gpu": gpu_name(),
         "seconds": round(time.time() - started, 1),
