@@ -15,6 +15,7 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -1479,6 +1480,10 @@ struct MatchFlow
     std::string lastRendered;
     const preset::PresetDocument* lastDocument = nullptr;
     app::PrismRenderRequest lastRequest;
+    // renders counts each request. engineRenders counts only the requests that the cache did not have.
+    std::atomic<std::size_t> engineRenders { 0 };
+    std::mutex cacheMutex;
+    std::map<std::string, app::PrismRenderAudio> renderCache;
 
     MatchFlow() : MatchFlow(filterPreset(0.25), filterPreset(0.62)) {}
 
@@ -1549,8 +1554,43 @@ struct MatchFlow
                 renderFailed = true;
                 return app::PrismRenderAudio { {}, {}, {}, {}, "The test renderer failed." };
             }
-            return app::renderPrismNotes(document, request, cancelled);
+            // The same document bytes and request give the same audio bytes, so a repeated search reads the cache.
+            const auto key = renderKey(document, request);
+            {
+                const std::scoped_lock lock(cacheMutex);
+                if (const auto found = renderCache.find(key); found != renderCache.end())
+                    return cancelled() ? app::PrismRenderAudio { {}, {}, {}, {}, "cancelled" } : found->second;
+            }
+            ++engineRenders;
+            auto audio = app::renderPrismNotes(document, request, cancelled);
+            if (audio.ok()) {
+                const std::scoped_lock lock(cacheMutex);
+                renderCache.emplace(key, audio);
+            }
+            return audio;
         };
+    }
+
+    static std::string renderKey(const preset::PresetDocument& document, const app::PrismRenderRequest& request)
+    {
+        auto key = *document.bytes();
+        const auto append = [&key](const auto& value) {
+            key.append(reinterpret_cast<const char*>(&value), sizeof(value));
+        };
+        append(document.bytes()->size());
+        append(request.notes.size());
+        append(request.seed);
+        append(request.sampleRate);
+        append(request.frames);
+        append(request.velocity);
+        for (const auto& note : request.notes) {
+            append(note.startSeconds);
+            append(note.endSeconds);
+            append(note.midiNote);
+            append(note.frequencyHz);
+            append(note.confidence);
+        }
+        return key;
     }
 };
 
@@ -1586,7 +1626,43 @@ void waitForMatch(app::PrismController& prism, const std::chrono::seconds deadli
         return model.state != ui::PrismImportState::Importing && model.match.state != ui::PrismMatchState::None;
     }, deadlineLength);
 }
+
+bool sameAudio(const app::PrismRenderAudio& left, const app::PrismRenderAudio& right)
+{
+    return left.error == right.error && left.sampleRate == right.sampleRate && left.channels == right.channels
+        && left.frames == right.frames && left.samples.size() == right.samples.size()
+        && std::memcmp(left.samples.data(), right.samples.data(), left.samples.size() * sizeof(float)) == 0;
+}
 } // namespace
+
+// The match flows replay a render from their cache when the document bytes and the request are the same.
+TEST_CASE("The PRISM render gives the same audio bytes for the same document and request")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    const auto first = releasePreset(0.25, 0.01);
+    const auto second = releasePreset(0.60, 0.11);
+    const app::PrismRenderRequest low { { { 0.10, 0.45, 60, 261.6256, 0.95F } }, 0, 48000, MatchFlow::frames };
+    const app::PrismRenderRequest high { { { 0.20, 0.50, 67, 391.9954, 0.95F } }, 0, 48000, MatchFlow::frames };
+    const auto lowFirst = app::renderPrismNotes(*first, low, {});
+    const auto highSecond = app::renderPrismNotes(*second, high, {});
+    REQUIRE(lowFirst.ok());
+    REQUIRE(highSecond.ok());
+
+    // Other renders run between the two renders of each input, and one render runs on another thread.
+    const auto lowSecond = app::renderPrismNotes(*second, low, {});
+    REQUIRE(lowSecond.ok());
+    CHECK_FALSE(sameAudio(lowFirst, lowSecond));
+    app::PrismRenderAudio lowFirstAgain;
+    std::thread([&] { lowFirstAgain = app::renderPrismNotes(*first, low, {}); }).join();
+    const auto highSecondAgain = app::renderPrismNotes(*second, high, {});
+    CHECK(sameAudio(lowFirst, lowFirstAgain));
+    CHECK(sameAudio(highSecond, highSecondAgain));
+
+    // A separate parse of the same bytes gives the same audio.
+    const auto parsed = preset::parse(std::string(*first->bytes()));
+    REQUIRE(parsed.document != nullptr);
+    CHECK(sameAudio(lowFirst, app::renderPrismNotes(*parsed.document, low, {})));
+}
 
 TEST_CASE("PRISM matches the notes of a selected stem and keeps the editor preset and the audio unchanged")
 {
@@ -3005,6 +3081,8 @@ TEST_CASE("PRISM matches both clips with one candidate and keeps the result of e
     CHECK(prism.pairMatchResult().candidateDocument == nullptr);
 
     // A Cancel after the runner completed the job, but before the controller drains its result, also wins.
+    const auto completionRequests = flow.renders.load();
+    const auto completionEngineRenders = flow.engineRenders.load();
     prism.act({ ui::PrismActionKind::MatchBothClips, {} });
     REQUIRE(model.state == ui::PrismImportState::Importing);
     const auto deadline = std::chrono::steady_clock::now() + slowMatchDeadline;
@@ -3014,6 +3092,8 @@ TEST_CASE("PRISM matches both clips with one candidate and keeps the result of e
             completed = completed || update.status == app::PrismJobStatus::Completed;
         std::this_thread::sleep_for(std::chrono::milliseconds(2));
     }
+    MESSAGE("Pair completion: " << flow.renders.load() - completionRequests << " render requests, "
+                                << flow.engineRenders.load() - completionEngineRenders << " engine renders");
     REQUIRE(completed);
     CHECK(model.state == ui::PrismImportState::Importing);
     prism.act({ ui::PrismActionKind::Cancel, {} });
