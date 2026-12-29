@@ -141,9 +141,15 @@ class FactoryDataTests(unittest.TestCase):
                     dtype=np.float16))
             with patch.object(sys, "argv", [
                     "train.py", "--dataset", str(dataset),
-                    "--output", str(output), "--epochs", "1",
+                    "--output", str(output), "--epochs", "2",
+                    "--lr-schedule", "cosine",
                     "--batch-size", "2", "--device", "cpu"]):
                 train.main()
+            metrics = [json.loads(line) for line in
+                       (output / "metrics.jsonl").read_text().splitlines()]
+            self.assertEqual(len(metrics), 2)
+            self.assertAlmostEqual(metrics[0]["learning_rate"], .001)
+            self.assertAlmostEqual(metrics[1]["learning_rate"], .0005)
             exported = json.loads(
                 (output / "labels.json").read_text())
             self.assertNotIn("dataset_binding", exported)
