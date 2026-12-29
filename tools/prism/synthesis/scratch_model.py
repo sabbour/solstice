@@ -888,6 +888,12 @@ def decode(continuous, categorical, topology, active_logits, contract):
             offsets[kind] += len(output["choices"])
         result[ident] = value
         masks[ident] = kind == "topology" or active_logits[position] >= 0
+    for output in contract["outputs"]:
+        ident = output["id"]
+        if output["kind"] == "categorical" and ident.endswith(" Type"):
+            parent = ident[:-5] + " Enabled"
+            if selected.get(parent) == "1":
+                masks[ident] = True
     for _ in range(len(contract["outputs"])):
         for output in contract["outputs"]:
             ident = output["id"]
