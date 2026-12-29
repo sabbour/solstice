@@ -595,7 +595,7 @@ struct EnvelopeSettings
 [[nodiscard]] double syncedEnvelopeSeconds (double raw, double tempoBpm) noexcept;
 
 /**
- * Returns the tempo-synced portamento duration from 1/128 note to 4 bars.
+ * Returns the tempo-synced portamento duration. Zero is instant.
  * Any thread can call it. It clamps finite values to 0 through 1 and uses
  * 120 BPM for a nonfinite or nonpositive tempo. It cannot fail or allocate.
  */
