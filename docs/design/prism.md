@@ -4,7 +4,7 @@ Issue: [#68](https://github.com/sabbour/solstice/issues/68). Release: 0.2.0. Spe
 
 ## What this phase delivers
 
-Mark a synth in a song and play the result in another key. A model trained on factory sounds chooses the starting preset and predicts edits. Solstice plays the detected notes and refines a copy. **Save As** creates a new Equator2 preset in **My presets**. The original stays intact.
+Mark a synth in a song and play the result in another key. A model predicts a fresh patch from the audio. It can also select factory presets for refinement. Solstice renders and ranks both kinds of candidate. **Save As** creates a new Equator2 preset in **My presets**. Factory originals and the open document stay intact.
 
 The goal is the same sound. Any settings that produce it count. The user's [blind listening test](#one-blind-listening-test) decides whether the match works.
 
@@ -14,7 +14,7 @@ The goal is the same sound. Any settings that produce it count. The user's [blin
 
 [PrismController](../../src/app/PrismController.cpp) already imports audio, separates clips, chooses stems, and gets notes from Basic Pitch. [PrismMatch](../../src/app/PrismMatch.cpp) can refine a few controls in an existing editor copy. The new model removes that starting-document limit.
 
-`renderPrismNotes` already plays a document offline through [compilePresetEngine](../../src/host/LiveAudioEngine.cpp). It prepares a separate native engine, sends MIDI on channel 2 at velocity 100, and checks cancellation every 512 frames. Keep that path and the 48 kHz stereo output. The [build order](#build-order) starts with local factory renders at several velocities.
+`renderPrismNotes` already plays a document offline through [compilePresetEngine](../../src/host/LiveAudioEngine.cpp). It prepares a separate native engine, sends MIDI on channel 2 at velocity 100, and checks cancellation every 512 frames. Keep that path and the 48 kHz stereo output. `PrismMatch` already scores spectral magnitude at three resolutions. `PrismJointMatch` loads a local ONNX classifier and searches preset proposals. Its current request uses the editor document as a baseline and permits a field-search fallback. [#744](https://github.com/sabbour/solstice/pull/744) trains a factory classifier. A classifier does not predict a fresh patch. The [audio-to-patch plan](#predict-and-compare-new-patches) replaces that baseline and fallback.
 
 ## Bring in audio and models without a second app runtime
 
@@ -176,51 +176,47 @@ PRISM computes the same features on the stem and the complete candidate render. 
 
 The [blind decay study](https://ar5iv.labs.arxiv.org/html/2010.11167) distinguishes decay estimates from a room response measurement. PRISM shows audible tail length and slope. It does not show RT60 as a property of the recording.
 
-## Train on factory sounds and edits
+## Predict and compare new patches
 
-Read every Factory row from [PresetLibrary](../../src/editor/PresetLibrary.h). Use [native import](../specs/PRESET_FORMAT.md#native-import-compatibility) and compile with installed assets. Assign each playable preset a class. Map that class to its UUID and content hash locally. Report unsupported formats, missing assets, and failed renders. Keep personal presets and unsaved edits out of training.
+The fresh path takes the selected stem and fixed notes as input. A versioned model predicts an absolute patch, not a factory class or a delta from the editor. Its output names source types and enabled slots, wavetable choices, filter types, envelopes, LFOs, modulation routes, unison, and effects. Continuous outputs use schema ranges. Categorical outputs use schema IDs and explicit choices. An active mask says which controls and routes belong to the predicted topology.
 
-Render 12 unedited examples per preset. Play MIDI 48, 60, and 72 at velocities 48, 80, and 112. Add a short melody, repeated notes, and a chord. Use 3.5 seconds per example with a release tail. For a keyboard split, move silent probes into its playable range.
+The first input contract uses the existing 128-band log-mel features for stereo mid and side. Each clip has 200 frames, a 960-sample hop, and a 2048-sample window at 48 kHz. Short clips use a validity mask for padded frames. Fixed notes drive the render and do not depend on a candidate. For two clips, the model consumes each clip separately and combines its outputs with equal clip weight before decoding.
 
-Make 30 variations per preset and play two different phrases per variation. With a fixed seed, change active controls by up to 20% of their ranges. Vary source level and coarse pitch, Wavetable detune and unison, filter cutoff, resonance and type. Vary amp attack, decay, sustain and release, filter envelope amount and times, LFO rate and depth, and chorus, delay and reverb. Record the actual signed differences after clamping. Unedited examples teach zero change. Active masks come from the preset and its routes. Detune is active only when unison exceeds one voice. Filter type and unison use categorical heads. The native probe updates an existing modulation route weight.
+The fresh output has categorical logits for each supported choice and absolute normalized values for each supported continuous field. A fixed slot order represents sources, routes, and effects. Explicit on or off choices and masks describe topology. The manifest maps every tensor position to a schema field or structural choice. Choice decoding resolves ties in manifest order. The factory head returns ranked content identities and edits separately from the fresh output.
 
-For half the variations, cycle through compatible factory wavetables and sample instruments. Change one active slot with `planWavetableChoice` or `planSamplerInstrumentChoice`. Label the slot and asset choice, including “keep”. Check that the planner and native engine accept the result. Track coverage by asset ID.
+The first supported vocabulary contains the source types, assets, routes, and effect types that the native engine and structural planners can render. The model contract lists each field, its order, type, range, dependency, and asset identity. An invalid, non-finite, incomplete, or unsupported prediction returns an error. A required unavailable asset rejects that candidate. The model never substitutes a sound for a missing prediction.
 
-Reserve the last six variations of every preset for validation with different phrases. This gives every closed-set class positive examples in training and evaluation. Keep both renders and all augmented copies together. Select at least 50% of clips by a stable hash and keep their raw stereo 48 kHz float32 WAVs on the render machine. Run the app's pinned HTDemucs 6s ONNX model there. Mix another rendered preset and synthetic drums from -15 to +4 dB. Use training clips for training beds and validation clips for validation beds. Store Other and Other+Guitar+Piano in the same feature shape. Upload features and labels to training storage. Do not upload rendered or source audio. Replace selected training clips with their separated copies and keep both copies for validation. The main metric is top-1 accuracy on separated validation. The model also reports top-4 and each control's mean absolute error. The 12 sealed listening clips stay outside generation, development, and tuning. The pilot found simulated bleed easier than real separation.
+The canonical emitter supplies format 2.0.11 required fields and opaque sections. This neutral scaffold supplies serialization, not a preset chosen for its sound. Apply every active predicted value and topology through the schema and structural planners. A model output must define every sound-bearing field in its active topology. Inactive and required non-sound fields use schema defaults. Parse, validate, and compile the result before rendering it. The generated document gets a new UUID on save.
 
-Use song-density phrases for 85% of variations. Dense phrases have 21–56 notes in 3.5 seconds, up to nine voices, and velocities from 40 to 127. Held notes start before the clip. The remaining phrases are sparse. The generator can also use a supplied note-pattern file without songs or user audio.
+The model can also rank factory identities and predict edits for those identities. Resolve an identity by exact installed content hash and schema compatibility. A missing or changed file is not a match by name. Apply edits to a pathless copy and preserve its unknown bytes. A factory identity never replaces the required fresh prediction. If the library is empty, the fresh path still runs.
 
-### Predict the preset and its changes
+Keep the open document out of the request. The app keeps completed candidates outside the editor until **Open Candidate**. An inference error, invalid output, cancellation, or stale result publishes no candidate and leaves the editor and its unsaved edits unchanged. A retry runs the model again. After the user opens a candidate, the existing attachment and pin revisions protect later edits.
 
-Use one small convolutional network. Like [Preset-Gen-VAE](https://gwendal-lv.github.io/preset-gen-vae/), give discrete choices and continuous values different outputs. Feed it log-mel bands for each of the stereo mid and side signals. The generator stores 128 bands at a 20 ms hop with a 2,048-sample window and a pooled 64-band, 100 ms copy. Training, ONNX export, and the native matcher use the fine format: 128 bands, 200 frames, a 960-sample hop, and a 2,048-sample window. The cloud transfer omits the pooled copy. It asks the native probe to save the upgraded document that it renders. Labels, choices, active masks, and variation plans come from that upgraded document. The trainer reads the feature shape from the dataset manifest. The note input stays off because true notes did not improve round-1 retrieval. Apply random gain from -15 to +15 dB.
+### Data and model delivery
 
-The first head ranks factory classes. The second takes the audio features and a proposed class. It predicts a slot and asset choice plus six signed control changes. Train with cross-entropy for choices and absolute error for active changes. Mask unavailable slots and inactive controls. Train the edit head with the true starting class.
+Generate training pairs locally from randomized, schema-valid patches and their native engine renders. Cover source, filter, envelope, modulation, unison, and effect choices. Draw continuous values across valid ranges and mask inactive controls. Record the actual validated document as the label, with the MIDI notes and render seed. Generate independent patches rather than deriving every label from a factory preset. Optional local factory renders and edits support the factory-ranking head.
 
-### Data and training cost
+Split by patch and source family before rendering phrases or augmentations. Keep every phrase, edit, and separated variant of a patch in its assigned split. Reserve distinct note patterns and parameter combinations for validation. Mix locally generated accompaniment and use the existing separator to make training examples with bleed. Report fresh-patch audio loss and control errors on the held-out development split, alongside factory retrieval accuracy. Listen to separate development examples before choosing a model.
 
-For `N` playable presets, generate `72 × N` renders. The [library inventory](../specs/PRESET_LIBRARY.md) lists 1,835 factory files before filtering. At that size, 132,120 renders take 6.6 hours at the Snapdragon pilot rate of 5.55 clips per second with eight workers. Time the first 100 presets to include asset loads and feature extraction. The training export carries the fine 128-band half-precision features, note grids, numeric class labels, masks, and edits. Each clip has 200 feature frames at a 960-sample hop with a 2048-sample window. Keep the transfer-size estimate open until a measured full export exists.
+The audio-to-patch model, tensor contract, schema vocabulary, normalization, model version, license, URL, size, and hash ship in a pinned manifest. Publish weights only when the training data and model license permit distribution. The model downloads on first use into the local PRISM cache. The existing ONNX Runtime CPU path validates the download before atomic publication. Tensor names, shapes, types, and finite outputs must match the manifest. A failed download, incompatible model, or inference error reports the cause and offers **Retry**. There is no classifier-only or field-search fallback.
 
-Run rendering and separation on the local render machine. Keep completion markers and the render-time label map there. Run one manual [Azure Container Apps job](https://learn.microsoft.com/en-us/azure/container-apps/jobs) in East US with a [serverless T4](https://learn.microsoft.com/en-us/azure/container-apps/gpu-serverless-overview). Use one `Consumption-GPU-NC8as-T4` replica with GPU quota, eight vCPUs and 56 GiB of memory. Send only sanitized 128-band feature arrays, generated note grids, numeric class labels, masks, and edits to private storage. Keep the render-time ID and representative map, factory files, wavetables, samples, raw audio, renders, and songs local. Never distribute factory assets.
+Export the chosen model to ONNX and compare its outputs with the training implementation on fixed synthetic inputs. Exercise the installed CPU runtime, a corrupt model, a wrong contract, and an offline run after download. The model version, schema, asset vocabulary, renderer, score version, notes, pins, and budget belong in the match cache key. Training, feature extraction, labels, and evaluation stay on the local machine. Never put proprietary assets, user audio, private labels, or the sealed listening material in Git or cloud storage.
 
-The [East US retail rates](https://prices.azure.com/api/retail/prices?$filter=serviceName%20eq%20%27Azure%20Container%20Apps%27%20and%20armRegionName%20eq%20%27eastus%27) on December 23, 2026 give $1.56 per active hour before free grants. [Azure bills](https://learn.microsoft.com/en-us/azure/container-apps/billing) $0.000073 per GPU-second, $0.000024 per vCPU-second and $0.000003 per GiB-second. At 500 examples per second, 40 passes over 110,100 training examples take 2.45 hours, about $3.81 for compute. Measure the first epoch to replace that estimate. Checkpoint the model and cap the first execution at eight hours ($12.47 for compute).
+### Render, rank, and refine
 
-The first stronger-encoder comparison used the existing `factory-v2` fine features and the fixed separated validation split. Execution `job-prism-train-nhimo2y` ran on one Tesla T4 with `Consumption-GPU-NC8as-T4` and completed 30 deep-encoder epochs in 6,094.6 seconds. That is 1.69 active hours and about $2.64 at the documented rate. The best separated top-4 was 0.329718 and the best top-1 was 0.226070, both at epoch 22. The baseline `factory-v2-r2` run reached its best top-4, 0.196384, at epoch 27 and its best top-1, 0.111196, at epoch 29. The deep execution then failed during ONNX export because the installed PyTorch exporter does not support the encoder's adaptive pooling output size. The checkpoint and 30 epoch metrics remain under `models/factory-v2-deep-v1/`; the source bundle remains under `code/factory-v2-deep-v1/`. The failed export produced no `model.onnx` or `labels.json`.
+Use the fixed reference notes and a fresh engine state for each candidate. Render the fresh prediction first. Then render up to four compatible factory copies selected by the model, with their predicted edits. A factory copy is optional. Score every candidate over the same complete clip and note sequence. For two clips, render separately and average the two distances equally.
 
-## Match locally with ONNX
+Extend the [existing three-resolution score](../../src/app/PrismMatch.cpp) with log-magnitude error and spectral convergence. Use 512, 1024, and 2048 sample Hann windows at 48 kHz, with a quarter-window hop. Average each term across frames, channels, and resolutions. Apply a fixed epsilon before the logarithm and denominator. Estimate one bounded gain and an onset offset of at most 30 ms per clip. Use the same alignment rule for every candidate. Score the full clip, including the available tail.
 
-Export the encoder and both heads to ONNX. Pin the model, feature normalization, ID hashes, and control order together. Resolve the hashes against the installed library. Skip changed or unavailable presets. If the model or all compatible presets are missing, explain what to restore and offer **Retry**.
+Use fixed development-set scales to combine the spectral terms and envelope movement. The lowest distance wins. The displayed score is a fixed, monotonic 0–100 mapping of that distance, not a probability. Fix the mapping before the sealed test. Stable candidate order breaks ties. Store the exact document, per-clip scores, and render together.
 
-Run ONNX Runtime on the CPU after note detection. For two clips, average class log probabilities and control changes equally. Average asset scores before choosing a compatible asset.
+Refine the best completed candidates with a bounded coordinate search. Try valid categorical alternatives from the model and continuous moves at 10%, 5%, and 2% of each active field range. Respect pins and validate each plan before rendering. Keep a move only when its mean distance decreases and neither clip worsens. Without a usable release tail, retain the predicted release and mark it as an estimate. Set a limit of 44 candidate evaluations, with one render per clip for each evaluation. Stop at that limit or the 60-second deadline and retain the best fully scored candidate.
 
-Take the four highest ranked available classes. For each one, render both the original and a pathless copy with the predicted edits. Apply the asset choice before the control changes and pins. Reject invalid plans and missing assets. The model supplies every starting point. The engine measures which edits actually help.
+The implementation must measure the existing 10-second first-result and 60-second total targets on the specified ARM64 computer. It must include inference, rendering, scoring, and refinement in those measurements. The target is a requirement, not an observed result. A test with a synthetic reference must show that ranking can choose either candidate path and that refinement lowers the measured distance.
 
-Play the detected notes from fresh state. Fit one gain and one onset offset within ±30 ms per clip. Score the full stem with the pilot's log-mel, harmonic, and envelope-movement distances at weights 0.5, 1, and 1. Scale each distance to 0–1 with fixed development ranges. Omit unreliable terms and divide by the remaining weight sum.
+## Earlier factory-classifier plan
 
-Give each clip equal weight. Reject an edit that worsens either clip against its original with the same pins. Keep the lowest mean distance, with the unedited copy first on a tie.
-
-Refine the best copy by bounded coordinate descent. Try both directions for each active, unpinned control at 10%, 5%, then 2% of its range. Skip release without 100 ms of tail. Apply `planParamValue` and `preset::apply` to preserve unknown bytes. Keep a move that lowers mean distance without worsening either clip. Show `round(100 × (1 − mean distance))` with the same document, changes, and audio.
-
-Eight starting renders and 36 moves cost at most 44 renders per clip before pins. At 1.61 renders per second on one pilot worker, allow 27 seconds for one 3.5-second clip or 55 seconds for two. Count inference, edits, and scoring in the 60-second limit. Play the first complete result within ten seconds after note analysis. Stop at the deadline with the best complete result.
+The earlier factory-only plan ranked preset classes and predicted edits. The audio-to-patch plan replaces that model contract and search. The classifier remains a possible source of optional factory candidates.
 
 ## One blind listening test
 
@@ -228,9 +224,9 @@ Before tuning, reserve 12 clear synth recordings from at least eight songs. For 
 
 For each passage, present the reference stem and the Solstice render as level-matched A and B in random order. Keep names, scores, and the key hidden. The user is the sole listener. Ask one question: “Do these sound like the same instrument?” Count a sound once when the user answers yes on both passages. A missing result or an unsure answer counts as a miss.
 
-**Pass at 10 of 12 sounds.** Use the original, predicted, and refined renders to diagnose misses. Consider [flow matching](https://arxiv.org/abs/2609.29320) later if the test fails because one preset needs several distinct edit choices.
+**Pass at 10 of 12 sounds.** A missing result or an unsure answer counts as a miss.
 
-Treat the 12-case set as sealed held-out evaluation. Do not use its ratings to fit model parameters, search weights, prompts, or candidate selection. Use new examples for development and tuning. Use the held-out results only to compare candidate preferences and sound defects.
+Keep the 12 clips, second passages, identities, random assignments, and ratings sealed on the local machine. The listener sees no assignments or scores. Freeze the model, score, search, and candidate selection before the test. Do not use the sealed material for training, development, tuning, or candidate selection. Publish only the aggregate pass count after the test. If the test fails, develop on new examples and reserve a new blind set for the next acceptance test.
 
 ## Save or leave the candidate
 
@@ -250,11 +246,11 @@ The page header gives a first-time user the goal and the position in the work. `
 
 The source column of the page contains an audio drop target, YouTube search, and recent sources. The source waveform beside it uses worker-generated display data. Its playhead and clip handles use source frame indices. The component sends preview updates during a drag. It sends a clip commit on release or after a keyboard edit. This keeps an unfinished selection from starting a job.
 
-The app queues separation on each valid clip commit. It then queues stem choice, note analysis, and matching as results arrive. The app dispatches this sequence through revision-tagged updates without waiting for workers to finish. The panel shows the current stage, progress bar, **Cancel**, the stem chip, and note and frequency chips. The same panel shows errors and retries.
+The app queues separation when the user selects **Separate**. It then queues stem choice, note analysis, and matching as results arrive. The app dispatches this sequence through revision-tagged updates without waiting for workers to finish. The page shows the current stage, progress bar, **Cancel**, the stem chip, and note and frequency chips. The same page shows errors and retries.
 
 Each clip commit or stem change advances the input revision and cancels the old job sequence. Completed stems stay in the cache. If a clip has no detected notes, the panel asks for a different clip or stem before the search continues. **Cancel** during matching has the same effect as **Stop**.
 
-The app records the editor session revision at clip commit. If that session is still active when matching starts, the app attaches an unsaved candidate copy. On first attachment, the app retains the current document, including edits made during separation. The editor stays on the open page. Each accepted best snapshot updates the real controls and queues a live reload through `HostService`. The app checks session, attachment, input, and pin revisions and the result sequence before it applies a snapshot.
+The app keeps each match outside the editor until the user selects **Open Candidate**. At that action, the app retains the current document, including unsaved edits. Each later accepted snapshot updates the attached candidate and queues a live reload through `HostService`. The app checks session, attachment, input, and pin revisions and the result sequence before it applies a snapshot.
 
 The bottom of the panel holds score, **Reference** and **Solstice** A/B, **Loop**, the four note audition actions, and **Changes**. Both A/B buffers share a playback position and use matched levels. The app prepares the buffers on a worker and hands them to the audio path without allocations. **Root** uses the first detected note in the active clip. The other actions add 4, 7, or 12 semitones.
 
@@ -289,6 +285,10 @@ Generated signals cover pitch and octave errors, onset timing, harmonic rolloff,
 
 The [blind listening test](#one-blind-listening-test) replaces the two-field sound test. The old cutoff and release fixture still tests the field planner.
 
+Synthetic patch tests exercise each output head, topology mask, invalid value, missing asset, and schema boundary. A fixed synthetic model selects a fresh patch in one case and a factory copy in another. Compare the selected render with the exact saved document. Test equal clip weights, ties, silence, onset alignment, a release tail, pins, and the render budget. Change a factory file after indexing and reject the identity without a name lookup.
+
+Controller tests force a missing model, corrupt download, incompatible tensor, and inference error. Each error leaves the editor document and its unsaved edits unchanged. A late snapshot from the failed job cannot attach to the editor. Retry after repair starts new inference. With no factory library, a valid fresh prediction still renders.
+
 The separation smoke test uses a short licensed clip and expects six aligned stems at the correct length. Treat the CPU output as the reference for each DirectML stem. If a CPU stem has RMS of at least −60 dBFS, require at least 40 dB SI-SDR and an RMS difference of at most 0.5 dB. For quieter stems, the RMS of the sample difference must be at most −60 dBFS. If a stem fails, use CPU inference for that model.
 
 The job tests cover cancellation during separation, reuse after restart, and stale results after a newer request. Delete a source while its jobs run, then restart during cleanup. No result or retry can restore that source. Test **Discard** with pinned edits, a newer preset, and a declined prompt. Force a **Save As** write error and deliver a pending match snapshot. The candidate stays unchanged and detached.
@@ -299,10 +299,11 @@ An app test pumps the real JUCE message loop during simulated long downloads, mo
 
 Use one branch and worktree per slice. Keep training data and weights outside Git.
 
-1. **Render.** Add read-only factory input and variable training velocity to `PrismSynthProbe.cpp`. Time 100 presets. Check labels, asset coverage, repeatability, and original file hashes.
-2. **Train.** Generate the full set under the local lab workflow. Run `model.py` in the Azure job. Compare ONNX and trainer outputs on reserved variations.
-3. **Refine.** Use `PrismMatch.cpp` to compare the unedited, predicted, and refined sounds on real stems. Test pins, missing tails, both clip orders, and timeout. Run the [blind test](#one-blind-listening-test) on reopened copies.
-4. **Connect.** Run the model and matcher through `PrismJobRunner` and `PrismController`. Replace the open document input with the library revision. Test **Discard**, failed saves, new UUIDs, original file hashes, and playback in Equator2. Add the Changeset.
+1. **Data.** Generate independent valid patches and local renders. Test field labels, split isolation, asset coverage, and repeatability.
+2. **Model.** Train on the local development set. Export ONNX and compare its output with the training implementation on fixed synthetic inputs.
+3. **Match.** Materialize fresh predictions and optional factory copies. Test full-clip scoring, candidate ranking, pins, missing tails, both clip orders, and the deadline.
+4. **Connect.** Use `PrismJobRunner` and `PrismController` without the open document as input. Test errors, stale results, **Discard**, failed saves, new UUIDs, original file hashes, and playback in Equator2. Add the Changeset.
+5. **Accept.** Measure speed and offline behavior. Freeze the candidate and run the [blind test](#one-blind-listening-test) on reopened copies.
 
 ## Earlier work on the page and jobs
 
@@ -486,6 +487,6 @@ The **Remove** slice completes spec acceptance 10. Each recent source row gets a
 
 ## Not in this release
 
-The model can choose installed factory presets and assets from its training set. Refinement cannot add a missing oscillator or modulation route. A dense stem can hide a note attack. A saved copy still needs its local assets.
+The model predicts only the topology and asset vocabulary supported by the native engine and schema planners. A dense stem can hide a note attack. A saved copy still needs its local assets.
 
 A later phase can add personal assets and expression capture. Full-song separation, cloud inference, and an in-app YouTube browser stay out of this release.
