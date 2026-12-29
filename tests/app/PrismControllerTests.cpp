@@ -1701,6 +1701,15 @@ bool sameAudio(const app::PrismRenderAudio& left, const app::PrismRenderAudio& r
         && std::memcmp(left.samples.data(), right.samples.data(), left.samples.size() * sizeof(float)) == 0;
 }
 
+app::PrismPairMatchResult nativeSnapshot(const std::shared_ptr<const preset::PresetDocument>& candidate)
+{
+    app::PrismPairMatchResult result;
+    result.status = app::PrismFieldMatchStatus::NoImprovement;
+    result.before = result.after = {true, 0.1, 90};
+    result.startingDocument = result.candidateDocument = candidate;
+    return result;
+}
+
 } // namespace
 
 // The match flows replay a render from their cache when the document bytes and the request are the same.
@@ -1931,6 +1940,65 @@ TEST_CASE("PRISM publishes native match snapshots and keeps the best candidate a
     CHECK(model.match.state == ui::PrismMatchState::NoImprovement);
     CHECK(model.error.contains("150 generations"));
     CHECK(*flow.live->bytes() == flow.liveBytes);
+    release = true;
+}
+
+TEST_CASE("PRISM rejects queued and cancelled single candidates after an editor edit")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    TestDirectory directory;
+    const auto source = directory.path() / "lead.wav";
+    writeWav(source, MatchFlow::frames);
+    MatchFlow flow;
+    const auto factory = filterPreset(0.62);
+    std::atomic<bool> posted {false}, release {false};
+    bool queued = false;
+    SUBCASE("queued snapshot") { queued = true; }
+    SUBCASE("cancelled final candidate") {}
+    app::PrismJointMatchers matchers;
+    matchers.field = [&](const auto&, const auto&, const auto&, const auto&,
+                         const std::function<bool()>& cancelled, const app::PrismMatchProgress& progress)
+        -> std::optional<app::PrismFieldMatchResult> {
+        if (queued) {
+            progress(nativeSnapshot(factory));
+            posted = true;
+        } else {
+            posted = true;
+        }
+        while (!release && !cancelled())
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        app::PrismFieldMatchResult result;
+        result.status = app::PrismFieldMatchStatus::Cancelled;
+        result.before = result.after = {true, 0.1, 90};
+        result.startingDocument = result.candidateDocument = factory;
+        return result;
+    };
+    ui::AppShell shell;
+    prepare(shell);
+    app::PrismController prism(shell, directory.path() / "cache", {}, {}, flow.separator(), flow.analyzer(),
+                               flow.presetSource(), flow.renderer(), {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {},
+                               matchers);
+    importSource(prism, source);
+    markAndSeparate(prism, "0-57600");
+    const auto& model = prism.panel().model();
+    waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
+    prism.act({ui::PrismActionKind::SelectStem, "bass"});
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while (!posted && std::chrono::steady_clock::now() < deadline)
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    REQUIRE(posted.load());
+    ++flow.generation;
+    if (queued) {
+        prism.drain();
+        CHECK_FALSE(model.match.hasCandidate);
+        CHECK(prism.matchResult().candidateDocument == nullptr);
+    }
+    prism.act({ui::PrismActionKind::Cancel, {}});
+    waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
+    CHECK(model.match.state == ui::PrismMatchState::Stale);
+    CHECK_FALSE(model.match.hasCandidate);
+    CHECK(prism.matchResult().candidateDocument == nullptr);
+    CHECK(model.error.isEmpty());
     release = true;
 }
 
@@ -3504,6 +3572,84 @@ TEST_CASE("PRISM keeps the prior pair and clip results when a pair rematch fails
     CHECK_FALSE(model.match.pair);
     prism.act({ ui::PrismActionKind::SelectClip, "1" });
     CHECK(prism.matchResult().candidateDocument == clip);
+}
+
+TEST_CASE("PRISM rejects stale pair snapshots and cancellations and keeps a current prior pair")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    TestDirectory directory;
+    const auto source = directory.path() / "lead.wav";
+    writeWav(source, 144000);
+    PairFlow flow;
+    const auto prior = filterPreset(0.62);
+    const auto next = filterPreset(0.65);
+    std::atomic<bool> rematch {false}, posted {false};
+    bool queued = false, edit = false;
+    SUBCASE("queued snapshot after edit") { queued = true; edit = true; }
+    SUBCASE("cancelled final candidate after edit") { edit = true; }
+    SUBCASE("current cancellation keeps prior pair") { queued = true; }
+    auto matchers = flow.matchers();
+    matchers.field = [&](const auto&, const auto&, const auto&, const auto&, const auto&, const auto&)
+        -> std::optional<app::PrismFieldMatchResult> {
+        app::PrismFieldMatchResult result;
+        result.status = app::PrismFieldMatchStatus::NoImprovement;
+        result.before = result.after = {true, 0.1, 90};
+        result.startingDocument = result.candidateDocument = prior;
+        return result;
+    };
+    matchers.pair = [&](const auto&, const auto&, const auto&, const auto&,
+                        const std::function<bool()>& cancelled, const app::PrismMatchProgress& progress)
+        -> std::optional<app::PrismPairMatchResult> {
+        if (!rematch)
+            return nativeSnapshot(prior);
+        if (queued)
+            progress(nativeSnapshot(next));
+        posted = true;
+        while (!cancelled())
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        auto result = nativeSnapshot(next);
+        result.status = app::PrismFieldMatchStatus::Cancelled;
+        return result;
+    };
+    ui::AppShell shell;
+    prepare(shell);
+    app::PrismController prism(shell, directory.path() / "cache", {}, {}, flow.separator(), flow.analyzer(),
+                               flow.presetSource(), flow.renderer(), {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {},
+                               matchers);
+    importSource(prism, source);
+    markBothClips(prism);
+    const auto& model = prism.panel().model();
+    if (!edit) {
+        prism.act({ui::PrismActionKind::MatchBothClips, {}});
+        waitFor(prism, [&model] { return model.match.pair; });
+        REQUIRE(prism.pairMatchResult().candidateDocument == prior);
+    }
+    rematch = true;
+    prism.act({ui::PrismActionKind::MatchBothClips, {}});
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while (!posted && std::chrono::steady_clock::now() < deadline)
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    REQUIRE(posted.load());
+    if (edit) {
+        ++flow.generation;
+        if (queued) {
+            prism.drain();
+            CHECK_FALSE(model.match.pair);
+            CHECK(prism.pairMatchResult().candidateDocument == nullptr);
+        }
+    }
+    prism.act({ui::PrismActionKind::Cancel, {}});
+    waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
+    if (edit) {
+        CHECK_FALSE(model.match.pair);
+        CHECK_FALSE(model.match.hasCandidate);
+        CHECK(prism.pairMatchResult().candidateDocument == nullptr);
+        CHECK(prism.matchResult().candidateDocument == nullptr);
+    } else {
+        CHECK(model.match.pair);
+        CHECK(model.match.hasCandidate);
+        CHECK(prism.pairMatchResult().candidateDocument == prior);
+    }
 }
 
 namespace
