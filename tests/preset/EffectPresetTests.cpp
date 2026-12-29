@@ -89,6 +89,76 @@ TEST_CASE("single-effect codec permits an absent declaration and empty setting l
     CHECK(solstice::preset::emitEffectPreset(*parsed.effect) == text);
 }
 
+TEST_CASE("single-effect codec enforces XML declaration order and literal values")
+{
+    const auto text = fixture();
+    const auto valid = replace(text, "version=\"1.0\" encoding=\"UTF-8\"",
+        "version = '1.0' encoding = 'utf-8' standalone = 'yes'");
+    const auto parsed = solstice::preset::parseEffectPreset(valid);
+    REQUIRE(parsed.valid());
+    CHECK(solstice::preset::emitEffectPreset(*parsed.effect) == valid);
+    rejects(replace(text, "version=\"1.0\" encoding=\"UTF-8\"", "encoding=\"UTF-8\" version=\"1.0\""),
+        "invalid-declaration");
+    rejects(replace(text, "version=\"1.0\" encoding=\"UTF-8\"", "version=\"1.0\" standalone=\"yes\" encoding=\"UTF-8\""),
+        "invalid-declaration");
+    rejects(replace(text, "version=\"1.0\" encoding=\"UTF-8\"", "version=\"1.0\" standalone=\"yes\" extra=\"no\""),
+        "invalid-declaration");
+    rejects(replace(text, "version=\"1.0\"", "version=\"&#49;.0\""), "invalid-declaration");
+    rejects(replace(text, "encoding=\"UTF-8\"", "encoding=\"UTF-&#56;\""), "invalid-declaration");
+    rejects(replace(text, "encoding=\"UTF-8\"", "encoding=\"UTF-8\" standalone=\"&#121;es\""),
+        "invalid-declaration");
+    rejects(replace(text, "<?xml version", "<?xmlversion"), "invalid-instruction");
+    rejects(replace(text, "<?xml version", "<?xml?><?xml version"), "invalid-declaration");
+}
+
+TEST_CASE("single-effect codec validates processing instruction delimiters and exact bytes")
+{
+    const auto text = fixture();
+    const auto valid = replace(text, "<!-- synthetic", "<?p?><?q ?extra?><?r data?more?><!-- synthetic");
+    const auto parsed = solstice::preset::parseEffectPreset(valid);
+    REQUIRE(parsed.valid());
+    CHECK(solstice::preset::emitEffectPreset(*parsed.effect) == valid);
+    rejects(replace(text, "<!-- synthetic", "<?p?extra?><!-- synthetic"), "invalid-instruction");
+    rejects(replace(text, "<!-- synthetic", "<?p?extra><!-- synthetic"), "invalid-instruction");
+}
+
+TEST_CASE("single-effect codec permits paired empty parameters without rewriting bytes")
+{
+    const auto text = fixture();
+    for (const auto& content : {"", " \t\r\n"})
+    {
+        const auto paired = replace(text, "unknown=\"keep\"/>",
+            std::string("unknown=\"keep\">") + content + "</PARAM>");
+        const auto parsed = solstice::preset::parseEffectPreset(paired);
+        REQUIRE(parsed.valid());
+        REQUIRE(parsed.effect->parameters.size() == 2);
+        CHECK(parsed.effect->parameters[0].id == "synthetic-drive");
+        CHECK(parsed.effect->parameters[1].id == "synthetic-mix");
+        CHECK(solstice::preset::emitEffectPreset(*parsed.effect) == paired);
+    }
+    rejects(replace(text, "unknown=\"keep\"/>", "unknown=\"keep\">text</PARAM>"), "invalid-param");
+    rejects(replace(text, "unknown=\"keep\"/>", "unknown=\"keep\"><Future/></PARAM>"), "invalid-param");
+    rejects(replace(text, "unknown=\"keep\"/>", "unknown=\"keep\"><![CDATA[]]></PARAM>"), "invalid-param");
+}
+
+TEST_CASE("single-effect codec rejects literal U+FFFE and U+FFFF in opaque content")
+{
+    const auto text = fixture();
+    const auto valid = replace(text, "<Future flag='yes'>", "<Future flag='yes'>\xef\xbf\xbd");
+    const auto parsed = solstice::preset::parseEffectPreset(valid);
+    REQUIRE(parsed.valid());
+    CHECK(solstice::preset::emitEffectPreset(*parsed.effect) == valid);
+    for (const auto& character : {"\xef\xbf\xbe", "\xef\xbf\xbf"})
+    {
+        const auto invalid = replace(text, "<Future flag='yes'>", std::string("<Future flag='yes'>") + character);
+        const auto rejected = solstice::preset::parseEffectPreset(invalid);
+        REQUIRE_FALSE(rejected.valid());
+        REQUIRE(rejected.diagnostics.size() == 1);
+        CHECK(rejected.diagnostics.front().code == "invalid-utf8");
+        CHECK(rejected.diagnostics.front().offset == invalid.find(character));
+    }
+}
+
 TEST_CASE("single-effect codec rejects wrong roots and invalid structure")
 {
     rejects(replace(fixture(), "EQUATOR_EFFECT_PRESET", "EQUATOR_PRESET"), "invalid-root");
@@ -113,7 +183,6 @@ TEST_CASE("single-effect codec rejects malformed parameters and text")
     rejects(replace(fixture(), "value=\"0.7500\"", "value=\"1e999\""), "invalid-number");
     rejects(replace(fixture(), "value=\"0.7500\"", "value=\"&bad;\""), "invalid-attribute");
     rejects(replace(fixture(), "synthetic-mix", "synthetic-drive"), "duplicate-param");
-    rejects(replace(fixture(), "unknown=\"keep\"/>", "unknown=\"keep\"></PARAM>"), "invalid-param");
     rejects(replace(fixture(), "  <Future", "  text <Future"), "invalid-text");
     rejects(replace(fixture(), "encoding=\"UTF-8\"", "encoding=\"ASCII\""), "invalid-encoding");
     rejects(replace(fixture(), "<?xml version=\"1.0\"", "<?xml version=\"2.0\""), "invalid-declaration");
