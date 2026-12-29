@@ -57,7 +57,8 @@ indexPrismFactoryPresets(
  * One complete proposal for joint render-and-score search.
  *
  * The proposal owns its document and change list. A worker calls the
- * search. A renderer or search failure leaves the source proposal unchanged.
+ * search. classId joins each edited proposal to its original factory
+ * proposal. A renderer or search failure leaves the proposal unchanged.
  */
 struct PrismMatchProposal
 {
