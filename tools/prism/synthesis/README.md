@@ -194,9 +194,14 @@ python -m unittest discover -s tools/prism/synthesis -p test_scratch_model.py -v
 python tools/prism/synthesis/scratch_model.py --dataset <local-dataset> --output <local-output> --epochs 1
 python tools/prism/synthesis/scratch_model.py --dataset <local-dataset> --output <local-output> --epochs 2 --resume
 python tools/prism/synthesis/scratch_model.py --output <local-output> --export-only
+python tools/prism/synthesis/scratch_model.py --output <local-output> --export-only --export-output <empty-folder>
 ```
 
 The trainer writes a checkpoint, metrics and ONNX with CPU parity checks.
+Use an empty folder for each new run. Existing output artifacts stop a new run.
+Resume checks the checkpoint, dataset binding and existing metrics and coverage.
+Export refuses unrelated files and existing unverified model or manifest files.
+Use `--export-output` to write to a separate empty folder.
 The feature cache holds two shards. Each epoch shuffles shards and their rows
 separately, then saves model, optimizer and shuffle state. Resume uses the same
 manifest, completed shard list, file hashes and training settings.

@@ -444,6 +444,109 @@ class ScratchModelTests(unittest.TestCase):
                               resume=True, dataset_hash=extended.binding)
 
     @unittest.skipUnless(importlib.util.find_spec("torch"), "requires PyTorch")
+    def test_new_run_refuses_existing_artifacts_without_touching_them(self):
+        data = contract()
+        examples = [(row(i, "train" if i < 2 else "validation"), np.zeros((200, 2, 128)), 100)
+                    for i in range(4)]
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as folder:
+            root = Path(folder)
+            for name in scratch.TRAIN_ARTIFACTS + scratch.EXPORT_ARTIFACTS + ("sentinel.txt", "checkpoint.pt.tmp"):
+                output = root / name
+                output.mkdir()
+                sentinel = output / name
+                sentinel.write_bytes(b"belongs to user")
+                with self.assertRaisesRegex(ValueError, "existing artifacts"):
+                    scratch.train(examples, data, output, epochs=1, batch_size=2)
+                self.assertEqual(sentinel.read_bytes(), b"belongs to user")
+                self.assertEqual(list(output.iterdir()), [sentinel])
+
+    @unittest.skipUnless(importlib.util.find_spec("torch"), "requires PyTorch")
+    def test_resume_verifies_owned_artifacts_and_preserves_fixed_temp_sentinel(self):
+        data = contract()
+        examples = [(row(i, "train" if i < 2 else "validation"), np.zeros((200, 2, 128)), 100)
+                    for i in range(4)]
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as folder:
+            output = Path(folder)
+            scratch.train(examples, data, output, epochs=1, batch_size=2)
+            sentinel = output / "checkpoint.pt.tmp"
+            sentinel.write_bytes(b"user staging file")
+            scratch.train(examples, data, output, epochs=2, batch_size=2, resume=True)
+            self.assertEqual(sentinel.read_bytes(), b"user staging file")
+            for name in ("coverage.json", "metrics.jsonl"):
+                path = output / name
+                original = path.read_bytes()
+                path.write_bytes(b"user artifact")
+                with self.assertRaisesRegex(ValueError, "artifacts do not match"):
+                    scratch.train(examples, data, output, epochs=3, batch_size=2, resume=True)
+                self.assertEqual(path.read_bytes(), b"user artifact")
+                path.write_bytes(original)
+            checkpoint = output / "checkpoint.pt"
+            checkpoint.write_bytes(b"user checkpoint")
+            with self.assertRaisesRegex(ValueError, "invalid checkpoint"):
+                scratch.train(examples, data, output, epochs=3, batch_size=2, resume=True)
+            self.assertEqual(checkpoint.read_bytes(), b"user checkpoint")
+
+    @unittest.skipUnless(importlib.util.find_spec("torch"), "requires PyTorch")
+    def test_export_refuses_sentinels_and_cleans_failed_staging(self):
+        import torch
+        data = contract()
+        model = scratch.model_setup(data)
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as folder:
+            root = Path(folder)
+            for name in scratch.EXPORT_ARTIFACTS + ("sentinel.txt",):
+                output = root / name
+                output.mkdir()
+                sentinel = output / name
+                sentinel.write_bytes(b"user artifact")
+                with self.assertRaises(ValueError):
+                    scratch.export(model, data, output, check=False)
+                self.assertEqual(sentinel.read_bytes(), b"user artifact")
+            output = root / "failed"
+            output.mkdir()
+            def fail(model, inputs, path, **kwargs):
+                Path(path).write_bytes(b"partial export")
+                raise RuntimeError("interrupted export")
+            with patch.object(torch.onnx, "export", side_effect=fail):
+                with self.assertRaisesRegex(RuntimeError, "interrupted export"):
+                    scratch.export(model, data, output, check=False)
+            self.assertEqual(list(output.iterdir()), [])
+
+    @unittest.skipUnless(importlib.util.find_spec("torch"), "requires PyTorch")
+    def test_failed_export_publication_rolls_back_and_preserves_verified_run(self):
+        import torch
+        data = contract()
+        model = scratch.model_setup(data)
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as folder:
+            output = Path(folder) / "empty"
+            output.mkdir()
+            original_link = scratch.os.link
+            def fail_link(source, target):
+                if Path(target).name == "manifest.json":
+                    raise OSError("interrupted publication")
+                return original_link(source, target)
+            with patch.object(scratch.os, "link", side_effect=fail_link):
+                with self.assertRaisesRegex(OSError, "interrupted publication"):
+                    scratch.export(model, data, output, check=False)
+            self.assertEqual(list(output.iterdir()), [])
+            examples = [(row(i, "train" if i < 2 else "validation"), np.zeros((200, 2, 128)), 100)
+                        for i in range(4)]
+            run = Path(folder) / "run"
+            scratch.train(examples, data, run, epochs=1, batch_size=2)
+            checkpoint = run / "checkpoint.pt"
+            previous = scratch.digest(checkpoint)
+            scratch.export(model, data, run, check=False, checkpoint_path=checkpoint)
+            originals = {name: (run / name).read_bytes() for name in scratch.EXPORT_ARTIFACTS}
+            original_replace = scratch.os.replace
+            def fail_manifest(source, target):
+                if Path(target).name == "manifest.json":
+                    raise OSError("interrupted publication")
+                return original_replace(source, target)
+            with patch.object(scratch.os, "replace", side_effect=fail_manifest):
+                with self.assertRaisesRegex(OSError, "interrupted publication"):
+                    scratch.export(model, data, run, check=False, checkpoint_path=checkpoint, replace_hash=previous)
+            self.assertEqual({name: (run / name).read_bytes() for name in scratch.EXPORT_ARTIFACTS}, originals)
+
+    @unittest.skipUnless(importlib.util.find_spec("torch"), "requires PyTorch")
     def test_masked_targets_and_decode_dependencies(self):
         import torch
         data = contract()
@@ -490,6 +593,27 @@ class ScratchModelTests(unittest.TestCase):
             self.assertEqual(manifest["model"]["outputs"]["continuous"], [len(scratch.groups(data)["continuous"])])
             self.assertEqual(manifest["training_coverage"]["Effect 2 Type"]["missing"]["train"],
                              ["0", "4", "5", "8"])
+
+    @unittest.skipUnless(importlib.util.find_spec("torch"), "requires PyTorch")
+    def test_export_only_uses_explicit_empty_destination_with_unrelated_run_files(self):
+        data = contract()
+        examples = [(row(i, "train" if i < 2 else "validation"), np.zeros((200, 2, 128)), 100)
+                    for i in range(4)]
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as folder:
+            root = Path(folder)
+            run, destination = root / "run", root / "destination"
+            scratch.train(examples, data, run, epochs=1, batch_size=2)
+            sentinel = run / "sentinel.txt"
+            sentinel.write_bytes(b"user data")
+            with patch.object(sys, "argv", ["scratch_model.py", "--output", str(run), "--export-only"]):
+                with self.assertRaisesRegex(ValueError, "unrelated artifacts"):
+                    scratch.main()
+            with patch.object(sys, "argv", ["scratch_model.py", "--output", str(run), "--export-only",
+                                            "--export-output", str(destination)]):
+                scratch.main()
+            self.assertTrue((destination / "model.onnx").is_file())
+            self.assertTrue((destination / "manifest.json").is_file())
+            self.assertEqual(sentinel.read_bytes(), b"user data")
 
 
 if __name__ == "__main__":
