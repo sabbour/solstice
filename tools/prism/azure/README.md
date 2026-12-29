@@ -96,6 +96,10 @@ The job must use a user-assigned managed identity with storage access.
 The caller uses standard Azure login and needs blob read and code write access.
 The caller must independently provision the job, quota and registry access.
 Use a new run ID for each attempt. The pilot does not support resume.
+Add `-FamilyMixed` to the pilot launch to forward `--family-mixed` once.
+It keeps the grouped row selection and cap. Streamed mixing bounds decoded and
+disk caches to twice the waveform choices for that training call, then restores
+the prior limits. Default and non-pilot launches keep their existing behavior.
 
 Generate the public code folder and manifest from the exact commit. Keep the
 manifest outside the code folder. Pin the exact bytes of the sanitized v1

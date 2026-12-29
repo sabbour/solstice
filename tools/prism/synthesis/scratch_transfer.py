@@ -291,6 +291,17 @@ class BlobStore:
         self.cache = OrderedDict()
         self.capacity = capacity
 
+    @property
+    def capacity(self):
+        return self._capacity
+
+    @capacity.setter
+    def capacity(self, value):
+        self._capacity = value
+        while len(self.cache) > value:
+            _, old = self.cache.popitem(last=False)
+            old.unlink(missing_ok=True)
+
     def close(self):
         if self.owner is not None:
             self.owner.cleanup()
@@ -303,7 +314,7 @@ class BlobStore:
         if prefix in self.cache:
             self.cache.move_to_end(prefix)
             return self.cache[prefix]
-        if len(self.cache) >= self.capacity:
+        while len(self.cache) >= self.capacity:
             _, old = self.cache.popitem(last=False)
             old.unlink(missing_ok=True)
         expected = self.transfer["shards"][prefix]["npz_sha256"]
