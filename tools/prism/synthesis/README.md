@@ -105,7 +105,9 @@ from Azure. The supplement stays local, native or packaged with local FP16.
 The existing runner can download baseline metadata before training.
 It uses `PRISM_STORAGE_ACCOUNT`, `AZURE_CLIENT_ID` and `PRISM_DATASET` for the
 baseline prefix. The baseline feature archives need not be staged on C:.
-Each output gets its own sibling cache folder, named `.scratch-shards-<output>`.
+Each run gets an exclusive temporary sibling cache folder, named
+`.scratch-shards-<output>-<unique>`. The command removes it when it ends.
+It leaves existing cache folders and files unchanged.
 Use a separate output and run ID. The regular trainer and the live 200k
 baseline keep their existing command and cloud prefix.
 

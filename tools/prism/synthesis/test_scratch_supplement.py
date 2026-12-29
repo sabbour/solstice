@@ -503,8 +503,69 @@ class ScratchSupplementTests(unittest.TestCase):
             self.assertEqual(second.get(Path("000002.npz")).read_bytes(), b"second-000002")
             self.assertEqual((first.directory / "000002.npz").read_bytes(), b"first-000002")
             self.assertFalse((second.directory / "000001.npz").exists())
-            self.assertEqual(first.directory, root / ".scratch-shards-first")
-            self.assertEqual(second.directory, root / ".scratch-shards-second")
+            self.assertTrue(first.directory.name.startswith(".scratch-shards-first-"))
+            self.assertTrue(second.directory.name.startswith(".scratch-shards-second-"))
+            first.close()
+            second.close()
+
+    def test_stream_preserves_preexisting_cache_and_owns_unique_directories(self):
+        import scratch_transfer as transfer
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as temporary:
+            root = Path(temporary)
+            dataset, output = root / "dataset", root / "output"
+            dataset.mkdir()
+            (dataset / "transfer.json").write_text("{}")
+            old = root / ".scratch-shards-output"
+            old.mkdir()
+            (old / "000000.npz").write_bytes(b"user shard")
+            (old / "keep.txt").write_bytes(b"user file")
+            payload = b"downloaded shard"
+            client = FakeBlobClient({"baseline/000000.npz": payload})
+            metadata = {"shards": {"000000": {"npz_sha256": data.digest(payload)}}}
+            with fake_azure({"baseline": client}), patch.dict(os.environ, {"PRISM_DATASET": "baseline"}), \
+                 patch.object(transfer, "read_transfer", return_value=metadata):
+                first = supplement.stream_store(dataset, output, None)
+                second = supplement.stream_store(dataset, output, None)
+            try:
+                self.assertEqual(first.get(Path("000000.npz")).read_bytes(), payload)
+                self.assertEqual((old / "000000.npz").read_bytes(), b"user shard")
+                self.assertEqual((old / "keep.txt").read_bytes(), b"user file")
+                self.assertNotEqual(first.directory, old)
+                self.assertNotEqual(second.directory, old)
+                self.assertNotEqual(first.directory, second.directory)
+                self.assertEqual(first.directory.parent, root)
+                self.assertTrue(first.directory.name.startswith(".scratch-shards-output-"))
+                self.assertEqual(second.get(Path("000000.npz")).read_bytes(), payload)
+                first.close()
+                self.assertFalse(first.directory.exists())
+                self.assertTrue((second.directory / "000000.npz").exists())
+                self.assertEqual((old / "000000.npz").read_bytes(), b"user shard")
+            finally:
+                getattr(first, "close", lambda: None)()
+                getattr(second, "close", lambda: None)()
+            self.assertFalse(second.directory.exists())
+            self.assertEqual(snapshot(old), {Path("000000.npz"): b"user shard", Path("keep.txt"): b"user file"})
+
+    def test_stream_failure_cleans_only_its_cache(self):
+        import scratch_transfer as transfer
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as temporary:
+            root = Path(temporary)
+            dataset, output = root / "dataset", root / "output"
+            dataset.mkdir()
+            (dataset / "transfer.json").write_text("{}")
+            old = root / ".scratch-shards-output"
+            old.write_bytes(b"user cache path")
+            client = FakeBlobClient({"baseline/000000.npz": b"wrong"})
+            metadata = {"shards": {"000000": {"npz_sha256": data.digest(b"expected")}}}
+            with fake_azure({"baseline": client}), patch.dict(os.environ, {"PRISM_DATASET": "baseline"}), \
+                 patch.object(transfer, "read_transfer", return_value=metadata):
+                with self.assertRaisesRegex(ValueError, "blob shard hash differs"):
+                    with supplement.streaming(dataset, output, None, True) as store:
+                        directory = store.directory
+                        store.get(Path("000000.npz"))
+            self.assertFalse(directory.exists())
+            self.assertEqual(old.read_bytes(), b"user cache path")
+            self.assertEqual(list(root.glob(".scratch-shards-output-*")), [])
 
     def test_stream_requires_complete_and_consistent_v2_provenance(self):
         import scratch_model as model
@@ -691,11 +752,21 @@ class ScratchSupplementTests(unittest.TestCase):
             (base / "000000.npz").unlink()
             original = {path: snapshot(path) for path in (base, pulse, base_package, pulse_package)}
             output = root / "output"
+            old = root / ".scratch-shards-output"
+            old.mkdir()
+            (old / "000000.npz").write_bytes(b"user shard")
+            stores = []
+            stream_store = supplement.stream_store
+            def capture(dataset, output, contract):
+                store = stream_store(dataset, output, contract)
+                stores.append(store)
+                return store
             arguments = ["--dataset", str(base_package), "--supplement", str(pulse_package),
                          "--base", str(base), "--output", str(output), "--stream", "--batch-size", "8",
                          "--device", "cpu"]
             trained_metrics, evaluated = StringIO(), StringIO()
-            with fake_azure({"baseline": client}), patch.dict(os.environ, {"PRISM_DATASET": "baseline"}):
+            with fake_azure({"baseline": client}), patch.dict(os.environ, {"PRISM_DATASET": "baseline"}), \
+                 patch.object(supplement, "stream_store", side_effect=capture):
                 with redirect_stdout(trained_metrics), patch.object(sys, "argv", [
                         "scratch_supplement.py", "train", *arguments, "--epochs", "1"]):
                     supplement.main()
@@ -710,8 +781,11 @@ class ScratchSupplementTests(unittest.TestCase):
             self.assertEqual(metrics["train"]["pulse"]["actual"], 6)
             self.assertEqual(json.loads(evaluated.getvalue()), metrics)
             self.assertEqual(client.names, ["baseline/000000.npz", "baseline/000000.npz"])
-            self.assertEqual((root / ".scratch-shards-output" / "000000.npz").read_bytes(),
-                             client.payloads["baseline/000000.npz"])
+            self.assertEqual(len(stores), 2)
+            self.assertNotEqual(stores[0].directory, stores[1].directory)
+            self.assertTrue(all(store.directory.parent == root and store.directory.name.startswith(".scratch-shards-output-")
+                                and not store.directory.exists() for store in stores))
+            self.assertEqual((old / "000000.npz").read_bytes(), b"user shard")
             self.assertEqual({path.name for path in output.iterdir()},
                              {"checkpoint.pt", "coverage.json", "metrics.jsonl", "model.onnx", "manifest.json"})
             manifest = data.read_json(output / "manifest.json")
