@@ -216,6 +216,8 @@ ONNX Runtime runs inference on the CPU and rejects non-finite outputs. A missing
 
 Export each chosen model to ONNX and compare its outputs with the training implementation on fixed synthetic inputs. Exercise the installed CPU runtime, a missing or corrupt model, a wrong contract, a failed or cancelled transfer, atomic cache publication, and an offline run. The selected mode, model version, schema, asset vocabulary, renderer, score version, notes, pins, and budget belong in the match cache key.
 
+The factory model ships the Hugging Face URL, size, SHA-256, feature normalization, ID hashes, and control order together. Resolve the hashes against the installed library. Skip changed or unavailable presets. If the model or all compatible presets are missing, explain what to restore and offer **Retry**.
+
 Render and separate training examples locally. The authorized [Azure Container Apps job](https://learn.microsoft.com/en-us/azure/container-apps/jobs) can train on sanitized feature arrays, generated note grids, numeric labels, masks, and edits. Raw or proprietary audio, user audio, factory assets, private label maps, and sealed listening data stay local and outside Git and cloud storage. Use the same boundaries for fresh-patch data. The cloud output model is eligible for Hugging Face delivery after export.
 
 ### Render, rank, and refine

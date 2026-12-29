@@ -18,6 +18,7 @@ struct PrismJointModel
 {
     std::filesystem::path onnx;
     std::filesystem::path labels;
+    std::string error;
 };
 
 /** Diagnostic output from one native matcher input pass. */
@@ -41,6 +42,17 @@ probePrismJointModel(
 /** Finds local matcher weights. It checks the explicit environment override first. */
 [[nodiscard]] std::optional<PrismJointModel> findPrismJointModel(
     const std::filesystem::path& cacheRoot);
+
+/**
+ * Downloads the Hugging Face model on first use and verifies the cached file
+ * on every call. The worker owns the manifest and cache during the call.
+ * An explicit local override skips the download. Errors are returned in
+ * PrismJointModel::error and never select another matcher.
+ */
+[[nodiscard]] PrismJointModel ensurePrismJointModel(
+    const std::filesystem::path& cacheRoot,
+    const std::filesystem::path& manifest,
+    const std::function<bool()>& cancelled = {});
 
 /**
  * Indexes readable factory files by SHA-256 without using their names.

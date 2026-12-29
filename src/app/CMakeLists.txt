@@ -119,6 +119,12 @@ add_custom_command(TARGET Solstice POST_BUILD
         ${PROJECT_SOURCE_DIR}/tools/prism/note-model.json
         $<TARGET_FILE_DIR:Solstice>/prism/note-model.json
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        ${PROJECT_SOURCE_DIR}/tools/prism/factory-match-model.json
+        $<TARGET_FILE_DIR:Solstice>/prism/factory-match-model.json
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        ${PROJECT_SOURCE_DIR}/tools/prism/factory-match-labels.json
+        $<TARGET_FILE_DIR:Solstice>/prism/factory-match-labels.json
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
         ${PROJECT_SOURCE_DIR}/tools/prism/deformer-runtime.json
         $<TARGET_FILE_DIR:Solstice>/prism/deformer-runtime.json
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
