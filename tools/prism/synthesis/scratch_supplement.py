@@ -189,7 +189,7 @@ def package(dataset, target, contract, start, end, size=100):
         raise
 
 
-def training_fingerprints(dataset, bases):
+def training_fingerprints(dataset, bases, baseline=None):
     dataset = Path(dataset)
     path = dataset / "parameter-fingerprints.json"
     if path.is_file():
@@ -206,9 +206,7 @@ def training_fingerprints(dataset, bases):
             fingerprints[ident] = fingerprint
     else:
         if (dataset / "transfer.json").is_file() and not (dataset / "documents").is_dir():
-            if bases:
-                raise ValueError("packaged supplement has no parameter fingerprints; use the native supplement or a package with fingerprints")
-            return None
+            raise ValueError("packaged supplement has no parameter fingerprints; use the native supplement or a package with fingerprints")
         fingerprints = {}
         for row in rows(dataset):
             ident = row["patch"]
@@ -216,6 +214,13 @@ def training_fingerprints(dataset, bases):
             if ident in fingerprints or row.get("parameter_fingerprint") != fingerprint or fingerprint in fingerprints.values():
                 raise ValueError("duplicate or invalid supplement parameter fingerprint: " + str(ident))
             fingerprints[ident] = fingerprint
+    if baseline is not None:
+        for ident, fingerprint in baseline.items():
+            if ident in fingerprints or not 0 <= ident < data.BASE_END:
+                raise ValueError("base and supplement patch IDs overlap: " + str(ident))
+            if fingerprint in fingerprints.values():
+                other = next(key for key, value in fingerprints.items() if value == fingerprint)
+                raise ValueError(f"base and supplement parameters overlap: {ident} and {other}")
     for base in bases:
         if not (Path(base) / "documents").is_dir() or not any((Path(base) / "documents").glob("[0-9]*.json.gz")):
             raise ValueError("base dataset has no native document shards: " + str(base))
@@ -229,6 +234,73 @@ def training_fingerprints(dataset, bases):
             if fingerprint in fingerprints.values():
                 other = next(key for key, value in fingerprints.items() if value == fingerprint)
                 raise ValueError(f"base and supplement parameters overlap: {ident} and {other}")
+    return fingerprints
+
+
+def baseline_fingerprints(dataset, bases):
+    import scratch_model as model
+    if not bases:
+        raise ValueError("packaged baseline requires --base native document shards for parameter disjointness")
+    dataset = Path(dataset)
+    shards = read(dataset / "transfer.json")["shards"]
+    manifest = read(dataset / "manifest.json")
+    found, fingerprints = set(), {}
+    for base in bases:
+        base = Path(base)
+        if (base / "transfer.json").is_file() or not (base / "documents").is_dir():
+            raise ValueError("base dataset has no native document shards: " + str(base))
+        for path in sorted((base / "documents").glob("[0-9]*.json.gz")):
+            prefix = path.name.split(".")[0]
+            if prefix not in shards:
+                continue
+            shard = shards[prefix]
+            if prefix in found:
+                raise ValueError("duplicate native baseline shard: " + prefix)
+            native = shard.get("native", {})
+            source = shard.get("source", {})
+            marker = base / "completion" / (prefix + ".json")
+            if not marker.is_file():
+                raise ValueError("missing native baseline completion: " + prefix)
+            relative = "documents/" + prefix + ".json.gz"
+            if (not native and not source or native and not {relative, prefix + ".json.gz"} <= set(native) or
+                    source and not {"source_completion_sha256", "labels_sha256"} <= set(source)):
+                raise ValueError("baseline transfer has no native fingerprint provenance: " + prefix)
+            if native and model.digest(marker) != shard["completion_sha256"]:
+                raise ValueError("native baseline completion differs from transfer: " + prefix)
+            if source and model.digest(marker) != source["source_completion_sha256"]:
+                raise ValueError("native baseline completion differs from transfer: " + prefix)
+            record = read(marker)
+            if (not isinstance(record, dict) or not isinstance(record.get("files"), dict) or
+                    record.get("start") != shard["start"] or record.get("end") != shard["end"] or
+                    record.get("seed") != manifest["seed"] or
+                    record.get("schema_sha256") != manifest["schema_sha256"] or
+                    record.get("mode") != "render" or relative not in record["files"]):
+                raise ValueError("native baseline completion contract differs: " + prefix)
+            doc_hash = model.digest(path)
+            if doc_hash != record["files"][relative] or native and doc_hash != native[relative]:
+                raise ValueError("native baseline document hash differs from transfer: " + prefix)
+            labels = base / (prefix + ".json.gz")
+            expected = native.get(prefix + ".json.gz") if native else source["labels_sha256"]
+            if not labels.is_file() or model.digest(labels) != expected or (
+                    record["files"].get(prefix + ".json.gz") != expected):
+                raise ValueError("native baseline labels differ from transfer: " + prefix)
+            found.add(prefix)
+            ids = set()
+            for row in read(path):
+                ident = row["patch"]
+                if ident in ids or ident in fingerprints or not shard["start"] <= ident < shard["end"]:
+                    raise ValueError("native baseline patch IDs differ from transfer: " + prefix)
+                ids.add(ident)
+                if row.get("theta", {}).get("wave") == "pulse" and row["split"] != "validation":
+                    raise ValueError("frozen base Pulse patch is not validation: " + str(ident))
+                fingerprint = data.parameter_fingerprint(row["ops"])
+                if "parameter_fingerprint" in row and row["parameter_fingerprint"] != fingerprint:
+                    raise ValueError("baseline parameter fingerprint differs: " + str(ident))
+                fingerprints[ident] = fingerprint
+            if ids != set(range(shard["start"], shard["end"])):
+                raise ValueError("native baseline patch IDs differ from transfer: " + prefix)
+    if found != set(shards):
+        raise ValueError("native baseline does not cover packaged baseline shards: " + ", ".join(sorted(set(shards) - found)))
     return fingerprints
 
 
@@ -261,13 +333,15 @@ def merge_training(dataset, pulse, target, contract, bases=()):
         raise ValueError("training baseline cannot be a supplement")
     native_base = not (dataset / "transfer.json").is_file()
     native_pulse = not (pulse / "transfer.json").is_file()
+    baseline = None if native_base else baseline_fingerprints(dataset, bases)
     if native_pulse:
         if native_base:
             check(pulse, [dataset, *bases])
         else:
-            check(pulse, bases)
-    compare_base = native_base and not native_pulse and (pulse / "parameter-fingerprints.json").is_file()
-    fingerprints = training_fingerprints(pulse, [dataset, *bases] if compare_base else bases)
+            check(pulse)
+    compare_base = native_base and not native_pulse
+    fingerprints = training_fingerprints(pulse, [dataset, *bases] if compare_base else bases if native_base else (),
+                                         baseline)
     target.mkdir()
     if native_base and native_pulse:
         base = {path.stem for path in (dataset / "completion").glob("[0-9]*.json")}
@@ -359,7 +433,7 @@ def merge_training(dataset, pulse, target, contract, bases=()):
         elif (row.get("family") == "wavetable:pulse" or
               model.values_for(row, contract)[0].get("Source 1 Wavetable Asset") == "pulse") and row["split"] != "validation":
             raise ValueError("frozen base Pulse patch is not validation: " + str(ident))
-    if not pulse_ids or fingerprints is not None and pulse_ids != set(fingerprints):
+    if not pulse_ids or pulse_ids != set(fingerprints):
         raise ValueError("supplement patch IDs and fingerprints differ")
     if {row["split"] for row, _, _ in training} != {"train", "validation"}:
         raise ValueError("training and validation rows required")

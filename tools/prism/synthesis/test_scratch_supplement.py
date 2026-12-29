@@ -1,8 +1,11 @@
 import json
+import importlib.util
 from pathlib import Path
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stdout
+from io import StringIO
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -256,15 +259,69 @@ class ScratchSupplementTests(unittest.TestCase):
                              {"500000", "500001"})
             for baseline, extra in ((base_package, pulse_package), (base, pulse_package), (base_package, pulse)):
                 with self.subTest(baseline=baseline.name, supplement=extra.name):
-                    with supplement.training_view(baseline, extra, root / "output", contract) as examples:
+                    with supplement.training_view(baseline, extra, root / "output", contract, [base]) as examples:
                         self.assertEqual(len(examples), 51)
                         self.assertEqual({row["split"] for row, _, _ in examples if row["patch"] >= 500000}, {"train"})
                         self.assertEqual({row["split"] for row, _, _ in examples if row["patch"] == 14}, {"validation"})
             (pulse_package / "parameter-fingerprints.json").unlink()
-            with supplement.training_view(base, pulse_package, root / "output", contract) as examples:
-                self.assertEqual(len(examples), 51)
             with self.assertRaisesRegex(ValueError, "no parameter fingerprints"):
+                with supplement.training_view(base, pulse_package, root / "output", contract):
+                    pass
+
+    def test_packaged_baseline_requires_native_proof_and_rejects_parameter_overlap(self):
+        import scratch_model as model
+        import scratch_transfer as transfer
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as temporary:
+            root = Path(temporary)
+            base, pulse = rendered(root)
+            contract = model.vocabulary()
+            base_package, pulse_package = root / "base-package", root / "pulse-package"
+            supplement.package(pulse, pulse_package, contract, 500000, 500002)
+            transfer.package(base, base_package, contract)
+            with self.assertRaisesRegex(ValueError, "packaged baseline requires --base native document shards"):
+                with supplement.training_view(base_package, pulse_package, root / "output", contract):
+                    pass
+            with self.assertRaisesRegex(ValueError, "packaged baseline requires --base native document shards"):
+                with supplement.training_view(base_package, pulse, root / "output", contract):
+                    pass
+            documents = base / "documents" / "000000.json.gz"
+            baseline = data.read_json(documents)
+            extra = data.read_json(pulse / "documents" / "005000.json.gz")[0]
+            baseline[14]["ops"] = extra["ops"]
+            data.write_json(documents, baseline)
+            marker = base / "completion" / "000000.json"
+            value = data.read_json(marker)
+            value["files"]["documents/000000.json.gz"] = data.file_digest(documents)
+            marker.write_text(json.dumps(value))
+            collision = root / "collision-package"
+            transfer.package(base, collision, contract)
+            self.assertEqual(data.parameter_fingerprint(baseline[14]["ops"]), extra["parameter_fingerprint"])
+            self.assertNotEqual(baseline[14]["patch"], extra["patch"])
+            with self.assertRaisesRegex(ValueError, "base and supplement parameters overlap: 14 and 500000"):
+                with supplement.training_view(collision, pulse_package, root / "output", contract, [base]):
+                    pass
+            with self.assertRaisesRegex(ValueError, "native baseline completion differs from transfer"):
                 with supplement.training_view(base_package, pulse_package, root / "output", contract, [base]):
+                    pass
+
+    def test_packaged_baseline_requires_every_native_shard(self):
+        import scratch_model as model
+        import scratch_transfer as transfer
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as temporary:
+            root = Path(temporary)
+            base, pulse = rendered(root)
+            with patch.object(data, "ROOT", root / "repo"), patch.object(lab, "PROBE", str(data.SCHEMA)), \
+                 patch.object(lab, "Renderer", return_value=FakeRenderer()), patch.object(data, "render", side_effect=fake_render):
+                generate(base, 100, 2, plans=False)
+            contract = model.vocabulary()
+            base_package, pulse_package = root / "base-package", root / "pulse-package"
+            transfer.package(base, base_package, contract)
+            supplement.package(pulse, pulse_package, contract, 500000, 500002)
+            partial = root / "partial"
+            for name in ("documents/000000.json.gz", "completion/000000.json", "000000.json.gz"):
+                supplement.link(base / name, partial / name)
+            with self.assertRaisesRegex(ValueError, "does not cover packaged baseline shards: 000001"):
+                with supplement.training_view(base_package, pulse_package, root / "output", contract, [partial]):
                     pass
 
     def test_v2_baseline_accepts_v1_supplement_shards(self):
@@ -282,7 +339,7 @@ class ScratchSupplementTests(unittest.TestCase):
             value["format"] = "prism-scratch-transfer-v2"
             path.write_text(json.dumps(value))
             with patch.object(transfer, "FORMAT", "prism-scratch-transfer-v2"):
-                with supplement.training_view(base_package, pulse_package, root / "output", contract) as examples:
+                with supplement.training_view(base_package, pulse_package, root / "output", contract, [base]) as examples:
                     self.assertEqual(len(examples), 51)
 
     def test_training_rejects_overlap_frozen_split_and_contract_changes(self):
@@ -368,6 +425,45 @@ class ScratchSupplementTests(unittest.TestCase):
         self.assertEqual(result["train"]["sawtooth"]["precision"], None)
         with self.assertRaisesRegex(ValueError, "predictions differ"):
             supplement.waveform_results(examples, ["pulse"], contract)
+
+    @unittest.skipUnless(all(importlib.util.find_spec(name) for name in ("torch", "onnx", "onnxruntime")),
+                         "requires PyTorch, ONNX and ONNX Runtime")
+    def test_actual_tiny_train_evaluate_export(self):
+        import torch
+        import scratch_model as model
+        import scratch_transfer as transfer
+        previous = torch.get_num_threads()
+        torch.set_num_threads(1)
+        self.addCleanup(torch.set_num_threads, previous)
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as temporary:
+            root = Path(temporary)
+            base, pulse = rendered(root)
+            contract = model.vocabulary()
+            base_package, pulse_package = root / "base-package", root / "pulse-package"
+            transfer.package(base, base_package, contract)
+            supplement.package(pulse, pulse_package, contract, 500000, 500002)
+            original = {path: snapshot(path) for path in (base, pulse, base_package, pulse_package)}
+            output = root / "output"
+            trained_metrics = StringIO()
+            with redirect_stdout(trained_metrics), patch.object(sys, "argv", [
+                    "scratch_supplement.py", "train", "--dataset", str(base_package),
+                    "--supplement", str(pulse_package), "--base", str(base), "--output", str(output),
+                    "--epochs", "1", "--batch-size", "8", "--device", "cpu"]):
+                supplement.main()
+            self.assertTrue((output / "checkpoint.pt").is_file())
+            self.assertTrue((output / "model.onnx").is_file())
+            self.assertTrue((output / "manifest.json").is_file())
+            metrics = json.loads(trained_metrics.getvalue())
+            self.assertEqual(metrics["validation"]["pulse"]["actual"], 3)
+            self.assertEqual(metrics["train"]["pulse"]["actual"], 6)
+            evaluated = StringIO()
+            with redirect_stdout(evaluated), patch.object(sys, "argv", [
+                    "scratch_supplement.py", "evaluate", "--dataset", str(base_package),
+                    "--supplement", str(pulse_package), "--base", str(base), "--output", str(output),
+                    "--batch-size", "8", "--device", "cpu"]):
+                supplement.main()
+            self.assertEqual(json.loads(evaluated.getvalue()), metrics)
+            self.assertEqual({path: snapshot(path) for path in (base, pulse, base_package, pulse_package)}, original)
 
 
 if __name__ == "__main__":
