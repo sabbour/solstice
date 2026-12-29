@@ -31,16 +31,19 @@ def main(argv=None):
     features = args.data / "factory-data"
     if not features.is_dir():
         raise SystemExit("missing required dataset folder: factory-data")
+    privacy = json.loads((features / "privacy.json").read_text())
+    binding = privacy.get("binding")
+    if not isinstance(binding, str) or not binding:
+        raise SystemExit("missing required dataset binding")
     command = [code / "train_and_export.py", "--dataset", features,
                "--feature-mode", args.feature_mode, "--output", args.out]
     separated = optional_directory(args.data, "factory-separated")
     if separated:
         command.extend(("--augmentation", separated))
     run(*command, *train_args)
-    privacy = json.loads((features / "privacy.json").read_text())
     labels_path = args.out / "labels.json"
     labels = json.loads(labels_path.read_text())
-    labels["dataset_binding"] = privacy["binding"]
+    labels["dataset_binding"] = binding
     labels_path.write_text(json.dumps(labels))
 
 
