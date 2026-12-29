@@ -200,6 +200,8 @@ python tools/prism/synthesis/scratch_model.py --output <local-output> --export-o
 The trainer writes a checkpoint, metrics and ONNX with CPU parity checks.
 Use an empty folder for each new run. Existing output artifacts stop a new run.
 Resume checks the checkpoint, dataset binding and existing metrics and coverage.
+If metrics stop behind the checkpoint, resume restores only the matching prefix.
+It also recognizes verified exports from earlier checkpoints in the same run.
 Export refuses unrelated files and existing unverified model or manifest files.
 Use `--export-output` to write to a separate empty folder.
 The feature cache holds two shards. Each epoch shuffles shards and their rows
