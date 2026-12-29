@@ -21,6 +21,7 @@ add_library(solstice_app STATIC
     PrismDeFormer.cpp
     PrismModelCache.cpp
     PrismNoteAnalysis.cpp
+    PrismRefinement.cpp
     PrismSeparationInput.cpp
     PrismSeparation.cpp
     PrismSeparationOutput.cpp
@@ -38,6 +39,7 @@ target_link_libraries(solstice_app
         solstice_editor
         solstice_host
         solstice_preset
+        solstice_prism
         solstice_setup
         solstice_soundpacks
         solstice_synth
