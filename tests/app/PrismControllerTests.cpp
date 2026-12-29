@@ -4445,7 +4445,7 @@ TEST_CASE("PRISM DeFormer places its window around the clip and runs the worker 
     CHECK(refused.status == app::PrismSeparationStatus::ModelUnavailable);
     CHECK(runs == 0);
 
-    // An installed runtime is a folder that active.json names, followed by the exact manifest bytes.
+    // An installed runtime is a folder that active.json names, followed by the manifest bytes.
     std::ifstream manifestFile(manifest, std::ios::binary);
     const std::string manifestText((std::istreambuf_iterator<char>(manifestFile)), std::istreambuf_iterator<char>());
     const auto runtime = cache.root() / "deformer" / "deformer-s-cpu-x64-1";
@@ -4476,6 +4476,59 @@ TEST_CASE("PRISM DeFormer places its window around the clip and runs the worker 
     CHECK(reused.status == app::PrismSeparationStatus::Ready);
     CHECK(reused.stems == result.stems);
     CHECK(runs == 1);
+}
+
+TEST_CASE("PRISM DeFormer reuses a runtime when only wheel URLs change")
+{
+    TestDirectory directory;
+    std::ifstream pinned(std::filesystem::path(SOLSTICE_SOURCE_DIR) / "tools" / "prism" / "deformer-runtime.json",
+                         std::ios::binary);
+    const std::string text((std::istreambuf_iterator<char>(pinned)), std::istreambuf_iterator<char>());
+    const auto manifest = directory.path() / "deformer-runtime.json";
+    std::ofstream(manifest, std::ios::binary) << text;
+    app::PrismCache cache(directory.path() / "cache");
+    const auto runtime = cache.root() / "deformer" / "deformer-s-cpu-x64-1";
+    std::filesystem::create_directories(runtime / "0123abcd" / "python");
+    std::ofstream(runtime / "0123abcd" / "python" / "python.exe") << "fake";
+    const auto marker = runtime / "active.json";
+    const auto old = [&](const std::function<void(juce::var&)>& edit) {
+        auto json = juce::JSON::parse(juce::String::fromUTF8(text.data(), static_cast<int>(text.size())));
+        edit(json);
+        std::ofstream(marker, std::ios::binary) << "0123abcd\n" << juce::JSON::toString(json, false).toStdString();
+    };
+    const auto ready = [&] {
+        return app::ensurePrismDeFormerRuntime(cache, manifest, {}, app::PrismModelDownload::Refused);
+    };
+
+    old([](juce::var& json) {
+        auto wheels = json.getProperty("wheels", {});
+        for (auto& wheel : *wheels.getArray())
+            if (auto* object = wheel.getDynamicObject(); object && object->hasProperty("url"))
+                object->setProperty("url", "https://old.invalid/" + object->getProperty("fileName").toString());
+    });
+    const auto changedUrls = ready();
+    CHECK(changedUrls.status == app::PrismSeparationStatus::Ready);
+    CHECK(changedUrls.modelPath == runtime / "0123abcd");
+    CHECK(std::filesystem::is_regular_file(marker));
+
+    for (const auto field : { "sha256", "sizeBytes", "fileName", "version", "license" }) {
+        INFO(field);
+        old([field](juce::var& json) {
+            auto wheels = json.getProperty("wheels", {});
+            auto& wheel = wheels.getArray()->getReference(2);
+            auto* object = wheel.getDynamicObject();
+            object->setProperty(field, std::string(field) == "sizeBytes" ? juce::var(1) : juce::var("different"));
+        });
+        CHECK(ready().status == app::PrismSeparationStatus::ModelUnavailable);
+    }
+    old([](juce::var& json) {
+        json.getDynamicObject()->setProperty("sourceBaseUrl", "https://old.invalid/");
+    });
+    CHECK(ready().status == app::PrismSeparationStatus::ModelUnavailable);
+    old([](juce::var& json) {
+        json.getDynamicObject()->setProperty("id", "different");
+    });
+    CHECK(ready().status == app::PrismSeparationStatus::ModelUnavailable);
 }
 
 TEST_CASE("PRISM DeFormer names the file and the server when a download fails")
