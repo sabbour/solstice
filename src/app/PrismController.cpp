@@ -246,6 +246,7 @@ struct PrismController::Outcome
     PrismNoteAnalysisResult noteAnalysis;
     PrismFieldMatchResult match;
     PrismPairMatchResult pair;
+    std::optional<PrismPairMatchResult> snapshot;
     std::shared_ptr<const PrismRenderAudio> referenceAudio;
     std::shared_ptr<const PrismRenderAudio> candidateAudio;
     std::shared_ptr<const PrismRenderAudio> noteAudio;
@@ -1817,10 +1818,12 @@ void PrismController::startMatch()
     if (factoryPresets_)
         factoryPresets = factoryPresets_();
     const auto joint = jointMatchers_.field;
+    const auto inbox = inbox_;
+    const auto token = nextToken_ + 1;
     submit(
         JobKind::Match,
         [stemPath, renderer, audition, request = std::move(request), shared, revision,
-         factoryPresets = std::move(factoryPresets), joint]
+         factoryPresets = std::move(factoryPresets), joint, inbox, token]
         (const std::function<bool()>& cancelled) mutable {
             Outcome outcome;
             const auto current = [shared, revision] { return shared->load() == revision; };
@@ -1835,8 +1838,18 @@ void PrismController::startMatch()
             }
             std::optional<PrismFieldMatchResult> proposed;
             if (joint)
-                proposed = joint(request, factoryPresets, renderer, current, cancelled);
-            if (cancelled()) {
+                proposed = joint(request, factoryPresets, renderer, current, cancelled,
+                    [inbox, token](const PrismPairMatchResult& snapshot) {
+                        Outcome update;
+                        update.token = token;
+                        update.snapshot = snapshot;
+                        const std::lock_guard lock(inbox->mutex);
+                        inbox->outcomes.erase(std::remove_if(inbox->outcomes.begin(), inbox->outcomes.end(),
+                            [token](const Outcome& item) { return item.token == token && item.snapshot; }),
+                            inbox->outcomes.end());
+                        inbox->outcomes.push_back(std::move(update));
+                    });
+            if (cancelled() && (!proposed || !proposed->candidateDocument)) {
                 outcome.cancelled = true;
                 return outcome;
             }
@@ -1877,6 +1890,7 @@ void PrismController::startMatch()
                 break;
             case PrismFieldMatchStatus::Cancelled:
                 outcome.cancelled = true;
+                outcome.ready = outcome.match.candidateDocument != nullptr;
                 break;
             case PrismFieldMatchStatus::Stale:
                 outcome.stale = true;
@@ -1987,6 +2001,7 @@ void PrismController::startPairMatch()
     // The slot of the selected clip keeps its own result while the pair result shows.
     if (!pairShown_)
         stash();
+    pairKeepPrevious_ = pairShown_;
     runningPairStart_ = start;
     const auto revision = pairRevision_->fetch_add(1) + 1;
     auto shared = pairRevision_;
@@ -2004,10 +2019,12 @@ void PrismController::startPairMatch()
     if (factoryPresets_)
         factoryPresets = factoryPresets_();
     const auto joint = jointMatchers_.pair;
+    const auto inbox = inbox_;
+    const auto token = nextToken_ + 1;
     submit(
         JobKind::Pair,
         [stems, renderer, audition, launch, request = std::move(request), shared, revision,
-         factoryPresets = std::move(factoryPresets), joint](
+         factoryPresets = std::move(factoryPresets), joint, inbox, token](
             const std::function<bool()>& cancelled) mutable {
             Outcome outcome;
             const auto current = [shared, revision] { return shared->load() == revision; };
@@ -2025,8 +2042,18 @@ void PrismController::startPairMatch()
             }
             std::optional<PrismPairMatchResult> proposed;
             if (joint)
-                proposed = joint(request, factoryPresets, renderer, current, cancelled);
-            if (cancelled()) {
+                proposed = joint(request, factoryPresets, renderer, current, cancelled,
+                    [inbox, token](const PrismPairMatchResult& snapshot) {
+                        Outcome update;
+                        update.token = token;
+                        update.snapshot = snapshot;
+                        const std::lock_guard lock(inbox->mutex);
+                        inbox->outcomes.erase(std::remove_if(inbox->outcomes.begin(), inbox->outcomes.end(),
+                            [token](const Outcome& item) { return item.token == token && item.snapshot; }),
+                            inbox->outcomes.end());
+                        inbox->outcomes.push_back(std::move(update));
+                    });
+            if (cancelled() && (!proposed || !proposed->candidateDocument)) {
                 outcome.cancelled = true;
                 return outcome;
             }
@@ -2067,6 +2094,7 @@ void PrismController::startPairMatch()
                 break;
             case PrismFieldMatchStatus::Cancelled:
                 outcome.cancelled = true;
+                outcome.ready = outcome.pair.candidateDocument != nullptr;
                 break;
             case PrismFieldMatchStatus::Stale:
                 outcome.stale = true;
@@ -2104,6 +2132,7 @@ void PrismController::showPair(PrismPairMatchResult result, std::shared_ptr<cons
     match_.candidateDocument = pair_.candidateDocument;
     match_.render = pair_.render[launch];
     match_.startingDocument = pair_.startingDocument;
+    match_.refinementIncomplete = pair_.refinementIncomplete;
     matchStart_ = pairStart_.preset;
     matchStem_ = pairStart_.clips[launch].stem;
     referenceAudio_ = std::move(reference);
@@ -2182,6 +2211,33 @@ void PrismController::showMatch(const PrismStartingPreset& start)
     match.canPlay = audition_.ready() && match_.candidateDocument != nullptr && referenceAudio_ != nullptr
         && candidateAudio_ != nullptr;
     match.rootNote = match.canPlay && renderer_ ? prismRootNote(match_.render) : -1;
+}
+
+void PrismController::showSnapshot(const PrismPairMatchResult& snapshot, bool pair)
+{
+    if (!snapshot.candidateDocument || (snapshot.status != PrismFieldMatchStatus::Improved
+        && snapshot.status != PrismFieldMatchStatus::NoImprovement))
+        return;
+    if (pair) {
+        if (pairKeepPrevious_)
+            return;
+        showPair(snapshot, {}, {});
+    } else {
+        match_.status = snapshot.status;
+        match_.fieldId = snapshot.fieldId;
+        match_.startValue = snapshot.startValue;
+        match_.value = snapshot.value;
+        match_.changes = snapshot.changes;
+        match_.before = snapshot.before;
+        match_.after = snapshot.after;
+        match_.renders = snapshot.renders;
+        match_.candidateDocument = snapshot.candidateDocument;
+        match_.render = snapshot.render[0];
+        match_.startingDocument = snapshot.startingDocument;
+        match_.refinementIncomplete = snapshot.refinementIncomplete;
+        showMatch(matchStart_);
+    }
+    publish();
 }
 
 void PrismController::startNoteAnalysis()
@@ -2564,6 +2620,11 @@ void PrismController::applyOutcome(Outcome outcome)
         return;
 
     const auto kind = activeKind_;
+    if (outcome.snapshot) {
+        if (!jobCancelling_ && (kind == JobKind::Match || kind == JobKind::Pair))
+            showSnapshot(*outcome.snapshot, kind == JobKind::Pair);
+        return;
+    }
     // The controller accepted the end of this separation, so a restart must not show it as interrupted.
     if (kind == JobKind::Separate || (kind == JobKind::Retry && outcome.claimed))
         records_.clear(std::exchange(separationRecord_, {}));
@@ -2610,14 +2671,20 @@ void PrismController::applyOutcome(Outcome outcome)
         }
         // A late change can come after the worker made its last check, so the message thread checks the pair again.
         if (outcome.cancelled) {
-            outcome.ready = false;
+            if (!outcome.ready || pairKeepPrevious_)
+                outcome.ready = false;
+            else if (outcome.pair.status == PrismFieldMatchStatus::Cancelled)
+                outcome.pair.status = outcome.pair.after.loss < outcome.pair.before.loss
+                    ? PrismFieldMatchStatus::Improved : PrismFieldMatchStatus::NoImprovement;
         } else if (outcome.stale || (outcome.ready && !pairCurrent(runningPairStart_))) {
             outcome.ready = false;
             outcome.stale = true;
-        } else if (outcome.ready) {
+        }
+        if (outcome.ready) {
             showPair(std::move(outcome.pair), std::move(outcome.referenceAudio), std::move(outcome.candidateAudio));
         }
         runningPairStart_ = {};
+        pairKeepPrevious_ = false;
     }
     if (kind == JobKind::Analyze) {
         touchClip();
@@ -2636,8 +2703,22 @@ void PrismController::applyOutcome(Outcome outcome)
             model_.match = {};
             model_.match.state = ui::PrismMatchState::Stale;
         } else if (outcome.cancelled) {
-            model_.match = {};
-            model_.match.state = ui::PrismMatchState::Stopped;
+            if (outcome.ready && outcome.match.candidateDocument) {
+                if (outcome.match.status == PrismFieldMatchStatus::Cancelled)
+                    outcome.match.status = outcome.match.after.loss < outcome.match.before.loss
+                        ? PrismFieldMatchStatus::Improved : PrismFieldMatchStatus::NoImprovement;
+                match_ = std::move(outcome.match);
+                referenceAudio_ = std::move(outcome.referenceAudio);
+                candidateAudio_ = std::move(outcome.candidateAudio);
+                showMatch(start);
+                if (match_.refinementIncomplete) {
+                    model_.state = ui::PrismImportState::Failed;
+                    model_.error = "Matching stopped before 150 generations. The best completed candidate stays.";
+                }
+            } else if (!match_.candidateDocument) {
+                model_.match = {};
+                model_.match.state = ui::PrismMatchState::Stopped;
+            }
         } else if (outcome.ready) {
             match_ = std::move(outcome.match);
             referenceAudio_ = std::move(outcome.referenceAudio);

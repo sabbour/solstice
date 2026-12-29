@@ -1640,7 +1640,8 @@ struct MatchFlow
                const std::vector<std::filesystem::path>&,
                const app::PrismCandidateRenderer& render,
                const std::function<bool()>& current,
-               const std::function<bool()>& cancelled)
+               const std::function<bool()>& cancelled,
+               const app::PrismMatchProgress&)
                 -> std::optional<app::PrismFieldMatchResult> {
                 return app::runPrismFieldMatch(request, render, current, cancelled);
             },
@@ -1648,7 +1649,8 @@ struct MatchFlow
                const std::vector<std::filesystem::path>&,
                const app::PrismCandidateRenderer& render,
                const std::function<bool()>& current,
-               const std::function<bool()>& cancelled)
+               const std::function<bool()>& cancelled,
+               const app::PrismMatchProgress&)
                 -> std::optional<app::PrismPairMatchResult> {
                 return app::runPrismPairMatch(request, render, current, cancelled);
             }
@@ -1812,7 +1814,7 @@ TEST_CASE("PRISM reports a missing match model without running another matcher")
     SUBCASE("The model callback is missing") {}
     SUBCASE("The model has no usable proposal") {
         matchers.field = [](const auto&, const auto&, const auto&,
-                            const auto&, const auto&)
+                            const auto&, const auto&, const auto&)
             -> std::optional<app::PrismFieldMatchResult> {
             return std::nullopt;
         };
@@ -1849,7 +1851,7 @@ TEST_CASE("PRISM shows a successful match with no improvement")
     bool saved = false;
     app::PrismJointMatchers matchers;
     matchers.field = [factory](const auto&, const auto&, const auto&,
-                               const auto&, const auto&)
+                               const auto&, const auto&, const auto&)
         -> std::optional<app::PrismFieldMatchResult> {
         app::PrismFieldMatchResult result;
         result.status = app::PrismFieldMatchStatus::NoImprovement;
@@ -1881,6 +1883,55 @@ TEST_CASE("PRISM shows a successful match with no improvement")
     prism.act({ ui::PrismActionKind::SaveCandidate, {} });
     CHECK(saved);
     CHECK(*flow.live->bytes() == flow.liveBytes);
+}
+
+TEST_CASE("PRISM publishes native match snapshots and keeps the best candidate after cancellation")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    TestDirectory directory;
+    const auto source = directory.path() / "lead.wav";
+    writeWav(source, MatchFlow::frames);
+    MatchFlow flow;
+    const auto factory = filterPreset(0.62);
+    std::atomic<bool> release {false};
+    app::PrismJointMatchers matchers;
+    matchers.field = [&](const auto&, const auto&, const auto&, const auto&,
+                         const std::function<bool()>& cancelled, const app::PrismMatchProgress& progress)
+        -> std::optional<app::PrismFieldMatchResult> {
+        app::PrismPairMatchResult snapshot;
+        snapshot.status = app::PrismFieldMatchStatus::NoImprovement;
+        snapshot.before = snapshot.after = {true, 0.1, 90};
+        snapshot.startingDocument = snapshot.candidateDocument = factory;
+        progress(snapshot);
+        while (!release && !cancelled())
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        app::PrismFieldMatchResult result;
+        result.status = app::PrismFieldMatchStatus::Cancelled;
+        result.before = result.after = snapshot.after;
+        result.startingDocument = result.candidateDocument = factory;
+        result.refinementIncomplete = true;
+        return result;
+    };
+    ui::AppShell shell;
+    prepare(shell);
+    app::PrismController prism(shell, directory.path() / "cache", {}, {}, flow.separator(), flow.analyzer(),
+                               flow.presetSource(), flow.renderer(), {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {},
+                               matchers);
+    importSource(prism, source);
+    markAndSeparate(prism, "0-57600");
+    const auto& model = prism.panel().model();
+    waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
+    prism.act({ui::PrismActionKind::SelectStem, "bass"});
+    waitFor(prism, [&model] { return model.match.hasCandidate; });
+    CHECK(model.match.afterScore == 90);
+    prism.act({ui::PrismActionKind::Cancel, {}});
+    waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
+    CHECK(prism.matchResult().candidateDocument == factory);
+    CHECK(model.match.hasCandidate);
+    CHECK(model.match.state == ui::PrismMatchState::NoImprovement);
+    CHECK(model.error.contains("150 generations"));
+    CHECK(*flow.live->bytes() == flow.liveBytes);
+    release = true;
 }
 
 TEST_CASE("PRISM matches the notes of a selected stem and keeps the editor preset and the audio unchanged")
@@ -3423,8 +3474,9 @@ TEST_CASE("PRISM keeps the prior pair and clip results when a pair rematch fails
                               const std::vector<std::filesystem::path>& paths,
                               const app::PrismCandidateRenderer& render,
                               const std::function<bool()>& current,
-                              const std::function<bool()>& cancelled) -> std::optional<app::PrismPairMatchResult> {
-        return fail ? std::nullopt : pair(request, paths, render, current, cancelled);
+                              const std::function<bool()>& cancelled,
+                              const app::PrismMatchProgress& progress) -> std::optional<app::PrismPairMatchResult> {
+        return fail ? std::nullopt : pair(request, paths, render, current, cancelled, progress);
     };
     ui::AppShell shell;
     prepare(shell);

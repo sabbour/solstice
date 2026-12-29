@@ -93,7 +93,9 @@ struct PrismMatchProposal
  * It renders factory originals and proposals, chooses from complete audio,
  * then refines the selected document. The open document supplies pinned
  * values and is not a starting candidate. Each edit keeps pins and cannot
- * worsen a clip against its factory original.
+ * worsen a clip against its factory original. Native refinement reports each
+ * complete improvement through progress. The caller owns the callback and
+ * must not call back into the search.
  */
 struct PrismProposalMatchRequest
 {
@@ -112,7 +114,8 @@ struct PrismProposalMatchRequest
     const PrismProposalMatchRequest& request,
     const PrismCandidateRenderer& renderer,
     const std::function<bool()>& current,
-    const std::function<bool()>& cancelled = {});
+    const std::function<bool()>& cancelled = {},
+    const PrismMatchProgress& progress = {});
 
 /**
  * Runs the local ONNX proposal path and joint render search for one clip.
@@ -127,7 +130,8 @@ struct PrismProposalMatchRequest
     const PrismJointModel& model,
     const PrismCandidateRenderer& renderer,
     const std::function<bool()>& current,
-    const std::function<bool()>& cancelled = {});
+    const std::function<bool()>& cancelled = {},
+    const PrismMatchProgress& progress = {});
 
 /**
  * Runs the local ONNX proposal path and joint render search for two clips.
@@ -140,6 +144,7 @@ struct PrismProposalMatchRequest
     const PrismJointModel& model,
     const PrismCandidateRenderer& renderer,
     const std::function<bool()>& current,
-    const std::function<bool()>& cancelled = {});
+    const std::function<bool()>& cancelled = {},
+    const PrismMatchProgress& progress = {});
 
 } // namespace solstice::app
