@@ -117,10 +117,18 @@ def fake_azure(clients):
     azure.identity, azure.storage, storage.blob = identity, storage, blob
     identity.ManagedIdentityCredential = lambda **kwargs: "credential"
     blob.BlobServiceClient = lambda *args, **kwargs: clients[os.environ["PRISM_DATASET"]]
-    with patch.dict(sys.modules, {"azure": azure, "azure.identity": identity, "azure.storage": storage,
-                                  "azure.storage.blob": blob}), \
-         patch.dict(os.environ, {"PRISM_STORAGE_ACCOUNT": "fake", "AZURE_CLIENT_ID": "fake"}):
-        yield
+    modules = {"azure": azure, "azure.identity": identity, "azure.storage": storage, "azure.storage.blob": blob}
+    previous = {name: sys.modules.get(name) for name in modules}
+    sys.modules.update(modules)
+    try:
+        with patch.dict(os.environ, {"PRISM_STORAGE_ACCOUNT": "fake", "AZURE_CLIENT_ID": "fake"}):
+            yield
+    finally:
+        for name, value in previous.items():
+            if value is None:
+                sys.modules.pop(name, None)
+            else:
+                sys.modules[name] = value
 
 
 class ScratchSupplementTests(unittest.TestCase):
@@ -467,6 +475,52 @@ class ScratchSupplementTests(unittest.TestCase):
             self.assertEqual((remote / "000000.npz").read_bytes(), original[remote][Path("000000.npz")])
             self.assertEqual(len(supplement.baseline_fingerprints(base_package, [base], contract)), 15)
 
+    @unittest.skipUnless(importlib.util.find_spec("torch"), "requires PyTorch")
+    def test_mixed_stream_and_local_supplement_have_same_binding_schedule_and_checkpoint(self):
+        import torch
+        import scratch_model as model
+        previous = torch.get_num_threads()
+        torch.set_num_threads(1)
+        self.addCleanup(torch.set_num_threads, previous)
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as temporary:
+            root = Path(temporary)
+            base, pulse = rendered(root)
+            contract = model.vocabulary()
+            base_package, pulse_package = root / "base-package", root / "pulse-package"
+            cloud_package(base, base_package, contract, retained=True)
+            supplement.package(pulse, pulse_package, contract, 500000, 500002)
+            archive = base_package / "000000.npz"
+            remote = root / "remote"
+            remote.mkdir()
+            (remote / archive.name).write_bytes(archive.read_bytes())
+            results = []
+            for streamed in (False, True):
+                if streamed:
+                    archive.unlink()
+                store = RemoteStore(base_package, remote) if streamed else None
+                output = root / ("streamed" if streamed else "local")
+                with supplement.training_view(base_package, pulse_package, output, contract, [base], store) as examples:
+                    rows = [row for row, _, _ in examples]
+                    train_rows = [row for row in examples if row[0]["split"] == "train"]
+                    steps = sum((len(shard) + 7) // 8 for shard in model.training_shards(train_rows))
+                    generator = torch.Generator().manual_seed(68)
+                    order = model.training_order(train_rows, generator)
+                    selected = model.family_mixed_batches(train_rows, order, generator, 8, steps)
+                    self.assertEqual(len(selected), steps)
+                    trained = model.train(examples, contract, output, epochs=1, batch_size=8, max_steps=steps,
+                                          family_mixed=True)
+                    results.append((examples.binding, rows, selected, trained.state_dict(),
+                                    model.read_json(output / "metrics.jsonl")))
+                if store:
+                    self.assertEqual(store.names, ["baseline/000000.npz"])
+                    self.assertEqual(store.store.capacity, 12)
+            for left, right in zip(results[0][:3], results[1][:3]):
+                self.assertEqual(left, right)
+            for key, value in results[0][3].items():
+                torch.testing.assert_close(value, results[1][3][key])
+            self.assertEqual(results[0][4], results[1][4])
+            self.assertEqual(model.Feature.capacity, 2)
+
     def test_stream_stores_isolate_sibling_outputs_and_eviction(self):
         import scratch_transfer as transfer
         with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as temporary:
@@ -679,7 +733,7 @@ class ScratchSupplementTests(unittest.TestCase):
                                             "--family-mixed", "--max-steps", "1"]):
                 supplement.main()
             self.assertEqual(calls["kwargs"], {"max_steps": 1, "family_mixed": True})
-            for flag in ("--stream", "--resume"):
+            for flag in ("--resume",):
                 with patch.object(sys, "argv", ["scratch_supplement.py", "train", "--dataset", str(base),
                                                 "--supplement", str(pulse), "--output", str(output),
                                                 "--family-mixed", flag]), patch("sys.stderr"):
@@ -727,8 +781,8 @@ class ScratchSupplementTests(unittest.TestCase):
             (base_package / "000000.npz").unlink()
             store = RemoteStore(base_package, remote)
             calls = {}
-            def train(examples, contract, output, *args):
-                calls.update(examples=examples, binding=args[-1])
+            def train(examples, contract, output, *args, **kwargs):
+                calls.update(examples=examples, binding=args[-1], kwargs=kwargs)
                 model.batch([examples[0], examples[-1]], contract)
                 return "trained"
             with patch.object(supplement, "stream_store", return_value=store) as stream, \
@@ -736,12 +790,14 @@ class ScratchSupplementTests(unittest.TestCase):
                  patch.object(supplement, "evaluate_waveforms", return_value={}), \
                  patch.object(sys, "argv", ["scratch_supplement.py", "train", "--dataset", str(base_package),
                                             "--supplement", str(pulse_package), "--base", str(base),
-                                            "--output", str(root / "output"), "--stream"]):
+                                            "--output", str(root / "output"), "--stream", "--family-mixed"]):
                 supplement.main()
             stream.assert_called_once()
             self.assertEqual(len(calls["examples"]), 51)
             self.assertEqual(calls["binding"], calls["examples"].binding)
+            self.assertEqual(calls["kwargs"], {"family_mixed": True})
             self.assertEqual(store.names, ["baseline/000000.npz"])
+            self.assertEqual(store.store.capacity, 2)
 
     def test_waveform_metrics_report_precision_recall_and_absent_choices(self):
         import scratch_model as model
@@ -814,6 +870,7 @@ class ScratchSupplementTests(unittest.TestCase):
             self.assertEqual(json.loads(evaluated.getvalue()), metrics)
             self.assertEqual(client.names, ["baseline/000000.npz", "baseline/000000.npz"])
             self.assertEqual(len(stores), 2)
+            self.assertTrue(all(store.capacity == 2 for store in stores))
             self.assertNotEqual(stores[0].directory, stores[1].directory)
             self.assertTrue(all(store.directory.parent == root and store.directory.name.startswith(".scratch-shards-output-")
                                 and not store.directory.exists() for store in stores))

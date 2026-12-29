@@ -546,6 +546,17 @@ def training_family(row):
     return family
 
 
+def mixed_stream_capacity(examples, contract):
+    stores = {id(feature.store): feature.store for _, feature, _ in examples
+              if isinstance(feature, Feature) and feature.store is not None}
+    if not stores:
+        return None, ()
+    asset = next(item for item in contract["outputs"] if item["id"] == "Source 1 Wavetable Asset")
+    # Each family can straddle two shards; keep those boundaries in memory and on disk.
+    capacity = max(Feature.capacity, 2 * len(asset["choices"]))
+    return capacity, stores.values()
+
+
 def family_mixed_batches(examples, order, generator, batch_size, steps=None):
     import torch
     batches = [indices[start:start+batch_size] for indices in order
@@ -975,6 +986,22 @@ def decode(continuous, categorical, topology, active_logits, contract):
 
 def train(examples, contract, output, epochs=1, batch_size=8, learning_rate=.001, seed=68, device="cpu",
           resume=False, dataset_hash=None, max_steps=None, family_mixed=False):
+    capacity, stores = mixed_stream_capacity(examples, contract) if family_mixed and not resume else (None, ())
+    previous = Feature.capacity
+    if capacity is not None:
+        Feature.capacity = capacity
+        for store in stores:
+            if getattr(store, "capacity", None) is not None:
+                store.capacity = max(store.capacity, capacity)
+    try:
+        return _train(examples, contract, output, epochs, batch_size, learning_rate, seed, device,
+                      resume, dataset_hash, max_steps, family_mixed)
+    finally:
+        Feature.capacity = previous
+
+
+def _train(examples, contract, output, epochs, batch_size, learning_rate, seed, device,
+           resume, dataset_hash, max_steps, family_mixed):
     import torch
     if max_steps is not None and (type(max_steps) is not int or max_steps <= 0):
         raise ValueError("max steps must be a positive integer")
@@ -982,9 +1009,6 @@ def train(examples, contract, output, epochs=1, batch_size=8, learning_rate=.001
         raise ValueError("max-steps does not support resume")
     if family_mixed and resume:
         raise ValueError("family-mixed does not support resume")
-    if family_mixed and any(isinstance(feature, Feature) and feature.store is not None
-                            for _, feature, _ in examples):
-        raise ValueError("family-mixed does not support streaming; use local shards")
     if any(row.get("validated") is not True for row, _, _ in examples):
         raise ValueError("training requires native-validated rows")
     train_rows = [row for row in examples if row[0]["split"] == "train"]
@@ -1198,7 +1222,7 @@ def main():
     parser.add_argument("--epochs", type=int, default=1)
     parser.add_argument("--batch-size", type=int, default=8)
     parser.add_argument("--max-steps", type=int, help="maximum total optimizer updates; does not support resume")
-    parser.add_argument("--family-mixed", action="store_true", help="mix training families in local batches; does not support stream or resume")
+    parser.add_argument("--family-mixed", action="store_true", help="mix training families in local or streamed batches; does not support resume")
     parser.add_argument("--learning-rate", type=float, default=.001)
     parser.add_argument("--seed", type=int, default=68)
     parser.add_argument("--device", default="cpu")
@@ -1215,8 +1239,8 @@ def main():
         parser.error("max steps must be a positive integer")
     if args.max_steps is not None and (args.resume or args.export_only):
         parser.error("max-steps does not support resume or export-only")
-    if args.family_mixed and (args.stream or args.resume or args.export_only):
-        parser.error("family-mixed does not support streaming, resume or export-only")
+    if args.family_mixed and (args.resume or args.export_only):
+        parser.error("family-mixed does not support resume or export-only")
     if args.shard_cache <= 0:
         parser.error("shard cache must be positive")
     Feature.capacity = args.shard_cache

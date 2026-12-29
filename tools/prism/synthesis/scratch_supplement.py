@@ -359,6 +359,16 @@ class BaselineStore:
     def __init__(self, store, prefixes):
         self.store, self.prefixes = store, set(prefixes)
 
+    @property
+    def capacity(self):
+        return getattr(self.store, "capacity", getattr(getattr(self.store, "store", None), "capacity", None))
+
+    @capacity.setter
+    def capacity(self, value):
+        target = self.store if hasattr(self.store, "capacity") else getattr(self.store, "store", None)
+        if target is not None and hasattr(target, "capacity"):
+            target.capacity = value
+
     def owns(self, prefix):
         return prefix in self.prefixes
 
@@ -621,7 +631,7 @@ def main():
     parser.add_argument("--epochs", type=int, default=1)
     parser.add_argument("--batch-size", type=int, default=8)
     parser.add_argument("--max-steps", type=int, help="maximum total optimizer updates; does not support resume")
-    parser.add_argument("--family-mixed", action="store_true", help="mix training families in local batches; does not support stream or resume")
+    parser.add_argument("--family-mixed", action="store_true", help="mix training families in local or streamed batches; does not support resume")
     parser.add_argument("--learning-rate", type=float, default=.001)
     parser.add_argument("--seed", type=int, default=68)
     parser.add_argument("--device", default="cpu")
@@ -668,8 +678,8 @@ def main():
             parser.error("max steps must be a positive integer")
         if args.max_steps is not None and args.resume:
             parser.error("max-steps does not support resume")
-        if args.family_mixed and (args.stream or args.resume):
-            parser.error("family-mixed does not support streaming or resume")
+        if args.family_mixed and args.resume:
+            parser.error("family-mixed does not support resume")
         if args.shard_cache is not None:
             if args.shard_cache <= 0:
                 parser.error("shard cache must be positive")
