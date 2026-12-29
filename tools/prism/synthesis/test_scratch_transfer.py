@@ -1,0 +1,126 @@
+import gzip
+import importlib.util
+import json
+from pathlib import Path
+import shutil
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import numpy as np
+
+import scratch_model as model
+import scratch_transfer as transfer
+import test_scratch_model as fixture
+
+
+class TransferTests(unittest.TestCase):
+    def native(self, root):
+        fixture.dataset(root)
+        manifest = model.read_json(root / "manifest.json")
+        manifest["schema_sha256"] = fixture.contract()["schema_sha256"]
+        (root / "manifest.json").write_text(json.dumps(manifest))
+        rows = model.read_json(root / "000000.json.gz")
+        for row in rows:
+            row["family"] = "wavetable:scratch-morph"
+            row["theta"] = {"private": "not for cloud"}
+        fixture.write_labels(root, rows)
+        documents = []
+        for index in range(4):
+            text = f"private document {index}"
+            documents.append(dict(patch=index, validated=True, document=text,
+                                  document_sha256=transfer.hash_bytes(text.encode())))
+        with gzip.open(root / "documents" / "000000.json.gz", "wt") as stream:
+            json.dump(documents, stream)
+        fixture.refresh_completion(root)
+
+    def test_package_is_numeric_and_streams_verified_fp16(self):
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as folder:
+            root = Path(folder)
+            native, target = root / "native", root / "package"
+            self.native(native)
+            contract = fixture.contract()
+            transfer.package(native, target, contract)
+            value = transfer.read_transfer(target, contract)
+            self.assertEqual(len(value["shards"]), 1)
+            labels = model.read_json(target / "000000.json.gz")
+            self.assertIs(type(labels[0]["values"]["Source 1 Wavetable Asset"]), int)
+            self.assertIs(type(labels[0]["split"]), int)
+            self.assertNotIn("theta", labels[0])
+            self.assertFalse((target / "documents").exists())
+            self.assertNotIn("private", (target / "000000.json.gz").read_bytes().decode("latin1"))
+            archive = root / "blob.npz"
+            shutil.copyfile(target / "000000.npz", archive)
+            (target / "000000.npz").unlink()
+            expected = value["shards"]["000000"]["npz_sha256"]
+            class Blob:
+                def readinto(self, stream):
+                    stream.write(archive.read_bytes())
+            class Container:
+                def download_blob(self, name, max_concurrency):
+                    self.name = name
+                    return Blob()
+            class Client:
+                def get_container_client(self, name):
+                    return Container()
+            store = transfer.BlobStore(Client(), "data", "frozen", value, root / "cache")
+            rows = model.rows(target, contract, store)
+            self.assertEqual(len(rows), 4)
+            self.assertEqual(rows[0][0]["split"], "train")
+            self.assertEqual(rows[2][0]["split"], "validation")
+            self.assertEqual(model.batch(rows[:1], contract)[0].dtype, np.float32)
+            self.assertEqual(len(list((root / "cache").iterdir())), 1)
+            self.assertEqual(model.digest(root / "cache" / "000000.npz"), expected)
+
+    def test_package_rejects_changed_document_and_incomplete_selection(self):
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as folder:
+            root = Path(folder)
+            native = root / "native"
+            self.native(native)
+            path = native / "documents" / "000000.json.gz"
+            documents = model.read_json(path)
+            documents[0]["document"] = "changed"
+            with gzip.open(path, "wt") as stream:
+                json.dump(documents, stream)
+            fixture.refresh_completion(native)
+            with self.assertRaisesRegex(ValueError, "document hash differs"):
+                transfer.package(native, root / "target", fixture.contract())
+            with self.assertRaisesRegex(ValueError, "missing selected shard completion"):
+                transfer.package(native, root / "target2", fixture.contract(), patch_count=100, shard_size=4)
+
+    def test_local_package_and_blob_hash_fail_closed(self):
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as folder:
+            root = Path(folder)
+            native, target = root / "native", root / "package"
+            self.native(native)
+            transfer.package(native, target, fixture.contract())
+            self.assertEqual(len(model.rows(target, fixture.contract())), 4)
+            path = target / "000000.json.gz"
+            original = path.read_bytes()
+            path.write_bytes(b"changed")
+            with self.assertRaisesRegex(ValueError, "label hash differs"):
+                transfer.read_transfer(target, fixture.contract())
+            path.write_bytes(original)
+            archive = target / "000000.npz"
+            archive.write_bytes(b"changed")
+            with self.assertRaisesRegex(ValueError, "shard hash differs"):
+                model.rows(target, fixture.contract())
+
+    @unittest.skipUnless(all(importlib.util.find_spec(name) for name in ("torch", "onnx", "onnxruntime")), "requires PyTorch and ONNX")
+    def test_synthetic_training_and_export_from_package(self):
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as folder:
+            root = Path(folder)
+            native, target = root / "native", root / "package"
+            self.native(native)
+            transfer.package(native, target, fixture.contract())
+            rows = model.rows(target, fixture.contract())
+            trained = model.train(rows, fixture.contract(), root / "run", epochs=1,
+                                  batch_size=2, dataset_hash=rows.binding)
+            result = model.export(trained, fixture.contract(), root / "run",
+                                  checkpoint_path=root / "run" / "checkpoint.pt")
+            self.assertEqual(result["model"]["file"], "model.onnx")
+            self.assertTrue((root / "run" / "model.onnx").is_file())
+
+
+if __name__ == "__main__":
+    unittest.main()

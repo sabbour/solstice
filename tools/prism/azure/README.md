@@ -22,3 +22,44 @@ JSON and JSONL labels. It keeps existing cloud data unchanged.
 
 After training, download `labels.json` and run `hydrate_labels.py` with the same
 local render map, preset roots, and asset root.
+
+## From scratch GPU training
+
+The scratch trainer uses a separate frozen dataset and the existing
+`rg-solstice-prism-train` T4 job. It does not use factory data or labels.
+The package contains finite FP16 `features`, integer `patches`, `plans`,
+`valid`, boolean `valid_frames`, and numeric labels and masks. It excludes
+native documents, note grids, raw audio, assets, private maps, and credentials.
+It retains native completion and document hashes, plus exact public schema
+bytes and the native manifest. The package encodes categorical IDs, family and
+split as integers. The trainer restores the public IDs and fixed split.
+
+Run the package command from the worktree root. Set `--patch-count 7500` for
+the 7,500-patch run, or to the number of fully completed 100-patch shards
+available when Azure is ready. The command refuses incomplete or changed shards.
+Use `--available` instead of `--patch-count 7500` to freeze all contiguous
+completed shards if Azure is ready sooner.
+Use a new immutable prefix for each frozen dataset. Keep the final full-corpus
+run separate and use a different output run ID.
+
+```powershell
+$root = 'C:\Users\asabbour\Git\roli-soundpack-research\.worktrees\819-azure-scratch'
+$native = 'C:\Users\asabbour\SolsticeLocal\prism-scratch-68-v3-corpus-1cbafd07-20261229T081300Z'
+$package = 'C:\Users\asabbour\SolsticeLocal\prism-azure-819-frozen-7500'
+$code = 'C:\Users\asabbour\SolsticeLocal\prism-azure-819-public-code'
+$python = 'C:\Users\asabbour\AppData\Local\Programs\Python\Python314\python.exe'
+& $python "$root\tools\prism\synthesis\scratch_transfer.py" package --dataset $native --output $package --patch-count 7500
+& $python "$root\tools\prism\synthesis\scratch_transfer.py" validate --dataset $package
+& "$root\tools\prism\azure\scratch-cloud.ps1" -Action code -Root $root -Code $code
+& "$root\tools\prism\azure\scratch-cloud.ps1" -Action upload -Package $package -Prefix scratch-819-frozen-7500
+& "$root\tools\prism\azure\scratch-cloud.ps1" -Action launch -Package $package -Code $code -Prefix scratch-819-frozen-7500 -RunId scratch-819-7500 -Epochs 40 -BatchSize 8
+```
+
+The runner downloads metadata and compressed numeric labels, not feature shards.
+It downloads FP16 shards on demand and verifies each blob hash before loading.
+The cache keeps two shards on disk and two in memory. The job writes
+`checkpoint.pt`, `metrics.jsonl`, `coverage.json`, `model.onnx` and `manifest.json`.
+The launch overrides the command to load the public runner from the code prefix.
+It reuses the existing image and does not update the shared job definition.
+Use the same immutable prefix and run ID to resume; use a new run ID for a
+different frozen dataset. The 7,500-patch run is not full-corpus proof.

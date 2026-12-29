@@ -10,11 +10,18 @@ param(
     [string]$ResourceGroup = 'rg-solstice-prism-train',
     # Reuse a marked sanitized dataset that an earlier run uploaded.
     [string]$DatasetPrefix = '',
-    [string]$LabelMap = ''
+    [string]$LabelMap = '',
+    [switch]$Scratch
 )
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 $allowed = '.npz', '.npy', '.json', '.jsonl'
+$scratchFiles = @('tools/prism/scratch-model.json', 'tools/prism/synthesis/scratch_model.py', 'tools/prism/synthesis/scratch_energy.py', 'tools/prism/synthesis/scratch_transfer.py', 'tools/prism/azure/runner.py', 'preset-schema/2.0.11.document.json', 'preset-schema/2.0.11.field-values.json')
+if ($Scratch) {
+    if ($Entry -ne 'tools/prism/synthesis/scratch_model.py' -or -not $DatasetPrefix) { throw 'Scratch requires a frozen DatasetPrefix and the scratch trainer entry.' }
+    $files = @(Get-ChildItem $CodeFolder -Recurse -File | ForEach-Object { $_.FullName.Substring((Resolve-Path $CodeFolder).Path.Length).TrimStart('\', '/') -replace '\\', '/' })
+    if (@($files | Where-Object { $_ -notin $scratchFiles }).Count -or @($scratchFiles | Where-Object { $_ -notin $files }).Count) { throw 'Scratch code must contain exactly the public trainer and schema files.' }
+}
 $codeBlocked = Get-ChildItem $CodeFolder -Recurse -File | Where-Object { '.py', '.json', '.txt' -notcontains $_.Extension.ToLower() -and $_.FullName -notmatch '__pycache__' }
 if ($codeBlocked) { $codeBlocked | ForEach-Object { Write-Host "Not allowed: $($_.FullName)" }; throw 'The code folder holds files that are not code.' }
 $storage = az storage account list -g $ResourceGroup --query "[0].name" -o tsv
@@ -24,7 +31,18 @@ $clientId = ($container.env | Where-Object name -eq 'AZURE_CLIENT_ID').value
 $dataPrefix = if ($DatasetPrefix) { $DatasetPrefix } else { $RunId }
 $codePrefix = "$RunId"
 $python = if (Get-Command python -ErrorAction SilentlyContinue) { 'python' } else { 'py' }
-if ($DatasetPrefix) {
+if ($Scratch) {
+    if (-not $LabelMap -or -not (Test-Path $LabelMap)) { throw 'Scratch requires -LabelMap pointing to the packaged transfer.json.' }
+    $transfer = Get-Content $LabelMap -Raw | ConvertFrom-Json
+    if ($transfer.format -ne 'prism-scratch-transfer-v1' -or $transfer.shards.PSObject.Properties.Count -lt 1) { throw 'Invalid frozen scratch transfer.' }
+    $remote = Join-Path (Split-Path $LabelMap -Parent) ".prism-$RunId-transfer.json"
+    az storage blob download --account-name $storage --auth-mode login -c data -n "$DatasetPrefix/transfer.json" -f $remote --overwrite -o none
+    try {
+        $localHash = (Get-FileHash $LabelMap -Algorithm SHA256).Hash.ToLower()
+        $remoteHash = (Get-FileHash $remote -Algorithm SHA256).Hash.ToLower()
+        if ($localHash -ne $remoteHash) { throw 'Frozen scratch dataset differs from the local transfer.' }
+    } finally { Remove-Item $remote -Force -ErrorAction SilentlyContinue }
+} elseif ($DatasetPrefix) {
     if (-not $LabelMap -or -not (Test-Path $LabelMap)) {
         throw 'DatasetPrefix requires the local -LabelMap from the sanitized upload.'
     }
@@ -132,17 +150,29 @@ if ($DatasetPrefix) {
         Remove-Item $transfer -Recurse -Force -ErrorAction SilentlyContinue
     }
 }
-az storage blob upload-batch --account-name $storage --auth-mode login -d code --destination-path $codePrefix -s $CodeFolder --pattern '*.py' --overwrite -o none --only-show-errors
+if ($Scratch) {
+    foreach ($file in $scratchFiles) {
+        az storage blob upload --account-name $storage --auth-mode login -c code -n "$codePrefix/$file" -f (Join-Path $CodeFolder $file) --overwrite -o none --only-show-errors
+    }
+} else {
+    az storage blob upload-batch --account-name $storage --auth-mode login -d code --destination-path $codePrefix -s $CodeFolder --pattern '*.py' --overwrite -o none --only-show-errors
 # pipeline.py trains from local-render feature folders. Hydrate labels locally.
 az storage blob upload --account-name $storage --auth-mode login -c code -n "$codePrefix/pipeline.py" -f (Join-Path $PSScriptRoot 'pipeline.py') --overwrite -o none --only-show-errors
 az storage blob upload --account-name $storage --auth-mode login -c code -n "$codePrefix/export_checkpoint.py" -f (Join-Path $PSScriptRoot 'export_checkpoint.py') --overwrite -o none --only-show-errors
 az storage blob upload --account-name $storage --auth-mode login -c code -n "$codePrefix/train_and_export.py" -f (Join-Path $PSScriptRoot 'train_and_export.py') --overwrite -o none --only-show-errors
+}
 # A start override replaces the container env, so pass the fixed values too.
+$stream = if ($Scratch) { '1' } else { '0' }
+$startup = @()
+if ($Scratch) {
+    $bootstrap = 'import os,runpy; from pathlib import Path; from azure.identity import ManagedIdentityCredential; from azure.storage.blob import BlobServiceClient; c=BlobServiceClient("https://"+os.environ["PRISM_STORAGE_ACCOUNT"]+".blob.core.windows.net",credential=ManagedIdentityCredential(client_id=os.environ["AZURE_CLIENT_ID"])); p=Path("/work/runner.py"); p.parent.mkdir(parents=True,exist_ok=True); p.write_bytes(c.get_blob_client("code",os.environ["PRISM_CODE"]+"/tools/prism/azure/runner.py").download_blob().readall()); runpy.run_path(str(p),run_name="__main__")'
+    $startup = @('--command', 'python', '--args', '-c', $bootstrap)
+}
 $execution = az containerapp job start -g $ResourceGroup -n $job --image $container.image `
     --cpu $container.resources.cpu --memory $container.resources.memory `
     --env-vars "AZURE_CLIENT_ID=$clientId" "PRISM_STORAGE_ACCOUNT=$storage" "PRISM_RUN_ID=$RunId" `
-    "PRISM_DATASET=$dataPrefix" "PRISM_CODE=$codePrefix" "PRISM_ENTRY=$Entry" "PRISM_ARGS=$Arguments" `
-    --query name -o tsv
+    "PRISM_DATASET=$dataPrefix" "PRISM_CODE=$codePrefix" "PRISM_ENTRY=$Entry" "PRISM_ARGS=$Arguments" "PRISM_STREAM=$stream" `
+    @startup --query name -o tsv
 Write-Host "Started $execution. Outputs go to models/$RunId in $storage."
 Write-Host "Follow: az containerapp job logs show -g $ResourceGroup -n $job --execution $execution --container $($container.name) --follow"
 Write-Host "Fetch:  az storage blob download-batch --account-name $storage --auth-mode login -s models --pattern '$RunId/*' -d <folder>"
