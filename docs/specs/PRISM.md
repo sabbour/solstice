@@ -102,6 +102,8 @@ If you close Solstice during a job, the job stops. On launch, the tray shows **I
 
 Solstice stores downloaded audio, local working copies, stems, and cached results in the Solstice data folder. Import, separation, note detection, and matching keep audio on your computer. The saved preset contains settings, not reference audio.
 
+The user approved temporary synthetic From scratch renders on Azure. These renders use generated patches and built-in assets. Azure deletes them after feature extraction. User audio and assets, Factory audio and assets, proprietary audio and assets, and sealed listening data stay local. ACA training input stays numeric only.
+
 Solstice never puts DeFormer, its weights, or its Python runtime in Git or the installer. They download only when you first select DeFormer, and they stay in the Solstice data folder. The notices list the CC BY-NC 4.0 terms of DeFormer, so the use stays noncommercial.
 
 When you remove a source, Solstice disables **Retry** and cancels its jobs. After those jobs stop, Solstice removes the job records and cached source data. The original local file and saved presets stay intact.

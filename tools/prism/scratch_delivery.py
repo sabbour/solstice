@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
+import shutil
 
 
 PIN = "scratch-match-model.json"
@@ -76,9 +77,12 @@ def verify(directory):
             or pin["sizeBytes"] <= 0):
         raise ValueError("The bundled PRISM scratch model pin is invalid.")
     metadata_path = directory / MANIFEST
-    if digest(metadata_path) != pin["manifest_sha256"]:
+    metadata_bytes = metadata_path.read_bytes()
+    if b"\r" in metadata_bytes:
+        raise ValueError("The bundled PRISM scratch model metadata must use LF.")
+    if hashlib.sha256(metadata_bytes).hexdigest() != pin["manifest_sha256"]:
         raise ValueError("The bundled PRISM scratch model metadata checksum differs.")
-    metadata = json.loads(metadata_path.read_bytes())
+    metadata = json.loads(metadata_bytes)
     model = check_manifest(metadata)
     if (pin.get("version") != metadata["version"]
             or pin.get("checkpoint_sha256") != metadata["checkpoint_sha256"]
@@ -93,7 +97,8 @@ def verify(directory):
 def pin(source, output):
     source, output = Path(source), Path(output)
     metadata_path = source / "manifest.json"
-    metadata = json.loads(metadata_path.read_bytes())
+    metadata_bytes = metadata_path.read_bytes().replace(b"\r\n", b"\n").replace(b"\r", b"\n")
+    metadata = json.loads(metadata_bytes)
     model = check_manifest(metadata)
     model_path = source / "model.onnx"
     if model_path.stat().st_size != model["bytes"] or digest(model_path) != model["sha256"]:
@@ -103,12 +108,12 @@ def pin(source, output):
         raise ValueError("The PRISM scratch delivery output already exists.")
     pin = {"schemaVersion": 1, "id": "prism-scratch-match", "version": metadata["version"],
            "delivery": "bundled", "fileName": MODEL, "sha256": model["sha256"],
-           "sizeBytes": model["bytes"], "manifest": MANIFEST, "manifest_sha256": digest(metadata_path),
+           "sizeBytes": model["bytes"], "manifest": MANIFEST,
+           "manifest_sha256": hashlib.sha256(metadata_bytes).hexdigest(),
            "checkpoint_sha256": metadata["checkpoint_sha256"]}
-    import shutil
     shutil.copyfile(model_path, output / MODEL)
-    shutil.copyfile(metadata_path, output / MANIFEST)
-    (output / PIN).write_text(json.dumps(pin, indent=2) + "\n", encoding="utf-8")
+    (output / MANIFEST).write_bytes(metadata_bytes)
+    (output / PIN).write_bytes((json.dumps(pin, indent=2) + "\n").encode("utf-8"))
     return verify(output)
 
 
