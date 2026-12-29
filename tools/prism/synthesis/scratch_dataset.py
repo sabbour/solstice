@@ -131,6 +131,26 @@ def holdout_range(part=None, start=None, end=None):
     return part, start, end
 
 
+def holdout_output_part(output, part):
+    def within(start, end):
+        if type(start) is not int or type(end) is not int or start >= end:
+            raise ValueError("invalid existing waveform holdout range")
+        if holdout_range(None, start, end)[0] != part:
+            raise ValueError("waveform holdout parts require separate output folders")
+    for path in sorted((output / "documents").glob("[0-9]*.json.gz")):
+        for row in read_json(path):
+            ident = row.get("patch")
+            if type(ident) is not int:
+                raise ValueError("invalid existing waveform holdout patch")
+            within(ident, ident + 1)
+    for path in sorted((output / "completion").glob("[0-9]*.json")):
+        record = read_json(path)
+        within(record.get("start"), record.get("end"))
+    for path in sorted((output / "transactions").glob("[0-9]*.json")):
+        record = read_json(path).get("completion", {})
+        within(record.get("start"), record.get("end"))
+
+
 def holdout_seed(seed, index, attempt, domain):
     return int(digest(f"{domain}:{seed}:{index}:{attempt}".encode())[:8], 16)
 
@@ -533,6 +553,7 @@ def native_roots(dataset):
 
 
 def native_fingerprints(root):
+    from scratch_transfer import validate_documents
     manifest_path = root / "manifest.json"
     if not manifest_path.is_file():
         manifest_path = root.parent / "manifest.json"
@@ -563,10 +584,9 @@ def native_fingerprints(root):
         if (not path.is_file() or not isinstance(record.get("files"), dict) or
                 record["files"].get(relative) != file_digest(path)):
             raise ValueError("native baseline document hash differs: " + prefix)
+        validate_documents(root, prefix, record)
         rows = read_json(path)
-        if (not isinstance(rows, list) or not all(type(row.get("patch")) is int and row.get("validated") is True
-                                                   and isinstance(row.get("ops"), list) and row["ops"] for row in rows) or
-                [row["patch"] for row in rows] != list(range(record["start"], record["end"]))):
+        if not all(isinstance(row.get("ops"), list) and row["ops"] for row in rows):
             raise ValueError("native baseline patch provenance differs: " + prefix)
         for row in rows:
             ident = row["patch"]
@@ -1006,6 +1026,8 @@ def render(renderer, row, output, verify):
     with tempfile.TemporaryDirectory(prefix=f"{row['patch']:06d}-", dir=probe) as directory:
         saved = Path(directory) / f"{row['patch']:06d}.equatorpreset"
         for plan in row["plans"]:
+            if row["split"] == "evaluation" and not verify:
+                plan.pop("replay_sha256", None)
             kwargs = dict(velocity=plan["velocity"], seed=plan["seed"])
             if plan["plan"] == 0:
                 audio = renderer.render(row["ops"], plan["notes"], plan["frames"], save=saved, **kwargs)
@@ -1089,6 +1111,8 @@ def generate(args):
             raise ValueError("patch range must fit in one waveform holdout range")
         if args.validation_fraction != .1:
             raise ValueError("waveform holdout has a fixed evaluation split")
+        part, _, _ = holdout_range(getattr(args, "part", None), args.start, args.start + args.count)
+        holdout_output_part(output, part)
     if supplement:
         if supplement not in SUPPLEMENTS:
             raise ValueError("unknown scratch supplement: " + supplement)
@@ -1181,7 +1205,15 @@ def generate(args):
                 if (transaction[0]["completion"]["start"], transaction[0]["completion"]["end"]) != (begin, end):
                     raise ValueError("interrupted dataset transaction has a different shard range")
                 publish_transaction(output, prefix, transaction)
-                continue
+                if not (holdout and args.verify):
+                    continue
+                marker = transaction[0]["completion"]
+                transaction = None
+                rows = read_json(patch_labels)
+                begin, end, rows = extend_rows(rows, begin, end, args.seed, args.validation_fraction, supplement, holdout)
+                if marker.get("mode") == "render" and completed(
+                        output, prefix, mode, begin, end, args.seed, probe, metadata["version"], verify=True):
+                    continue
             for row in rows:
                 validate_ops(row["ops"], fields)
             if renderer is None:
