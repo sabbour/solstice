@@ -781,7 +781,7 @@ PrismNoteAnalysisResult analyzePrismStem(
         || input.clipStartFrame >= input.clipEndFrame
         || cache.root().empty()
         || ! belowRoot(
-            cache.root() / "sources" / std::string(sourceId),
+            cache.path(std::filesystem::path("sources") / std::string(sourceId)),
             input.stemPath))
         return failure(
             PrismNoteAnalysisStatus::InvalidInput,
@@ -822,7 +822,7 @@ PrismNoteAnalysisResult analyzePrismStem(
             PrismNoteAnalysisStatus::Ready,
             {},
             model.path,
-            cache.root() / relative,
+            cache.path(relative),
             stemHash,
             pin->file.sha256,
             "CPU",

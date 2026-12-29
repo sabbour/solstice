@@ -601,7 +601,7 @@ void PrismController::checkTools()
     model_.youtube.state = ui::PrismYouTubeState::Ready;
     publish();
     const auto manifest = manifest_;
-    const auto tools = cache_.root() / "tools";
+    const auto tools = cache_.path("tools");
     checkToken_ = submit(JobKind::None, [manifest, tools](const std::function<bool()>&) {
         Outcome outcome;
         outcome.ready = loadActivePrismYouTubeToolManifest(manifest, tools).status
@@ -614,7 +614,7 @@ void PrismController::startTools(PendingYouTube pending)
 {
     pendingYouTube_ = std::move(pending);
     const auto manifest = manifest_;
-    const auto tools = cache_.root() / "tools";
+    const auto tools = cache_.path("tools");
     const auto transport = httpsTransport_;
     submit(JobKind::Tools, [manifest, tools, transport](const std::function<bool()>& cancelled) {
         Outcome outcome;
@@ -808,7 +808,7 @@ void PrismController::retire(std::unique_ptr<PrismBrowserSession>& session)
 void PrismController::runSearch(const juce::String& text)
 {
     const auto manifest = manifest_;
-    const auto tools = cache_.root() / "tools";
+    const auto tools = cache_.path("tools");
     const auto process = process_;
     submit(JobKind::Search, [manifest, tools, process, query = text.toStdString()](const std::function<bool()>& cancelled) {
         Outcome outcome;
@@ -862,8 +862,8 @@ void PrismController::runYouTubeImport(const std::string& videoId, const std::st
 {
     const PrismYouTubeImportRequest request { videoId, displayName, true };
     const auto manifest = manifest_;
-    const auto tools = cache_.root() / "tools";
-    const auto staging = cache_.root() / "staging";
+    const auto tools = cache_.path("tools");
+    const auto staging = cache_.path("staging");
     const auto process = process_;
     auto* cache = &cache_;
     const auto account = account_;
@@ -1128,7 +1128,7 @@ void PrismController::startRetry(const juce::String& name)
             }
             if (!records->claim(from, to)) {
                 std::error_code error;
-                outcome.claimLost = !std::filesystem::exists(cache->root() / "jobs" / from, error) && !error;
+                outcome.claimLost = !std::filesystem::exists(cache->path(std::filesystem::path("jobs") / from), error) && !error;
                 outcome.error = outcome.claimLost ? kRetryTaken : kRetryRecord;
                 return outcome;
             }
@@ -2282,13 +2282,14 @@ void PrismController::listCachedSources()
 {
     listed_ = true;
     std::error_code error;
-    const auto root = cache_.root() / "sources";
+    const auto root = cache_.path("sources");
     if (cache_.root().empty() || !std::filesystem::is_directory(root, error))
         return;
 
     // The newest folders come first. Each reopen reads its record on a worker.
     std::vector<std::pair<std::filesystem::file_time_type, std::string>> folders;
-    for (std::filesystem::directory_iterator it(root, error), end; !error && it != end; it.increment(error)) {
+    for (std::filesystem::directory_iterator it(win::extendedPath(root, true), error), end;
+         !error && it != end; it.increment(error)) {
         std::error_code entryError;
         if (it->is_directory(entryError))
             folders.emplace_back(it->last_write_time(entryError), it->path().filename().u8string());

@@ -91,6 +91,12 @@ public:
     [[nodiscard]] PrismCacheRemove removeSource(std::string_view sourceId) const;
     /** Code on any thread can read the owned root path. Long roots use the Windows extended form. */
     [[nodiscard]] const std::filesystem::path& root() const noexcept;
+    /**
+     * Joins a relative path to the root. Any thread can call. The caller owns
+     * the result. It performs no I/O. Long DOS and UNC paths use the Windows
+     * extended form; short and empty paths keep their form.
+     */
+    [[nodiscard]] std::filesystem::path path(const std::filesystem::path& relativePath) const;
 
 private:
     std::filesystem::path root_;

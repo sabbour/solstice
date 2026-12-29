@@ -156,7 +156,7 @@ PrismLocalImportResult readSourceRecord(
     auto source = std::make_unique<PrismLocalSource>();
     source->sourceId = std::string(sourceId);
     source->displayName = value["displayName"].toString().toStdString();
-    source->audioPath = cache.root() / audioKey(sourceId);
+    source->audioPath = cache.path(audioKey(sourceId));
     source->sampleRate = sampleRate;
     source->channels = static_cast<std::uint32_t>(channels);
     source->frameCount = static_cast<std::uint64_t>(frameCount);
@@ -325,7 +325,7 @@ PrismLocalImportResult importSource(
         return cached;
 
     const auto relativeAudio = audioKey(sourceId);
-    const auto targetAudio = cache.root() / relativeAudio;
+    const auto targetAudio = cache.path(relativeAudio);
     std::filesystem::create_directories(targetAudio.parent_path(), error);
     if (error)
         return { 0, PrismLocalImportStatus::IoError,
