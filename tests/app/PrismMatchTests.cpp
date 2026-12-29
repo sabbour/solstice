@@ -21,6 +21,7 @@
 #include <fstream>
 #include <functional>
 #include <iterator>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -193,6 +194,28 @@ app::PrismMatchStepRequest requestFor(
     };
 }
 
+app::PrismRenderAudio spectralAudio(
+    const std::size_t frames,
+    const std::function<float(std::size_t, std::size_t)>& sample = {})
+{
+    app::PrismRenderAudio audio {
+        48000, 2, frames, std::vector<float>(frames * 2), {}
+    };
+    if (sample) {
+        for (std::size_t frame = 0; frame < frames; ++frame) {
+            for (std::size_t channel = 0; channel < 2; ++channel)
+                audio.samples[frame * 2 + channel] = sample(frame, channel);
+        }
+    }
+    return audio;
+}
+
+float spectralTone(const std::size_t frame, const double hz)
+{
+    return static_cast<float>(0.25 * std::sin(
+        juce::MathConstants<double>::twoPi * static_cast<double>(frame) * hz / 48000.0));
+}
+
 template <typename Predicate>
 void waitUntil(Predicate predicate)
 {
@@ -205,6 +228,163 @@ void waitUntil(Predicate predicate)
 }
 
 } // namespace
+
+TEST_CASE("PRISM full-clip score handles silence, identity and invalid inputs")
+{
+    const auto silence = spectralAudio(4097);
+    const auto exact = app::scorePrismFullClip(silence, silence);
+    REQUIRE(exact.valid);
+    CHECK(exact.loss == doctest::Approx(0.0));
+    CHECK(exact.score == 100.0);
+
+    const auto sound = spectralAudio(4097, [](const auto frame, const auto) {
+        return spectralTone(frame, 1000.0);
+    });
+    const auto difference = app::scorePrismFullClip(silence, sound);
+    REQUIRE(difference.valid);
+    CHECK(std::isfinite(difference.loss));
+    CHECK(difference.loss > 0.0);
+    CHECK(difference.score < 100.0);
+    const auto reversed = app::scorePrismFullClip(sound, silence);
+    REQUIRE(reversed.valid);
+    CHECK(reversed.loss == doctest::Approx(difference.loss));
+
+    auto invalid = sound;
+    invalid.samples[17] = std::numeric_limits<float>::infinity();
+    CHECK_FALSE(app::scorePrismFullClip(sound, invalid).valid);
+    invalid = sound;
+    invalid.samples[17] = std::numeric_limits<float>::quiet_NaN();
+    CHECK_FALSE(app::scorePrismFullClip(invalid, sound).valid);
+    invalid = sound;
+    invalid.sampleRate = 44100;
+    CHECK_FALSE(app::scorePrismFullClip(sound, invalid).valid);
+    invalid = sound;
+    invalid.channels = 1;
+    invalid.frames *= 2;
+    CHECK_FALSE(app::scorePrismFullClip(sound, invalid).valid);
+    CHECK_FALSE(app::scorePrismFullClip(sound, spectralAudio(4096)).valid);
+    CHECK_FALSE(app::scorePrismFullClip(spectralAudio(0), spectralAudio(0)).valid);
+}
+
+TEST_CASE("PRISM full-clip score covers short tails and all three resolutions")
+{
+    constexpr std::size_t frames = 4 * 48000;
+    const auto reference = spectralAudio(frames, [](const auto frame, const auto) {
+        return spectralTone(frame, 750.0);
+    });
+    auto candidate = reference;
+    for (std::size_t frame = frames - 17; frame < frames; ++frame) {
+        candidate.samples[frame * 2] = spectralTone(frame, 3000.0);
+        candidate.samples[frame * 2 + 1] = candidate.samples[frame * 2];
+    }
+    const auto tail = app::scorePrismFullClip(reference, candidate);
+    REQUIRE(tail.valid);
+    CHECK(tail.loss > 0.0);
+
+    candidate = reference;
+    for (std::size_t frame = frames / 2; frame < frames / 2 + 17; ++frame) {
+        candidate.samples[frame * 2] = spectralTone(frame, 3000.0);
+        candidate.samples[frame * 2 + 1] = candidate.samples[frame * 2];
+    }
+    const auto middle = app::scorePrismFullClip(reference, candidate);
+    REQUIRE(middle.valid);
+    CHECK(middle.loss > 0.0);
+
+    auto single = spectralAudio(1);
+    single.samples[0] = 0.25F;
+    single.samples[1] = 0.25F;
+    const auto shortTail = app::scorePrismFullClip(spectralAudio(1), single);
+    REQUIRE(shortTail.valid);
+    CHECK(shortTail.loss > 0.0);
+    CHECK(std::isfinite(shortTail.loss));
+
+    const auto shortReference = spectralAudio(513, [](const auto frame, const auto) {
+        return spectralTone(frame, 750.0);
+    });
+    auto shortCandidate = shortReference;
+    shortCandidate.samples[(513 - 1) * 2] = 0.25F;
+    shortCandidate.samples[(513 - 1) * 2 + 1] = 0.25F;
+    const auto shortDifference = app::scorePrismFullClip(shortReference, shortCandidate);
+    REQUIRE(shortDifference.valid);
+    CHECK(shortDifference.loss > 0.0);
+}
+
+TEST_CASE("PRISM full-clip score distinguishes stereo mid and side and gain and onset")
+{
+    const auto reference = spectralAudio(4096, [](const auto frame, const auto channel) {
+        return spectralTone(frame, channel == 0 ? 750.0 : 1500.0);
+    });
+    auto swapped = reference;
+    for (std::size_t frame = 0; frame < reference.frames; ++frame)
+        std::swap(swapped.samples[frame * 2], swapped.samples[frame * 2 + 1]);
+    const auto stereo = app::scorePrismFullClip(reference, swapped);
+    REQUIRE(stereo.valid);
+    CHECK(stereo.loss > 0.0);
+    const auto same = app::scorePrismFullClip(reference, reference);
+    REQUIRE(same.valid);
+    CHECK(same.loss == doctest::Approx(0.0));
+
+    const auto mono = spectralAudio(4096, [](const auto frame, const auto) {
+        return spectralTone(frame, 750.0);
+    });
+    auto opposite = mono;
+    for (std::size_t frame = 0; frame < opposite.frames; ++frame)
+        opposite.samples[frame * 2 + 1] = -opposite.samples[frame * 2 + 1];
+    const auto side = app::scorePrismFullClip(mono, opposite);
+    REQUIRE(side.valid);
+    CHECK(side.loss > 0.0);
+
+    auto gain = mono;
+    for (auto& sample : gain.samples)
+        sample *= 0.5F;
+    const auto gainLoss = app::scorePrismFullClip(mono, gain);
+    REQUIRE(gainLoss.valid);
+    CHECK(gainLoss.loss > 0.0);
+
+    auto onset = spectralAudio(4096);
+    for (std::size_t frame = 240; frame < onset.frames; ++frame) {
+        onset.samples[frame * 2] = mono.samples[(frame - 240) * 2];
+        onset.samples[frame * 2 + 1] = mono.samples[(frame - 240) * 2 + 1];
+    }
+    const auto onsetLoss = app::scorePrismFullClip(mono, onset);
+    REQUIRE(onsetLoss.valid);
+    CHECK(onsetLoss.loss > 0.0);
+}
+
+TEST_CASE("PRISM full-clip pair gives independent lengths equal weight")
+{
+    const auto shortReference = spectralAudio(513, [](const auto frame, const auto) {
+        return spectralTone(frame, 750.0);
+    });
+    const auto longReference = spectralAudio(4097, [](const auto frame, const auto) {
+        return spectralTone(frame, 1500.0);
+    });
+    const auto shortSilence = spectralAudio(shortReference.frames);
+    const auto longSilence = spectralAudio(longReference.frames);
+    const auto shortLoss = app::scorePrismFullClip(shortReference, shortSilence);
+    const auto longLoss = app::scorePrismFullClip(longReference, longReference);
+    REQUIRE(shortLoss.valid);
+    REQUIRE(longLoss.valid);
+    const auto pair = app::scorePrismFullClipPair(
+        shortReference, shortSilence, longReference, longReference);
+    REQUIRE(pair.combined.valid);
+    CHECK(pair.clips[0].loss == doctest::Approx(shortLoss.loss));
+    CHECK(pair.clips[1].loss == doctest::Approx(longLoss.loss));
+    CHECK(pair.combined.loss == doctest::Approx((shortLoss.loss + longLoss.loss) / 2.0));
+    CHECK(pair.combined.score == std::floor(100.0 / (1.0 + pair.combined.loss)));
+
+    const auto reversed = app::scorePrismFullClipPair(
+        longReference, longReference, shortReference, shortSilence);
+    REQUIRE(reversed.combined.valid);
+    CHECK(reversed.combined.loss == doctest::Approx(pair.combined.loss));
+    CHECK(reversed.clips[1].loss == doctest::Approx(pair.clips[0].loss));
+
+    const auto invalid = app::scorePrismFullClipPair(
+        shortReference, shortSilence, longReference, shortSilence);
+    CHECK_FALSE(invalid.combined.valid);
+    CHECK(invalid.clips[0].valid);
+    CHECK_FALSE(invalid.clips[1].valid);
+}
 
 TEST_CASE("PRISM score ignores fixed same-timbre phase inversion")
 {

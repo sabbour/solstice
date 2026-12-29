@@ -17,6 +17,7 @@ add_library(solstice_app STATIC
     PrismJointMatch.cpp
     PrismLocalImport.cpp
     PrismMatch.cpp
+    PrismSpectralScore.cpp
     PrismDeFormer.cpp
     PrismModelCache.cpp
     PrismNoteAnalysis.cpp
