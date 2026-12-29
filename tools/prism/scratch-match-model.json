@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "prism-scratch-match",
+  "version": "prism-scratch-model-v2",
+  "delivery": "bundled",
+  "fileName": "scratch-model.onnx",
+  "sha256": "905f740e2e48eea2afc6df82971bfebe6eb951510f42c62db928e7c6fef63562",
+  "sizeBytes": 115592,
+  "manifest": "scratch-match-manifest.json",
+  "manifest_sha256": "00fce8b237030e5a35aced54780aa2c21ac2b8ea2df0e368df531e03757ac733",
+  "checkpoint_sha256": "f7b746c1017d8eaa239fe2a86af5e77eb65be1b884acb47097ce48cb17a4d467"
+}
