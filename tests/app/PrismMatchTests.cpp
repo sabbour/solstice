@@ -1504,11 +1504,17 @@ TEST_CASE("PRISM joint search keeps clip order from changing seeds or the candid
 {
     PairFixture fixture;
     const auto pair = fixture.request();
+    REQUIRE(fixture.first.size() == 1);
+    REQUIRE(fixture.second.size() == 1);
+    CHECK(fixture.first.front().midiNote != fixture.second.front().midiNote);
     app::PrismProposalMatchRequest request;
     request.document = fixture.starting;
     request.clipCount = 2;
     request.maximumRenders = 4;
-    request.proposals = { { fixture.target, {}, {}, {} } };
+    request.proposals = {
+        { fixture.starting, {}, {}, {}, 1, true },
+        { fixture.target, {}, {}, {}, 1, false }
+    };
     const auto run = [&](const bool swapped) {
         request.clips = pair.clips;
         if (swapped)
@@ -1525,15 +1531,24 @@ TEST_CASE("PRISM joint search keeps clip order from changing seeds or the candid
             [] { return true; });
         REQUIRE_MESSAGE(result.status == app::PrismFieldMatchStatus::Improved, result.error);
         REQUIRE(result.candidateDocument != nullptr);
+        CHECK(result.startingDocument == fixture.starting);
+        CHECK(*result.candidateDocument->bytes() == *fixture.target->bytes());
+        CHECK(result.renders == 4);
         CHECK(seeds == std::vector<std::uint32_t>{0, 0, 0, 0});
         CHECK(result.render[0].seed == 0);
         CHECK(result.render[1].seed == 0);
+        REQUIRE(result.render[0].notes.size() == 1);
+        REQUIRE(result.render[1].notes.size() == 1);
+        CHECK(result.render[0].notes.front().midiNote
+              == (swapped ? fixture.second : fixture.first).front().midiNote);
+        CHECK(result.render[1].notes.front().midiNote
+              == (swapped ? fixture.first : fixture.second).front().midiNote);
         return result;
     };
     const auto forward = run(false);
     const auto reversed = run(true);
     CHECK(*forward.candidateDocument->bytes() == *reversed.candidateDocument->bytes());
-    CHECK(forward.after.loss == doctest::Approx(reversed.after.loss));
+    CHECK(forward.after.loss == reversed.after.loss);
 }
 
 TEST_CASE("PRISM joint search keeps a pinned control")
