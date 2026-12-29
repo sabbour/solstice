@@ -101,8 +101,11 @@ std::optional<RuntimePins> parsePins(const std::filesystem::path& path)
     const auto python = json.getProperty("python", {});
     pins.python = pin(python, "python", text(python, "fileName"));
     if (const auto* wheels = json.getProperty("wheels", {}).getArray()) {
-        for (const auto& wheel : *wheels)
-            pins.wheels.push_back(pin(wheel, "wheels", text(wheel, "fileName")));
+        for (const auto& wheel : *wheels) {
+            auto value = pin(wheel, "wheels", text(wheel, "fileName"));
+            value.packageName = text(wheel, "name");
+            pins.wheels.push_back(std::move(value));
+        }
     }
     const auto base = text(json, "sourceBaseUrl");
     if (const auto* sources = json.getProperty("sourceFiles", {}).getArray()) {
