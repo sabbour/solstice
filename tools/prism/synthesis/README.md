@@ -71,7 +71,8 @@ repeats that metadata for transfer. The native generator keeps the same dataset
 version, feature contract, and energy gates. The package command selects explicit
 shard ranges without renumbering IDs. Its transfer manifest keeps the existing
 numeric transfer format and its sidecars preserve the native manifest and
-supplement identity. The check compares patch IDs and canonical parameter
+supplement identity. The check and package command reject missing or mismatched
+native supplement metadata. The check compares patch IDs and canonical parameter
 fingerprints against supplied base folders. It excludes the wavetable from the
 fingerprint so identical parameter combinations cannot hide behind a waveform
 change. It does not read raw audio or change base files. The base and supplement
