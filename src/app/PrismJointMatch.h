@@ -53,7 +53,8 @@ probePrismJointModel(
     const std::function<bool()>& cancelled = {});
 
 /**
- * Loads From scratch weights beside the app and verifies their pins and metadata.
+ * Loads From scratch weights beside the app and verifies their pins, supported
+ * schema, metadata, and actual ONNX tensor contract with the CPU runtime.
  * Any worker can call it; the path is borrowed. Missing or invalid files return
  * an error. This function never downloads or selects the Factory model.
  */

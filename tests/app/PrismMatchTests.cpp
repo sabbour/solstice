@@ -1784,6 +1784,131 @@ TEST_CASE("PRISM From scratch never falls back when its bundled model is absent"
     CHECK(model.error.find("stopped") != std::string::npos);
 }
 
+TEST_CASE("PRISM From scratch rejects unsupported schemas and a different ONNX graph")
+{
+    const auto root = std::filesystem::path(SOLSTICE_SOURCE_DIR);
+    const auto folder = std::filesystem::current_path()
+        / ("prism-scratch-contract-" + std::to_string(
+              std::chrono::steady_clock::now().time_since_epoch().count()));
+    REQUIRE(std::filesystem::create_directory(folder));
+    struct Cleanup {
+        std::filesystem::path path;
+        ~Cleanup() { std::error_code error; std::filesystem::remove_all(path, error); }
+    } cleanup { folder };
+    const auto hash = [](const std::filesystem::path& path) {
+        auto value = solstice::win::sha256File(path).sha256;
+        std::transform(value.begin(), value.end(), value.begin(),
+                       [](unsigned char part) { return static_cast<char>(std::tolower(part)); });
+        return value;
+    };
+    const auto hashBytes = [](const std::string& bytes) {
+        auto value = solstice::win::sha256Bytes(bytes).sha256;
+        std::transform(value.begin(), value.end(), value.begin(),
+                       [](unsigned char part) { return static_cast<char>(std::tolower(part)); });
+        return value;
+    };
+    const auto write = [&](const std::filesystem::path& path, const juce::var& value) {
+        std::ofstream(path) << juce::JSON::toString(value).toStdString();
+    };
+    const auto vocabularyPath = root / "tools" / "prism" / "scratch-model.json";
+    std::ifstream source(vocabularyPath);
+    REQUIRE(source.good());
+    const std::string text { std::istreambuf_iterator<char>(source), std::istreambuf_iterator<char>() };
+    const auto metadata = juce::JSON::parse(text);
+    REQUIRE(metadata.getDynamicObject() != nullptr);
+    const auto* object = metadata.getDynamicObject();
+    object->setProperty("schema_sha256", juce::String(hash(root / "preset-schema" / "2.0.11.document.json")));
+    object->setProperty("field_schema_sha256", juce::String(hash(root / "preset-schema" / "2.0.11.field-values.json")));
+    object->setProperty("vocabulary_sha256", juce::String(hash(vocabularyPath)));
+    object->setProperty("checkpoint_sha256", juce::String(std::string(64, 'a')));
+    juce::var model = new juce::DynamicObject();
+    const auto* modelObject = model.getDynamicObject();
+    modelObject->setProperty("format", "onnx");
+    modelObject->setProperty("opset", 17);
+    modelObject->setProperty("file", "model.onnx");
+    const auto weights = root / "tools" / "prism" / "model.onnx";
+    const auto weightHash = hash(weights);
+    modelObject->setProperty("sha256", juce::String(weightHash));
+    const auto size = static_cast<juce::int64>(std::filesystem::file_size(weights));
+    modelObject->setProperty("bytes", size);
+    juce::var inputs = new juce::DynamicObject();
+    inputs.getDynamicObject()->setProperty("features", juce::JSON::parse("[\"batch\",200,2,128]"));
+    inputs.getDynamicObject()->setProperty("valid_frames", juce::JSON::parse("[\"batch\"]"));
+    modelObject->setProperty("inputs", inputs);
+    juce::var outputs = new juce::DynamicObject();
+    outputs.getDynamicObject()->setProperty("continuous", juce::JSON::parse("[40]"));
+    outputs.getDynamicObject()->setProperty("categorical_logits", juce::JSON::parse("[42]"));
+    outputs.getDynamicObject()->setProperty("topology_logits", juce::JSON::parse("[20]"));
+    outputs.getDynamicObject()->setProperty("active_logits", juce::JSON::parse("[58]"));
+    modelObject->setProperty("outputs", outputs);
+    juce::var positions = new juce::DynamicObject();
+    const auto* rows = metadata["outputs"].getArray();
+    REQUIRE(rows != nullptr);
+    int continuous = 0, categorical = 0, topology = 0;
+    for (int index = 0; index < rows->size(); ++index) {
+        const auto& row = (*rows)[index];
+        const auto kind = row["kind"].toString().toStdString();
+        const auto* choices = row["choices"].getArray();
+        const auto width = choices == nullptr ? 1 : choices->size();
+        juce::var position = new juce::DynamicObject();
+        position.getDynamicObject()->setProperty("kind", juce::String(kind));
+        position.getDynamicObject()->setProperty("active_index", index);
+        position.getDynamicObject()->setProperty("offset", kind == "continuous" ? continuous
+            : kind == "categorical" ? categorical : topology);
+        positions.getDynamicObject()->setProperty(row["id"].toString().toStdString().c_str(), position);
+        if (kind == "continuous") continuous += width;
+        else if (kind == "categorical") categorical += width;
+        else topology += width;
+    }
+    modelObject->setProperty("positions", positions);
+    object->setProperty("model", model);
+    const auto pinPath = folder / "scratch-match-model.json";
+    const auto metadataPath = folder / "scratch-match-manifest.json";
+    const auto modelPath = folder / "scratch-model.onnx";
+    std::filesystem::copy_file(weights, modelPath);
+    const auto writePin = [&] {
+        write(metadataPath, metadata);
+        std::ifstream stream(metadataPath);
+        const std::string bytes { std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>() };
+        juce::var pin = new juce::DynamicObject();
+        const auto* value = pin.getDynamicObject();
+        value->setProperty("schemaVersion", 1);
+        value->setProperty("id", "prism-scratch-match");
+        value->setProperty("version", "prism-scratch-model-v2");
+        value->setProperty("delivery", "bundled");
+        value->setProperty("fileName", "scratch-model.onnx");
+        value->setProperty("sha256", juce::String(weightHash));
+        value->setProperty("sizeBytes", size);
+        value->setProperty("manifest", "scratch-match-manifest.json");
+        value->setProperty("manifest_sha256", juce::String(hashBytes(bytes)));
+        value->setProperty("checkpoint_sha256", juce::String(std::string(64, 'a')));
+        write(pinPath, pin);
+    };
+    writePin();
+    auto result = app::ensurePrismScratchModel(pinPath);
+    CHECK(result.onnx.empty());
+    CHECK(result.error.find("ONNX tensor contract") != std::string::npos);
+    object->setProperty("schema_sha256", juce::String(std::string(64, '0')));
+    writePin();
+    result = app::ensurePrismScratchModel(pinPath);
+    CHECK(result.onnx.empty());
+    CHECK(result.error.find("metadata contract differs") != std::string::npos);
+}
+
+TEST_CASE("PRISM From scratch loads a real pilot delivery on the native CPU runtime")
+{
+    const auto* delivery = std::getenv("SOLSTICE_PRISM_SCRATCH_DELIVERY");
+    if (delivery == nullptr) {
+        MESSAGE("Set SOLSTICE_PRISM_SCRATCH_DELIVERY to a real scratch delivery folder.");
+        return;
+    }
+    const auto manifest = std::filesystem::path(delivery) / "scratch-match-model.json";
+    const auto model = app::ensurePrismScratchModel(manifest);
+    CHECK(model.error.empty());
+    CHECK(model.onnx == manifest.parent_path() / "scratch-model.onnx");
+    CHECK(model.labels == manifest.parent_path() / "scratch-match-manifest.json");
+}
+
 TEST_CASE("PRISM factory model verifies its bundled file offline")
 {
     const auto folder = std::filesystem::current_path()

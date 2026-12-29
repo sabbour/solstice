@@ -60,6 +60,7 @@ PRISM offers two initialization modes. **Factory** selects installed factory pre
 
 The installer ships the **Factory** and trained **From scratch** ONNX weights with their pinned metadata. Solstice checks size, SHA-256, and tensor contracts before inference. It also checks exact metadata bytes and the Factory labels checksum. The labels use LF in Git and packages. Both modes work offline on the CPU from their installed files, with no first-use model download. Solstice ranks complete local renders against the reference, then refines the best candidate through 150 to 300 search generations.
 Factory weights must never be uploaded to Hugging Face. Optional external hosting is not a runtime dependency for either match model.
+From scratch rejects unsupported schema or vocabulary hashes and incompatible ONNX tensor names, types, or shapes. It accepts the supported LF and Windows CRLF source contracts.
 
 The open preset is not a starting candidate. Pinned controls keep their user-set values.
 An open candidate keeps structural edits when a new match is ready. Save or discard those edits before replacing it.
