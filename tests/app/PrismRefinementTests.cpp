@@ -275,8 +275,9 @@ TEST_CASE("PRISM refinement fits bounded gain and onset without changing replay 
             const std::function<bool()>& cancelled) {
             ++calls;
             return fake()(doc, render, cancelled);
-        }, {}, [&] { return calls >= 1; });
+        }, {}, [&] { return calls >= 2; });
     REQUIRE(result.status == app::PrismRefinementStatus::Cancelled);
+    CHECK(result.renders == 2);
     REQUIRE(result.initial.audio.size() == 1);
     CHECK(result.initial.scores[0].loss < 0.02);
     CHECK_FALSE(equal(result.initial.audio[0], reference));
