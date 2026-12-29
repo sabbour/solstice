@@ -6,6 +6,7 @@ import sys
 import tempfile
 import unittest
 from collections import Counter
+from types import ModuleType
 from unittest.mock import patch
 
 import numpy as np
@@ -420,10 +421,65 @@ class ScratchModelTests(unittest.TestCase):
                 scratch.train(examples, data, root / "mixed", resume=True)
             with self.assertRaisesRegex(ValueError, "family-mixed does not support resume"):
                 scratch.train(examples, data, root / "mixed", resume=True, family_mixed=True)
-            streamed = [(examples[0][0], scratch.Feature(Path("remote.npz"), 0, object()), 100), examples[-1]]
-            with self.assertRaisesRegex(ValueError, "family-mixed does not support streaming"):
-                scratch.train(streamed, data, root / "streamed", family_mixed=True)
-            self.assertFalse((root / "streamed").exists())
+
+    @unittest.skipUnless(importlib.util.find_spec("torch"), "requires PyTorch")
+    def test_streamed_family_mixed_matches_local_schedule_and_bounds_shard_fetches(self):
+        import torch
+        data = contract()
+        previous = torch.get_num_threads()
+        torch.set_num_threads(1)
+        self.addCleanup(torch.set_num_threads, previous)
+        scratch.Feature.cache.clear()
+        self.addCleanup(scratch.Feature.cache.clear)
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as folder:
+            root = Path(folder)
+            class Store:
+                capacity = 2
+                def __init__(self):
+                    self.calls = []
+                    self.transfer = {"shards": {}}
+                def get(self, path):
+                    self.calls.append(path.name)
+                    return path
+            store = Store()
+            labels = []
+            for shard in range(4):
+                path = root / f"{shard:06d}.npz"
+                items = [wave_row(shard * 5 + index, ("sine", "triangle", "pulse")[index % 3])
+                         for index in range(4)]
+                items.append(wave_row(shard * 5 + 4, "pulse", "validation"))
+                labels.append((path, items))
+                np.savez(path, features=np.zeros((5, 200, 2, 128), dtype=np.float16))
+                store.transfer["shards"][path.stem] = {"feature_shape": [5, 200, 2, 128]}
+            def examples(streamed):
+                return [(item, scratch.Feature(path, index, store if streamed else None), 100)
+                        for path, items in labels for index, item in enumerate(items)]
+            def run(name, streamed):
+                scratch.Feature.cache.clear()
+                batches = []
+                original = scratch.batch
+                def capture(rows, contract):
+                    if torch.is_grad_enabled():
+                        batches.append([item["patch"] for item, _, _ in rows])
+                    return original(rows, contract)
+                with patch.object(scratch, "batch", side_effect=capture):
+                    trained = scratch.train(examples(streamed), data, root / name, epochs=1, batch_size=4,
+                                            max_steps=4, family_mixed=True)
+                return trained, batches
+            local, local_batches = run("local", False)
+            streamed, streamed_batches = run("streamed", True)
+            self.assertEqual(streamed_batches, local_batches)
+            self.assertEqual(Counter(i for batch in streamed_batches for i in batch),
+                             Counter(i for batch in local_batches for i in batch))
+            for key, value in local.state_dict().items():
+                torch.testing.assert_close(value, streamed.state_dict()[key])
+            self.assertEqual((root / "local" / "metrics.jsonl").read_bytes(),
+                             (root / "streamed" / "metrics.jsonl").read_bytes())
+            self.assertEqual((root / "local" / "coverage.json").read_bytes(),
+                             (root / "streamed" / "coverage.json").read_bytes())
+            self.assertEqual(sorted(store.calls), [f"{shard:06d}.npz" for shard in range(4)])
+            self.assertEqual(store.capacity, 12)
+            self.assertEqual(scratch.Feature.capacity, 2)
 
     @unittest.skipUnless(importlib.util.find_spec("torch"), "requires PyTorch")
     def test_family_mixed_keeps_default_rows_across_epochs_and_capped_partial_epoch(self):
@@ -738,7 +794,7 @@ class ScratchModelTests(unittest.TestCase):
                      patch("sys.stderr"):
                     with self.assertRaisesRegex(SystemExit, "2"):
                         scratch.main()
-                for flag in ("--stream", "--resume", "--export-only"):
+                for flag in ("--resume", "--export-only"):
                     with patch.object(sys, "argv", [*base, "--family-mixed", flag]), \
                          patch("sys.stderr"):
                         with self.assertRaisesRegex(SystemExit, "2"):
@@ -754,6 +810,38 @@ class ScratchModelTests(unittest.TestCase):
                      patch("sys.stderr"):
                     with self.assertRaisesRegex(SystemExit, "2"):
                         scratch.main()
+
+    def test_family_mixed_stream_cli_forwards_opt_in_without_changing_default(self):
+        import scratch_transfer as transfer
+        azure, identity, storage, blob = (ModuleType(name) for name in
+                                          ("azure", "azure.identity", "azure.storage", "azure.storage.blob"))
+        azure.__path__ = storage.__path__ = []
+        azure.identity, azure.storage, storage.blob = identity, storage, blob
+        identity.ManagedIdentityCredential = lambda **kwargs: "credential"
+        blob.BlobServiceClient = lambda *args, **kwargs: "client"
+        modules = {"azure": azure, "azure.identity": identity, "azure.storage": storage, "azure.storage.blob": blob}
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as folder:
+            root = Path(folder)
+            dataset = root / "dataset"
+            dataset.mkdir()
+            (dataset / "transfer.json").write_text("{}")
+            examples = scratch.DatasetRows({})
+            with patch.dict(sys.modules, modules), patch.dict("os.environ", {
+                    "PRISM_STORAGE_ACCOUNT": "fake", "AZURE_CLIENT_ID": "fake", "PRISM_DATASET": "fake"}), \
+                 patch.object(transfer, "read_transfer", return_value={}), \
+                 patch.object(transfer, "BlobStore", return_value="store") as store, \
+                 patch.object(scratch, "rows", return_value=examples) as rows, \
+                 patch.object(scratch, "train", return_value="trained") as train, patch.object(scratch, "export"):
+                base = ["scratch_model.py", "--dataset", str(dataset), "--output", str(root / "output"),
+                        "--stream", "--max-steps", "1"]
+                with patch.object(sys, "argv", base):
+                    scratch.main()
+                self.assertEqual(train.call_args.kwargs, {"max_steps": 1})
+                with patch.object(sys, "argv", [*base, "--family-mixed"]):
+                    scratch.main()
+                self.assertEqual(train.call_args.kwargs, {"max_steps": 1, "family_mixed": True})
+                self.assertEqual(store.call_count, 2)
+                self.assertTrue(all(call.args[-1] == "store" for call in rows.call_args_list))
 
     @unittest.skipUnless(importlib.util.find_spec("torch"), "requires PyTorch")
     def test_resume_rejects_changed_features_and_extended_shards(self):
