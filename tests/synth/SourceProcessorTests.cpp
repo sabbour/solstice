@@ -2459,8 +2459,13 @@ TEST_CASE("synced Grain Delay compiles at 48 kHz and keeps the true 384 kHz stor
     CHECK(slot.type == solstice::synth::EffectType::GrainDelay);
     CHECK(slot.delay.sync);
     const auto storage = solstice::synth::planSimpleDelayStorage (accepted.preset->effects, 48000.0);
-    CHECK(storage.valid);
-    CHECK(storage.totalFrames == 2239824);
+    REQUIRE(storage.valid);
+    auto effectsWithoutGrain = accepted.preset->effects;
+    effectsWithoutGrain.slots[8].enabled = false;
+    const auto storageWithoutGrain = solstice::synth::planSimpleDelayStorage (effectsWithoutGrain, 48000.0);
+    REQUIRE(storageWithoutGrain.valid);
+    REQUIRE(storage.totalFrames >= storageWithoutGrain.totalFrames);
+    CHECK(storage.totalFrames - storageWithoutGrain.totalFrames == 2239824);
     const auto worstStorage = solstice::synth::planSimpleDelayStorage (accepted.preset->effects, 384000.0);
     CHECK_FALSE(worstStorage.valid);
     CHECK(worstStorage.exceededSlot == 9);
