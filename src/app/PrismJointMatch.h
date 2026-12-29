@@ -5,6 +5,7 @@
 #include <array>
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
@@ -40,6 +41,17 @@ probePrismJointModel(
 /** Finds local matcher weights. It checks the explicit environment override first. */
 [[nodiscard]] std::optional<PrismJointModel> findPrismJointModel(
     const std::filesystem::path& cacheRoot);
+
+/**
+ * Indexes readable factory files by SHA-256 without using their names.
+ *
+ * A worker owns the returned paths. The caller keeps the input paths valid
+ * during the call. Cancellation returns no index. Unreadable files are skipped.
+ */
+[[nodiscard]] std::optional<std::map<std::string, std::filesystem::path>>
+indexPrismFactoryPresets(
+    const std::vector<std::filesystem::path>& paths,
+    const std::function<bool()>& cancelled = {});
 
 /**
  * One complete proposal for joint render-and-score search.
@@ -84,7 +96,7 @@ struct PrismProposalMatchRequest
  *
  * The worker owns all files read during the call. It never downloads or
  * trains weights. Missing local weights return no optional result so the
- * controller can use its bounded field fallback.
+ * controller can report a model or proposal error.
  */
 [[nodiscard]] std::optional<PrismFieldMatchResult> runPrismJointFieldMatch(
     const PrismFieldMatchRequest& request,

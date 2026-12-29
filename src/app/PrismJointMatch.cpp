@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cmath>
 #include <complex>
 #include <cstdlib>
@@ -526,7 +527,10 @@ std::optional<ModelLabels> parseLabels(const std::filesystem::path& path)
         || ! json["feature_bands"].isInt()
         || ! json["feature_hop"].isInt()
         || ! json["feature_window"].isInt()
-        || text(json["feature_mode"]) != "fine")
+        || text(json["feature_mode"]) != "fine"
+        || static_cast<int>(json["feature_bands"]) != 128
+        || static_cast<int>(json["feature_hop"]) != 960
+        || static_cast<int>(json["feature_window"]) != 2048)
         return std::nullopt;
     ModelLabels labels;
     labels.classes = static_cast<int>(json["classes"]);
@@ -572,11 +576,19 @@ std::optional<ModelLabels> parseLabels(const std::filesystem::path& path)
         return std::nullopt;
     for (const auto& property : assetObject->getProperties()) {
         if (! property.value.isInt())
-            continue;
-        labels.assets.emplace(
-            static_cast<int>(property.value),
-            property.name.toString().toStdString());
+            return std::nullopt;
+        const auto index = static_cast<int>(property.value);
+        if (index < 0
+            || ! labels.assets.emplace(
+                index, property.name.toString().toStdString()).second)
+            return std::nullopt;
     }
+    const auto keep = labels.assets.find(0);
+    if (keep == labels.assets.end() || keep->second != "keep")
+        return std::nullopt;
+    for (const auto& asset : labels.assets)
+        if (static_cast<std::size_t>(asset.first) >= labels.assets.size())
+            return std::nullopt;
     return labels;
 }
 
@@ -590,28 +602,15 @@ std::string lower(std::string value)
     return value;
 }
 
-std::optional<std::filesystem::path> resolvePreset(
-    const ClassLabel& label,
-    const std::vector<std::filesystem::path>& factoryPresets)
-{
-    std::optional<std::filesystem::path> named;
-    const auto expectedName = lower(label.name);
-    const auto expectedHash = lower(label.sha256);
-    for (const auto& path : factoryPresets) {
-        if (lower(path.stem().u8string()) != expectedName)
-            continue;
-        if (! named)
-            named = path;
-        const auto digest = win::sha256File(path);
-        if (digest.status.ok && lower(digest.sha256) == expectedHash)
-            return path;
-    }
-    return named;
-}
-
 std::shared_ptr<const preset::PresetDocument> readPreset(
-    const std::filesystem::path& path)
+    const std::filesystem::path& path, const std::string& expectedHash)
 {
+    win::HeldReadFile held(path);
+    if (! held.status().ok)
+        return {};
+    const auto digest = held.sha256();
+    if (! digest.status.ok || lower(digest.sha256) != expectedHash)
+        return {};
     std::ifstream stream(path, std::ios::binary);
     if (! stream)
         return {};
@@ -1209,6 +1208,10 @@ std::optional<std::vector<PrismMatchProposal>> propose(
     const std::function<bool()>& cancellation)
 {
     try {
+        const auto factoryIndex =
+            indexPrismFactoryPresets(factoryPresets, cancellation);
+        if (! factoryIndex || factoryIndex->empty())
+            return std::nullopt;
         if (Ort::GetVersionString() != "1.32.0")
             return std::nullopt;
         Ort::Env environment(
@@ -1259,11 +1262,11 @@ std::optional<std::vector<PrismMatchProposal>> propose(
             const auto label = labels.presets.find(row.second);
             if (label == labels.presets.end())
                 continue;
-            const auto path = resolvePreset(label->second, factoryPresets);
-            if (! path) {
+            const auto path = factoryIndex->find(lower(label->second.sha256));
+            if (path == factoryIndex->end()) {
                 continue;
             }
-            auto document = readPreset(*path);
+            auto document = readPreset(path->second, path->first);
             if (! document)
                 continue;
             const auto pinnedDocument = pinned.empty()
@@ -1272,7 +1275,7 @@ std::optional<std::vector<PrismMatchProposal>> propose(
             if (! pinnedDocument)
                 continue;
             document = pinnedDocument;
-            proposals.push_back({ document, {}, {}, path->stem().u8string() });
+            proposals.push_back({ document, {}, {}, path->second.stem().u8string() });
             ModelPrediction average;
             average.slotLogits.resize(7, 0.0F);
             average.assetLogits.resize(
@@ -1329,7 +1332,7 @@ std::optional<std::vector<PrismMatchProposal>> propose(
             if (predictedDocument) {
                 proposals.push_back(
                     { predictedDocument, searchable, changes,
-                      path->stem().u8string() });
+                      path->second.stem().u8string() });
             }
         }
         return proposals.empty()
@@ -1359,6 +1362,24 @@ PrismFieldMatchResult fieldResult(const PrismPairMatchResult& pair)
 }
 
 } // namespace
+
+std::optional<std::map<std::string, std::filesystem::path>>
+indexPrismFactoryPresets(
+    const std::vector<std::filesystem::path>& paths,
+    const std::function<bool()>& cancelled)
+{
+    std::map<std::string, std::filesystem::path> index;
+    for (const auto& path : paths) {
+        if (stopped(cancelled))
+            return std::nullopt;
+        const auto digest = win::sha256File(path);
+        if (digest.status.ok)
+            index.emplace(lower(digest.sha256), path);
+    }
+    if (stopped(cancelled))
+        return std::nullopt;
+    return index;
+}
 
 std::optional<PrismJointModelProbeResult> probePrismJointModel(
     const PrismJointModel& model,

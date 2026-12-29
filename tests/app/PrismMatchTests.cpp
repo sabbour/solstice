@@ -1570,6 +1570,38 @@ TEST_CASE("PRISM joint search keeps a pinned control")
         }));
 }
 
+TEST_CASE("PRISM indexes factory presets by content and stops on cancellation")
+{
+    const auto folder = std::filesystem::current_path()
+        / ("prism-factory-index-" + std::to_string(
+              std::chrono::steady_clock::now().time_since_epoch().count()));
+    REQUIRE(std::filesystem::create_directory(folder));
+    struct Cleanup {
+        std::filesystem::path path;
+        ~Cleanup()
+        {
+            std::error_code error;
+            std::filesystem::remove_all(path, error);
+        }
+    } cleanup { folder };
+    std::filesystem::create_directory(folder / "first");
+    std::filesystem::create_directory(folder / "second");
+    const auto known = folder / "first" / "same.equatorpreset";
+    const auto changed = folder / "second" / "same.equatorpreset";
+    { std::ofstream file(known, std::ios::binary); file << "known"; }
+    { std::ofstream file(changed, std::ios::binary); file << "changed"; }
+    const auto index = app::indexPrismFactoryPresets(
+        { changed, folder / "missing.equatorpreset", known });
+    REQUIRE(index.has_value());
+    const auto found = index->find(
+        "7117fff2d0fd294462b3c802b7cb8753579f23f3946b99cf55f38e873f013f10");
+    REQUIRE(found != index->end());
+    CHECK(found->second == known);
+    CHECK(index->size() == 2);
+    CHECK_FALSE(app::indexPrismFactoryPresets(
+        { known }, [] { return true; }).has_value());
+}
+
 TEST_CASE("PRISM local matcher model renders a complete proposal")
 {
     const auto model = app::findPrismJointModel({});

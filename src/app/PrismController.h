@@ -98,10 +98,10 @@ using PrismFactoryPresetSource =
     std::function<std::vector<std::filesystem::path>()>;
 
 /**
- * Optional local-model match entry points.
+ * Local-model match entry points.
  *
- * A null optional result means the controller can use the old bounded field
- * matcher. The callbacks own their model state and run only on a job worker.
+ * A null optional result reports a model or proposal error. The callbacks own
+ * their model state and run only on a job worker.
  */
 struct PrismJointMatchers
 {
@@ -199,18 +199,11 @@ struct PrismCandidateEditor
  * cancelled, no stem is selected and the user selects one. A failure shows
  * its reason. Each clip slot keeps its own choice.
  *
- * When the selected stem has notes, the controller starts one bounded match
- * of runPrismFieldMatch on a heavy worker. The match reads the stem and a
- * snapshot of the editor preset. It searches active Filter 1 Cutoff and one
- * active Source Level, or Filter 1 Cutoff and Amp Envelope Release when the
- * clip has a tail, with the bounds of runPrismFieldMatch. It does not
- * change the editor preset, the stem, or the source. The panel shows the
- * scores and each control that the one candidate changes, at most two. An edit
- * of the editor preset during the match, or while the panel shows its result,
- * makes the result stale, so the panel drops it. The timer keeps running while
- * a result shows, to check the preset generation. If the compiled preset cannot
- * use either field, the match renders nothing and the panel shows the inactive
- * result.
+ * When the selected stem has notes, the controller starts a local-model match
+ * on a heavy worker. A missing model or unusable proposal shows an error. The
+ * match does not change the editor preset, the stem, or the source. An edit of
+ * the editor preset during the match makes its result stale. The timer checks
+ * the preset generation while a result shows.
  *
  * Save As in MATCH sends the candidate of an Improved result to the saver.
  * The controller checks that the editor preset generation and the selected
