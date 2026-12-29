@@ -513,6 +513,44 @@ TEST_CASE("native live engine allocates no memory in the audio callback")
     CHECK(allocationCount == 0);
 }
 
+TEST_CASE("native live engine handles a 48 kHz to 384 kHz Grain Delay storage transition")
+{
+    const auto document = noiseDocument();
+    const auto effect = solstice::preset::planEffectType (*document, 9, solstice::preset::EffectType::GrainDelay);
+    REQUIRE(effect.valid());
+    auto changed = solstice::preset::apply (*document, effect.plan);
+    REQUIRE(changed.valid());
+    for (const auto& field : std::array<std::pair<const char*, const char*>, 2> {{
+             {"Effect 9 Delay BPM Sync Enabled", "1"}, {"Effect 9 Grain Delay Time", "1"}}})
+    {
+        const auto plan = solstice::preset::planParamValue (*changed.document, field.first, field.second);
+        REQUIRE(plan.valid());
+        changed = solstice::preset::apply (*changed.document, plan.plan);
+        REQUIRE(changed.valid());
+    }
+    auto compiled = solstice::host::compilePresetEngine (*changed.document, 48000.0, {}, {});
+    REQUIRE_MESSAGE(compiled.ok(), compiled.error);
+    CHECK(compiled.engine->delayStorageLimitedSlot() == 0);
+    const auto blocked = solstice::host::compilePresetEngine (*changed.document, 384000.0, {}, {});
+    CHECK_FALSE(blocked.ok());
+    CHECK(blocked.error.find ("Effect 9 (Grain Delay)") != std::string::npos);
+    for (const auto rate : {384000.0, 48000.0})
+    {
+        CAPTURE(rate);
+        CHECK_NOTHROW(compiled.engine->prepare (rate, 512));
+        CHECK(compiled.engine->delayStorageLimitedSlot() == (rate == 384000.0 ? 9U : 0U));
+        juce::AudioBuffer<float> buffer (2, 512);
+        juce::MidiBuffer midi;
+        midi.addEvent (juce::MidiMessage::noteOn (1, 60, 100.0F), 0);
+        allocationCount = 0;
+        countAllocations = true;
+        compiled.engine->processBlock (buffer, midi);
+        countAllocations = false;
+        CHECK(allocationCount == 0);
+        CHECK(buffer.getMagnitude (0, 0, 512) > 0.001F);
+    }
+}
+
 TEST_CASE("native live engine releases CC123 and clears CC120 by channel")
 {
     auto released = compileNoise();

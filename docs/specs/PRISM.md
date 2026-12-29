@@ -75,11 +75,12 @@ PRISM offers two initialization modes. **Factory** selects installed factory pre
 The installer ships the **Factory** and trained **From scratch** ONNX weights with their pinned metadata. Solstice checks size, SHA-256, and tensor contracts before inference. It also checks exact metadata bytes and the Factory labels checksum. The labels use LF in Git and packages. Both modes work offline on the CPU from their installed files, with no first-use model download. Solstice ranks complete local renders against the reference, then refines the best candidate through 150 to 300 search generations.
 Factory weights must never be uploaded to Hugging Face. Optional external hosting is not a runtime dependency for either match model.
 From scratch rejects unsupported schema or vocabulary hashes and incompatible ONNX tensor names, types, or shapes. It accepts the supported LF and Windows CRLF source contracts.
+The enabled choice for a source, filter, or effect owns its Type choice. The separate active head cannot hide that type. A disabled parent still hides its Type, and a pin keeps its supported value.
 
 The open preset is not a starting candidate. Pinned controls keep their user-set values.
 An open candidate keeps structural edits when a new match is ready. Save or discard those edits before replacing it.
 
-Factory mode plays up to four editable starting sounds and their predicted changes. It skips Equator 1 presets and presets that Solstice cannot edit or upgrade in memory. It reports an error if none remain. It keeps playable legacy presets available in the preset library. If the clip ends at note-off, PRISM marks the release as uncertain.
+Factory mode plays up to four editable starting sounds and their predicted changes. It skips Equator 1 presets and presets that Solstice cannot edit or upgrade in memory. It reports an error if none remain. It also skips candidates that cannot render or score. It reports the render error if every candidate fails. It keeps playable legacy presets available in the preset library. If the clip ends at note-off, PRISM marks the release as uncertain.
 Factory matching keeps the sound and selected candidate the same in either clip order.
 If a new pair match fails or stops, the previous pair result and each clip's own result stay available.
 

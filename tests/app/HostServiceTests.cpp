@@ -1825,6 +1825,45 @@ TEST_CASE("native engine starts without a ROLI session")
     CHECK_FALSE(testSettings.get().getUserSettings()->containsKey("host.outputLevel"));
 }
 
+TEST_CASE("standalone reports a live delay limit and restores Ready when the rate recovers")
+{
+    juce::ScopedJuceInitialiser_GUI initializer;
+    TestSettings testSettings;
+    app::HostService::TestHooks hooks;
+    hooks.compileEngine = [](const solstice::preset::PresetDocument&, double) {
+        return solstice::host::LiveAudioEngineResult {std::make_unique<TestAudioEngine>(), {}};
+    };
+    hooks.openEngine = [](std::unique_ptr<solstice::host::LiveAudioEngine>) {
+        return solstice::host::HostResult {};
+    };
+    app::PresetSession presetSession;
+    app::HostService service(testSettings.get(), std::move(hooks));
+    std::vector<solstice::ui::HostStatusModel> statuses;
+    service.setStatusCallback([&](const solstice::ui::HostStatusModel& status) {
+        statuses.push_back(status);
+    });
+    REQUIRE(service.setDocument(presetSession.document()).ok());
+    service.start("C:\\Missing.vst3");
+    pumpUntil([&] { return service.pianoReady(); }, "native engine start");
+    REQUIRE_FALSE(statuses.empty());
+    CHECK(statuses.back().text == "Solstice Ready");
+    service.delayStorageStatusForTesting(9);
+    REQUIRE_FALSE(statuses.empty());
+    CHECK(statuses.back().state == solstice::ui::HostState::Ready);
+    CHECK(statuses.back().text == "Solstice: Delay limit");
+    CHECK(statuses.back().detail == "Effect 9 is disabled at this sample rate because it exceeds the delay storage limit.");
+    CHECK_FALSE(statuses.back().presetBlocked);
+    CHECK(service.pianoReady());
+    CHECK(service.audioEngineStatus().phase == app::AudioEnginePhase::Ready);
+    const auto count = statuses.size();
+    service.delayStorageStatusForTesting(9);
+    CHECK(statuses.size() == count);
+    service.delayStorageStatusForTesting(0);
+    CHECK(statuses.back().text == "Solstice Ready");
+    CHECK(statuses.back().detail.isEmpty());
+    CHECK(service.pianoReady());
+}
+
 TEST_CASE("native startup plays the stored output level before opening audio")
 {
     juce::ScopedJuceInitialiser_GUI initializer;

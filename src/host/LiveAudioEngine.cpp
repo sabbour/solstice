@@ -11,6 +11,7 @@
 #include <cmath>
 #include <exception>
 #include <mutex>
+#include <optional>
 #include <stdexcept>
 #include <utility>
 
@@ -336,11 +337,24 @@ public:
         const auto nextRate = nativeSampleRate (requestedRate);
         if (nextRate == sampleRate)
             return;
-        auto next = std::make_unique<synth::PresetProcessor> (preset, nextRate);
+        std::optional<synth::RuntimePreset> safe;
+        std::size_t limited = 0;
+        if (! synth::planSimpleDelayStorage (preset.effects, nextRate).valid)
+        {
+            safe = preset;
+            limited = synth::limitDelayStorage (safe->effects, nextRate);
+        }
+        auto next = std::make_unique<synth::PresetProcessor> (safe ? *safe : preset, nextRate);
         auto nextAdapter = std::make_unique<synth::PresetProcessorAdapter> (*next);
         adapter = std::move (nextAdapter);
         processor = std::move (next);
         sampleRate = nextRate;
+        limitedSlot.store(limited, std::memory_order_release);
+    }
+
+    std::size_t delayStorageLimitedSlot() const noexcept override
+    {
+        return limitedSlot.load(std::memory_order_acquire);
     }
 
     void processBlock (
@@ -457,6 +471,7 @@ private:
     std::unique_ptr<synth::LocalAssetResolver> resolver;
     synth::RuntimePreset preset;
     double sampleRate;
+    std::atomic<std::size_t> limitedSlot {0};
     std::unique_ptr<synth::PresetProcessor> processor;
     std::unique_ptr<synth::PresetProcessorAdapter> adapter;
     std::array<std::atomic<float>, 5> macros {
@@ -478,7 +493,7 @@ LiveAudioEngineResult compileWithResolver (
 {
     try
     {
-        auto compiled = synth::compileRuntimePreset (document, *resolver);
+        auto compiled = synth::compileRuntimePreset (document, *resolver, nativeSampleRate (sampleRate));
         if (! compiled.preset)
         {
             if (missingAssets != nullptr)

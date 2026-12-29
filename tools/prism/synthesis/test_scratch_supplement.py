@@ -1,12 +1,14 @@
+import gzip
 import json
 import importlib.util
+import os
 from pathlib import Path
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import contextmanager, redirect_stdout
 from io import StringIO
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 from unittest.mock import patch
 
 import lab
@@ -33,6 +35,92 @@ def rendered(root):
 
 def snapshot(root):
     return {path.relative_to(root): path.read_bytes() for path in root.rglob("*") if path.is_file()}
+
+
+def cloud_package(base, package, contract, retained=False):
+    import scratch_combine as combine
+    import scratch_transfer as transfer
+    transfer.package(base, package, contract)
+    metadata = data.read_json(package / "transfer.json")
+    metadata["format"] = transfer.FORMAT2
+    for prefix, shard in metadata["shards"].items():
+        native = base / "completion" / (prefix + ".json")
+        record = data.read_json(native)
+        record["probe_sha256"] = transfer.PROBE_SHA256
+        native.write_text(json.dumps(record))
+        labels = base / (prefix + ".json.gz")
+        if retained:
+            rows = data.read_json(labels)
+            clean = combine.json_bytes([{key: value for key, value in row.items() if key in combine.SOURCE_LABELS}
+                                        for row in rows])
+            encoded = gzip.compress(clean, compresslevel=3, mtime=0)
+        else:
+            encoded = labels.read_bytes()
+        source = {"start": record["start"], "end": record["end"], "schema_sha256": record["schema_sha256"],
+                  "probe_sha256": record["probe_sha256"], "seed": record["seed"], "version": record["version"],
+                  "features_sha256": record["files"][prefix + ".npz"],
+                  "labels_sha256": transfer.hash_bytes(encoded), "source_completion_sha256": data.file_digest(native)}
+        shard.pop("native")
+        shard["source"] = source
+        marker = package / "completion" / (prefix + ".json")
+        marker.write_text(json.dumps(source))
+        shard["completion_sha256"] = data.file_digest(marker)
+    (package / "transfer.json").write_text(json.dumps(metadata))
+
+
+class RemoteStore:
+    def __init__(self, package, root):
+        import scratch_transfer as transfer
+        self.transfer = data.read_json(package / "transfer.json")
+        self.root, self.names = root, []
+        self.store = transfer.BlobStore(self, "data", "baseline", self.transfer, root / "cache")
+
+    def get_container_client(self, name):
+        return self
+
+    def download_blob(self, name, max_concurrency):
+        self.names.append(name)
+        source = self.root / name.rsplit("/", 1)[-1]
+        class Blob:
+            def readinto(self, stream):
+                stream.write(source.read_bytes())
+        return Blob()
+
+    def owns(self, prefix):
+        return self.store.owns(prefix)
+
+    def get(self, path):
+        return self.store.get(path)
+
+
+class FakeBlobClient:
+    def __init__(self, payloads):
+        self.payloads, self.names = payloads, []
+
+    def get_container_client(self, name):
+        return self
+
+    def download_blob(self, name, max_concurrency):
+        self.names.append(name)
+        payload = self.payloads[name]
+        class Blob:
+            def readinto(self, stream):
+                stream.write(payload)
+        return Blob()
+
+
+@contextmanager
+def fake_azure(clients):
+    azure, identity, storage, blob = (ModuleType(name) for name in
+                                      ("azure", "azure.identity", "azure.storage", "azure.storage.blob"))
+    azure.__path__ = storage.__path__ = []
+    azure.identity, azure.storage, storage.blob = identity, storage, blob
+    identity.ManagedIdentityCredential = lambda **kwargs: "credential"
+    blob.BlobServiceClient = lambda *args, **kwargs: clients[os.environ["PRISM_DATASET"]]
+    with patch.dict(sys.modules, {"azure": azure, "azure.identity": identity, "azure.storage": storage,
+                                  "azure.storage.blob": blob}), \
+         patch.dict(os.environ, {"PRISM_STORAGE_ACCOUNT": "fake", "AZURE_CLIENT_ID": "fake"}):
+        yield
 
 
 class ScratchSupplementTests(unittest.TestCase):
@@ -342,6 +430,190 @@ class ScratchSupplementTests(unittest.TestCase):
                 with supplement.training_view(base_package, pulse_package, root / "output", contract, [base]) as examples:
                     self.assertEqual(len(examples), 51)
 
+    def test_streamed_v2_baseline_and_local_supplement_preserve_sources(self):
+        import scratch_model as model
+        import scratch_transfer as transfer
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as temporary:
+            root = Path(temporary)
+            base, pulse = rendered(root)
+            contract = model.vocabulary()
+            base_package, pulse_package = root / "base-package", root / "pulse-package"
+            cloud_package(base, base_package, contract, retained=True)
+            supplement.package(pulse, pulse_package, contract, 500000, 500002)
+            remote = root / "remote"
+            remote.mkdir()
+            (remote / "000000.npz").write_bytes((base_package / "000000.npz").read_bytes())
+            (base_package / "000000.npz").unlink()
+            (base / "000000.npz").unlink()
+            nested = root / "native"
+            for name in ("completion/000000.json", "documents/000000.json.gz", "000000.json.gz"):
+                supplement.link(base / name, nested / "000000" / name)
+            original = {path: snapshot(path) for path in (base, pulse, base_package, pulse_package, remote)}
+            store = RemoteStore(base_package, remote)
+            with supplement.training_view(base_package, pulse_package, root / "output", contract, [nested], store) as examples:
+                self.assertEqual(len(examples), 51)
+                self.assertEqual({row["split"] for row, _, _ in examples if row["patch"] >= 500000}, {"train"})
+                self.assertEqual({row["patch"] for row, _, _ in examples if row["split"] == "validation" and
+                                  row["family"] == "wavetable:pulse"}, {14})
+                self.assertEqual(store.names, [])
+                self.assertIs(examples[0][1].store.store, store)
+                self.assertIsNone(examples[-1][1].store)
+                model.batch([examples[0], examples[-1]], contract)
+                model.batch([examples[0]], contract)
+                self.assertEqual(store.names, ["baseline/000000.npz"])
+                self.assertEqual(len(list((remote / "cache").iterdir())), 1)
+            self.assertEqual({path: snapshot(path) for path in (base, pulse, base_package, pulse_package, remote)
+                              if path != remote}, {path: original[path] for path in (base, pulse, base_package, pulse_package)})
+            self.assertEqual((remote / "000000.npz").read_bytes(), original[remote][Path("000000.npz")])
+            self.assertEqual(len(supplement.baseline_fingerprints(base_package, [base], contract)), 15)
+
+    def test_stream_stores_isolate_sibling_outputs_and_eviction(self):
+        import scratch_transfer as transfer
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as temporary:
+            root = Path(temporary)
+            datasets, outputs, clients, metadata = [], [], {}, {}
+            prefixes = ("000000", "000001", "000002")
+            for name in ("first", "second"):
+                dataset = root / (name + "-dataset")
+                dataset.mkdir()
+                (dataset / "transfer.json").write_text("{}")
+                datasets.append(dataset)
+                outputs.append(root / name)
+                payloads = {f"{name}/{prefix}.npz": (b"shared-000000" if prefix == "000000" else
+                                                     f"{name}-{prefix}".encode()) for prefix in prefixes}
+                clients[name] = FakeBlobClient(payloads)
+                metadata[dataset] = {"shards": {prefix: {"npz_sha256": data.digest(payloads[f"{name}/{prefix}.npz"])}
+                                                for prefix in prefixes}}
+            with fake_azure(clients), patch.object(transfer, "read_transfer", side_effect=lambda dataset, contract: metadata[dataset]):
+                stores = []
+                for name, dataset, output in zip(("first", "second"), datasets, outputs):
+                    with patch.dict(os.environ, {"PRISM_DATASET": name}):
+                        stores.append(supplement.stream_store(dataset, output, None))
+            first, second = stores
+            for prefix in prefixes[:2]:
+                self.assertEqual(first.get(Path(prefix + ".npz")).read_bytes(),
+                                 clients["first"].payloads[f"first/{prefix}.npz"])
+                self.assertEqual(second.get(Path(prefix + ".npz")).read_bytes(),
+                                 clients["second"].payloads[f"second/{prefix}.npz"])
+            self.assertEqual(first.get(Path("000002.npz")).read_bytes(), b"first-000002")
+            self.assertFalse((first.directory / "000000.npz").exists())
+            self.assertTrue((second.directory / "000000.npz").exists())
+            self.assertEqual(second.get(Path("000000.npz")).read_bytes(), b"shared-000000")
+            self.assertEqual(clients["second"].names, ["second/000000.npz", "second/000001.npz"])
+            self.assertEqual(second.get(Path("000002.npz")).read_bytes(), b"second-000002")
+            self.assertEqual((first.directory / "000002.npz").read_bytes(), b"first-000002")
+            self.assertFalse((second.directory / "000001.npz").exists())
+            self.assertTrue(first.directory.name.startswith(".scratch-shards-first-"))
+            self.assertTrue(second.directory.name.startswith(".scratch-shards-second-"))
+            first.close()
+            second.close()
+
+    def test_stream_preserves_preexisting_cache_and_owns_unique_directories(self):
+        import scratch_transfer as transfer
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as temporary:
+            root = Path(temporary)
+            dataset, output = root / "dataset", root / "output"
+            dataset.mkdir()
+            (dataset / "transfer.json").write_text("{}")
+            old = root / ".scratch-shards-output"
+            old.mkdir()
+            (old / "000000.npz").write_bytes(b"user shard")
+            (old / "keep.txt").write_bytes(b"user file")
+            payload = b"downloaded shard"
+            client = FakeBlobClient({"baseline/000000.npz": payload})
+            metadata = {"shards": {"000000": {"npz_sha256": data.digest(payload)}}}
+            with fake_azure({"baseline": client}), patch.dict(os.environ, {"PRISM_DATASET": "baseline"}), \
+                 patch.object(transfer, "read_transfer", return_value=metadata):
+                first = supplement.stream_store(dataset, output, None)
+                second = supplement.stream_store(dataset, output, None)
+            try:
+                self.assertEqual(first.get(Path("000000.npz")).read_bytes(), payload)
+                self.assertEqual((old / "000000.npz").read_bytes(), b"user shard")
+                self.assertEqual((old / "keep.txt").read_bytes(), b"user file")
+                self.assertNotEqual(first.directory, old)
+                self.assertNotEqual(second.directory, old)
+                self.assertNotEqual(first.directory, second.directory)
+                self.assertEqual(first.directory.parent, root)
+                self.assertTrue(first.directory.name.startswith(".scratch-shards-output-"))
+                self.assertEqual(second.get(Path("000000.npz")).read_bytes(), payload)
+                first.close()
+                self.assertFalse(first.directory.exists())
+                self.assertTrue((second.directory / "000000.npz").exists())
+                self.assertEqual((old / "000000.npz").read_bytes(), b"user shard")
+            finally:
+                getattr(first, "close", lambda: None)()
+                getattr(second, "close", lambda: None)()
+            self.assertFalse(second.directory.exists())
+            self.assertEqual(snapshot(old), {Path("000000.npz"): b"user shard", Path("keep.txt"): b"user file"})
+
+    def test_stream_failure_cleans_only_its_cache(self):
+        import scratch_transfer as transfer
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as temporary:
+            root = Path(temporary)
+            dataset, output = root / "dataset", root / "output"
+            dataset.mkdir()
+            (dataset / "transfer.json").write_text("{}")
+            old = root / ".scratch-shards-output"
+            old.write_bytes(b"user cache path")
+            client = FakeBlobClient({"baseline/000000.npz": b"wrong"})
+            metadata = {"shards": {"000000": {"npz_sha256": data.digest(b"expected")}}}
+            with fake_azure({"baseline": client}), patch.dict(os.environ, {"PRISM_DATASET": "baseline"}), \
+                 patch.object(transfer, "read_transfer", return_value=metadata):
+                with self.assertRaisesRegex(ValueError, "blob shard hash differs"):
+                    with supplement.streaming(dataset, output, None, True) as store:
+                        directory = store.directory
+                        store.get(Path("000000.npz"))
+            self.assertFalse(directory.exists())
+            self.assertEqual(old.read_bytes(), b"user cache path")
+            self.assertEqual(list(root.glob(".scratch-shards-output-*")), [])
+
+    def test_stream_requires_complete_and_consistent_v2_provenance(self):
+        import scratch_model as model
+        import scratch_transfer as transfer
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as temporary:
+            root = Path(temporary)
+            base, pulse = rendered(root)
+            contract = model.vocabulary()
+            base_package, pulse_package = root / "base-package", root / "pulse-package"
+            cloud_package(base, base_package, contract)
+            supplement.package(pulse, pulse_package, contract, 500000, 500002)
+            (base_package / "000000.npz").unlink()
+            store = RemoteStore(base_package, root)
+            path = base_package / "transfer.json"
+            original = path.read_bytes()
+            for field, expected in (("source_completion_sha256", "native baseline completion differs"),
+                                    ("labels_sha256", "native baseline labels differ"),
+                                    ("features_sha256", "native baseline features differ")):
+                with self.subTest(field=field):
+                    value = data.read_json(path)
+                    value["shards"]["000000"]["source"][field] = "a" * 64
+                    marker = base_package / "completion" / "000000.json"
+                    previous = marker.read_bytes()
+                    marker.write_text(json.dumps(value["shards"]["000000"]["source"]))
+                    value["shards"]["000000"]["completion_sha256"] = data.file_digest(marker)
+                    path.write_text(json.dumps(value))
+                    store.transfer = value
+                    with self.assertRaisesRegex(ValueError, expected):
+                        with supplement.training_view(base_package, pulse_package, root / "output", contract, [base], store):
+                            pass
+                    marker.write_bytes(previous)
+                    path.write_bytes(original)
+            store.transfer = data.read_json(path)
+            with self.assertRaisesRegex(ValueError, "packaged baseline requires --base"):
+                with supplement.training_view(base_package, pulse_package, root / "output", contract, (), store):
+                    pass
+            self.assertEqual(store.names, [])
+            with self.assertRaisesRegex(ValueError, "requires a packaged baseline"):
+                with supplement.training_view(base, pulse_package, root / "output", contract, (), store):
+                    pass
+            self.assertEqual(store.names, [])
+            archive = pulse_package / "005000.npz"
+            archive.write_bytes(b"changed")
+            with self.assertRaisesRegex(ValueError, "shard hash differs"):
+                with supplement.training_view(base_package, pulse_package, root / "output", contract, [base], store):
+                    pass
+            self.assertEqual(store.names, [])
+
     def test_training_rejects_overlap_frozen_split_and_contract_changes(self):
         import scratch_model as model
         with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as temporary:
@@ -378,8 +650,8 @@ class ScratchSupplementTests(unittest.TestCase):
             base, pulse = rendered(root)
             output = root / "output"
             calls = {}
-            def train(examples, contract, destination, *args):
-                calls.update(examples=examples, contract=contract, destination=destination, args=args)
+            def train(examples, contract, destination, *args, **kwargs):
+                calls.update(examples=examples, contract=contract, destination=destination, args=args, kwargs=kwargs)
                 return "trained"
             def export(trained, contract, destination, **kwargs):
                 calls.update(trained=trained, export=destination, options=kwargs)
@@ -387,7 +659,8 @@ class ScratchSupplementTests(unittest.TestCase):
                  patch.object(supplement, "evaluate_waveforms", return_value={"validation": {}}), \
                  patch.object(sys, "argv", ["scratch_supplement.py", "train", "--dataset", str(base),
                                             "--supplement", str(pulse), "--output", str(output),
-                                            "--epochs", "2", "--batch-size", "3", "--shard-cache", "4"]):
+                                            "--epochs", "2", "--batch-size", "3", "--shard-cache", "4",
+                                            "--max-steps", "5"]):
                 supplement.main()
             self.assertEqual(len(calls["examples"]), 51)
             self.assertEqual(calls["destination"], output)
@@ -395,6 +668,7 @@ class ScratchSupplementTests(unittest.TestCase):
             self.assertEqual(calls["trained"], "trained")
             self.assertEqual(calls["args"][:2], (2, 3))
             self.assertEqual(calls["args"][-1], calls["examples"].binding)
+            self.assertEqual(calls["kwargs"], {"max_steps": 5})
             self.assertEqual(calls["options"]["coverage_path"], output / "coverage.json")
             self.assertEqual(model.Feature.capacity, 4)
             model.Feature.capacity = 2
@@ -406,6 +680,51 @@ class ScratchSupplementTests(unittest.TestCase):
                     supplement.main()
             self.assertFalse(unsafe.exists())
             train.assert_not_called()
+            for flags in (["--max-steps", "0"], ["--max-steps", "5", "--resume"]):
+                with patch.object(sys, "argv", ["scratch_supplement.py", "train", "--dataset", str(base),
+                                                "--supplement", str(pulse), "--output", str(output), *flags]), \
+                     patch("sys.stderr"):
+                    with self.assertRaisesRegex(SystemExit, "2"):
+                        supplement.main()
+            output = root / "insufficient"
+            with patch.object(sys, "argv", ["scratch_supplement.py", "train", "--dataset", str(base),
+                                            "--supplement", str(pulse), "--output", str(output),
+                                            "--max-steps", "1000"]):
+                with self.assertRaisesRegex(ValueError, "max-steps 1000 exceeds 1 epoch"):
+                    supplement.main()
+            self.assertFalse(output.exists())
+
+    def test_stream_cli_passes_only_baseline_store_to_existing_trainer(self):
+        import scratch_model as model
+        import scratch_transfer as transfer
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as temporary:
+            root = Path(temporary)
+            base, pulse = rendered(root)
+            contract = model.vocabulary()
+            base_package, pulse_package = root / "base-package", root / "pulse-package"
+            cloud_package(base, base_package, contract)
+            supplement.package(pulse, pulse_package, contract, 500000, 500002)
+            remote = root / "remote"
+            remote.mkdir()
+            (remote / "000000.npz").write_bytes((base_package / "000000.npz").read_bytes())
+            (base_package / "000000.npz").unlink()
+            store = RemoteStore(base_package, remote)
+            calls = {}
+            def train(examples, contract, output, *args):
+                calls.update(examples=examples, binding=args[-1])
+                model.batch([examples[0], examples[-1]], contract)
+                return "trained"
+            with patch.object(supplement, "stream_store", return_value=store) as stream, \
+                 patch.object(model, "train", side_effect=train), patch.object(model, "export"), \
+                 patch.object(supplement, "evaluate_waveforms", return_value={}), \
+                 patch.object(sys, "argv", ["scratch_supplement.py", "train", "--dataset", str(base_package),
+                                            "--supplement", str(pulse_package), "--base", str(base),
+                                            "--output", str(root / "output"), "--stream"]):
+                supplement.main()
+            stream.assert_called_once()
+            self.assertEqual(len(calls["examples"]), 51)
+            self.assertEqual(calls["binding"], calls["examples"].binding)
+            self.assertEqual(store.names, ["baseline/000000.npz"])
 
     def test_waveform_metrics_report_precision_recall_and_absent_choices(self):
         import scratch_model as model
@@ -425,6 +744,69 @@ class ScratchSupplementTests(unittest.TestCase):
         self.assertEqual(result["train"]["sawtooth"]["precision"], None)
         with self.assertRaisesRegex(ValueError, "predictions differ"):
             supplement.waveform_results(examples, ["pulse"], contract)
+
+    @unittest.skipUnless(all(importlib.util.find_spec(name) for name in ("torch", "onnx", "onnxruntime")),
+                         "requires PyTorch, ONNX and ONNX Runtime")
+    def test_actual_streamed_v2_train_evaluate_export(self):
+        import torch
+        import scratch_model as model
+        import scratch_transfer as transfer
+        previous = torch.get_num_threads()
+        torch.set_num_threads(1)
+        self.addCleanup(torch.set_num_threads, previous)
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as temporary:
+            root = Path(temporary)
+            base, pulse = rendered(root)
+            contract = model.vocabulary()
+            base_package, pulse_package = root / "base-package", root / "pulse-package"
+            cloud_package(base, base_package, contract, retained=True)
+            supplement.package(pulse, pulse_package, contract, 500000, 500002)
+            archive = base_package / "000000.npz"
+            client = FakeBlobClient({"baseline/000000.npz": archive.read_bytes()})
+            archive.unlink()
+            (base / "000000.npz").unlink()
+            original = {path: snapshot(path) for path in (base, pulse, base_package, pulse_package)}
+            output = root / "output"
+            old = root / ".scratch-shards-output"
+            old.mkdir()
+            (old / "000000.npz").write_bytes(b"user shard")
+            stores = []
+            stream_store = supplement.stream_store
+            def capture(dataset, output, contract):
+                store = stream_store(dataset, output, contract)
+                stores.append(store)
+                return store
+            arguments = ["--dataset", str(base_package), "--supplement", str(pulse_package),
+                         "--base", str(base), "--output", str(output), "--stream", "--batch-size", "8",
+                         "--device", "cpu"]
+            trained_metrics, evaluated = StringIO(), StringIO()
+            with fake_azure({"baseline": client}), patch.dict(os.environ, {"PRISM_DATASET": "baseline"}), \
+                 patch.object(supplement, "stream_store", side_effect=capture):
+                with redirect_stdout(trained_metrics), patch.object(sys, "argv", [
+                        "scratch_supplement.py", "train", *arguments, "--epochs", "1"]):
+                    supplement.main()
+                self.assertTrue((output / "checkpoint.pt").is_file())
+                self.assertTrue((output / "model.onnx").is_file())
+                self.assertTrue((output / "manifest.json").is_file())
+                with redirect_stdout(evaluated), patch.object(sys, "argv", [
+                        "scratch_supplement.py", "evaluate", *arguments]):
+                    supplement.main()
+            metrics = json.loads(trained_metrics.getvalue())
+            self.assertEqual(metrics["validation"]["pulse"]["actual"], 3)
+            self.assertEqual(metrics["train"]["pulse"]["actual"], 6)
+            self.assertEqual(json.loads(evaluated.getvalue()), metrics)
+            self.assertEqual(client.names, ["baseline/000000.npz", "baseline/000000.npz"])
+            self.assertEqual(len(stores), 2)
+            self.assertNotEqual(stores[0].directory, stores[1].directory)
+            self.assertTrue(all(store.directory.parent == root and store.directory.name.startswith(".scratch-shards-output-")
+                                and not store.directory.exists() for store in stores))
+            self.assertEqual((old / "000000.npz").read_bytes(), b"user shard")
+            self.assertEqual({path.name for path in output.iterdir()},
+                             {"checkpoint.pt", "coverage.json", "metrics.jsonl", "model.onnx", "manifest.json"})
+            manifest = data.read_json(output / "manifest.json")
+            self.assertEqual(manifest["model"]["sha256"], model.digest(output / "model.onnx"))
+            self.assertEqual(manifest["checkpoint_sha256"], model.digest(output / "checkpoint.pt"))
+            self.assertEqual({path: snapshot(path) for path in (base, pulse, base_package, pulse_package)}, original)
 
     @unittest.skipUnless(all(importlib.util.find_spec(name) for name in ("torch", "onnx", "onnxruntime")),
                          "requires PyTorch, ONNX and ONNX Runtime")

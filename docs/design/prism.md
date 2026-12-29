@@ -194,6 +194,8 @@ The canonical emitter supplies format 2.0.11 required fields and opaque sections
 
 The scaffold keeps its default MPE and amp-envelope routes. The scratch topology choice owns each predicted route; its continuous weight tensor supplies the amount. The duplicate route-weight active logit does not remove an explicitly enabled route. A disabled route stays absent, and malformed or incomplete tensors still reject the prediction.
 
+For Sources 1 and 2, Filter 1, and Effects 1 to 3, the parent Enabled topology choice owns the Type choice. A negative duplicate active logit cannot hide an enabled Type. The Type logits still select the choice, and a pin replaces that choice. A disabled parent still masks its Type. The separate active head still controls other fields, including the Source 1 wavetable asset. The native and Python decoders apply the same Type rule.
+
 The headless From scratch path uses the bundled CPU model and the shared native refinement. It resolves categorical and topology choices after equal-weight averaging of each clip output. It applies the neutral scaffold, source and effect planners, modulation routes, and absolute field values before native compilation. The open preset supplies only pinned fields. The path never scans Factory in scratch mode. A local model folder override supports development evaluation without changing the installed pin. The desktop page uses the same matcher. Its **MATCH MODE** row below **SEPARATOR** reuses the segmented selector of that row and selects **Factory** or **From scratch** for each match. The controller passes an empty factory list in scratch mode, so it never scans the Factory Library. A mode change during a match or pair match cancels the job, discards its late snapshots and result, and starts the same match again in the new mode. Each result records its mode, so the panel describes a scratch candidate as a new patch and not as a factory copy.
 
 The scratch vocabulary supports Sources 1 and 2. A pin that enables Source 3 through 6 returns an explicit error. A pin that keeps one of those sources off stays valid.
@@ -212,7 +214,23 @@ Split by patch and source family before any render or augmentation. Keep every p
 
 The [scratch data tool](../../tools/prism/synthesis/README.md) implements the first data slice. It samples independent built-in Wavetable and optional Noise patches, validates their documents with the native probe, and writes compressed labels and features. The pulse family stays in validation. Patches from the other families get a separate 10% validation draw. Training and validation use distinct fixed pitches, velocities, and note patterns. The native engine supports 1–5 unison voices with raw values 0, 0.25, 0.5, 0.75, and 1. The two-second plans do not expose a 32-second release. The tool leaves raw audio out of Git and persistent cloud storage.
 
-The 7,500-patch trials selected Pulse for zero of 3,561 validation rows because the base assigns all Pulse patches to validation. The separate `pulse-v1` supplement gives training 1,200 new synthetic Pulse patches in `[500000,501200)`. The future base corpus reserves `[0,500000)`. The supplement uses the training pitches, velocities, and note patterns. It does not relabel the frozen 7,500 or 200,000 base patches. The supplement manifest records its range and version, and a portable check rejects overlapping patch IDs and parameter combinations. The native and energy gates stay unchanged. The baseline and supplement use separate output folders. The optional supplement trainer combines their native or packaged local shards in a temporary view. It leaves the baseline and supplement unchanged, keeps frozen Pulse validation, and calls the existing trainer and export. A packaged baseline requires native roots for every shard. The trainer checks their completion, document and label hashes against transfer provenance before it compares parameters. The baseline command and live 200k job stay unchanged. The trainer reports waveform counts, precision and recall by split. Compare Pulse alongside the other waveform results before choosing a full run.
+The 7,500-patch trials selected Pulse for zero of 3,561 validation rows because the base assigns all Pulse patches to validation.
+The separate `pulse-v1` supplement gives training 1,200 new synthetic Pulse patches in `[500000,501200)`. The future base corpus reserves `[0,500000)`.
+The supplement uses the training pitches, velocities, and note patterns. It does not relabel the frozen 7,500 or 200,000 base patches.
+The supplement manifest records its range and version, and a portable check rejects overlapping patch IDs and parameter combinations.
+The native and energy gates stay unchanged. The baseline and supplement use separate output folders.
+The optional supplement trainer combines their native or packaged shards in a temporary view.
+It leaves the baseline and supplement unchanged, keeps frozen Pulse validation, and calls the existing trainer and export.
+A packaged baseline requires native roots for every shard.
+The trainer checks their completion, document and label hashes against transfer provenance before it compares parameters.
+For v2 cloud shards it also checks the native feature hash and probe identity. These roots do not need local feature archives.
+The optional stream reads only baseline features from Azure and keeps supplement features local.
+The baseline command and live 200k job stay unchanged. The trainer reports waveform counts, precision and recall by split.
+Compare Pulse alongside the other waveform results before choosing a full run.
+Both pilot commands accept `--max-steps` to compare the same total optimizer updates, not equal epochs.
+The cap stops within an epoch and reports the exact step count and rows used for its training loss.
+The trainer counts each shard's batches separately and rejects unreachable caps before it creates the output folder.
+The pilot cap does not support resume. The checkpoint and resume contract stay unchanged for runs without a cap.
 
 The scratch tool adds a synthetic eight-cycle wavetable for initial Wavetable Position. Position varies only on that asset, with Morph fixed on. Filter 1 Drive varies on LP12, LP24, HP12, HP24, Saturation, and Wavefolder. Other filter types mask Drive as inactive.
 

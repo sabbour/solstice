@@ -2,6 +2,7 @@
 
 #include <juce_audio_devices/juce_audio_devices.h>
 #include <juce_audio_utils/juce_audio_utils.h>
+#include <juce_events/juce_events.h>
 
 #include <algorithm>
 #include <atomic>
@@ -39,7 +40,10 @@ public:
             owner.currentSampleRate.store (sampleRate);
             owner.currentMaximumBlockSize.store (maximumBlockSize);
             if (auto* engine = owner.handoff.active())
+            {
                 engine->prepare (sampleRate, maximumBlockSize);
+                owner.updateDelayStatus (engine->delayStorageLimitedSlot());
+            }
         }
 
         void releaseResources() override
@@ -185,6 +189,26 @@ public:
     std::atomic<std::uint64_t> resetRequested {0};
     std::atomic<double> currentSampleRate {HostSession::sampleRate};
     std::atomic<int> currentMaximumBlockSize {HostSession::blockSize};
+    std::atomic<std::size_t> delaySlot {0};
+    std::function<void(std::size_t)> delayCallback;
+    class DelayStatusUpdater final : public juce::AsyncUpdater
+    {
+    public:
+        explicit DelayStatusUpdater(Impl& owner) : owner(owner) {}
+    private:
+        void handleAsyncUpdate() override
+        {
+            if (owner.delayCallback)
+                owner.delayCallback(owner.delaySlot.load(std::memory_order_acquire));
+        }
+        Impl& owner;
+    } delayUpdater {*this};
+
+    void updateDelayStatus(const std::size_t slot)
+    {
+        if (delaySlot.exchange(slot, std::memory_order_acq_rel) != slot)
+            delayUpdater.triggerAsyncUpdate();
+    }
     std::vector<juce::String> midiInputs;
     HostMidiRouter router;
     synth::MidiChannelLayout midiLayout {synth::MidiChannelMode::Lower, 15};
@@ -675,7 +699,11 @@ HostResult LiveAudio::refresh()
 bool LiveAudio::acceptPublishedState (
     const std::uint64_t stateGeneration)
 {
-    return impl->handoff.accept (stateGeneration);
+    const auto accepted = impl->handoff.accept (stateGeneration);
+    if (accepted)
+        if (auto* engine = impl->handoff.active())
+            impl->updateDelayStatus(engine->delayStorageLimitedSlot());
+    return accepted;
 }
 
 bool LiveAudio::rejectPublishedState (
@@ -695,6 +723,11 @@ std::uint64_t LiveAudio::stateGeneration() const noexcept
 double LiveAudio::sampleRate() const noexcept
 {
     return impl->currentSampleRate.load (std::memory_order_acquire);
+}
+
+void LiveAudio::setDelayStorageCallback(std::function<void(std::size_t)> callback)
+{
+    impl->delayCallback = std::move(callback);
 }
 
 HostResult LiveAudio::reset (const std::uint64_t stateGeneration)
@@ -747,6 +780,7 @@ void LiveAudio::setPreviewLevel (const float level) noexcept
 
 void LiveAudio::close()
 {
+    impl->updateDelayStatus(0);
     {
         const std::lock_guard<std::mutex> guard (impl->inputLock);
         impl->acceptingMidi = false;

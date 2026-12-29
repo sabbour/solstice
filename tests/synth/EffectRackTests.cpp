@@ -64,6 +64,8 @@ static_assert (noexcept (std::declval<EffectRack&>().adoptUtilityStateFrom (
 static_assert (noexcept (std::declval<EffectRack&>().setChorus (0, 0.0F, 0.0F, 0.0F, 0.0F)));
 static_assert (noexcept (std::declval<EffectRack&>().setRoutingFeedback (0.0F)));
 static_assert (noexcept (std::declval<EffectRack&>().setSlotControl (0, 75, 0.0F)));
+static_assert (noexcept (solstice::synth::limitDelayStorage (
+    std::declval<EffectRackConfig&>(), 48000.0)));
 static_assert (noexcept (std::declval<EffectRack&>().processBlock (
     static_cast<float*> (nullptr), static_cast<float*> (nullptr),
     static_cast<float*> (nullptr), static_cast<float*> (nullptr), 0)));
@@ -394,6 +396,30 @@ TEST_CASE("delay storage preflight counts every delay type")
         CHECK_THROWS_AS (EffectRack (config, 384000.0),
                          solstice::synth::EffectRackStorageError);
     }
+}
+
+TEST_CASE("delay storage fallback disables only slots that exceed the budget")
+{
+    using solstice::synth::limitDelayStorage;
+    using solstice::synth::planSimpleDelayStorage;
+    EffectRackConfig config;
+    config.slots[0].type = EffectType::SimpleDelay;
+    config.slots[0].enabled = true;
+    config.slots[0].delay = {{1.0, 1.0}, true, true};
+    config.slots[8].type = EffectType::GrainDelay;
+    config.slots[8].enabled = true;
+    config.slots[8].delay.sync = true;
+    config.slots[8].grainDelay.time = 1.0;
+    config.slots[9].type = EffectType::UtilityGain;
+    config.slots[9].enabled = true;
+    CHECK(limitDelayStorage (config, 48000.0) == 0);
+    CHECK(config.slots[8].enabled);
+    CHECK(limitDelayStorage (config, 384000.0) == 9);
+    CHECK(config.slots[0].enabled);
+    CHECK_FALSE(config.slots[8].enabled);
+    CHECK(config.slots[9].enabled);
+    CHECK(planSimpleDelayStorage (config, 384000.0).valid);
+    CHECK(limitDelayStorage (config, 384000.0) == 0);
 }
 
 TEST_CASE("Flanger storage preflight bounds twelve maximum-rate stereo rings")

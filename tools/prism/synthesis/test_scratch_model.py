@@ -465,6 +465,138 @@ class ScratchModelTests(unittest.TestCase):
                               resume=True, dataset_hash="other")
 
     @unittest.skipUnless(importlib.util.find_spec("torch"), "requires PyTorch")
+    def test_step_budget_gives_unequal_inputs_equal_updates_and_partial_epoch_loss(self):
+        import torch
+        data = contract()
+        previous = torch.get_num_threads()
+        torch.set_num_threads(1)
+        self.addCleanup(torch.set_num_threads, previous)
+        def examples(train):
+            return [(row(i, "train" if i < train else "validation"), np.zeros((200, 2, 128)), 100)
+                    for i in range(train + 1)]
+        def metrics(output):
+            return [json.loads(line) for line in (output / "metrics.jsonl").read_text().splitlines()]
+        def run(source, output, **options):
+            losses = []
+            original = scratch.loss
+            def capture(outputs, active, targets, contract):
+                value = original(outputs, active, targets, contract)
+                if torch.is_grad_enabled():
+                    losses.append((len(active), float(value.detach())))
+                return value
+            with patch.object(scratch, "loss", side_effect=capture):
+                trained = scratch.train(source, data, output, epochs=4, batch_size=2, **options)
+            return trained, losses
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as folder:
+            root = Path(folder)
+            for name, count, sizes in (("base", 4, [2, 2, 2, 2, 2]), ("pulse", 7, [2, 2, 2, 1, 2])):
+                with self.subTest(name=name):
+                    source = examples(count)
+                    trained, losses = run(source, root / name, max_steps=5)
+                    again, repeated = run(source, root / (name + "-again"), max_steps=5)
+                    for key, value in trained.state_dict().items():
+                        torch.testing.assert_close(value, again.state_dict()[key])
+                    self.assertEqual(losses, repeated)
+                    self.assertEqual([size for size, _ in losses], sizes)
+                    records = metrics(root / name)
+                    self.assertEqual(records, metrics(root / (name + "-again")))
+                    self.assertEqual(records[-1]["optimizer_steps"], 5)
+                    self.assertEqual(sum(record["epoch_steps"] for record in records), 5)
+                    self.assertEqual([record["train_examples"] for record in records],
+                                     [4, 4, 2] if name == "base" else [7, 2])
+                    offset = 0
+                    for record in records:
+                        batches = losses[offset:offset+record["epoch_steps"]]
+                        offset += record["epoch_steps"]
+                        self.assertEqual(sum(size for size, _ in batches), record["train_examples"])
+                        self.assertAlmostEqual(record["train_loss"],
+                                               sum(size * value for size, value in batches) / record["train_examples"])
+                    state = scratch.load_checkpoint(root / name / "checkpoint.pt", data)
+                    self.assertEqual(state["optimizer_steps"], 5)
+                    self.assertEqual(state["settings"]["max_steps"], 5)
+            exact, _ = run(examples(4), root / "exact", max_steps=2)
+            self.assertEqual(metrics(root / "exact")[-1]["epoch"], 1)
+            self.assertEqual(metrics(root / "exact")[-1]["optimizer_steps"], 2)
+            baseline, _ = run(examples(4), root / "default")
+            unlimited, _ = run(examples(4), root / "unlimited", max_steps=8)
+            for key, value in baseline.state_dict().items():
+                torch.testing.assert_close(value, unlimited.state_dict()[key])
+            default = metrics(root / "default")
+            self.assertEqual(default, [{key: record[key] for key in ("epoch", "train_loss", "validation_loss")}
+                                       for record in metrics(root / "unlimited")])
+            self.assertEqual([record["epoch"] for record in default], [1, 2, 3, 4])
+            self.assertNotIn("optimizer_steps", scratch.load_checkpoint(root / "default" / "checkpoint.pt", data))
+            with self.assertRaisesRegex(ValueError, "max-steps does not support resume"):
+                scratch.train(examples(4), data, root / "base", resume=True, max_steps=5)
+            with self.assertRaisesRegex(ValueError, "max-steps does not support resume"):
+                scratch.train(examples(4), data, root / "base", resume=True)
+            with self.assertRaisesRegex(ValueError, "max steps must be a positive integer"):
+                scratch.train(examples(4), data, root / "invalid", max_steps=0)
+
+    @unittest.skipUnless(importlib.util.find_spec("torch"), "requires PyTorch")
+    def test_step_budget_rejects_insufficient_shard_batches_before_output(self):
+        import torch
+        data = contract()
+        previous = torch.get_num_threads()
+        torch.set_num_threads(1)
+        self.addCleanup(torch.set_num_threads, previous)
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as folder:
+            root = Path(folder)
+            examples = []
+            for shard in range(2):
+                path = root / f"{shard}.npz"
+                np.savez(path, features=np.zeros((3, 200, 2, 128), dtype=np.float16))
+                for index in range(3):
+                    examples.append((row(shard * 3 + index), scratch.Feature(path, index), 100))
+            examples.append((row(6, "validation"), np.zeros((200, 2, 128)), 100))
+            output = root / "missing"
+            with self.assertRaisesRegex(ValueError, "max-steps 5 exceeds 1 epoch: 4 optimizer updates available"):
+                scratch.train(examples, data, output, epochs=1, batch_size=2, max_steps=5)
+            self.assertFalse(output.exists())
+            output.mkdir()
+            sentinel = output / "sentinel"
+            sentinel.write_bytes(b"keep")
+            with self.assertRaisesRegex(ValueError, "4 optimizer updates available"):
+                scratch.train(examples, data, output, epochs=1, batch_size=2, max_steps=5)
+            self.assertEqual(list(output.iterdir()), [sentinel])
+            self.assertEqual(sentinel.read_bytes(), b"keep")
+            exact = root / "exact"
+            scratch.train(examples, data, exact, epochs=1, batch_size=2, max_steps=4)
+            record = json.loads((exact / "metrics.jsonl").read_text())
+            self.assertEqual((record["optimizer_steps"], record["epoch_steps"], record["train_examples"]), (4, 4, 6))
+
+    def test_step_budget_cli_rejects_invalid_and_forwards_both_training_options(self):
+        data = contract()
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as folder:
+            root = Path(folder)
+            dataset(root / "data")
+            base = ["scratch_model.py", "--dataset", str(root / "data"), "--output", str(root / "run")]
+            with patch.object(scratch, "train", return_value="trained") as train, \
+                 patch.object(scratch, "export") as export:
+                with patch.object(sys, "argv", [*base, "--max-steps", "1"]):
+                    scratch.main()
+                self.assertEqual(train.call_args.kwargs, {"max_steps": 1})
+                export.assert_called_once()
+                with patch.object(sys, "argv", base):
+                    scratch.main()
+                self.assertEqual(train.call_args.kwargs, {})
+                with patch.object(sys, "argv", [*base, "--max-steps", "5", "--resume"]), \
+                     patch("sys.stderr"):
+                    with self.assertRaisesRegex(SystemExit, "2"):
+                        scratch.main()
+            output = root / "insufficient"
+            with patch.object(sys, "argv", ["scratch_model.py", "--dataset", str(root / "data"),
+                                            "--output", str(output), "--max-steps", "2"]):
+                with self.assertRaisesRegex(ValueError, "max-steps 2 exceeds 1 epoch: 1 optimizer updates available"):
+                    scratch.main()
+            self.assertFalse(output.exists())
+            for flag in ("0", "-1"):
+                with patch.object(sys, "argv", [*base, "--max-steps", flag]), \
+                     patch("sys.stderr"):
+                    with self.assertRaisesRegex(SystemExit, "2"):
+                        scratch.main()
+
+    @unittest.skipUnless(importlib.util.find_spec("torch"), "requires PyTorch")
     def test_resume_rejects_changed_features_and_extended_shards(self):
         data = contract()
         with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as folder:
@@ -877,6 +1009,40 @@ class ScratchModelTests(unittest.TestCase):
                            np.delete(outputs[3], weight_active)]
         with self.assertRaisesRegex(ValueError, "missing active route weight"):
             scratch.decode(*missing_outputs, missing)
+
+    def test_enabled_parents_own_type_choices_even_when_duplicate_active_logits_are_off(self):
+        data = contract()
+        offsets = {"continuous": 0, "categorical": 0, "topology": 0}
+        heads = {}
+        for position, output in enumerate(data["outputs"]):
+            kind = output["kind"]
+            offset = offsets[kind]
+            heads[output["id"]] = (position, offset, len(output.get("choices", [])))
+            offsets[kind] += len(output["choices"]) if kind != "continuous" else 1
+        tensors = [np.full(offsets[kind], .5 if kind == "continuous" else -10, dtype=np.float32)
+                   for kind in scratch.KINDS]
+        tensors.append(np.full(len(data["outputs"]), -10, dtype=np.float32))
+        def select(ident, choice):
+            _, offset, width = heads[ident]
+            kind = 1 if ident.endswith(" Type") else 2
+            tensors[kind][offset:offset+width] = -10
+            tensors[kind][offset+choice] = 10
+        for ident, choice, expected in (("Source 1 Type", 0, 0), ("Source 2 Type", 1, 2),
+                                         ("Filter 1 Type", 2, 2), ("Effect 1 Type", 1, 4),
+                                         ("Effect 2 Type", 2, 5), ("Effect 3 Type", 3, 8)):
+            with self.subTest(ident=ident):
+                parent = ident[:-5] + " Enabled"
+                select(parent, 1)
+                select(ident, choice)
+                tensors[3][heads[ident][0]] = -10
+                values, masks = scratch.decode(*tensors, data)
+                self.assertTrue(masks[ident])
+                self.assertEqual(values[ident], expected)
+                tensors[3][heads[ident][0]] = 10
+                select(parent, 0)
+                values, masks = scratch.decode(*tensors, data)
+                self.assertFalse(masks[ident])
+                self.assertNotIn(ident, values)
 
     @unittest.skipUnless(importlib.util.find_spec("torch") and importlib.util.find_spec("onnx") and
                          importlib.util.find_spec("onnxruntime"), "requires PyTorch, ONNX and ONNX Runtime")

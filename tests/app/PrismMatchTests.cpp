@@ -1501,6 +1501,76 @@ TEST_CASE("PRISM joint search chooses the complete audio proposal")
     CHECK(result.renders == 4);
 }
 
+TEST_CASE("PRISM skips rejected factory candidates and keeps a valid candidate")
+{
+    auto factory = proofDocument(0.65, 0.11);
+    factory = setValue(factory, "Source 1 Type", "2");
+    const auto effect = preset::planEffectType(*factory, 9, preset::EffectType::GrainDelay);
+    REQUIRE(effect.valid());
+    const auto changed = preset::apply(*factory, effect.plan);
+    REQUIRE(changed.valid());
+    factory = changed.document;
+    factory = setValue(factory, "Effect 9 Delay BPM Sync Enabled", "1");
+    factory = setValue(factory, "Effect 9 Grain Delay Time", "1");
+    const auto rejected = proofDocument(0.25, 0.01);
+    const auto notes = std::vector<app::PrismNote> {{0.10, 0.80, 60, 261.6256, 0.95F}};
+    const auto reference = renderNative(*factory, {notes, 0, 48000, 50400}, {});
+    REQUIRE(reference.ok());
+    const auto millisecond = renderNative(*factory, {notes, 0, 48000, 48}, {});
+    REQUIRE_MESSAGE(millisecond.ok(), millisecond.error);
+    CHECK(millisecond.frames == 48);
+    app::PrismProposalMatchRequest request;
+    request.clips[0] = {reference, notes};
+    request.proposals = {{rejected, {}, {}, {}, 1, true}, {factory, {}, {}, {}, 2, true}};
+    request.maximumRenders = 2;
+    std::size_t calls = 0;
+    const auto render = [&](const preset::PresetDocument& document,
+                            const app::PrismRenderRequest& input,
+                            const std::function<bool()>& cancelled) {
+        ++calls;
+        if (&document == rejected.get())
+            return app::PrismRenderAudio {{}, {}, {}, {}, "candidate rejected"};
+        return renderNative(document, input, cancelled);
+    };
+    const auto matched = app::runPrismProposalMatch(request, render, [] { return true; });
+    REQUIRE_MESSAGE(matched.status == app::PrismFieldMatchStatus::NoImprovement, matched.error);
+    CHECK(matched.candidateDocument == factory);
+    CHECK(matched.renders == 2);
+    CHECK(calls == 2);
+
+    request.proposals.pop_back();
+    calls = 0;
+    const auto failed = app::runPrismProposalMatch(request, render, [] { return true; });
+    CHECK(failed.status == app::PrismFieldMatchStatus::RenderFailed);
+    CHECK(failed.error == "candidate rejected");
+    CHECK(failed.candidateDocument == nullptr);
+    CHECK(calls == 1);
+
+    request.proposals.push_back({factory, {}, {}, {}, 2, true});
+    bool current = true;
+    bool cancelled = false;
+    calls = 0;
+    const auto stop = [&](bool& flag, const char* error) {
+        return app::runPrismProposalMatch(request,
+            [&](const preset::PresetDocument&, const app::PrismRenderRequest&,
+                const std::function<bool()>&) {
+                ++calls;
+                flag = ! flag;
+                return app::PrismRenderAudio {{}, {}, {}, {}, error};
+            }, [&] { return current; }, [&] { return cancelled; });
+    };
+    const auto stale = stop(current, "candidate rejected");
+    CHECK(stale.status == app::PrismFieldMatchStatus::Stale);
+    CHECK(stale.candidateDocument == nullptr);
+    CHECK(calls == 1);
+    current = true;
+    calls = 0;
+    const auto stopped = stop(cancelled, "candidate rejected");
+    CHECK(stopped.status == app::PrismFieldMatchStatus::Cancelled);
+    CHECK(stopped.candidateDocument == nullptr);
+    CHECK(calls == 1);
+}
+
 TEST_CASE("PRISM joint search keeps clip order from changing seeds or the candidate")
 {
     PairFixture fixture;
@@ -1955,6 +2025,45 @@ app::PrismScratchPrediction scratchFixture()
     return prediction;
 }
 
+struct ScratchHead
+{
+    int active = -1, offset = -1, width = 0;
+};
+
+ScratchHead scratchHead(const std::string& id)
+{
+    const auto path = std::filesystem::path(SOLSTICE_SOURCE_DIR) / "tools" / "prism" / "scratch-model.json";
+    std::ifstream stream(path);
+    REQUIRE(stream);
+    const std::string bytes {std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>()};
+    const auto data = juce::JSON::parse(bytes);
+    const auto* outputs = data["outputs"].getArray();
+    REQUIRE(outputs);
+    int categorical = 0, topology = 0;
+    for (int index = 0; index < outputs->size(); ++index) {
+        const auto& output = (*outputs)[index];
+        const auto kind = output["kind"].toString().toStdString();
+        if (kind == "continuous")
+            continue;
+        const auto width = output["choices"].getArray()->size();
+        if (output["id"].toString().toStdString() == id)
+            return { index, kind == "categorical" ? categorical : topology, width };
+        if (kind == "categorical") categorical += width;
+        else topology += width;
+    }
+    FAIL("Unknown scratch head: " << id);
+    return {};
+}
+
+void scratchSelect(std::vector<float>& logits, const std::string& id, const int choice)
+{
+    const auto head = scratchHead(id);
+    REQUIRE(choice >= 0);
+    REQUIRE(choice < head.width);
+    for (int index = 0; index < head.width; ++index)
+        logits[static_cast<std::size_t>(head.offset + index)] = index == choice ? 10.0F : -10.0F;
+}
+
 TEST_CASE("PRISM From scratch materializes synthetic output on the neutral scaffold and keeps pins")
 {
     const auto vocabulary = std::filesystem::path(SOLSTICE_SOURCE_DIR) / "tools" / "prism" / "scratch-model.json";
@@ -1989,6 +2098,53 @@ TEST_CASE("PRISM From scratch materializes synthetic output on the neutral scaff
     prediction = scratchFixture();
     prediction.categorical.pop_back();
     CHECK_FALSE(app::decodePrismScratchPrediction(vocabulary, prediction).document);
+}
+
+TEST_CASE("PRISM From scratch enabled parents own type choices even when their active heads are off")
+{
+    const auto vocabulary = std::filesystem::path(SOLSTICE_SOURCE_DIR) / "tools" / "prism" / "scratch-model.json";
+    const std::array<std::pair<std::string, int>, 6> types {{
+        {"Source 1 Type", 0}, {"Source 2 Type", 1}, {"Filter 1 Type", 2},
+        {"Effect 1 Type", 1}, {"Effect 2 Type", 2}, {"Effect 3 Type", 3}
+    }};
+    for (const auto& [id, choice] : types) {
+        auto prediction = scratchFixture();
+        const auto parent = id.substr(0, id.size() - 5) + " Enabled";
+        scratchSelect(prediction.topology, parent, 1);
+        scratchSelect(prediction.categorical, id, choice);
+        prediction.active[static_cast<std::size_t>(scratchHead(id).active)] = -10.0F;
+        const auto decoded = app::decodePrismScratchPrediction(vocabulary, prediction);
+        REQUIRE(decoded.document);
+        CHECK(decoded.error.empty());
+        const auto type = id == "Source 2 Type" ? "2.0"
+            : id == "Filter 1 Type" ? "2.0" : id == "Effect 1 Type" ? "4.0"
+            : id == "Effect 2 Type" ? "5.0" : id == "Effect 3 Type" ? "8.0" : "0.0";
+        CHECK(value(*decoded.document, id) == type);
+        if (id == "Source 2 Type")
+            CHECK(value(*decoded.document, "Source 2 Enabled") == "1.0");
+        const auto pinned = app::decodePrismScratchPrediction(vocabulary, prediction,
+            setValue(parseFixture(), "Filter 1 Cutoff", "0.75"), {"Filter 1 Cutoff"});
+        REQUIRE(pinned.document);
+        CHECK(value(*pinned.document, "Filter 1 Cutoff") == "0.75");
+        scratchSelect(prediction.topology, parent, 0);
+        prediction.active[static_cast<std::size_t>(scratchHead(id).active)] = 10.0F;
+        if (id == "Source 1 Type") {
+            scratchSelect(prediction.topology, "Source 2 Enabled", 1);
+            scratchSelect(prediction.categorical, "Source 2 Type", 1);
+        }
+        const auto disabled = app::decodePrismScratchPrediction(vocabulary, prediction);
+        REQUIRE(disabled.document);
+        CHECK(value(*disabled.document, parent) == "0.0");
+    }
+    auto prediction = scratchFixture();
+    scratchSelect(prediction.topology, "Source 2 Enabled", 1);
+    scratchSelect(prediction.categorical, "Source 2 Type", 1);
+    prediction.active[static_cast<std::size_t>(scratchHead("Source 2 Type").active)] = -10.0F;
+    const auto pin = setValue(parseFixture(), "Source 2 Type", "0.0");
+    const auto pinned = app::decodePrismScratchPrediction(vocabulary, prediction, pin, {"Source 2 Type"});
+    REQUIRE(pinned.document);
+    CHECK(value(*pinned.document, "Source 2 Type") == "0.0");
+    CHECK(value(*pinned.document, "Source 2 Enabled") == "1.0");
 }
 
 TEST_CASE("PRISM From scratch route topology owns the weight and rejects malformed predictions")
@@ -2060,11 +2216,24 @@ TEST_CASE("PRISM From scratch rejects unsupported active topology and invalid pi
 {
     const auto vocabulary = std::filesystem::path(SOLSTICE_SOURCE_DIR) / "tools" / "prism" / "scratch-model.json";
     auto prediction = scratchFixture();
-    prediction.active[1] = -10.0F;
-    CHECK_FALSE(app::decodePrismScratchPrediction(vocabulary, prediction).document);
+    scratchSelect(prediction.topology, "Effect 1 Enabled", 1);
+    scratchSelect(prediction.categorical, "Effect 1 Type", 0);
+    prediction.active[static_cast<std::size_t>(scratchHead("Effect 1 Type").active)] = -10.0F;
+    const auto unsupported = app::decodePrismScratchPrediction(vocabulary, prediction);
+    CHECK_FALSE(unsupported.document);
+    CHECK(unsupported.error.find("effect type is unsupported: Effect 1 Type") != std::string::npos);
+    prediction = scratchFixture();
+    prediction.active[0] = -10.0F;
+    const auto missingAsset = app::decodePrismScratchPrediction(vocabulary, prediction);
+    CHECK_FALSE(missingAsset.document);
+    CHECK(missingAsset.error.find("active wavetable") != std::string::npos);
     prediction = scratchFixture();
     const auto pin = parseFixture();
     CHECK_FALSE(app::decodePrismScratchPrediction(vocabulary, prediction, pin, {"Not a control"}).document);
+    const auto invalid = setValue(pin, "Source 2 Type", "1.0");
+    const auto invalidPin = app::decodePrismScratchPrediction(vocabulary, prediction, invalid, {"Source 2 Type"});
+    CHECK_FALSE(invalidPin.document);
+    CHECK(invalidPin.error.find("pin is invalid: Source 2 Type") != std::string::npos);
 }
 
 TEST_CASE("PRISM From scratch rejects enabled source pins outside its topology and preserves disabled pins")

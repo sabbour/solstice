@@ -2,6 +2,7 @@
 
 import argparse
 from contextlib import contextmanager
+import gzip
 import json
 import os
 from pathlib import Path
@@ -237,33 +238,41 @@ def training_fingerprints(dataset, bases, baseline=None):
     return fingerprints
 
 
-def baseline_fingerprints(dataset, bases):
+def baseline_fingerprints(dataset, bases, contract=None):
     import scratch_model as model
+    import scratch_transfer as transfer
     if not bases:
         raise ValueError("packaged baseline requires --base native document shards for parameter disjointness")
     dataset = Path(dataset)
-    shards = read(dataset / "transfer.json")["shards"]
-    manifest = read(dataset / "manifest.json")
+    metadata = transfer.read_transfer(dataset, contract or model.vocabulary())
+    shards = metadata["shards"]
+    manifest = metadata["native_manifest"]
     found, fingerprints = set(), {}
     for base in bases:
         base = Path(base)
-        if (base / "transfer.json").is_file() or not (base / "documents").is_dir():
+        if (base / "transfer.json").is_file():
             raise ValueError("base dataset has no native document shards: " + str(base))
-        for path in sorted((base / "documents").glob("[0-9]*.json.gz")):
+        paths = {}
+        for path in [*base.glob("documents/[0-9]*.json.gz"), *base.glob("*/documents/[0-9]*.json.gz")]:
             prefix = path.name.split(".")[0]
-            if prefix not in shards:
-                continue
-            shard = shards[prefix]
+            if prefix in shards:
+                if prefix in paths:
+                    raise ValueError("duplicate native baseline shard: " + prefix)
+                paths[prefix] = path
+        for prefix, path in sorted(paths.items()):
             if prefix in found:
                 raise ValueError("duplicate native baseline shard: " + prefix)
+            root = path.parent.parent
+            shard = shards[prefix]
             native = shard.get("native", {})
             source = shard.get("source", {})
-            marker = base / "completion" / (prefix + ".json")
+            marker = root / "completion" / (prefix + ".json")
             if not marker.is_file():
                 raise ValueError("missing native baseline completion: " + prefix)
             relative = "documents/" + prefix + ".json.gz"
-            if (not native and not source or native and not {relative, prefix + ".json.gz"} <= set(native) or
-                    source and not {"source_completion_sha256", "labels_sha256"} <= set(source)):
+            label = prefix + ".json.gz"
+            if (not native and not source or native and not {relative, label} <= set(native) or
+                    source and not {"source_completion_sha256", "labels_sha256", "features_sha256"} <= set(source)):
                 raise ValueError("baseline transfer has no native fingerprint provenance: " + prefix)
             if native and model.digest(marker) != shard["completion_sha256"]:
                 raise ValueError("native baseline completion differs from transfer: " + prefix)
@@ -272,18 +281,36 @@ def baseline_fingerprints(dataset, bases):
             record = read(marker)
             if (not isinstance(record, dict) or not isinstance(record.get("files"), dict) or
                     record.get("start") != shard["start"] or record.get("end") != shard["end"] or
-                    record.get("seed") != manifest["seed"] or
-                    record.get("schema_sha256") != manifest["schema_sha256"] or
-                    record.get("mode") != "render" or relative not in record["files"]):
+                    record.get("seed") != manifest["seed"] or record.get("schema_sha256") != manifest["schema_sha256"] or
+                    record.get("version") != manifest["version"] or record.get("mode") != "render" or
+                    record.get("feature_contract") != {key: manifest[key] for key in model.FEATURE_KEYS} or
+                    record.get("probe_sha256") != (source.get("probe_sha256") if source else record.get("probe_sha256")) or
+                    not isinstance(record.get("probe_sha256"), str) or not re.fullmatch("[0-9a-f]{64}", record["probe_sha256"]) or
+                    not {relative, label, prefix + ".json", prefix + ".npz"} <= set(record["files"])):
                 raise ValueError("native baseline completion contract differs: " + prefix)
+            if native and any(record["files"].get(name) != expected for name, expected in native.items()):
+                raise ValueError("native baseline completion files differ from transfer: " + prefix)
             doc_hash = model.digest(path)
             if doc_hash != record["files"][relative] or native and doc_hash != native[relative]:
                 raise ValueError("native baseline document hash differs from transfer: " + prefix)
-            labels = base / (prefix + ".json.gz")
-            expected = native.get(prefix + ".json.gz") if native else source["labels_sha256"]
-            if not labels.is_file() or model.digest(labels) != expected or (
-                    record["files"].get(prefix + ".json.gz") != expected):
+            transfer.validate_documents(root, prefix, record)
+            labels = root / label
+            expected = record["files"][label]
+            if not labels.is_file() or model.digest(labels) != expected or native and expected != native[label]:
                 raise ValueError("native baseline labels differ from transfer: " + prefix)
+            if source:
+                if source["features_sha256"] != record["files"][prefix + ".npz"]:
+                    raise ValueError("native baseline features differ from transfer: " + prefix)
+                if source["labels_sha256"] != expected:
+                    from scratch_combine import SOURCE_LABELS, json_bytes
+                    native_labels = read(labels)
+                    if not isinstance(native_labels, list) or not all(isinstance(row, dict) and SOURCE_LABELS <= set(row)
+                                                                       for row in native_labels):
+                        raise ValueError("native baseline labels differ from transfer: " + prefix)
+                    encoded = gzip.compress(json_bytes([{key: value for key, value in row.items() if key in SOURCE_LABELS}
+                                                        for row in native_labels]), compresslevel=3, mtime=0)
+                    if transfer.hash_bytes(encoded) != source["labels_sha256"]:
+                        raise ValueError("native baseline labels differ from transfer: " + prefix)
             found.add(prefix)
             ids = set()
             for row in read(path):
@@ -291,8 +318,14 @@ def baseline_fingerprints(dataset, bases):
                 if ident in ids or ident in fingerprints or not shard["start"] <= ident < shard["end"]:
                     raise ValueError("native baseline patch IDs differ from transfer: " + prefix)
                 ids.add(ident)
-                if row.get("theta", {}).get("wave") == "pulse" and row["split"] != "validation":
+                wave = row.get("theta", {}).get("wave")
+                if (wave == "pulse" or data.patch(manifest["seed"], ident)["wave"] == "pulse") and (
+                        wave != "pulse" or row["split"] != "validation"):
                     raise ValueError("frozen base Pulse patch is not validation: " + str(ident))
+                if row.get("family") != "wavetable:" + str(wave):
+                    raise ValueError("native baseline family differs: " + str(ident))
+                if not isinstance(row.get("ops"), list) or not row["ops"] or row.get("validated") is not True:
+                    raise ValueError("native baseline fingerprint provenance differs: " + str(ident))
                 fingerprint = data.parameter_fingerprint(row["ops"])
                 if "parameter_fingerprint" in row and row["parameter_fingerprint"] != fingerprint:
                     raise ValueError("baseline parameter fingerprint differs: " + str(ident))
@@ -322,7 +355,47 @@ def native_view(dataset, target, selected=None):
             link(dataset / name, target / name)
 
 
-def merge_training(dataset, pulse, target, contract, bases=()):
+class BaselineStore:
+    def __init__(self, store, prefixes):
+        self.store, self.prefixes = store, set(prefixes)
+
+    def owns(self, prefix):
+        return prefix in self.prefixes
+
+    def get(self, path):
+        return self.store.get(path)
+
+    @property
+    def transfer(self):
+        return self.store.transfer
+
+
+def stream_store(dataset, output, contract):
+    import scratch_transfer as transfer
+    from azure.identity import ManagedIdentityCredential
+    from azure.storage.blob import BlobServiceClient
+    if not (Path(dataset) / "transfer.json").is_file():
+        raise ValueError("--stream requires a packaged baseline")
+    metadata = transfer.read_transfer(dataset, contract)
+    account = os.environ["PRISM_STORAGE_ACCOUNT"]
+    client = BlobServiceClient(f"https://{account}.blob.core.windows.net",
+                               credential=ManagedIdentityCredential(client_id=os.environ["AZURE_CLIENT_ID"]))
+    output = Path(output).resolve()
+    return transfer.BlobStore(client, "data", os.environ["PRISM_DATASET"], metadata,
+                              output.parent / (".scratch-shards-" + output.name), temporary=True)
+
+
+@contextmanager
+def streaming(dataset, output, contract, enabled):
+    store = stream_store(dataset, output, contract) if enabled else None
+    try:
+        yield store
+    finally:
+        if store is not None and hasattr(store, "close"):
+            store.close()
+
+
+def merge_training(dataset, pulse, target, contract, bases=(), store=None):
     import scratch_model as model
     import scratch_transfer as transfer
     dataset, pulse, target = Path(dataset), Path(pulse), Path(target)
@@ -333,7 +406,9 @@ def merge_training(dataset, pulse, target, contract, bases=()):
         raise ValueError("training baseline cannot be a supplement")
     native_base = not (dataset / "transfer.json").is_file()
     native_pulse = not (pulse / "transfer.json").is_file()
-    baseline = None if native_base else baseline_fingerprints(dataset, bases)
+    if store is not None and native_base:
+        raise ValueError("--stream requires a packaged baseline")
+    baseline = None if native_base else baseline_fingerprints(dataset, bases, contract)
     if native_pulse:
         if native_base:
             check(pulse, [dataset, *bases])
@@ -395,6 +470,9 @@ def merge_training(dataset, pulse, target, contract, bases=()):
             raise ValueError("base and supplement contracts differ")
         if set(base["shards"]) & set(extra["shards"]):
             raise ValueError("base and supplement shard IDs overlap")
+        if store is not None and (not store.transfer or store.transfer["manifest_sha256"] != base["manifest_sha256"] or
+                                  store.transfer["shards"] != base["shards"]):
+            raise ValueError("stream and baseline transfer differ")
         for manifest, bounds in ((base, (0, data.BASE_END)), (extra, (spec["start"], spec["end"]))):
             for prefix, shard in manifest["shards"].items():
                 if not bounds[0] <= shard["start"] < shard["end"] <= bounds[1]:
@@ -408,6 +486,8 @@ def merge_training(dataset, pulse, target, contract, bases=()):
             for prefix in manifest["shards"]:
                 for name in (prefix + ".json.gz", prefix + ".npz", "completion/" + prefix + ".json"):
                     destination = target / name
+                    if store is not None and source == base_path and name.endswith(".npz"):
+                        continue
                     if (source / name).is_file():
                         link(source / name, destination)
         combined = dict(base, shards=dict(base["shards"], **extra["shards"]))
@@ -420,7 +500,7 @@ def merge_training(dataset, pulse, target, contract, bases=()):
         for part in ("base", "pulse"):
             if (target / part).is_dir():
                 shutil.rmtree(target / part)
-    training = model.rows(target, contract)
+    training = model.rows(target, contract, BaselineStore(store, base["shards"]) if store is not None else None)
     pulse_ids = set()
     for row, _, _ in training:
         ident = row["patch"]
@@ -489,18 +569,20 @@ def training_output(dataset, pulse, output, bases=()):
 def run_training(dataset, pulse, output, contract, args):
     import scratch_model as model
     output = training_output(dataset, pulse, output, args.base)
-    if not args.resume:
+    if not args.resume and args.max_steps is None:
         model.new_output(output)
-    elif not (output / "checkpoint.pt").is_file():
+    elif args.resume and not (output / "checkpoint.pt").is_file():
         raise ValueError("resume requires a matching checkpoint")
     destination = args.export_output or output
     if not args.resume or destination != output:
         model.known_output(destination)
     prior = model.digest(output / "checkpoint.pt") if args.resume else None
-    with training_view(dataset, pulse, output, contract, args.base) as view:
+    with streaming(dataset, output, contract, args.stream) as store, \
+         training_view(dataset, pulse, output, contract, args.base, store) as view:
         examples = view
         trained = model.train(examples, contract, output, args.epochs, args.batch_size,
-                              args.learning_rate, args.seed, args.device, args.resume, examples.binding)
+                              args.learning_rate, args.seed, args.device, args.resume, examples.binding,
+                              **({"max_steps": args.max_steps} if args.max_steps is not None else {}))
         print(json.dumps(evaluate_waveforms(examples, contract, trained, args.batch_size, args.device)), flush=True)
         model.export(trained, contract, destination, checkpoint_path=output / "checkpoint.pt",
                      replace_hash=prior if destination == output else None,
@@ -509,12 +591,12 @@ def run_training(dataset, pulse, output, contract, args):
 
 
 @contextmanager
-def training_view(dataset, pulse, output, contract, bases=()):
+def training_view(dataset, pulse, output, contract, bases=(), store=None):
     output = training_output(dataset, pulse, output, bases)
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output.parent, prefix=".scratch-training-") as temporary:
         target = Path(temporary) / "dataset"
-        examples = merge_training(dataset, pulse, target, contract, bases)
+        examples = merge_training(dataset, pulse, target, contract, bases, store)
         try:
             yield examples
         finally:
@@ -537,43 +619,51 @@ def main():
     parser.add_argument("--shard-size", type=int, default=100)
     parser.add_argument("--epochs", type=int, default=1)
     parser.add_argument("--batch-size", type=int, default=8)
+    parser.add_argument("--max-steps", type=int, help="maximum total optimizer updates; does not support resume")
     parser.add_argument("--learning-rate", type=float, default=.001)
     parser.add_argument("--seed", type=int, default=68)
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--shard-cache", type=int)
+    parser.add_argument("--stream", action="store_true", help="stream only packaged baseline FP16 shards from Azure")
     parser.add_argument("--vocabulary", type=Path)
     parser.add_argument("--resume", action="store_true")
     parser.add_argument("--export-output", type=Path)
     parser.add_argument("--checkpoint", type=Path)
     args, extra = parser.parse_known_args()
+    if args.max_steps is not None and args.action != "train":
+        parser.error("max-steps is only available for train")
     if args.action == "evaluate":
         if extra or not args.output:
             parser.error("evaluate requires --output and no trainer arguments")
         import scratch_model
         contract = scratch_model.vocabulary(args.vocabulary or scratch_model.VOCABULARY)
         if args.supplement:
-            with training_view(args.dataset, args.supplement, args.output, contract, args.base) as examples:
+            with streaming(args.dataset, args.output, contract, args.stream) as store, \
+                 training_view(args.dataset, args.supplement, args.output, contract, args.base, store) as examples:
                 trained = scratch_model.model_setup(contract).to(args.device)
                 checkpoint = args.checkpoint or args.output / "checkpoint.pt"
                 trained.load_state_dict(scratch_model.load_checkpoint(checkpoint, contract)["model"])
                 print(json.dumps(evaluate_waveforms(examples, contract, trained, args.batch_size, args.device)))
         else:
-            examples = scratch_model.rows(args.dataset, contract)
-            trained = scratch_model.model_setup(contract).to(args.device)
-            checkpoint = args.checkpoint or args.output / "checkpoint.pt"
-            trained.load_state_dict(scratch_model.load_checkpoint(checkpoint, contract)["model"])
-            print(json.dumps(evaluate_waveforms(examples, contract, trained, args.batch_size, args.device)))
+            with streaming(args.dataset, args.output, contract, args.stream) as store:
+                examples = scratch_model.rows(args.dataset, contract, store)
+                trained = scratch_model.model_setup(contract).to(args.device)
+                checkpoint = args.checkpoint or args.output / "checkpoint.pt"
+                trained.load_state_dict(scratch_model.load_checkpoint(checkpoint, contract)["model"])
+                print(json.dumps(evaluate_waveforms(examples, contract, trained, args.batch_size, args.device)))
         return
     if args.action == "train":
         if not args.supplement or not args.output:
             parser.error("train requires --supplement and --output")
-        if "--stream" in extra:
-            parser.error("supplement training requires local shards; use the regular trainer for a combined cloud prefix")
         if extra:
             parser.error("unrecognized arguments: " + " ".join(extra))
         import scratch_model
         if min(args.epochs, args.batch_size, args.learning_rate) <= 0:
             parser.error("epochs, batch size and learning rate must be positive")
+        if args.max_steps is not None and args.max_steps <= 0:
+            parser.error("max steps must be a positive integer")
+        if args.max_steps is not None and args.resume:
+            parser.error("max-steps does not support resume")
         if args.shard_cache is not None:
             if args.shard_cache <= 0:
                 parser.error("shard cache must be positive")

@@ -145,12 +145,18 @@ public:
 
     void prepare (const double sampleRate)
     {
-        adapter.reset();
-        processor.reset();
-        processor = std::make_unique<synth::PresetProcessor> (
-            runtime, sampleRate);
-        adapter = std::make_unique<synth::PresetProcessorAdapter> (
-            *processor);
+        std::optional<synth::RuntimePreset> safe;
+        std::size_t limited = 0;
+        if (! synth::planSimpleDelayStorage (runtime.effects, sampleRate).valid)
+        {
+            safe = runtime;
+            limited = synth::limitDelayStorage (safe->effects, sampleRate);
+        }
+        auto next = std::make_unique<synth::PresetProcessor> (safe ? *safe : runtime, sampleRate);
+        auto nextAdapter = std::make_unique<synth::PresetProcessorAdapter> (*next);
+        adapter = std::move (nextAdapter);
+        processor = std::move (next);
+        limitedSlot.store(limited, std::memory_order_release);
     }
 
     void processBlock (
@@ -177,6 +183,7 @@ public:
     std::unique_ptr<synth::PresetProcessorAdapter> adapter;
     std::string bytes;
     std::string uuid;
+    std::atomic<std::size_t> limitedSlot {0};
     // The compile request of these bytes, or 0 for the first preset and for fallback bytes.
     std::uint64_t compileRevision = 0;
 };
@@ -199,7 +206,7 @@ std::unique_ptr<PreparedPreset> compilePreset (
             std::vector<std::filesystem::path>{},
             std::vector<std::filesystem::path>{});
         auto compiled = synth::compileRuntimePreset (
-            *parsed.document, *resolver);
+            *parsed.document, *resolver, sampleRate);
         const auto needsCatalog = ! compiled.preset
             && std::any_of (
                 compiled.diagnostics.begin(),
@@ -213,7 +220,7 @@ std::unique_ptr<PreparedPreset> compilePreset (
         {
             resolver = std::make_unique<synth::LocalAssetResolver>();
             compiled = synth::compileRuntimePreset (
-                *parsed.document, *resolver);
+                *parsed.document, *resolver, sampleRate);
         }
         if (! compiled.preset)
         {
@@ -360,9 +367,9 @@ public:
                     nullptr, std::memory_order_acq_rel))
         {
             std::unique_ptr<ReadyCandidate> envelope (adopted);
+            envelope->candidate->prepare (sampleRate);
             auto retired = std::move (active);
             active = std::move (envelope->candidate);
-            active->prepare (sampleRate);
             activePointer.store (active.get(), std::memory_order_release);
             setAccepted (active->bytes);
             return true;
@@ -372,9 +379,9 @@ public:
                     nullptr, std::memory_order_acq_rel))
         {
             std::unique_ptr<ReadyCandidate> envelope (ready);
+            envelope->candidate->prepare (sampleRate);
             auto retired = std::move (active);
             active = std::move (envelope->candidate);
-            active->prepare (sampleRate);
             activePointer.store (active.get(), std::memory_order_release);
             setAccepted (active->bytes);
             return true;
@@ -1036,6 +1043,12 @@ public:
             std::lock_guard<std::mutex> lock (workerMutex_);
             editorError = error;
         }
+        const auto limited = active != nullptr ? active->limitedSlot.load(std::memory_order_acquire) : 0;
+        if (editorError.empty() && limited != 0)
+            editorError = limited <= 12
+                ? "The delay storage limit disables Effect "
+                    + std::to_string (limited) + " at this sample rate."
+                : "The delay storage limit disables a performance delay at this sample rate.";
         return {
             presetUuid (requestedPreset()),
             active != nullptr ? active->uuid : std::string {},

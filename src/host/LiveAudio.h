@@ -8,6 +8,7 @@
 
 #include <cstdint>
 #include <array>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -130,6 +131,13 @@ public:
 
     /** Any thread. Returns the current device sample rate, or 48 kHz while closed. */
     [[nodiscard]] double sampleRate() const noexcept;
+
+    /**
+     * Message thread. Installs the delay-storage status callback. It receives the
+     * first disabled slot or zero when all slots return. The caller keeps borrowed
+     * captures alive. The message thread receives changes after preparation or adoption.
+     */
+    void setDelayStorageCallback(std::function<void(std::size_t)> callback);
 
     /** Message thread. Resets the active engine at the next live callback. */
     [[nodiscard]] HostResult reset (std::uint64_t stateGeneration);

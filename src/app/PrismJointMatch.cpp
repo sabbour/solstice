@@ -317,6 +317,7 @@ public:
 
     std::size_t renders = 0;
     std::optional<std::pair<PrismFieldMatchStatus, std::string>> problem;
+    std::optional<std::string> candidateError;
 
     bool score(const std::shared_ptr<const preset::PresetDocument>& document,
                const std::vector<PrismFieldChange>& changes,
@@ -327,6 +328,8 @@ public:
             return fail(PrismFieldMatchStatus::Cancelled);
         if (! current_())
             return fail(PrismFieldMatchStatus::Stale);
+        if (problem && problem->first == PrismFieldMatchStatus::RenderFailed)
+            problem.reset();
         if (renders + clips_.size() > maximumRenders_)
             return false;
         result.document = document;
@@ -341,18 +344,21 @@ public:
                 return fail(PrismFieldMatchStatus::Cancelled);
             if (! current_())
                 return fail(PrismFieldMatchStatus::Stale);
+            if (audio.error == "cancelled")
+                return fail(PrismFieldMatchStatus::Cancelled);
             if (! audio.ok())
-                return fail(
-                    PrismFieldMatchStatus::RenderFailed,
-                    audio.error.empty()
-                        ? "The PRISM candidate render is invalid."
-                        : audio.error);
+            {
+                candidateError = audio.error.empty()
+                    ? "The PRISM candidate render is invalid." : audio.error;
+                return fail(PrismFieldMatchStatus::RenderFailed, *candidateError);
+            }
             const auto score = native_ ? scorePrismRefinementAudio(*clip.reference, audio)
                                        : scorePrismAudio(*clip.reference, audio);
             if (! score.valid)
-                return fail(
-                    PrismFieldMatchStatus::RenderFailed,
-                    "The PRISM candidate score is invalid.");
+            {
+                candidateError = "The PRISM candidate score is invalid.";
+                return fail(PrismFieldMatchStatus::RenderFailed, *candidateError);
+            }
             result.clips.push_back(score);
             if (native_)
                 result.audio.push_back(audio);
@@ -398,9 +404,11 @@ public:
                     if (! score(
                             applied.document, best.changes,
                             best.searchFields, point)) {
-                        if (problem)
+                        if (problem && problem->first != PrismFieldMatchStatus::RenderFailed)
                             return std::nullopt;
-                        return best;
+                        if (renders + clips_.size() > maximumRenders_)
+                            return best;
+                        continue;
                     }
                     if (point.mean.loss < best.mean.loss
                         && improvesAll(point.clips, best.clips)) {
@@ -724,9 +732,11 @@ PrismPairMatchResult runPrismProposalMatch(
         ScoredDocument point;
         if (! search.score(
                 pinned, changes, proposal.searchFields, point)) {
-            if (search.problem)
+            if (search.problem && search.problem->first != PrismFieldMatchStatus::RenderFailed)
                 return failure(search.problem->first, search.problem->second);
-            break;
+            if (search.renders + clips.size() > request.maximumRenders)
+                break;
+            continue;
         }
         if (proposal.original) {
             originals.emplace(proposal.classId, point);
@@ -743,10 +753,13 @@ PrismPairMatchResult runPrismProposalMatch(
             edited = true;
         }
     }
-    if (! selected || ! selectedOriginal)
+    if (! selected || ! selectedOriginal) {
+        if (search.candidateError)
+            return failure(PrismFieldMatchStatus::RenderFailed, *search.candidateError);
         return failure(
             PrismFieldMatchStatus::InvalidInput,
             "PRISM found no usable factory candidate.");
+    }
     if (request.refinementGenerations != 0) {
         if (progress)
             progress(proposalResult(*selectedOriginal, *selected, clips, search.renders, edited));
@@ -2223,6 +2236,15 @@ PrismScratchDecoded scratchDecode(const std::filesystem::path& vocabulary, const
             choices["route:enabled:" + pin] = "1";
             active["route:enabled:" + pin] = true;
         }
+    }
+    for (const auto& output : *outputs) {
+        if (output.kind != "categorical" || ! endsWith(output.id, " Type"))
+            continue;
+        const auto parent = output.id.substr(0, output.id.size() - 5) + " Enabled";
+        const auto choice = choices.find(parent);
+        // The parent owns Type; its separate active head is redundant.
+        if (choice != choices.end() && choice->second == "1")
+            active[output.id] = true;
     }
     for (std::size_t pass = 0; pass < outputs->size(); ++pass)
         for (const auto& output : *outputs)

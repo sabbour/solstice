@@ -91,14 +91,44 @@ validation. The supplement adds only Pulse training rows. The action rejects
 overlapping IDs or incompatible contracts. It reports waveform precision and
 recall by split as JSON. The `evaluate` action reports the same metrics from
 an existing checkpoint. Omit `--supplement` to evaluate a baseline alone.
+Use `--max-steps` on both training commands to give the pilot arms equal
+optimizer updates. Set the same seed and batch size and give each arm its own
+empty output folder:
+
+```powershell
+python tools/prism/synthesis/scratch_model.py --dataset <frozen-7500> --output <baseline-output> --epochs 40 --batch-size 8 --seed 68 --device cuda --max-steps 80000
+python tools/prism/synthesis/scratch_supplement.py train --dataset <frozen-7500> --supplement <pulse-package> --base <native-frozen-7500> --output <pulse-output> --epochs 40 --batch-size 8 --seed 68 --device cuda --max-steps 80000
+```
+
+Omit `--base` when the baseline is native. For a packaged baseline, repeat
+`--base` for each native root that covers its shards. The example cap is a
+total across epochs, not a cap per epoch. The trainer still evaluates after
+each epoch and at the cap, then writes the checkpoint and exports ONNX.
+The last `metrics.jsonl` record and `checkpoint.pt` report `optimizer_steps`.
+`epoch_steps` and `train_examples` report the updates and rows in that epoch.
+The training loss averages only those rows, including a short final batch.
+The trainer rejects a cap that `--epochs` cannot reach before it creates the
+output folder. It counts each shard's batches separately, including short batches.
+The pilot cap does not support resume. Use a new output folder for a new run.
 If the baseline is a transfer package, pass `--base <native-baseline>` for
 each native root that covers its shards. The trainer checks the native
-completion, document and label hashes against the transfer provenance. It
-requires every packaged baseline patch and rejects parameter overlap.
+completion, document and label hashes against the transfer provenance.
+For v2 cloud shards, it also checks the native feature hash and native probe
+identity. It needs every packaged baseline patch and rejects parameter overlap.
+The native roots can hold completion, documents and labels without feature
+archives. A root can also hold shard subfolders, as in retained cloud data.
 Resume requires a checkpoint from the same combined dataset binding. It does
 not extend a baseline-only checkpoint.
-Use local shards for supplement training. The regular trainer and the live
-200k baseline keep their existing command and cloud prefix.
+Use `--stream` with a packaged v2 baseline to fetch only baseline FP16 shards
+from Azure. The supplement stays local, native or packaged with local FP16.
+The existing runner can download baseline metadata before training.
+It uses `PRISM_STORAGE_ACCOUNT`, `AZURE_CLIENT_ID` and `PRISM_DATASET` for the
+baseline prefix. The baseline feature archives need not be staged on C:.
+Each run gets an exclusive temporary sibling cache folder, named
+`.scratch-shards-<output>-<unique>`. The command removes it when it ends.
+It leaves existing cache folders and files unchanged.
+Use a separate output and run ID. The regular trainer and the live 200k
+baseline keep their existing command and cloud prefix.
 
 Use a unique output folder for each corpus. The default count is 50,000 and the
 maximum patch index is 199,999. Start with `--count 4 --verify` before a large run.
@@ -327,6 +357,7 @@ Use `--export-output` to write to a separate empty folder.
 The feature cache holds two shards. Each epoch shuffles shards and their rows
 separately, then saves model, optimizer and shuffle state. Resume uses the same
 manifest, completed shard list, file hashes and training settings.
+The optional `--max-steps` cap stops across epochs and does not support resume.
 The export manifest pins the model hash and the offset of each stable output ID.
 The input `valid_frames` masks padding. Continuous outputs are normalized from
 zero to one and decode to schema ranges. Categorical and topology logits decode

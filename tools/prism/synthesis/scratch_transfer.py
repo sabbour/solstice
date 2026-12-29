@@ -276,14 +276,27 @@ def read_transfer(dataset, contract):
 
 
 class BlobStore:
-    def __init__(self, client, container, prefix, transfer, directory, capacity=2):
+    def __init__(self, client, container, prefix, transfer, directory, capacity=2, temporary=False):
         self.client = client.get_container_client(container)
         self.prefix = prefix.strip("/")
         self.transfer = transfer
         self.directory = Path(directory)
-        self.directory.mkdir(parents=True, exist_ok=True)
+        self.owner = None
+        if temporary:
+            self.directory.parent.mkdir(parents=True, exist_ok=True)
+            self.owner = tempfile.TemporaryDirectory(dir=self.directory.parent, prefix=self.directory.name + "-")
+            self.directory = Path(self.owner.name)
+        else:
+            self.directory.mkdir(parents=True, exist_ok=True)
         self.cache = OrderedDict()
         self.capacity = capacity
+
+    def close(self):
+        if self.owner is not None:
+            self.owner.cleanup()
+
+    def owns(self, prefix):
+        return prefix in self.transfer["shards"]
 
     def get(self, path):
         prefix = path.name.split(".")[0]
