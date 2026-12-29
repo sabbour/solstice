@@ -1,0 +1,29 @@
+# Phase 710 design: Single-effect preset codec
+
+Issue: [#710](https://github.com/sabbour/solstice/issues/710). Spec: [Editor interface](../specs/EDITOR_UI.md#effects) and [preset format](../specs/PRESET_FORMAT.md#single-effect-preset). Architecture: [Preset editing](../ARCHITECTURE.md#preset-editing).
+
+## What this phase delivers
+
+The editor has separate Load and Save controls for a selected effect, but both stay disabled. The phase adds a pure C++ reader and exact no-op emitter for one `.equatoreffect` file. It does not connect those controls to files. The full preset edit and the effect file stay separate until an isolated round trip proves which data each owns.
+
+## Starting point
+
+The full-preset parser in `src/preset/Preset.cpp` uses a tolerant lexer for the nonstandard `.equatorpreset` grammar. It keeps byte spans and uses revision-checked edits. The standalone effect uses standard UTF-8 XML and a different root, so it has its own reader and source bytes. It shares the format diagnostics and finite stored-number grammar, not the full-preset parser or its edit plan.
+
+[The static reference evidence](https://github.com/sabbour/solstice/issues/710#issuecomment-8175180526) says that Equator2 2.5.2 writes `.equatoreffect` in `Equator2/Effects/<type>`. It records `EQUATOR_EFFECT_PRESET`, version `2.0.11`, `uuid`, `category`, and `categoryId`. Bitcrusher is `1` and Chorus is `4`. Direct `PARAM` records carry `id`, `value`, `pKind`, and `pSubIndex`. The reference reader requires the root. The apply path sets the destination type from `categoryId` before it applies each setting through `pKind` and `pSubIndex`.
+
+## Parsing and no-op emission
+
+The codec reads one root and its direct `PARAM` children. It rejects malformed XML, a wrong root, missing known fields, unsupported versions, invalid category IDs, duplicate parameter IDs, and invalid setting numbers. It keeps unknown root and parameter attributes, balanced unknown elements, comments, instructions, whitespace, and the complete input bytes. A `PARAM` inside an unknown element is not a setting of the effect. The input uses UTF-8. The parser decodes XML entities for typed values and emits the original bytes without serialization.
+
+The reference does not identify the standalone UUID grammar or the domains of `pKind` and `pSubIndex`. The codec keeps those values as nonempty text. It accepts unsigned category IDs and does not map every ID to a type name. The synthetic fixture uses identifiers chosen for tests, not identifiers from an Equator2 export.
+
+The standalone file contains no slot power field. The reference apply path makes no direct slot power write, and the final power after a type change remains open. The Load menu of a different type remains open as well. The codec does not select a destination slot, assign power, expose a menu, or alter a full preset.
+
+## Build order
+
+The first slice adds `EffectPreset.h` and `EffectPreset.cpp` to `src/preset`, plus focused tests in `tests/preset`. The tests check a synthetic Bitcrusher document, typed values, exact no-op output, an XML and UTF-8 spelling variant, unknown data, and malformed input.
+
+The next slice needs an isolated reference capture. In a fresh user library and an initialized preset, save a Bitcrusher with nondefault Drive and Dry / Wet. Record the suffix, setting identifiers, and values. Load it into another Bitcrusher with opposite power and record settings, power, and an untouched neighbor. Select Chorus and record whether Load offers the export. If it does, record the resulting type, settings, power, and neighbor. Keep the export local.
+
+After that capture, one existing preset edit transaction can apply the selected slot type and settings. Tests must prove desktop and VST3 round trips, cancellation, invalid files, and preservation of unrelated bytes. The editor actions stay disabled until an isolated round trip proves ownership. The UI and native reference execution stay outside the codec slice.

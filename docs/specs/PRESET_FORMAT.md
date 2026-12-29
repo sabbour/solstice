@@ -355,6 +355,16 @@ The `SAMPLER` block can be absent. When it is present, `MODULE0` through `MODULE
 
 Legacy Equator 1 `KEYTRACKING` blocks use the stored number grammar for `pitch` and `amount`. Current-format Keytracking nodes keep the decimal grammar.
 
+### Single-effect preset
+
+Equator2 2.5.2 saves a single effect as `.equatoreffect` under `Equator2/Effects/<type>`. Version 2.5.1 uses the same suffix and root identifier. The [reference evidence](https://github.com/sabbour/solstice/issues/710#issuecomment-8175180526) identifies the standalone format, separate from a full `.equatorpreset`.
+
+The writer emits UTF-8 XML with a declaration, CRLF line endings, and an `EQUATOR_EFFECT_PRESET` root. The root has `version` (`2.0.11`), `uuid`, `category` (the effect name), and `categoryId` (the effect type number). Bitcrusher uses `1`, and Chorus uses `4`. Each setting is a direct `PARAM` child with `id`, `value`, `pKind`, and `pSubIndex`. The writer gets settings from the selected slot and the list for its effect type.
+
+The standalone file stores no slot power field. The reference loader uses `categoryId` to set the destination slot type before it applies settings. It then uses `pKind` and `pSubIndex` to apply each `value` to that slot. Cross-type menu visibility and the power state after a type change remain open. The [single-effect design](../design/phase-710-effect-codec.md) records the remaining capture.
+
+The codec preserves the original bytes on a no-op emit. It reads the known root fields and direct `PARAM` records. It keeps unknown attributes and balanced unknown elements without interpreting them. It accepts UTF-8 XML, rejects malformed structure and duplicate parameter IDs, and uses the existing finite stored-number grammar for setting values. The exact UUID grammar, category spelling for other types, and domains of `pKind` and `pSubIndex` remain open. The codec treats those values as opaque text. The reference gives no standalone setting identifier or value to publish, so the tests use synthetic identifiers and values.
+
 ### Survey results
 
 The survey counts how real presets use each structure. `tools/schema/survey_structures.py` reads each `.equatorpreset` file in place and makes no copy. Its JSON gives element paths, attribute sets, value forms, counts, and numeric ranges. The report lists the results in the order of the input folders and groups each folder by preset version. It prints no file names and no raw asset references, so the output contains no ROLI data.

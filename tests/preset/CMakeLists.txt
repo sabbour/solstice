@@ -1,6 +1,6 @@
 find_package(Python3 COMPONENTS Interpreter REQUIRED)
 
-solstice_add_test(preset SOURCES CurveFileTests.cpp EffectChainFileTests.cpp PresetParserTests.cpp MultiModPresetTests.cpp)
+solstice_add_test(preset SOURCES CurveFileTests.cpp EffectChainFileTests.cpp PresetParserTests.cpp MultiModPresetTests.cpp EffectPresetTests.cpp)
 target_compile_definitions(solstice_tests_preset PRIVATE
     SOLSTICE_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
 )
