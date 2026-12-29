@@ -238,7 +238,7 @@ PrismCmaEsResult runPrismCmaEs(
         result.bestValues = initial;
         result.initialLosses = result.bestLosses = request.initialLosses;
     }
-    if (index + 1 < population && stopped(cancelled)) {
+    if (stopped(cancelled)) {
         result.status = PrismCmaEsStatus::Cancelled;
         return result;
     }
@@ -376,7 +376,7 @@ PrismCmaEsResult runPrismCmaEs(
             return result;
         }
         ++result.generations;
-        if (result.generations < request.generations && stopped(cancelled)) {
+        if (stopped(cancelled)) {
             result.status = PrismCmaEsStatus::Cancelled;
             return result;
         }
