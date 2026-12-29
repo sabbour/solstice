@@ -98,16 +98,28 @@ try {
     $env:MOCK_GIT_COMMIT = $commit
     $env:MOCK_GIT_DEV_COMMIT = $commit
     $env:MOCK_GH_RELEASE_EXISTS = '1'
-    $env:MOCK_GH_RELEASE_JSON = [ordered] @{
+    $initialRelease = [ordered] @{
         id = 1234
         tag_name = 'dev'
         target_commitish = $commit
         prerelease = $true
         draft = $false
+        title = 'Solstice dev'
+        body = 'Previous dev notes'
         assets = $assets
-    } | ConvertTo-Json -Compress -Depth 5
+    }
+    $statePath = Join-Path $testRoot 'gh-state.json'
+    $env:MOCK_GH_STATE_FILE = $statePath
     $ghLog = Join-Path $testRoot 'gh.log'
     $env:MOCK_GH_LOG = $ghLog
+    $sentinelPaths = @(
+        'Solstice-dev-release-notes-final.md'
+        'Solstice-dev-release-notes-restore.md'
+        "Solstice-dev-windows-x64-$commit.zip"
+    )
+    foreach ($name in $sentinelPaths) {
+        [IO.File]::WriteAllText((Join-Path $outputDirectory $name), "sentinel $name")
+    }
 
     Assert-Equal $outputDirectory `
         (Resolve-ReleasePath -RepositoryRoot $repositoryRoot -Path $relativeOutput) `
@@ -125,23 +137,68 @@ try {
         try {
             [Environment]::CurrentDirectory = $mainCheckout
             Remove-Item -LiteralPath $ghLog -Force -ErrorAction SilentlyContinue
+            [IO.File]::WriteAllText($statePath, ([ordered] @{
+                release = $initialRelease
+                nextId = 2
+                contents = [pscustomobject] @{}
+            } | ConvertTo-Json -Compress -Depth 8))
             Publish-DevRelease -RepositoryRoot $repositoryRoot `
                 -OutputDirectory $context.Output -Commit $commit
         } finally {
             Pop-Location
         }
         $log = @(Get-Content -LiteralPath $ghLog)
-        $finalNotes = Join-Path $outputDirectory 'Solstice-dev-release-notes-final.md'
-        if (-not ($log | Where-Object { $_.Contains("--notes-file $finalNotes") })) {
+        $notesCall = @($log | Where-Object { $_ -match '^release edit dev .*--notes-file ' })
+        if ($notesCall.Count -ne 1 -or $notesCall[0] -notmatch '--notes-file (.+?)(?: --|$)') {
             throw 'The publisher did not send an absolute selected-worktree notes path to GitHub.'
         }
-        if (-not ($log | Where-Object {
-            $_.Contains((Join-Path $outputDirectory 'Solstice-dev-windows-x64.zip'))
-        })) {
-            throw 'The publisher did not send an absolute selected-worktree artifact path to GitHub.'
+        $finalNotes = $Matches[1]
+        $stage = Split-Path -Parent $finalNotes
+        if (-not [IO.Path]::IsPathRooted($finalNotes) `
+                -or (Split-Path -Leaf $finalNotes) -cne 'Solstice-dev-release-notes-final.md' `
+                -or (Split-Path -Leaf $stage) -cnotmatch '^\.dev-publication-[0-9a-f]{32}$') {
+            throw 'The publisher did not use its owned staging directory for final notes.'
         }
-        if ((Get-Content -Raw -LiteralPath $finalNotes) -notmatch '"assetId":1') {
+        Assert-Equal $outputDirectory (Split-Path -Parent $stage) `
+            'The publisher staged notes outside the selected output.'
+        $uploads = @($log | Where-Object { $_ -match '^release upload dev ' } |
+            ForEach-Object { $_ -replace '^release upload dev ', '' })
+        $zipName = "Solstice-dev-windows-x64-$commit.zip"
+        if (@($uploads | Where-Object { (Split-Path -Leaf $_) -ceq $zipName }).Count -ne 1) {
+            throw 'The publisher did not upload the commit-qualified ZIP.'
+        }
+        foreach ($upload in $uploads) {
+            if (-not [IO.Path]::IsPathRooted($upload)) {
+                throw 'The publisher sent a relative artifact path to GitHub.'
+            }
+            Assert-Equal $stage (Split-Path -Parent $upload) `
+                'The publisher staged an artifact outside its selected-worktree directory.'
+        }
+        if (Test-Path -LiteralPath $stage) {
+            throw 'The publisher left its owned staging directory behind.'
+        }
+        $release = (Get-Content -Raw -LiteralPath $statePath | ConvertFrom-Json).release
+        $record = if ($release.body -match '(?s)<!-- solstice-dev-record\s*(\{[^\r\n]+\})') {
+            $Matches[1] | ConvertFrom-Json
+        } else { $null }
+        if ($null -eq $record -or $record.commit -cne $commit -or $record.installer.assetId -ne 1 `
+                -or $record.installer.name -cne $installerName -or $record.installer.digest -cne $digest `
+                -or $record.installer.size -ne (Get-Item -LiteralPath $installerPath).Length) {
             throw 'The publisher did not bind the selected-worktree installer.'
+        }
+        Assert-Equal $commit $release.target_commitish 'The durable release target changed.'
+        if ($release.draft -or -not $release.prerelease) {
+            throw 'The durable release did not publish as a prerelease.'
+        }
+        $zip = @($release.assets | Where-Object { $_.name -ceq 'Solstice-dev-windows-x64.zip' }) |
+            Select-Object -First 1
+        if ($null -eq $zip -or -not (Test-ReleaseAssetMatchesFile -Asset $zip `
+                -Path (Join-Path $outputDirectory 'Solstice-dev-windows-x64.zip'))) {
+            throw 'The durable release did not bind the selected-worktree ZIP.'
+        }
+        foreach ($name in $sentinelPaths) {
+            Assert-Equal "sentinel $name" ([IO.File]::ReadAllText((Join-Path $outputDirectory $name))) `
+                'Publication changed an unrelated output file.'
         }
     }
     Assert-Equal 'different main checkout installer' `
