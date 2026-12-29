@@ -1245,8 +1245,12 @@ TEST_CASE("PRISM reads a cached stem as a 48 kHz stereo reference")
     CHECK_FALSE(invalid.ok());
     CHECK(invalid.error == "PRISM cannot read the selected stem. WAV header is invalid.");
     CHECK(invalid.error.find(folder.u8string()) == std::string::npos);
-    std::ifstream valid(folder / "clip.wav", std::ios::binary);
-    const std::string bytes((std::istreambuf_iterator<char>(valid)), std::istreambuf_iterator<char>());
+    std::string bytes;
+    {
+        std::ifstream valid(folder / "clip.wav", std::ios::binary);
+        REQUIRE(valid.is_open());
+        bytes.assign(std::istreambuf_iterator<char>(valid), std::istreambuf_iterator<char>());
+    }
     REQUIRE(bytes.size() > 44);
     auto invalidFormat = bytes;
     invalidFormat[24] = 0;

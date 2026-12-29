@@ -406,6 +406,7 @@ PrismRenderAudio readPrismReference(
         audio.error = "The selected stem is longer than one clip.";
         return audio;
     }
+    // The JUCE read takes int frames, and the resampler keeps eight extra frames.
     if (sourceFrames > std::numeric_limits<int>::max() - 8) {
         audio.error = "PRISM cannot read the selected stem. WAV format is invalid.";
         return audio;
