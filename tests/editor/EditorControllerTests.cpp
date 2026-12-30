@@ -265,14 +265,22 @@ TEST_CASE("the standalone clock emits no preset edit and is unavailable in the p
     CHECK(view.global().model().tempoBpm == 121.0);
     REQUIRE(engine.tempos.size() == 1);
     CHECK(engine.tempos.back() == 121.0);
+    auto& tempo = view.perform().tempo();
+    CHECK(tempo.model().value == 121.0);
+    CHECK(tempo.keyPressed(juce::KeyPress(juce::KeyPress::rightKey)));
+    CHECK(view.global().model().tempoBpm == 122.0);
+    REQUIRE(engine.tempos.size() == 2);
+    CHECK(engine.tempos.back() == 122.0);
+    CHECK(engine.performanceWrites == 0);
     CHECK(engine.commits.empty());
     CHECK(controller.session().revision() == revision);
     CHECK(*controller.session().document()->bytes() == bytes);
     engine.clockAvailable = false;
     controller.refresh();
     CHECK_FALSE(view.global().model().clockAvailable);
+    CHECK(tempo.model().readOnly);
     button->onClick();
-    CHECK(engine.tempos.size() == 1);
+    CHECK(engine.tempos.size() == 2);
     controller.detach();
 
     editor::EditorPlatform platform;
@@ -281,6 +289,10 @@ TEST_CASE("the standalone clock emits no preset edit and is unavailable in the p
     editor::EditorController plugin(engine, platform);
     plugin.attach(view);
     CHECK_FALSE(view.global().model().clockAvailable);
+    CHECK(tempo.model().readOnly);
+    CHECK(tempo.model().valueText == "DAW");
+    tempo.keyPressed(juce::KeyPress(juce::KeyPress::rightKey));
+    CHECK(engine.tempos.size() == 2);
     plugin.detach();
 }
 

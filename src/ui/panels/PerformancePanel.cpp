@@ -385,6 +385,7 @@ public:
     ComboBox root;
     ComboBox scale;
     SegmentedSelector clock;
+    Stepper tempo;
     Stepper beat;
     SegmentedSelector arpStart;
 
@@ -510,6 +511,11 @@ PerformancePanel::PerformancePanel() : parts_(std::make_unique<Parts>())
         settings.sync = juce::roundToInt(event.value) == 0;
         send(settings);
     });
+    p.tempo.setEventCallback([this](const ControlEvent& event)
+    {
+        if (callback_ && model_.settings.sync && model_.clock == PerformanceClock::Standalone)
+            callback_(PerformanceTempoChange { event.value });
+    });
     p.beat.setEventCallback([this](const ControlEvent& event)
     {
         auto settings = model_.settings;
@@ -523,7 +529,7 @@ PerformancePanel::PerformancePanel() : parts_(std::make_unique<Parts>())
         settings.gridStart = juce::roundToInt(event.value) == 1;
         send(settings);
     });
-    for (auto* control : std::initializer_list<juce::Component*> { &p.root, &p.scale, &p.clock, &p.beat, &p.arpStart })
+    for (auto* control : std::initializer_list<juce::Component*> { &p.root, &p.scale, &p.clock, &p.tempo, &p.beat, &p.arpStart })
         addAndMakeVisible(*control);
 
     // SMART CHORDS.
@@ -797,6 +803,8 @@ Toggle& PerformancePanel::patternHold() noexcept { return parts_->hold; }
 IconButton& PerformancePanel::collapseButton() noexcept { return parts_->collapse; }
 SegmentedSelector& PerformancePanel::effectsView() noexcept { return parts_->effectsView; }
 SegmentedSelector& PerformancePanel::arpStart() noexcept { return parts_->arpStart; }
+Stepper& PerformancePanel::tempo() noexcept { return parts_->tempo; }
+Stepper& PerformancePanel::freeBeat() noexcept { return parts_->beat; }
 XyPad& PerformancePanel::effectPad(int row) noexcept { return parts_->pads[static_cast<std::size_t>(juce::jlimit(0, 3, row))]; }
 XyPad& PerformancePanel::singlePad() noexcept { return parts_->singlePad; }
 XyPad& PerformancePanel::macroPad() noexcept { return parts_->macroPad; }
@@ -859,19 +867,44 @@ void PerformancePanel::update()
         p.scale.setModel(scale);
     }
     p.clock.setModel(choiceModel("perform.clock", "Clock", s.sync ? 0 : 1, 2));
+    auto tempo = valueModel("perform.tempo", "BPM", model_.tempoBpm, 30.0, 240.0);
+    tempo.compact = true;
+    tempo.defaultValue = 120.0;
+    tempo.step = 0.0; // Step by one without snapping a tapped tempo to an integer.
+    tempo.readOnly = !s.sync || model_.clock != PerformanceClock::Standalone;
+    if (!s.sync)
+    {
+        tempo.maximum = 1200.0;
+        tempo.value = 60000.0 / juce::jlimit(50, 2000, s.freeBeatMs);
+        tempo.valueText = juce::String(tempo.value, 2);
+        tempo.note = "Set Free beat in milliseconds to change this tempo.";
+    }
+    else if (model_.clock == PerformanceClock::Daw)
+    {
+        tempo.valueText = "DAW";
+        tempo.note = "Sync follows the DAW tempo.";
+    }
+    else if (model_.clock == PerformanceClock::Unavailable)
+    {
+        tempo.valueText = "Unavailable";
+        tempo.note = "Select the Solstice engine to set the tempo.";
+    }
+    else
+        tempo.valueText = juce::String(static_cast<int>(tempo.value));
+    p.tempo.setModel(tempo);
     auto beat = valueModel("perform.beat", "Free beat", s.freeBeatMs, 50.0, 2000.0);
     beat.unit = "ms";
     beat.compact = true;
     beat.defaultValue = 500.0;
     beat.enabled = !s.sync;
-    if (s.sync)
-        beat.note = "Sync follows the DAW tempo, or 120 BPM in the desktop app. Select Free to set the beat.";
     p.beat.setModel(beat);
+    p.beat.setVisible(!s.sync);
     auto arpStart = choiceModel("perform.arpStart", "Arp start", s.gridStart ? 1 : 0, 2);
     arpStart.enabled = s.sync;
     if (!s.sync)
         arpStart.note = "Free starts the pattern on the key. Select Sync to start on the DAW grid.";
     p.arpStart.setModel(arpStart);
+    p.arpStart.setVisible(s.sync);
 
     p.chords.setActive(s.chords);
     for (int degree = 0; degree < degreeCount; ++degree)
@@ -1118,9 +1151,10 @@ void PerformancePanel::resized()
     p.scale.setBounds(chordStrip.removeFromLeft(tokens::size::controlColumn * 2));
     p.clock.setBounds(strip.removeFromLeft(tokens::size::controlColumn * 3 / 2));
     strip.removeFromLeft(tokens::space::md);
-    p.beat.setBounds(strip.removeFromLeft(tokens::size::controlColumn * 3 / 2));
+    p.tempo.setBounds(strip.removeFromLeft(tokens::size::controlColumn * 3 / 2));
     strip.removeFromLeft(tokens::space::md);
     p.arpStart.setBounds(strip.removeFromLeft(tokens::size::controlColumn * 2));
+    p.beat.setBounds(p.arpStart.getBounds());
 
     auto moduleHeight = headerHeight() + p.layerTabs.tabs[0].preferredHeight() + tokens::space::lg + tokens::size::xyPad * 3 / 2
                             + tokens::space::xl + tokens::space::md + p.feel.preferredHeight() + tokens::space::lg

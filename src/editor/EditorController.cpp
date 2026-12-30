@@ -431,7 +431,7 @@ void EditorController::attach(EditorView& view)
     view.routing().setControlCallback(control);
     view.effects().setControlCallback(control);
     view.global().setControlCallback(control);
-    view.global().setClockCallback([this](const ui::GlobalClockEvent& event)
+    const auto changeClock = [this](const ui::GlobalClockEvent& event)
     {
         if (platform_.profile != ShellProfile::Desktop || !engine_.standaloneClockAvailable())
             return;
@@ -452,7 +452,8 @@ void EditorController::attach(EditorView& view)
             }
         }
         refresh();
-    });
+    };
+    view.global().setClockCallback(changeClock);
     view.workspace().setMacroCallback(
         [this, &view](const ui::MacroAction& action)
         {
@@ -484,7 +485,7 @@ void EditorController::attach(EditorView& view)
     view.perform().setPianoCallback(
         [this](const ui::PianoGestureAction& action) { static_cast<void>(engine_.pianoGesture(action)); });
     view.perform().setActionCallback(
-        [this, &view](const ui::PerformancePanelAction& action)
+        [this, &view, changeClock](const ui::PerformancePanelAction& action)
         {
             if (const auto* change = std::get_if<ui::PerformanceSettingsChange>(&action))
             {
@@ -495,6 +496,8 @@ void EditorController::attach(EditorView& view)
                     refresh();
                 }
             }
+            else if (const auto* tempo = std::get_if<ui::PerformanceTempoChange>(&action))
+                changeClock({ ui::GlobalClockAction::SetTempo, tempo->bpm });
             else if (const auto* macro = std::get_if<ui::MacroAction>(&action))
             {
                 const auto result = wiring_.macro(*macro);
@@ -811,6 +814,10 @@ void EditorController::refresh()
                                           "Wait for VST3 Ready, or use Select VST3." });
     view.seaboard().setModel(std::move(seaboard));
     auto perform = performanceModel(engine_.performanceConfig(), live, pianoReady, pianoStatus);
+    const auto clockAvailable = platform_.profile == ShellProfile::Desktop && engine_.standaloneClockAvailable();
+    perform.clock = plugin ? ui::PerformanceClock::Daw
+                           : clockAvailable ? ui::PerformanceClock::Standalone : ui::PerformanceClock::Unavailable;
+    perform.tempoBpm = clock_.tempo();
     perform.quarterTones = keyTuning_.quarterToneKeys;
     perform.keyCents = keyTuning_.keyCents;
     perform.macroDescriptions = state_.synth.macroDescriptions;
@@ -819,9 +826,7 @@ void EditorController::refresh()
     view.perform().tuningButton().setTuning(keyTuning_.settings);
     view.routing().setModel({ state_.values, true });
     view.effects().setModel({ state_.values, true, session_.editable() });
-    view.global().setModel({ state_.values, true,
-                             platform_.profile == ShellProfile::Desktop && engine_.standaloneClockAvailable(),
-                             clock_.tempo() });
+    view.global().setModel({ state_.values, true, clockAvailable, clock_.tempo() });
     updateDocumentModel();
     for (const auto& update : attachment_->parts.modelUpdates)
         update();
