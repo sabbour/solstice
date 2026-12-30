@@ -365,6 +365,74 @@ TEST_CASE("expression curve file applies only the measured Strike to Glide mappi
     CHECK_FALSE(planExpressionCurveFileApply(*parsed.document, "GLIDE0", file, "PRESS0").valid());
 }
 
+TEST_CASE("expression curve file separates stored Slide domain from selected mode")
+{
+    using namespace solstice::preset;
+    const auto base = parse(fixture());
+    REQUIRE(base.valid());
+    const auto mode = planParamValue(*base.document, "Slide Absolute To Relative Mode Enabled", "0.0");
+    REQUIRE(mode.valid());
+    const auto absolute = apply(*base.document, mode.plan);
+    REQUIRE(absolute.valid());
+    const auto& stored = curve(*absolute.document, "SLIDE0").points;
+    REQUIRE(stored.size() == 3);
+    CHECK(stored[0].x.value == "-1.0");
+    CHECK(stored[1].x.value == "0.0");
+    CHECK(stored[2].x.value == "1.0");
+
+    const auto saved = emitExpressionCurveFile(*absolute.document, "SLIDE0");
+    REQUIRE(saved.has_value());
+    const auto savedFile = parseCurveFile(*saved);
+    REQUIRE(savedFile.valid());
+    REQUIRE(savedFile.nodes.size() == 3);
+    CHECK(savedFile.nodes[0].x.value == "-1.0");
+    CHECK(savedFile.nodes[0].y.value == "-1.0");
+    CHECK(savedFile.nodes[1].x.value == "0.0");
+    CHECK(savedFile.nodes[1].y.value == "0.0");
+    CHECK(savedFile.nodes[2].x.value == "1.0");
+    CHECK(savedFile.nodes[2].y.value == "1.0");
+
+    const auto incoming = parseCurveFile(expressionFile(
+        "<NODE x='0' y='0'/><NODE x='1' y='1'/>"));
+    REQUIRE(incoming.valid());
+    const auto plan = planExpressionCurveFileApply(*absolute.document, "SLIDE0", incoming);
+    REQUIRE(plan.valid());
+    const auto changed = apply(*absolute.document, plan.plan);
+    REQUIRE(changed.valid());
+    const auto& result = curve(*changed.document, "SLIDE0").points;
+    REQUIRE(result.size() == 2);
+    CHECK(result[0].x.value == "0.0");
+    CHECK(result[0].y.value == "0.0");
+    CHECK(result[1].x.value == "1.0");
+    CHECK(result[1].y.value == "1.0");
+    CHECK(*changed.document->bytes() == replaceCurve(*absolute.document->bytes(), "SLIDE0",
+        "<CURVE_STATE>\r\n"
+        "      <NODE x=\"0.0\" y=\"0.0\" coef=\"0.0\"/>\r\n"
+        "      <NODE x=\"1.0\" y=\"1.0\"/>\r\n"
+        "    </CURVE_STATE>"));
+    CHECK(planExpressionCurveFileApply(*changed.document, "SLIDE0", incoming).plan.edits.empty());
+    const auto wrongMode = planExpressionCurveFileApply(*absolute.document, "SLIDE0", savedFile);
+    CHECK_FALSE(wrongMode.valid());
+    CHECK(wrongMode.plan.edits.empty());
+
+    const auto relativeMode = planParamValue(*changed.document, "Slide Absolute To Relative Mode Enabled", "1.0");
+    REQUIRE(relativeMode.valid());
+    const auto relative = apply(*changed.document, relativeMode.plan);
+    REQUIRE(relative.valid());
+    const auto absoluteExport = emitExpressionCurveFile(*relative.document, "SLIDE0");
+    REQUIRE(absoluteExport.has_value());
+    const auto absoluteFile = parseCurveFile(*absoluteExport);
+    REQUIRE(absoluteFile.valid());
+    REQUIRE(absoluteFile.nodes.size() == 2);
+    CHECK(absoluteFile.nodes[0].x.value == "0.0");
+    const auto relativeImport = planExpressionCurveFileApply(*relative.document, "SLIDE0", savedFile);
+    REQUIRE(relativeImport.valid());
+    const auto restored = apply(*relative.document, relativeImport.plan);
+    REQUIRE(restored.valid());
+    CHECK(curve(*restored.document, "SLIDE0").points[0].x.value == "-1.0");
+    CHECK_FALSE(planExpressionCurveFileApply(*relative.document, "SLIDE0", absoluteFile).valid());
+}
+
 TEST_CASE("expression curve file rejects invalid shapes metadata and unsafe targets atomically")
 {
     using namespace solstice::preset;

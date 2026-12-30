@@ -2002,7 +2002,20 @@ bool expressionHasNegative(const std::vector<ModMatrixCurvePoint>& points)
 
 bool expressionSlideBoundary(const std::vector<ModMatrixCurvePoint>& points, ExpressionDomain domain)
 {
-    return compareCurveTokens(points.front().x, domain == ExpressionDomain::Bipolar ? "-1" : "0") == 0;
+    return !points.empty() && validNumber(points.front().x)
+        && compareCurveTokens(points.front().x, domain == ExpressionDomain::Bipolar ? "-1" : "0") == 0;
+}
+
+std::optional<ExpressionDomain> expressionStoredDomain(std::string_view curve,
+    const std::vector<ModMatrixCurvePoint>& points, ExpressionDomain selected)
+{
+    if (curve.rfind("SLIDE", 0) != 0 || points.empty())
+        return selected;
+    if (expressionSlideBoundary(points, ExpressionDomain::Unipolar))
+        return ExpressionDomain::Unipolar;
+    if (expressionSlideBoundary(points, ExpressionDomain::Bipolar))
+        return ExpressionDomain::Bipolar;
+    return std::nullopt;
 }
 
 bool strikeToGlideShape(const std::vector<ModMatrixCurvePoint>& points)
@@ -2059,8 +2072,8 @@ std::optional<std::string> emitExpressionCurveFile(const PresetDocument& documen
     for (const auto& point : expression->points)
         points.push_back({point.x.value, point.y.value,
             point.coef ? std::optional<std::string>(point.coef->value) : std::nullopt});
-    if (!points.empty() && (!expressionPointsValid(points, *domain)
-        || (curve.rfind("SLIDE", 0) == 0 && !expressionSlideBoundary(points, *domain))))
+    const auto storedDomain = expressionStoredDomain(curve, points, *domain);
+    if (!storedDomain || (!points.empty() && !expressionPointsValid(points, *storedDomain)))
         return std::nullopt;
     std::string text = "<EQUATOR_CURVE_PRESET category=\"5D\" uuid=\"" + newPresetUuid()
         + "\" version=\"2.0.11\">\n";
@@ -2111,8 +2124,8 @@ PlanResult planExpressionCurveFileApply(const PresetDocument& document, const st
     for (const auto& point : expression->points)
         stored.push_back({point.x.value, point.y.value,
             point.coef ? std::optional<std::string>(point.coef->value) : std::nullopt});
-    if (!stored.empty() && (!expressionPointsValid(stored, *domain)
-        || (curve.rfind("SLIDE", 0) == 0 && !expressionSlideBoundary(stored, *domain))))
+    const auto storedDomain = expressionStoredDomain(curve, stored, *domain);
+    if (!storedDomain || (!stored.empty() && !expressionPointsValid(stored, *storedDomain)))
         return {{}, {blocked("The Expression target contains an unsupported stored shape.")}};
     const std::string field = expression->name + ".curve.replace";
     const auto& bytes = *document.bytes();
