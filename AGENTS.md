@@ -30,3 +30,17 @@ Validate the smallest relevant build and test target. For design changes, update
 
 Batch related builds and tests across open Solstice issues when they share targets.
 Update each issue with its results. Close an issue only after its full acceptance criteria pass.
+
+## Team responsibilities
+
+For parallel work, the main agent acts as CTO and answers to the user for the overall result.
+Assign one Astra lead to each independent area. Give each lead a clear outcome and a way to verify it.
+Include the issue and pull request numbers in agent session names. Use `no-pr` until a pull request exists.
+
+Each lead assigns specific tasks to its own agents, checks their work, and reports the combined result to the CTO.
+If a lead cannot start agents, the CTO starts them on the lead's behalf and routes their results back to the lead.
+The CTO coordinates shared resources, checks the evidence against the agreed outcome, and resolves or reassigns stalled work.
+
+While work continues, the CTO gives the user regular updates at the agreed interval.
+For each area, state what changed, how the lead verified it, what comes next, and who owns each blocker.
+Raise decisions that need the user as soon as they arise.
