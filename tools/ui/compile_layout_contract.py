@@ -43,6 +43,7 @@ CONTROL_TYPES = {
     "Read-only value",
     "Search field",
     "Segment button",
+    "Segmented selector",
     "Selectable badge",
     "Selectable card",
     "Selectable row",

@@ -88,9 +88,24 @@ The keytracking piano draws the gestures of each sounding note on its key. Each 
 
 The `SEABOARD` page shows the Seaboard Block as one object on the page. The `window` color fills the page area under the top bar, as on the other pages, so the page has no light background. The page has no text, panel, or card. One compact preset selector box sits 32 px above the body, centred over the seven centre keywaves. It has no label line, so the stage stays clear. The body is a dark rounded rectangle with a 20 px radius and the 2:1 shape of the hardware. One soft `seaboardShadow` falls 24 px below it with a 48 px blur.
 
-The body art is one SVG file, [`assets/seaboard/seaboard-block.svg`](assets/seaboard/README.md), drawn from the straight-on view of the hardware. The rubber of the body and the two smooth glide ribbons has the `seaboardBody` color. A soft `keywaveHighlight` band runs along the top edge, the left edge falls into shadow, and the right edge takes the light. The playing surface has 25 keywaves with the centres of the 25 equal hit cells. Ten sharp ridges rise over the upper half of the field in groups of two and three. Each ridge is lit in `keywaveCrest` with a `keywaveHighlight` top, and a crisp 4 px `secondaryInk` light line runs down its centre. A `keywaveShadow` strip falls at the left side of each ridge. Under the curved shoulder of the ridge, the strip bends right and continues as the groove of the sharp keywave, between the wider lit crests of the natural keywaves. Each light and each shadow fades smoothly at its edges, with no hard line. JUCE `Drawable` has no blur, so each soft shape is a stack of round strokes whose opacity follows a smooth curve. The two subtle `secondaryInk` chevrons in the side bezels change the octave.
+The [body artwork](assets/seaboard/README.md) shows the hardware from the front. The rubber of the body and the two smooth glide ribbons has the `seaboardBody` color. A soft `keywaveHighlight` band runs along the top edge, the left edge falls into shadow, and the right edge takes the light. The playing surface has 25 keywaves with the centres of the 25 equal hit cells. Ten sharp ridges rise over the upper half of the field in groups of two and three. Each ridge is lit in `keywaveCrest` with a `keywaveHighlight` top, and a crisp 4 px `secondaryInk` light line runs down its centre. A `keywaveShadow` strip falls at the left side of each ridge. Under the curved shoulder of the ridge, the strip bends right and continues as the groove of the sharp keywave, between the wider lit crests of the natural keywaves. Each light and each shadow fades smoothly at its edges, with no hard line. JUCE `Drawable` has no blur, so each soft shape is a stack of round strokes whose opacity follows a smooth curve. The two subtle `secondaryInk` chevrons in the side bezels change the octave.
 
 The gesture marks keep the dimension hues and use other shapes than the piano marks. Each mark is soft and dreamy, and each change fades out. Press is a soft circle that grows with pressure up to 72 px. It is faint at its centre, brightest just inside its edge, and clear at the edge. Slide is a light with a vertical trail that fades out toward the bottom of the field. Glide is a line on both ribbons from the original note to a tick at the current pitch. Strike is a red bloom that opens out from the touch and fades out over 700 ms, brighter for a harder strike. Lift is a violet ripple that grows from the Press circle and fades out over 900 ms, larger for a faster release, while the Press circle and the light dissolve. Each mark has a soft glow in its hue, from half opacity at its edge to zero at twice its radius. Each ring, line, and tick draws over a `chrome` underlay 2 px wider, so the hue keeps its contrast on a crest. With reduced motion, nothing animates: a fixed Strike bar and a fixed Lift ring replace the bloom and the ripple. The selected note shows as a `focus` dot in the lower ribbon only while the surface has keyboard focus.
+
+### Seaboard key contrast
+
+The `Keys` selector at the upper right offers `Dark` and `Contrast`.
+Dark keeps the original rubber artwork.
+Contrast uses `keywaveContrastCrest` on the same curved strokes that light the natural keywaves in Dark.
+The dark ridge shoulders blend into the wider natural crests below them.
+The original highlights, valley shadows, and fades into both glide ribbons keep the rubber continuous.
+The straight touch cell boundaries stay invisible.
+The selector uses the same compact segmented control as View.
+
+Contrast uses `primaryInk` for tuning labels on the crests and in the grooves.
+Pressure circles keep their soft fill and add a Press ring over a wider `chrome` stroke.
+The keyboard focus ring also has a `chrome` underlay.
+These outlines remain visible as the player crosses a crest.
 
 ## Shape and spacing
 

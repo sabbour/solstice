@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Write assets/seaboard/seaboard-block.svg, the static art of the SEABOARD page body.
+"""Write the Dark and Contrast versions of the SEABOARD page body.
 
 The art is one 1264 by 632 unit body, the size of tokens::canvas::seaboard::body. The playing surface starts 32 units
 from the left and 12 units from the top. It has 25 keywaves of 48 units, between a 56 unit upper ribbon and a 56 unit
@@ -10,7 +10,7 @@ The art uses only colors from src/ui/theme/Tokens.h and only the SVG features th
 rectangles, strokes, linear gradients, opacity, transforms, and one clip path. JUCE Drawable has no blur, so each soft
 light and each soft shadow is a stack of round strokes on one center line. The strokes go from wide and faint to
 narrow and strong, and their combined opacity follows a smooth curve. Run this script again after a change to the
-geometry or the colors, and commit the new SVG.
+geometry or the colors, and commit both SVG files.
 """
 
 import argparse
@@ -23,6 +23,7 @@ OUTPUT = ROOT / "assets" / "seaboard" / "seaboard-block.svg"
 BODY = "#29292a"  # colour::seaboardBody
 SHADOW = "#161617"  # colour::keywaveShadow
 CREST = "#303031"  # colour::keywaveCrest
+CONTRAST_CREST = "#68686a"  # colour::keywaveContrastCrest
 HIGHLIGHT = "#38383a"  # colour::keywaveHighlight
 LINE = "#b8b8b4"  # colour::secondaryInk. The page draws it in caption while the surface refuses input.
 RIM = "#8c8c88"  # colour::caption
@@ -166,14 +167,17 @@ def vertical(x, top, bottom):
     return f"M{n(x)} {n(top)}V{n(bottom)}"
 
 
-def build():
+def build(contrast=False):
     defs = [f'<clipPath id="body"><rect width="{WIDTH}" height="{HEIGHT}" rx="{RADIUS}"/></clipPath>']
     defs.append(linear("topEdge", 0, 0, 0, 26, eased(HIGHLIGHT, 1, 0)))
     defs.append(linear("bottomEdge", 0, HEIGHT - 32, 0, HEIGHT, eased(SHADOW, 0, 0.75)))
     defs.append(linear("leftEdge", 0, 0, 26, 0, eased(SHADOW, 0.85, 0)))
     defs.append(linear("rightEdge", WIDTH - 30, 0, WIDTH, 0, eased(CREST, 0, 1)))
     # The natural keywaves sit lower than the ridges, so the upper field is dimmer than the lower field.
-    defs.append(linear("upperField", 0, SHOULDER - 10, 0, SHOULDER + 34, eased(BODY, 0.6, 0)))
+    defs.append(linear("upperField", 0, SHOULDER - 10, 0, SHOULDER + 34, eased(BODY, 0.36 if contrast else 0.6, 0)))
+    if contrast:
+        # Fade the dark shoulder into the lighter crest below it before the round stroke ends.
+        defs.append(linear("shoulder", 0, SHOULDER - 10, 0, SHOULDER + 52, eased(CREST, 1, 0)))
     defs.append(linear("fieldTop", 0, FIELD_TOP - 6, 0, FIELD_TOP + 26, eased(BODY, 1, 0)))
     defs.append(linear("fieldBottom", 0, FIELD_BOTTOM - 26, 0, FIELD_BOTTOM + 10, eased(BODY, 0, 1)))
     defs.append(
@@ -201,7 +205,7 @@ def build():
                 f"C{n(top)} {n(SHOULDER + 20)} {n(lower)} {n(SHOULDER + 20)} {n(lower)} {n(SHOULDER + 40)}"
                 f"V{n(FIELD_BOTTOM - 18)}"
             )
-        lights += soft(path, CREST, crest_profile(lower_left, lower_right))
+        lights += soft(path, CONTRAST_CREST if contrast else CREST, crest_profile(lower_left, lower_right))
         if index < NOTES - 1 and not is_sharp(index + 1):
             seam = FIELD_LEFT + CELL * (index + 1)
             shadows += soft(vertical(seam, FIELD_TOP + 20, FIELD_BOTTOM - 16), SHADOW, SEAM)
@@ -233,7 +237,7 @@ def build():
             f"M{n(right)} {n(FIELD_TOP + 14)}V{n(SHOULDER + 2)}"
             f"C{n(right)} {n(SHOULDER + 24)} {n(right + 30)} {n(SHOULDER + 20)} {n(right + 30)} {n(SHOULDER + 48)}"
             f"V{n(SHOULDER + 52)}",
-            CREST,
+            "url(#shoulder)" if contrast else CREST,
             RIDGE_PART,
         )
         # The ridge top takes more light than the natural keywaves beside it.
@@ -251,6 +255,8 @@ def build():
         f'<rect x="{WIDTH - 30}" width="30" height="{HEIGHT}" fill="url(#rightEdge)"/>',
     ]
     stroke_group = '<g fill="none" stroke-linecap="round">'
+    # Cover the faint round ends of the widest strokes after the ribbon fades reach full opacity.
+    bleed = 16 if contrast else 0
     lines_out = [
         '<?xml version="1.0" encoding="UTF-8"?>',
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{WIDTH}" height="{HEIGHT}" viewBox="0 0 {WIDTH} {HEIGHT}" '
@@ -271,8 +277,8 @@ def build():
         f"    {stroke_group}",
         *(f"      {item}" for item in shadows + ridges),
         "    </g>",
-        f'    <rect y="{n(FIELD_TOP - 6)}" width="{WIDTH}" height="32" fill="url(#fieldTop)"/>',
-        f'    <rect y="{n(FIELD_BOTTOM - 26)}" width="{WIDTH}" height="36" fill="url(#fieldBottom)"/>',
+        f'    <rect y="{n(FIELD_TOP - 6 - bleed)}" width="{WIDTH}" height="{32 + bleed}" fill="url(#fieldTop)"/>',
+        f'    <rect y="{n(FIELD_BOTTOM - 26)}" width="{WIDTH}" height="{36 + bleed}" fill="url(#fieldBottom)"/>',
         *(f"    {item}" for item in lines + edges),
         "  </g>",
         f'  <rect x="0.5" y="0.5" width="{WIDTH - 1}" height="{HEIGHT - 1}" rx="{RADIUS - 0.5}" fill="none" '
@@ -288,8 +294,10 @@ def main():
     parser.add_argument("--output", type=Path, default=OUTPUT)
     args = parser.parse_args()
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(build(), encoding="utf-8", newline="\n")
-    print(f"Wrote {args.output}")
+    for contrast in (False, True):
+        output = args.output.with_stem(args.output.stem + "-contrast") if contrast else args.output
+        output.write_text(build(contrast), encoding="utf-8", newline="\n")
+        print(f"Wrote {output}")
 
 
 if __name__ == "__main__":

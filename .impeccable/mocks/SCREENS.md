@@ -6,6 +6,19 @@ Use this inventory to find the mock, spec, and gallery snapshots for a Solstice 
 
 Snapshot names omit `.png`. For #66 editor rows, replace the legacy `-1024` and `-600` suffixes with `-canvas` and `-75` when the slice adds fixed-canvas snapshots. Workflow rows keep their 1024 and 600 logical px pairs. **Planned** marks names that do not exist in the gallery yet.
 
+## Seaboard key contrast
+
+The [Contrast target](88-seaboard-contrast.png) for #878 keeps the instrument bounds and the dark stage.
+The upper-right Keys selector uses the View control style.
+The target uses the idle gallery capture and the generated Contrast artwork.
+Compare the natural crests, curved shoulders, and groove shadows with the original Dark surface.
+Both versions fade into smooth glide ribbons.
+
+| Screen | Mock | Gallery snapshots | Status |
+| --- | --- | --- | --- |
+| Seaboard Contrast | [88-seaboard-contrast.png](88-seaboard-contrast.png) | `seaboard-contrast-canvas`, `seaboard-contrast-75`, `seaboard-contrast-app-min`, `seaboard-contrast-plugin-min` | Building |
+| Contrast tuning labels, Glide, Press, and Lift | [88-seaboard-contrast.png](88-seaboard-contrast.png) | `seaboard-contrast-feedback-canvas`, `seaboard-contrast-feedback-75` | Building |
+
 ## Editor page golden comparison: #739
 
 The 18 captures below are the gallery output from the Windows ARM64 `x64-debug` run. The existing goldens matched the corresponding PNGs from before [#634](https://github.com/sabbour/solstice/issues/634) and [#725](https://github.com/sabbour/solstice/issues/725). The captures change only the dimmed `FILTER 2` strip and the brighter outline of the inactive `KEYTRACKING` source dot. The dot stays an outline, not a filled active dot. The Filter 2 power switch stays unchanged.

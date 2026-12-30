@@ -106,9 +106,8 @@ struct WorkspaceState
 const std::vector<WorkspaceState>& workspaceStates();
 
 /**
- * Returns the SEABOARD page states: idle, disabled, mixed input, release,
- * reduced motion, the octave limit with a note outside the range, and the
- * open preset list. Each state shows the page without the workspace and
+ * Returns the SEABOARD page states for Dark and Contrast, including tuning,
+ * feedback, and the preset list. Each state shows the page without the workspace and
  * with three fixture presets in the preset selector. The list has static
  * lifetime. Call it on the JUCE message thread.
  */
