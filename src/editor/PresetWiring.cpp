@@ -1041,6 +1041,19 @@ PresetWiringResult PresetWiring::effectChainLoad(
     return applyStructuralPlan(documentGeneration, preset::planEffectChainLoad(*document, chain));
 }
 
+PresetWiringResult PresetWiring::effectPresetLoad(std::size_t slot, const preset::EffectPreset& effect,
+    std::uint64_t documentGeneration)
+{
+    if (documentGeneration != session_.documentGeneration())
+        return { false, "The preset changed. Try the effect action again." };
+    if (!session_.editable())
+        return { false, "This preset is read-only." };
+    const auto document = session_.document();
+    if (!document)
+        return { false, "The preset is unavailable." };
+    return applyStructuralPlan(documentGeneration, preset::planEffectPresetLoad(*document, slot, effect));
+}
+
 PresetWiringResult PresetWiring::effectMove(
     const std::size_t fromSlot,
     const std::size_t toSlot,

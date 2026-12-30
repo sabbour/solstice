@@ -34,6 +34,10 @@ void registerEffects(EditorParts& parts)
         if (parts.effectChainFile)
             parts.effectChainFile(action);
     });
+    parts.effects.setEffectPresetFileCallback([&parts](const ui::EffectPresetFileAction& action) {
+        if (parts.effectPresetFile)
+            parts.effectPresetFile(action);
+    });
     parts.modelUpdates.push_back([&parts] { parts.effects.setPanelState(parts.panel); });
     parts.effects.setPanelState(parts.panel);
 }

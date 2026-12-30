@@ -5,6 +5,7 @@
 #include "EditorScale.h"
 #include "EditorView.h"
 #include "EffectChainFile.h"
+#include "EffectPreset.h"
 #include "registrations/EditorRegistration.h"
 #include "PluginEditorEngine.h"
 #include "PluginPaths.h"
@@ -917,7 +918,49 @@ TEST_CASE ("Effect chain file: plug-in wiring round trip and stale rejection")
     CHECK(*controller.session().document()->bytes() == before);
 }
 
+TEST_CASE ("Single-effect file: plug-in wiring preserves target power and rejects stale and cross-type loads")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    Processor processor;
+    auto window = openWindow(processor);
+    auto& controller = processor.editorController();
+    REQUIRE(controller.parts() != nullptr);
+    REQUIRE(static_cast<bool>(controller.parts()->effectPresetFile));
+    auto& wiring = controller.wiring();
+    REQUIRE(wiring.effectType(1, solstice::preset::EffectType::Bitcrusher, wiring.documentGeneration()).changed);
+    REQUIRE(wiring.effectType(2, solstice::preset::EffectType::Bitcrusher, wiring.documentGeneration()).changed);
+    REQUIRE(wiring.effectType(3, solstice::preset::EffectType::Chorus, wiring.documentGeneration()).changed);
+    REQUIRE(wiring.control({ "Effect 1 Bitcrusher Drive", solstice::ui::ControlGesture::Commit, 0.75 }).changed);
+    REQUIRE(wiring.control({ "Effect 2 Enabled", solstice::ui::ControlGesture::Commit, 0.0 }).changed);
+    const auto document = controller.session().document();
+    const auto text = solstice::preset::emitEffectPreset(*document, 1, "abcdef0123456789abcdef0123456789");
+    REQUIRE(text.has_value());
+    const auto file = solstice::preset::parseEffectPreset(*text);
+    REQUIRE(file.valid());
+    const auto generation = wiring.documentGeneration();
+    const auto loaded = wiring.effectPresetLoad(2, *file.effect, generation);
+    REQUIRE(loaded.changed);
+    const auto before = *controller.session().document()->bytes();
+    CHECK(before.find("id=\"Effect 2 Enabled\" value=\"0.0\"") != std::string::npos);
+    CHECK(before.find("id=\"Effect 2 Bitcrusher Drive\" value=\"0.75\"") != std::string::npos);
+    CHECK_FALSE(wiring.effectPresetLoad(3, *file.effect, wiring.documentGeneration()).ok());
+    CHECK_FALSE(wiring.effectPresetLoad(2, *file.effect, generation).ok());
+    CHECK(*controller.session().document()->bytes() == before);
+}
+
+static void checkSaveAcrossHostRestore(bool singleEffect);
+
+TEST_CASE ("Single-effect file: host restore blocks pending saves and saves before editor refresh")
+{
+    checkSaveAcrossHostRestore(true);
+}
+
 TEST_CASE ("Expression curve file: host restore before the chooser result cannot publish the old slot")
+{
+    checkSaveAcrossHostRestore(false);
+}
+
+static void checkSaveAcrossHostRestore(bool singleEffect)
 {
     const juce::ScopedJuceInitialiser_GUI juce;
     Processor processor;
@@ -938,11 +981,19 @@ TEST_CASE ("Expression curve file: host restore before the chooser result cannot
     } detach { *controller };
     controller->attach(*view);
     controller->parts()->showMessage = [&](const std::string& message) { messages.push_back(message); };
+    if (singleEffect)
+        editEffect(*controller);
     const auto before = *controller->session().document()->bytes();
     const auto revision = processor.documentRevision();
-    const auto action = solstice::ui::ExpressionCurveFileAction { solstice::ui::ExpressionCurveFileOperation::Save,
-        "STRIKE0", controller->session().revision(), controller->session().documentGeneration() };
-    controller->parts()->panelAction(action);
+    const auto save = [&] {
+        if (singleEffect)
+            controller->parts()->effectPresetFile({ solstice::ui::EffectPresetFileAction::Operation::Save, 0 });
+        else
+            controller->parts()->panelAction(solstice::ui::ExpressionCurveFileAction {
+                solstice::ui::ExpressionCurveFileOperation::Save, "STRIKE0",
+                controller->session().revision(), controller->session().documentGeneration() });
+    };
+    save();
     REQUIRE(static_cast<bool>(chooser));
     REQUIRE(engine->documentRevision().has_value());
     CHECK(*engine->documentRevision() == revision);
@@ -959,15 +1010,22 @@ TEST_CASE ("Expression curve file: host restore before the chooser result cannot
     CHECK(*controller->session().document()->bytes() == before);
 
     const auto path = std::filesystem::current_path()
-        / ("expression-host-restore-" + std::to_string(juce::Time::currentTimeMillis()) + ".equatorcurve");
+        / ("slot-host-restore-" + std::to_string(juce::Time::currentTimeMillis())
+            + (singleEffect ? ".equatoreffect" : ".equatorcurve"));
+    REQUIRE_FALSE(std::filesystem::exists(path));
     std::exchange(chooser, {})(path);
     CHECK_FALSE(std::filesystem::exists(path));
     CHECK(*controller->session().document()->bytes() == before);
     REQUIRE_FALSE(messages.empty());
-    CHECK(messages.back() == "The selected curve changed. Select it again.");
+    CHECK(messages.back() == (singleEffect ? "The selected effect changed. Select it again."
+                                         : "The selected curve changed. Select it again."));
 
-    controller->parts()->panelAction(action);
+    save();
     CHECK_FALSE(chooser);
+    if (chooser)
+        std::exchange(chooser, {})(path);
+    CHECK_FALSE(std::filesystem::exists(path));
+    CHECK(processor.requestedPresetBytes() == next);
     CHECK(*controller->session().document()->bytes() == before);
     std::filesystem::remove(path);
 }
@@ -1195,7 +1253,7 @@ double seaboardNoteRms (Processor& processor, solstice::editor::EditorParts& par
 }
 } // namespace
 
-TEST_CASE ("The VST3 Tuning button gives the keyboard focus to Tuning mode in MIDI Settings on both views")
+TEST_CASE ("VST3 live tuning works by keyboard on both views at minimum size and shares MIDI Settings")
 {
     if (! solstice::test::desktopTestsEnabled())
         return;
@@ -1212,27 +1270,56 @@ TEST_CASE ("The VST3 Tuning button gives the keyboard focus to Tuning mode in MI
     REQUIRE (parts->perform != nullptr);
     auto& shell = window->view().shell();
 
-    const auto openFrom = [&] (juce::Button& button)
+    window->setBoundsConstrained ({ 0, 0, 200, 100 });
+    using Kind = solstice::ui::AudioMidiAction::Kind;
+    const auto press = [&] (int code) { REQUIRE (host->pressKey (juce::KeyPress (code))); };
+    const auto openFrom = [&] (auto& page)
     {
-        REQUIRE (button.isShowing());
-        solstice::test::focus (button);
-        REQUIRE (button.hasKeyboardFocus (false));
-        REQUIRE (static_cast<juce::Component&> (button).keyPressed (juce::KeyPress (juce::KeyPress::returnKey)));
-        auto* settings = dynamic_cast<solstice::ui::MidiSettingsPanel*> (shell.modal());
-        REQUIRE (settings != nullptr);
-        // The plug-in plays its own engine, so Tuning mode is enabled and has the focus.
-        REQUIRE (settings->tuningModeSelector().model().enabled);
-        CHECK (settings->tuningModeSelector().hasKeyboardFocus (true));
-        CHECK_FALSE (settings->hasKeyboardFocus (false));
-        settings->doneButton().onClick();
-        CHECK (shell.modal() == nullptr);
-        CHECK (button.hasKeyboardFocus (false));
+        auto& tuning = page.tuningButton();
+        solstice::test::focus (page.viewSwitch());
+        press (juce::KeyPress::tabKey);
+        REQUIRE (tuning.button().hasKeyboardFocus (false));
+        press (juce::KeyPress::returnKey);
+        REQUIRE (shell.modal() == nullptr);
+        REQUIRE (tuning.selector (Kind::TuningMode).hasKeyboardFocus (true));
+        CHECK (window->getLocalBounds().contains (
+            window->getLocalArea (&tuning.panel(), tuning.panel().getLocalBounds())));
     };
 
     controller.showPage (solstice::ui::EditorTab::Seaboard);
-    openFrom (parts->seaboard->tuningButton().button());
+    openFrom (*parts->seaboard);
+    press (juce::KeyPress::downKey);
+    press (juce::KeyPress::downKey);
+    press (juce::KeyPress::tabKey);
+    auto& seaboard = parts->seaboard->tuningButton();
+    REQUIRE (seaboard.selector (Kind::MaqamProfile).hasKeyboardFocus (true));
+    press (juce::KeyPress::downKey);
+    CHECK (seaboardNoteRms (processor, *parts) > 0.0);
+    CHECK (seaboard.panelOpen());
+    press (juce::KeyPress::escapeKey);
+    CHECK_FALSE (seaboard.panelOpen());
+    CHECK (seaboard.button().hasKeyboardFocus (false));
     controller.showPerform();
-    openFrom (parts->perform->tuningButton().button());
+    openFrom (*parts->perform);
+    press (juce::KeyPress::tabKey);
+    press (juce::KeyPress::tabKey);
+    auto& perform = parts->perform->tuningButton();
+    REQUIRE (perform.selector (Kind::MaqamTonic).hasKeyboardFocus (true));
+    press (juce::KeyPress::downKey);
+    press (juce::KeyPress::downKey);
+    CHECK (seaboard.model().setting == "Maqam, Bayati (Nahawand), D");
+    CHECK (perform.model().setting == seaboard.model().setting);
+    press (juce::KeyPress::escapeKey);
+    CHECK_FALSE (perform.panelOpen());
+    CHECK (perform.button().hasKeyboardFocus (false));
+
+    juce::MemoryBlock state;
+    processor.getStateInformation (state);
+    Processor restored;
+    restored.setStateInformation (state.getData(), static_cast<int> (state.getSize()));
+    CHECK (restored.tuning().mode == solstice::synth::TuningMode::Maqam);
+    CHECK (restored.tuning().profile == solstice::synth::MaqamProfile::BayatiNahawand);
+    CHECK (restored.tuning().tonic == 2);
 
     // The app menu keeps its focus on the first control, the MPE switch.
     shell.menuButton().press();
@@ -1243,7 +1330,14 @@ TEST_CASE ("The VST3 Tuning button gives the keyboard focus to Tuning mode in MI
     REQUIRE (settings != nullptr);
     CHECK (settings->mpeToggle().hasKeyboardFocus (true));
     CHECK_FALSE (settings->tuningModeSelector().hasKeyboardFocus (true));
+    CHECK (settings->model().tuning.mode == solstice::ui::TuningModeChoice::Maqam);
+    CHECK (settings->model().tuning.profile == 1);
+    CHECK (settings->model().tuning.tonic == 2);
+    REQUIRE (settings->maqamTonicSelector().keyPressed (juce::KeyPress (juce::KeyPress::upKey)));
     shell.closeModal();
+    controller.refresh();
+    CHECK (perform.model().setting == "Maqam, Bayati (Nahawand), C#");
+    CHECK (seaboard.model().setting == perform.model().setting);
     host.reset();
     window.reset();
     processor.releaseResources();

@@ -56,9 +56,11 @@ public:
     std::string masterText(double value) const override;
     bool pianoReady() const override;
     int pitchBendRange() const override;
-    /** True while the Solstice engine plays or loads. */
-    /** Returns the stored native tuning. The Audio and MIDI Settings card changes it. */
+    /** Returns the stored native tuning shared by Settings and the playing views. */
     solstice::synth::TuningSettings tuning() const override;
+    /** Stores and applies tuning through HostService. Unavailable or invalid tuning returns an error. */
+    solstice::editor::CommitResult setTuning(const synth::TuningSettings& settings) override;
+    /** True while the Solstice engine plays or loads. */
     bool nativeAudio() const override;
     /** True while the Solstice engine plays or loads, because it applies each edit to the held notes. */
     bool livePreview() const override;
