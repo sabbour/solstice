@@ -24,6 +24,8 @@ The [Strike import](https://github.com/sabbour/solstice/issues/711#issuecomment-
 
 `emitExpressionCurveFile` saves known nodes from a selected slot and generates the UUID. `planExpressionCurveFileApply` validates the file, target and optional known source before it creates one edit plan. The plan preserves equal stored tokens and the rest of the preset. An empty standalone file has no source domain and is blocked. An empty native slot can be saved or populated. The editor must use one action for both products. That action captures the selected graph slot at its start. This slice does not add that action, a file chooser, or a file writer.
 
+Slide uses separate domains for stored and incoming points. The first stored X selects the stored domain, while the preset mode selects the import domain. This preserves valid stored points when the flag differs, without adding a file conversion.
+
 ## Build order and tests
 
 The codec lives in `CurveFile.cpp`; the typed operations use the existing lossless Expression planners in `Structural.cpp`. `CurveFileTests.cpp` uses synthetic XML to cover exact bytes, ordered nodes, optional bends, unknown content, empty roots, malformed structure, invalid UTF-8, and source offsets. It also checks selected-slot save, same-domain apply, the exact Strike-to-Glide shape, repeat no-ops, and atomic rejection. The target is `solstice_tests_preset`.
