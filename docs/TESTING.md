@@ -128,6 +128,12 @@ Readback writes the minimum, the maximum, a legal interior value, and each choic
 
 [#219](https://github.com/sabbour/solstice/issues/219) tracks the fields without an audible render result. A field that passes readback and clamp but has no render change stays open. It needs a context in which the reference sound changes.
 
+### Measure hosted portamento
+
+Run `python tools\vst3-probe\global_controls.py --work <new-folder>` with the Release probe. Use a folder outside the repository. The probe checks both mono modes with overlapping notes 60 and 72. A positive tempo sets a stopped playhead. Each case starts a new process, so a case without a playhead tests the initial tempo only.
+
+In `summary.json`, `rampSeconds` measures the octave time from the slope between MIDI pitches 63 and 69. `rampOffsetSeconds` gives the time where that line crosses pitch 60, relative to note-on. The actual pitch starts to change before that point. The probe compares the slope with the [free or synced duration](specs/SYNTH_ENGINE.md) to within one 10 ms measurement step. At zero Duration, the pitch must settle within half a pitch window.
+
 ## Run host acceptance
 
 Host acceptance proves the complete host path on one computer before a host change merges. Run `./tools/host-acceptance.ps1` from a clean tracked checkout. The script examines the ROLI binaries and their backups, builds the CMake preset, and runs the two `realhost` CTest entries in one process. It then asks for the Equator2 result and the patched Studio Player result.

@@ -6,8 +6,8 @@ solstice-vst3-probe, reads back the plugin state, and renders overlapping notes.
 process at a time. The presets, states, and renders stay in the work folder, which must be a new
 or empty folder outside the repository. The summary goes to summary.json in the same folder.
 
-A case fails if the plugin did not keep a written value or route, if a glide has no usable pitch
-path, or if an FX MOD level is silent or not finite. The voice cases run before any glide. They
+A case fails if the plugin did not keep a written value or route, if the glide timing is wrong,
+or if an FX MOD level is silent or not finite. The voice cases run before any glide. They
 prove that the member-channel notes share one voice in the mono modes and sound as two voices in
 Poly. A glide fails when a voice case fails.
 """
@@ -34,7 +34,7 @@ GLIDE_FROM, GLIDE_TO = 60, 72
 PITCH_WINDOW = 2048
 GLIDE_START = LEAD + 24000
 # The VST3 restarts a glide when another held key goes up, so note 60 stays down until the
-# measurement ends. 4.5 s holds the longest free glide, 10 x 0.7^3 = 3.43 s, and its 20 ms start delay.
+# measurement ends. 4.5 s holds the longest free glide, 10 x 0.7^3 = 3.43 s, including its curved onset.
 GLIDE_SPAN = int(4.5 * RATE)
 FIRST_OFF = GLIDE_START + GLIDE_SPAN
 GLIDE_END = FIRST_OFF + 24000
@@ -236,6 +236,37 @@ def glide_errors(track, metrics, start=GLIDE_START, origin=GLIDE_FROM, tolerance
     return errors
 
 
+def check_ramp(case, track, record):
+    """Fit the middle half of the octave so the curved onset does not count as ramp time."""
+    import numpy
+
+    duration = float(case["writes"]["Portamento Duration"])
+    if duration == 0:
+        if record["settleSeconds"] > PITCH_WINDOW / (2 * RATE):
+            record["errors"].append("A zero-duration glide did not settle within half a pitch window.")
+        return
+    if case["writes"].get("Portamento Sync") == "1.0":
+        beats = {0.25: 1 / 8, 0.5: 2 / 3}[duration]
+        expected = beats * 60 / (case["tempo"] or 120)
+    else:
+        expected = 10 * duration ** 3
+    record["expectedRampSeconds"] = expected
+    middle = [((frame - GLIDE_START) / RATE, pitch - GLIDE_FROM)
+              for frame, pitch in track if frame >= GLIDE_START and 63 <= pitch <= 69]
+    if len(middle) < 3:
+        record["errors"].append("Too few pitch points to measure the glide ramp.")
+        return
+    slope, intercept = numpy.polyfit(*zip(*middle), 1)
+    if slope <= 0:
+        record["errors"].append("The glide ramp does not rise.")
+        return
+    record["rampSeconds"] = (GLIDE_TO - GLIDE_FROM) / slope
+    record["rampOffsetSeconds"] = -intercept / slope
+    # One 10 ms pitch step covers the curved edges of the shortest (62.5 ms) glide.
+    if abs(record["rampSeconds"] - expected) > 0.010:
+        record["errors"].append(f"Glide ramp takes {record['rampSeconds']:.6f} s, expected {expected:.6f} s.")
+
+
 def level_errors(rms, floor=1e-5):
     """Returns the reasons that an FX MOD level is not usable. An empty list accepts it."""
     if not math.isfinite(rms):
@@ -291,6 +322,8 @@ def run_case(probe, work, name, case, source, run=True):
         track = pitch_track(samples, GLIDE_START - 4800, GLIDE_MEASURE_END)
         record.update(glide_metrics(track))
         record["errors"] += glide_errors(track, record)
+        if not record["errors"]:
+            check_ramp(case, track, record)
     elif case["measure"] == "level":
         block = samples[FX_WINDOW[0]:FX_WINDOW[1]]
         record["rms"] = float((block * block).mean() ** 0.5)

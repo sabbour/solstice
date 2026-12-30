@@ -157,6 +157,28 @@ class GlobalControlProbeTests(unittest.TestCase):
             self.assertTrue(track)
             self.assertTrue(all(abs(value - note) < 0.05 for _, value in track), (note, track[:3]))
 
+    def test_ramp_separates_offset_from_duration_and_detects_ignored_tempo(self):
+        cases = probe.plan()
+        track = [(probe.GLIDE_START + 960 + 480 * step, 60 + 12 * step / 100 * 3)
+                 for step in range(34)]
+        for name, passes in (("sync-legato-0.5-120", True), ("sync-legato-0.5-60", False),
+                             ("glide-legato-0.5", False)):
+            with self.subTest(name):
+                record = {"errors": []}
+                probe.check_ramp(cases[name], track, record)
+                self.assertAlmostEqual(record["rampSeconds"], 1 / 3)
+                self.assertAlmostEqual(record["rampOffsetSeconds"], 0.020)
+                self.assertEqual(not record["errors"], passes)
+
+    def test_ramp_rejects_a_step_unless_duration_is_zero(self):
+        cases = probe.plan()
+        track = [(probe.GLIDE_START + 480 * step, 72) for step in range(5)]
+        for duration, settle, passes in (("0.25", 0.011, False), ("0.0", 0.011, True), ("0.0", 0.050, False)):
+            with self.subTest(duration=duration, settle=settle):
+                record = {"errors": [], "settleSeconds": settle}
+                probe.check_ramp(cases[f"sync-retrigger-{duration}-120"], track, record)
+                self.assertEqual(not record["errors"], passes)
+
     def test_unfinished_glide_has_no_settle_time(self):
         track = [(probe.GLIDE_START + 480 * index, 60.0 + 0.01 * index) for index in range(100)]
         self.assertIsNone(probe.glide_metrics(track)["settleSeconds"])
