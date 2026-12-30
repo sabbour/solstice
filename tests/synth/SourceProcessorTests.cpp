@@ -9721,8 +9721,15 @@ TEST_CASE("Granular grain starts follow the Equator2 scan range")
             CHECK(backward[1] > 0.0F);
             CHECK(backward[48] > nearEnd[48]);
         }
+        const auto negativeFixed = play ("0.25", "0", "0", right);
+        const auto negativeRandom = play ("0.25", "0", "0.1", right);
+        const auto positiveFixed = play ("0.25", "1", "0", right);
+        const auto positiveRandom = play ("0.25", "1", "0.1", right);
+        CHECK(negativeRandom[48] > 0.0F);
+        CHECK(negativeRandom[48] < negativeFixed[48]);
+        CHECK(positiveRandom[48] > positiveFixed[48]);
     }
-    // Start Position Random Depth moves each grain only forward from Position.
+    // At the center Scan Rate, the random offset stays forward.
     const auto fixed = play ("0.5", "0.5", "0");
     const auto random = play ("0.5", "0.5", "0.4");
     double widest = 0.0;

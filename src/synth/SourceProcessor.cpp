@@ -3340,10 +3340,9 @@ private:
         if (startRandom > 0.0F)
         {
             const auto unit = 0.5F * (noiseSample (voice.grainStartSeed) + 1.0F);
-            // Solstice adds a nonnegative offset to Position in preset voices.
-            // Equator2 moved the grain start back in the negative-scan interior test.
+            // The start offset follows scan direction, not grain playback direction.
             if (voice.inPreset)
-                start += startRandom * unit;
+                start += (negativeScan ? -startRandom : startRandom) * unit;
             else
                 start = interpolate (std::max (0.0F, start - startRandom),
                                      std::min (1.0F, start + startRandom), unit);
