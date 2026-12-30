@@ -8,7 +8,7 @@ Read `docs/ARCHITECTURE.md`, `docs/specs/README.md` and the feature spec that yo
 - Keep `preset` pure C++ over bytes. No JUCE, VST3, or Windows path types.
 - Keep UI components service-free. They consume typed view models and emit typed actions.
 - Put every screen in `AppShell` as a page. Components and panels use only the values in `src/ui/theme/Tokens.h`. Do not use raw colors or sizes.
-- Give UI creation and UI layout work to a Claude Opus 5.5 agent.
+- Use Astra for visual work, including UI design, layout, and visual checks. For screenshot checks, use an Astra model with image input.
 - Generate schema-owned controls. Reuse primitives in `src/ui/components` and composites in `src/ui/panels`.
 - Preserve unknown `.equatorpreset` bytes and no-op exact output.
 - Do not normalize `.equatorpreset` as standard XML.
