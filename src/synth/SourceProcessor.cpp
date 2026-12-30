@@ -3340,7 +3340,8 @@ private:
         if (startRandom > 0.0F)
         {
             const auto unit = 0.5F * (noiseSample (voice.grainStartSeed) + 1.0F);
-            // Equator2 moves a grain only forward from Position, by up to the random depth.
+            // Solstice adds a nonnegative offset to Position in preset voices.
+            // Equator2 moved the grain start back in the negative-scan interior test.
             if (voice.inPreset)
                 start += startRandom * unit;
             else
