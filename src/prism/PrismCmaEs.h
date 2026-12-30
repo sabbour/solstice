@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -70,6 +71,21 @@ using PrismCmaEsObjective = std::function<std::vector<double>(const std::vector<
 using PrismCmaEsCancellation = std::function<bool()>;
 
 /**
+ * Returns losses for a draw already sent for evaluation. The search calls this
+ * on the calling thread in draw order. It skips an unaccepted result on stop.
+ * Return empty losses for a failed draw.
+ */
+using PrismCmaEsPending = std::function<std::vector<double>()>;
+
+/**
+ * Starts two draws from one generation on the calling thread. The inputs are
+ * borrowed until the two result callbacks are destroyed. Their destruction
+ * must join work even if the search skips a callback. Empty disables paired work.
+ */
+using PrismCmaEsPairObjective = std::function<std::array<PrismCmaEsPending, 2>(
+    const std::vector<double>&, const std::vector<double>&)>;
+
+/**
  * Runs full-covariance CMA-ES synchronously on the calling thread, including
  * a worker thread. The request and callbacks remain caller-owned. It never
  * renders, edits presets, or uses fallback. Invalid input returns InvalidInput.
@@ -79,10 +95,13 @@ using PrismCmaEsCancellation = std::function<bool()>;
  * candidate improves mean loss and does not worsen any clip relative to the
  * previous best. Cancellation observed during the last evaluation still
  * returns Cancelled. That generation is not counted if it did not update.
+ * The baseline and an unpaired draw always use objective. The search never
+ * starts threads itself. A failing paired objective returns EvaluationFailed.
  */
 [[nodiscard]] PrismCmaEsResult runPrismCmaEs(
     const PrismCmaEsRequest& request,
     const PrismCmaEsObjective& objective,
-    const PrismCmaEsCancellation& cancelled = {});
+    const PrismCmaEsCancellation& cancelled = {},
+    const PrismCmaEsPairObjective& pairObjective = {});
 
 } // namespace solstice::prism

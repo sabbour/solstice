@@ -33,6 +33,8 @@ struct PrismRefinementRequest
     std::uint64_t seed = 0;
     /** Optional exact stereo renders of document for the clips, in order. They replace the baseline render. */
     std::vector<PrismRenderAudio> initialAudio;
+    /** Opt in a custom renderer that is safe to call on two workers at once. */
+    bool rendererSupportsConcurrentCalls = false;
 };
 
 /** A complete scored document and its exact, unaligned stereo renders and replay requests. */
@@ -87,7 +89,11 @@ struct PrismRefinementResult
  * Cancelled or stale work retains complete snapshots. An invalid candidate, render, or
  * score stops the search and reports the cause. progress receives each complete improvement
  * synchronously; it must return promptly and not call back into the search. Invalid supplied
- * baseline audio returns InvalidInput. No UI is called.
+ * baseline audio returns InvalidInput. Native renderers and opted-in custom renderers
+ * can run on two evaluation workers. All workers join before return. The search calls
+ * current, cancelled, and progress only on the calling thread. A worker renderer gets
+ * a thread-safe stop callback for its call. It must not retain the inputs or callback.
+ * No UI is called.
  */
 [[nodiscard]] PrismRefinementResult runPrismRefinement(
     const PrismRefinementRequest& request,

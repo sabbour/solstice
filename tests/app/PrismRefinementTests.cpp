@@ -4,11 +4,17 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <stdexcept>
 #include <string>
+#include <thread>
+#include <utility>
 #include <vector>
 
 namespace
@@ -240,6 +246,152 @@ TEST_CASE("PRISM refinement runs native CMA-ES generations and replays the exact
     CHECK(*replay.best.document->bytes() == *first.best.document->bytes());
     for (std::size_t index = 0; index < replay.best.audio.size(); ++index)
         CHECK(equal(replay.best.audio[index], first.best.audio[index]));
+}
+
+TEST_CASE("PRISM refinement overlaps two safe renders and keeps serial progress and scores")
+{
+    auto input = request(2);
+    input.population = 3;
+    input.seed = 67;
+    for (auto& clip : input.clips) {
+        const auto index = static_cast<int>(input.initialAudio.size());
+        clip.clip.reference = tone(2400, 0.75, index);
+        clip.clip.notes.front().endSeconds = 0.04;
+        input.initialAudio.push_back(tone(2400, 0.5, index));
+    }
+    const auto caller = std::this_thread::get_id();
+    std::atomic<bool> wrongThread {false};
+    const auto checkCaller = [&] {
+        if (std::this_thread::get_id() != caller)
+            wrongThread = true;
+    };
+    using Progress = std::pair<std::size_t, double>;
+    std::vector<Progress> serialProgress, parallelProgress;
+    std::mutex mutex;
+    const auto update = [&](auto& entries, const auto& value) {
+        checkCaller();
+        const std::lock_guard lock(mutex);
+        entries.emplace_back(value.renders, value.best.combined.loss);
+    };
+    const auto serial = app::runPrismRefinement(input,
+        [&](const auto& doc, const auto& render, const auto& stop) {
+            checkCaller();
+            return fake()(doc, render, stop);
+        }, {}, {}, [&](const auto& value) { update(serialProgress, value); });
+    REQUIRE(serial.status == app::PrismRefinementStatus::Completed);
+    REQUIRE_FALSE(serialProgress.empty());
+
+    std::condition_variable ready;
+    std::size_t active = 0, entered = 0, peak = 0;
+    input.rendererSupportsConcurrentCalls = true;
+    const auto parallel = app::runPrismRefinement(input,
+        [&](const auto& doc, const auto& render, const auto& stop) {
+            {
+                std::unique_lock lock(mutex);
+                peak = std::max(peak, ++active);
+                ++entered;
+                ready.notify_all();
+                if (entered < 2)
+                    ready.wait_for(lock, std::chrono::seconds(2), [&] { return entered >= 2; });
+            }
+            auto audio = fake()(doc, render, stop);
+            const std::lock_guard lock(mutex);
+            --active;
+            return audio;
+        }, [&] { checkCaller(); return true; }, [&] { checkCaller(); return false; },
+        [&](const auto& value) { update(parallelProgress, value); });
+    REQUIRE(parallel.status == app::PrismRefinementStatus::Completed);
+    CHECK_FALSE(wrongThread.load());
+    CHECK(peak == 2);
+    CHECK(parallelProgress == serialProgress);
+    CHECK(parallel.generations == serial.generations);
+    CHECK(parallel.evaluations == serial.evaluations);
+    CHECK(parallel.renders == serial.renders);
+    CHECK(parallel.best.combined.loss == serial.best.combined.loss);
+    CHECK(*parallel.best.document->bytes() == *serial.best.document->bytes());
+    REQUIRE(parallel.best.audio.size() == serial.best.audio.size());
+    for (std::size_t i = 0; i < parallel.best.audio.size(); ++i) {
+        CHECK(equal(parallel.best.audio[i], serial.best.audio[i]));
+        CHECK(parallel.best.scores[i].loss == serial.best.scores[i].loss);
+    }
+}
+
+TEST_CASE("PRISM refinement stops and joins both in-flight renders before publication")
+{
+    auto input = request();
+    input.population = 2;
+    input.initialAudio = {tone(input.clips.front().clip.reference.frames, 0.5, 0)};
+    input.rendererSupportsConcurrentCalls = true;
+    for (const bool cancel : {false, true}) {
+        std::atomic<int> entered {0}, stopped {0};
+        std::size_t updates = 0;
+        const auto result = app::runPrismRefinement(input,
+            [&](const auto& doc, const auto& render, const auto& stop) {
+                ++entered;
+                const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+                while (! stop() && std::chrono::steady_clock::now() < end)
+                    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                if (stop())
+                    ++stopped;
+                return fake()(doc, render, stop);
+            }, [&] { return cancel || entered.load() < 2; },
+            [&] { return cancel && entered.load() == 2; }, [&](const auto&) { ++updates; });
+        CHECK(result.status == (cancel ? app::PrismRefinementStatus::Cancelled : app::PrismRefinementStatus::Stale));
+        CHECK(result.best.document == input.document);
+        CHECK(result.renders == 2);
+        CHECK(result.evaluations == 0);
+        CHECK(result.generations == 0);
+        CHECK(stopped.load() == 2);
+        CHECK(updates == 0);
+    }
+}
+
+TEST_CASE("PRISM refinement keeps an ordered improvement while the sibling render is pending")
+{
+    auto input = request();
+    input.population = 2;
+    const auto& reference = input.clips.front().clip.reference;
+    input.initialAudio = {tone(reference.frames, 0.5, 0)};
+    double firstDraw = 0.0;
+    bool drew = false;
+    const auto probe = app::runPrismRefinement(input,
+        [&](const auto& doc, const auto&, const auto&) {
+            firstDraw = field(doc, "Filter 1 Cutoff");
+            drew = true;
+            return reference;
+        }, {}, [&] { return drew; });
+    REQUIRE(probe.status == app::PrismRefinementStatus::Cancelled);
+
+    input.rendererSupportsConcurrentCalls = true;
+    std::atomic<bool> siblingStarted {false}, siblingStopped {false};
+    bool published = false;
+    const auto result = app::runPrismRefinement(input,
+        [&](const auto& doc, const auto&, const auto& stop) {
+            const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+            if (field(doc, "Filter 1 Cutoff") == firstDraw) {
+                while (! siblingStarted.load() && std::chrono::steady_clock::now() < end)
+                    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            } else {
+                siblingStarted = true;
+                while (! stop() && std::chrono::steady_clock::now() < end)
+                    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                siblingStopped = stop();
+            }
+            return reference;
+        }, {}, [&] { return published; }, [&](const auto& value) {
+            CHECK(siblingStarted.load());
+            CHECK_FALSE(siblingStopped.load());
+            CHECK(value.renders == 1);
+            published = true;
+        });
+    CHECK(published);
+    CHECK(siblingStopped.load());
+    CHECK(result.status == app::PrismRefinementStatus::Cancelled);
+    CHECK(result.generations == 0);
+    CHECK(result.evaluations == 1);
+    CHECK(result.renders == 2);
+    CHECK(result.improved);
+    CHECK(equal(result.best.audio.front(), reference));
 }
 
 TEST_CASE("PRISM refinement pins controls and rejects inactive or categorical controls")
