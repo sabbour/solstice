@@ -383,6 +383,15 @@ solstice::synth::TuningSettings DesktopEditorEngine::tuning() const
     return host_.tuning();
 }
 
+solstice::editor::CommitResult DesktopEditorEngine::setTuning(const synth::TuningSettings& settings)
+{
+    if (engineChoice() != solstice::editor::EngineChoice::Solstice)
+        return { false, "Tuning modes require the Solstice engine." };
+    if (!host_.setTuning(settings))
+        return { false, "The tuning setting is not valid." };
+    return {};
+}
+
 bool DesktopEditorEngine::nativeAudio() const
 {
     const auto status = host_.audioEngineStatus();

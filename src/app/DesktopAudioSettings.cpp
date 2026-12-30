@@ -67,13 +67,6 @@ void DesktopAudioSettings::show()
     startTimerHz(20);
 }
 
-void DesktopAudioSettings::showTuning(juce::Component& opener)
-{
-    audio_.setModel(audioModel());
-    shell_.showModal(&audio_, &opener, &audio_.tuningFocusTarget());
-    startTimerHz(20);
-}
-
 ui::AudioMidiModel DesktopAudioSettings::audioModel()
 {
     ui::AudioMidiModel model;

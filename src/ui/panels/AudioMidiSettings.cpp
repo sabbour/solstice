@@ -190,48 +190,6 @@ juce::String tuningUnavailableAction()
     return tuningAction;
 }
 
-juce::Component& TuningCardFocus::target(juce::Component& card, ComboBox& mode, const TuningModel& model)
-{
-    if (model.available)
-        return mode;
-    // The card takes the focus and reads the reason, so the user hears why the mode cannot change.
-    active_ = true;
-    card.setWantsKeyboardFocus(true);
-    const auto reason = model.unavailableText.isNotEmpty() ? model.unavailableText
-                                                           : juce::String("Tuning modes require the Solstice engine");
-    card.setDescription(reason + ". " + tuningAction);
-    card.repaint();
-    return card;
-}
-
-bool TuningCardFocus::shows(const juce::Component& card) const
-{
-    return active_ && card.hasKeyboardFocus(false);
-}
-
-void TuningCardFocus::focusLost(juce::Component& card)
-{
-    if (!active_ || card.hasKeyboardFocus(false))
-        return;
-    active_ = false;
-    card.setWantsKeyboardFocus(false);
-    card.setDescription({});
-    card.repaint();
-}
-
-bool TuningCardFocus::keyPressed(juce::Component& card, const juce::KeyPress& key)
-{
-    if (!shows(card) || !key.isKeyCode(juce::KeyPress::tabKey))
-        return false;
-    // The card is the focus container, so the traverser lists only its controls.
-    const auto controls = card.createKeyboardFocusTraverser()->getAllComponents(&card);
-    if (controls.empty())
-        return true;
-    auto* next = key.getModifiers().isShiftDown() ? controls.back() : controls.front();
-    next->grabKeyboardFocus();
-    return true;
-}
-
 // The meter draws the level of the test tone and the plugin output in lit segments.
 class AudioMidiSettings::Meter final : public juce::Component, public SettableHelpTarget
 {
@@ -562,8 +520,6 @@ void AudioMidiSettings::paint(juce::Graphics& graphics)
     const auto& lastTuning = maqamTonic_.isVisible() ? maqamTonic_ : tuningMode_;
     const auto rowsTop = lastTuning.getBottom() + tokens::space::sm;
     drawTuningNotes(graphics, model_.tuning, tuningMode_, maqamTonic_, area.getRight());
-    if (tuningFocus_.shows(*this))
-        drawFocusRing(graphics, tuningNoteBounds(tuningMode_, area.getRight()).toFloat(), false);
     if (inputs_.empty())
         drawText(graphics, noInputsText, area.withY(rowsTop).withHeight(rowHeight), tokens::type::detail);
 
@@ -646,21 +602,6 @@ bool AudioMidiSettings::keyPressed(const juce::KeyPress& key)
         return true;
     }
 
-    return tuningFocus_.keyPressed(*this, key);
-}
-
-juce::Component& AudioMidiSettings::tuningFocusTarget()
-{
-    return tuningFocus_.target(*this, tuningMode_, model_.tuning);
-}
-
-void AudioMidiSettings::focusGained(FocusChangeType)
-{
-    repaint();
-}
-
-void AudioMidiSettings::focusLost(FocusChangeType)
-{
-    tuningFocus_.focusLost(*this);
+    return false;
 }
 } // namespace solstice::ui

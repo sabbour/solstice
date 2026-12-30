@@ -131,36 +131,6 @@ juce::Rectangle<int> tuningNoteBounds(const ComboBox& mode, int right);
 juce::String tuningUnavailableAction();
 
 /**
- * The keyboard focus of a settings card that the Tuning button opens. The
- * mode selector gets the focus if the tuning is available. While it is
- * unavailable, the card takes the focus. The card then has the unavailable
- * text and its next action as its accessible description, and it draws the
- * focus ring around the text beside the selector. Tab and Shift+Tab on the
- * card move to its first or last control. When the card loses the focus, it
- * stops taking the focus and clears the description. The menu path does not
- * use this object, so its focus stays the same.
- *
- * The card owns one instance and passes itself to each call. Message thread
- * only. It sends no action and cannot fail. Allocation can throw an
- * exception.
- */
-class TuningCardFocus
-{
-public:
-    /** Returns the component that gets the focus when the card opens from the Tuning button. */
-    juce::Component& target(juce::Component& card, ComboBox& mode, const TuningModel& model);
-    /** Returns true while the card itself has the focus for the unavailable text. */
-    bool shows(const juce::Component& card) const;
-    /** Ends the card focus after the card loses the focus. Call it from focusLost of the card. */
-    void focusLost(juce::Component& card);
-    /** Moves the focus from the card to its first control for Tab or its last control for Shift+Tab. */
-    bool keyPressed(juce::Component& card, const juce::KeyPress& key);
-
-private:
-    bool active_ { false };
-};
-
-/**
  * View model of Audio and MIDI Settings. While available is false, the audio
  * selectors and Play Test Tone are disabled and unavailableText replaces the
  * subtitle of the card. Their help gives unavailableText as the reason and
@@ -295,23 +265,13 @@ public:
     juce::Button& resetButton() noexcept { return reset_; }
     /** Returns Done. The panel owns it. */
     juce::Button& doneButton() noexcept { return done_; }
-    /**
-     * Returns the component that gets the focus when the Tuning button opens
-     * the card: Tuning mode, or the card itself while Tuning mode is disabled.
-     * Call it after setModel. See TuningCardFocus.
-     */
-    juce::Component& tuningFocusTarget();
 
     /** Draws the scrim, the card, the titles, and the activity dots. JUCE calls it on the message thread. */
     void paint(juce::Graphics&) override;
     /** JUCE calls this method on the message thread for layout. It cannot fail. */
     void resized() override;
-    /** Escape sends Done. Tab on the card moves into it. JUCE calls it on the message thread. */
+    /** Escape sends Done. JUCE calls it on the message thread. */
     bool keyPressed(const juce::KeyPress& key) override;
-    /** Shows the card focus ring. JUCE calls it on the message thread. */
-    void focusGained(FocusChangeType cause) override;
-    /** Ends the card focus. JUCE calls it on the message thread. */
-    void focusLost(FocusChangeType cause) override;
 
 private:
     class Meter;
@@ -335,7 +295,6 @@ private:
     ActionButton reset_ { "Reset to Defaults", ActionButton::Variant::Secondary };
     ActionButton done_ { "Done", ActionButton::Variant::Primary };
     std::function<void(const AudioMidiAction&)> callback_;
-    TuningCardFocus tuningFocus_;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(AudioMidiSettings)
 };

@@ -467,9 +467,20 @@ void EditorController::attach(EditorView& view)
         [this](const ui::PianoGestureAction& action) { static_cast<void>(engine_.pianoGesture(action)); });
     // The PERFORM view and the SEABOARD instrument share the SEABOARD tab. The switch on each view moves to the other.
     view.seaboard().setPerformCallback([this] { showPerform(); });
-    // The Tuning button on each view opens the tuning settings. Their close gives the focus back to that button.
-    view.seaboard().setTuningCallback([this, &view] { openTuning(view.seaboard().tuningButton().button()); });
-    view.perform().setTuningCallback([this, &view] { openTuning(view.perform().tuningButton().button()); });
+    const auto tuningAction = [this](const ui::AudioMidiAction& action)
+    {
+        if (engine_.engineChoice() != EngineChoice::Solstice)
+            return;
+        if (const auto tuning = applyTuningAction(engine_.tuning(), action))
+        {
+            const auto result = engine_.setTuning(*tuning);
+            if (!result.ok() && attachment_->parts.showMessage)
+                attachment_->parts.showMessage(result.error);
+            refresh();
+        }
+    };
+    view.seaboard().tuningButton().setActionCallback(tuningAction);
+    view.perform().tuningButton().setActionCallback(tuningAction);
     view.perform().setPianoCallback(
         [this](const ui::PianoGestureAction& action) { static_cast<void>(engine_.pianoGesture(action)); });
     view.perform().setActionCallback(
@@ -686,8 +697,8 @@ void EditorController::detach() noexcept
     engine_.setStatusCallback({});
     attachment_->view.perform().setActionCallback({});
     attachment_->view.seaboard().setPerformCallback({});
-    attachment_->view.seaboard().setTuningCallback({});
-    attachment_->view.perform().setTuningCallback({});
+    attachment_->view.seaboard().tuningButton().setActionCallback({});
+    attachment_->view.perform().tuningButton().setActionCallback({});
     *attachment_->alive = false;
     attachment_.reset();
 }
@@ -758,12 +769,6 @@ void EditorController::showPage(const ui::EditorTab tab)
     }
 }
 
-void EditorController::openTuning(juce::Component& opener)
-{
-    if (attachment_ != nullptr && attachment_->parts.showTuning)
-        attachment_->parts.showTuning(opener);
-}
-
 void EditorController::showPerform()
 {
     if (attachment_ == nullptr)
@@ -810,9 +815,8 @@ void EditorController::refresh()
     perform.keyCents = keyTuning_.keyCents;
     perform.macroDescriptions = state_.synth.macroDescriptions;
     view.perform().setModel(std::move(perform));
-    const auto tuningButton = ui::tuningButtonModel(keyTuning_.settings, plugin ? "MIDI Settings" : "Audio and MIDI Settings");
-    view.seaboard().setTuningButton(tuningButton);
-    view.perform().setTuningButton(tuningButton);
+    view.seaboard().tuningButton().setTuning(keyTuning_.settings);
+    view.perform().tuningButton().setTuning(keyTuning_.settings);
     view.routing().setModel({ state_.values, true });
     view.effects().setModel({ state_.values, true, session_.editable() });
     view.global().setModel({ state_.values, true,
@@ -829,7 +833,7 @@ EditorController::KeyTuning EditorController::keyTuning() const
     const auto tuning = engine_.tuning();
     // The Tuning button shows the stored setting, and Unavailable while hosted Studio Player plays.
     result.settings = tuningModel(tuning);
-    result.settings.available = engine_.nativeAudio();
+    result.settings.available = engine_.engineChoice() == EngineChoice::Solstice;
     if (!result.settings.available)
     {
         result.settings.unavailableText = "Tuning modes require the Solstice engine";

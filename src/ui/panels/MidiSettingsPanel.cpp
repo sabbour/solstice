@@ -173,8 +173,6 @@ void MidiSettingsPanel::paint(juce::Graphics& graphics)
     auto area = card.reduced(padding);
     drawText(graphics, titleText, area.removeFromTop(tokens::type::sectionTitle.lineHeight), tokens::type::sectionTitle);
     drawTuningNotes(graphics, model_.tuning, tuningMode_, maqamTonic_, area.getRight());
-    if (tuningFocus_.shows(*this))
-        drawFocusRing(graphics, tuningNoteBounds(tuningMode_, area.getRight()).toFloat(), false);
 
     graphics.setColour(colour(tokens::colour::hairline));
     graphics.fillRect(juce::Rectangle<float>(static_cast<float>(area.getX()),
@@ -212,21 +210,6 @@ bool MidiSettingsPanel::keyPressed(const juce::KeyPress& key)
         send({ AudioMidiAction::Kind::Done, 0, {}, false });
         return true;
     }
-    return tuningFocus_.keyPressed(*this, key);
-}
-
-juce::Component& MidiSettingsPanel::tuningFocusTarget()
-{
-    return tuningFocus_.target(*this, tuningMode_, model_.tuning);
-}
-
-void MidiSettingsPanel::focusGained(FocusChangeType)
-{
-    repaint();
-}
-
-void MidiSettingsPanel::focusLost(FocusChangeType)
-{
-    tuningFocus_.focusLost(*this);
+    return false;
 }
 } // namespace solstice::ui

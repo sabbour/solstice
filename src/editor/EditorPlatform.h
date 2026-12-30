@@ -97,9 +97,6 @@ struct EditorPlatform
     std::function<std::string(const std::filesystem::path&)> openFolder;
     std::function<void(const std::string&)> openUrl;
     std::function<void()> openDeviceSettings;
-    // Opens the audio device settings with the focus on Tuning mode. The opener gets the focus back when they close.
-    // Empty: the Tuning button opens the MIDI settings of the plug-in.
-    std::function<void(juce::Component& opener)> openTuningSettings;
     std::function<void()> openInstall;
     std::function<void()> openRoliSetup;
     // Runs each time the editor shows SYNTH, ROUTING, or EFFECTS, before the page shows.

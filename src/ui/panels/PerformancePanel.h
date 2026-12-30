@@ -201,15 +201,6 @@ public:
     void selectEffect(int row);
     int selectedEffect() const noexcept { return selectedEffect_; }
 
-    /**
-     * Shows the Tuning button at the right of the view switch and sets its callback. The button calls it for a
-     * click, Return, or Space. An empty callback hides the button. The Tab order is the switch, the Tuning button,
-     * and then Key.
-     */
-    void setTuningCallback(std::function<void()> callback);
-    /** Shows the tuning mode on the Tuning button. */
-    void setTuningButton(TuningButtonModel model);
-
     /** Controls for tests and for focus. The panel owns them. */
     SegmentedSelector& viewSwitch() noexcept;
     TuningButton& tuningButton() noexcept;
