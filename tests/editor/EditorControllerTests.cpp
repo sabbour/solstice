@@ -14,6 +14,7 @@
 #include "components/VerticalSlider.h"
 #include "panels/ControlFactory.h"
 #include "panels/MidiSettingsPanel.h"
+#include "registrations/EditorRegistration.h"
 
 #include <doctest/doctest.h>
 
