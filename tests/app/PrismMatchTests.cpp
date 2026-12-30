@@ -3,6 +3,7 @@
 #include "PrismJobRunner.h"
 #include "PrismJointMatch.h"
 #include "PrismMatch.h"
+#include "PrismRefinement.h"
 #include "RuntimePreset.h"
 #include "Win.h"
 
@@ -28,6 +29,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <random>
 #include <set>
 #include <string>
 #include <thread>
@@ -352,6 +354,70 @@ TEST_CASE("PRISM full-clip score distinguishes stereo mid and side and gain and 
     const auto onsetLoss = app::scorePrismFullClip(mono, onset);
     REQUIRE(onsetLoss.valid);
     CHECK(onsetLoss.loss > 0.0);
+}
+
+TEST_CASE("PRISM full-clip score gives a loud attack more weight than a quiet tail")
+{
+    const auto sound = [](double attack, double tail) {
+        return spectralAudio(24000, [=](const auto frame, const auto) {
+            return frame < 6000 ? spectralTone(frame, attack) : 0.25F * spectralTone(frame, tail);
+        });
+    };
+    const auto reference = sound(375.0, 375.0);
+    const auto wrongAttack = app::scorePrismFullClip(reference, sound(750.0, 375.0));
+    const auto wrongTail = app::scorePrismFullClip(reference, sound(375.0, 750.0));
+    REQUIRE(wrongAttack.valid);
+    REQUIRE(wrongTail.valid);
+    CHECK(wrongTail.loss < wrongAttack.loss);
+}
+
+TEST_CASE("PRISM refinement fits stereo level across polarity changes within the gain limits")
+{
+    const auto reference = spectralAudio(12000, [](const auto frame, const auto channel) {
+        return spectralTone(frame, channel == 0 ? 375.0 : 562.5);
+    });
+    for (const auto gain : {-0.5F, 2.0F, -0.0625F, 16.0F}) {
+        auto candidate = reference;
+        for (auto& sample : candidate.samples)
+            sample *= gain;
+        const auto result = app::scorePrismRefinementAudio(reference, candidate);
+        REQUIRE(result.valid);
+        if (std::abs(gain) < 0.25F || std::abs(gain) > 4.0F)
+            CHECK(result.loss > 0.0);
+        else
+            CHECK(result.loss == doctest::Approx(0.0));
+    }
+}
+
+TEST_CASE("PRISM refinement ranks articulated notes above a matching noise floor")
+{
+    std::minstd_rand random(63);
+    const auto noise = spectralAudio(24000, [&](const auto, const auto) {
+        return static_cast<float>(random()) / static_cast<float>(random.max()) - 0.5F;
+    });
+    auto clean = noise, reference = noise, octave = noise, bright = noise, sustained = noise, hiss = noise;
+    for (std::size_t i = 0; i < noise.samples.size(); ++i) {
+        const auto frame = i / 2;
+        const auto hz = 375.0 * (1.0 + 0.5 * static_cast<double>((frame / 6000) % 3));
+        const auto envelope = static_cast<float>(std::exp(-static_cast<double>(frame % 6000) / 2200.0));
+        const auto floor = 0.00005F * noise.samples[i];
+        const auto harmonic = envelope * spectralTone(frame, hz * 2.0);
+        clean.samples[i] = envelope * spectralTone(frame, hz);
+        reference.samples[i] = clean.samples[i] + floor;
+        octave.samples[i] = harmonic + floor;
+        bright.samples[i] = reference.samples[i] + 0.15F * harmonic;
+        sustained.samples[i] = spectralTone(frame, hz) + floor;
+        hiss.samples[i] = 0.5F * envelope * noise.samples[i];
+    }
+    auto late = clean;
+    std::rotate(late.samples.begin(), late.samples.begin() + 3000 * 2, late.samples.end());
+    const auto closest = app::scorePrismRefinementAudio(reference, clean);
+    REQUIRE(closest.valid);
+    for (const auto* candidate : {&octave, &bright, &sustained, &late, &hiss}) {
+        const auto other = app::scorePrismRefinementAudio(reference, *candidate);
+        REQUIRE(other.valid);
+        CHECK(closest.loss < other.loss);
+    }
 }
 
 TEST_CASE("PRISM full-clip pair gives independent lengths equal weight")
