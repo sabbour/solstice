@@ -210,6 +210,8 @@ juce::String nextText(const PrismPanelModel& model, bool busy)
 {
     if (busy)
         return "Wait for this step, or select Cancel. You can edit the preset while it runs.";
+    if (model.pendingClips > 0 && model.state == PrismImportState::Failed)
+        return "Read the message above Start analysis, then try again.";
     if (model.pendingClips > 0)
         return model.pendingClips == 1 ? "Select Start analysis to separate the clip, find notes and match the sound."
                                        : "Select Start analysis to separate both clips and match the selected clip.";
@@ -221,6 +223,8 @@ juce::String nextText(const PrismPanelModel& model, bool busy)
         case 0: return "Drop a WAV file, select Open file, search YouTube, or select a recent source.";
         case 1: return "Drag across the waveform to mark up to 4 seconds of the synth. Space also marks a clip while the source plays.";
         case 2:
+            if (model.stems.empty())
+                return "Mark the clip again to start a new analysis.";
             if (stem.isEmpty())
                 return "Select the stem that holds the synth.";
             if (model.notesState == PrismNotesState::Ready)
@@ -1485,10 +1489,15 @@ void PrismPanel::layoutYouTube(juce::Rectangle<int>& area)
 
 void PrismPanel::layoutSource(juce::Rectangle<int>& area)
 {
-    drop_ = area.removeFromTop(dropHeight);
+    const auto compact = getWidth() - margin * 2 < tokens::size::workflowNarrowWidth
+                         && (separate_.isVisible() || extendMatch_.isVisible() || !model_.match.scores.empty());
     const auto openWidth = open_.preferredWidth(tokens::space::xl);
-    open_.setBounds(juce::Rectangle<int>(openWidth, open_.preferredHeight())
-                        .withCentre({ drop_.getCentreX(), drop_.getY() + tokens::canvas::prism::dropButtonCentre }));
+    drop_ = compact ? juce::Rectangle<int>() : area.removeFromTop(dropHeight);
+    if (compact)
+        open_.setBounds(title_.removeFromRight(openWidth).withHeight(open_.preferredHeight()));
+    else
+        open_.setBounds(juce::Rectangle<int>(openWidth, open_.preferredHeight())
+                            .withCentre({ drop_.getCentreX(), drop_.getY() + tokens::canvas::prism::dropButtonCentre }));
     if (activity_.isVisible())
     {
         area.removeFromTop(tokens::space::md);
@@ -1505,7 +1514,8 @@ void PrismPanel::layoutSource(juce::Rectangle<int>& area)
         area.removeFromTop(tokens::space::md);
         error_.setBounds(area.removeFromTop(bannerHeight));
     }
-    layoutYouTube(area);
+    if (!compact)
+        layoutYouTube(area);
 }
 
 void PrismPanel::layoutWaveform(juce::Rectangle<int>& area)
@@ -1606,7 +1616,8 @@ void PrismPanel::layoutSettings(juce::Rectangle<int>& area)
         area.removeFromTop(tokens::space::md);
         if (error_.isVisible())
         {
-            error_.setBounds(area.removeFromTop(error_.wrappedHeight(area.getWidth())));
+            const auto width = juce::jmin(area.getWidth(), sourceColumnWidth);
+            error_.setBounds(area.removeFromTop(error_.wrappedHeight(width)).withWidth(width));
             area.removeFromTop(tokens::space::sm);
         }
         separate_.setBounds(area.removeFromTop(separate_.preferredHeight()).withWidth(separate_.preferredWidth(tokens::space::xxl)));
@@ -1629,10 +1640,8 @@ void PrismPanel::layoutScores(juce::Rectangle<int>& area)
         return;
     area.removeFromTop(tokens::space::xs);
     row = area.removeFromTop(stopPreview_.preferredHeight());
-    for (auto& button : previews_)
+    const auto place = [&](ActionButton& button)
     {
-        if (!button.isVisible())
-            continue;
         const auto width = button.preferredWidth(tokens::space::sm);
         if (row.getWidth() < width)
         {
@@ -1641,14 +1650,11 @@ void PrismPanel::layoutScores(juce::Rectangle<int>& area)
         }
         button.setBounds(row.removeFromLeft(width));
         row.removeFromLeft(tokens::space::xs);
-    }
-    const auto width = stopPreview_.preferredWidth(tokens::space::sm);
-    if (row.getWidth() < width)
-    {
-        area.removeFromTop(tokens::space::xs);
-        row = area.removeFromTop(stopPreview_.preferredHeight());
-    }
-    stopPreview_.setBounds(row.removeFromLeft(width));
+    };
+    for (auto& button : previews_)
+        if (button.isVisible())
+            place(button);
+    place(stopPreview_);
 }
 
 void PrismPanel::layoutStems(juce::Rectangle<int>& area)
@@ -1830,6 +1836,8 @@ void PrismPanel::resized()
         layoutMatch(area);
         if (scores)
             layoutStems(area);
+        if (drop_.isEmpty())
+            layoutYouTube(area);
         layoutRecent(area);
         return;
     }
@@ -1903,25 +1911,28 @@ void PrismPanel::paint(juce::Graphics& graphics)
     }
 
     // The drop target: a dashed well that shows the focus colour while a file is over the page.
-    const auto drop = drop_.toFloat();
-    graphics.setColour(colour(dragging_ ? tokens::colour::activeTrack : tokens::colour::controlWell));
-    graphics.fillRoundedRectangle(drop, tokens::size::tileRadius);
-    juce::Path outline;
-    outline.addRoundedRectangle(drop.reduced(0.5f), tokens::size::tileRadius);
-    juce::Path dashed;
-    const float dashes[] { static_cast<float>(tokens::space::xs), static_cast<float>(tokens::space::xs) };
-    juce::PathStrokeType(tokens::size::hairline).createDashedStroke(dashed, outline, dashes, 2);
-    graphics.setColour(colour(dragging_ ? tokens::colour::focus : tokens::colour::caption));
-    graphics.fillPath(dashed);
+    if (!drop_.isEmpty())
+    {
+        const auto drop = drop_.toFloat();
+        graphics.setColour(colour(dragging_ ? tokens::colour::activeTrack : tokens::colour::controlWell));
+        graphics.fillRoundedRectangle(drop, tokens::size::tileRadius);
+        juce::Path outline;
+        outline.addRoundedRectangle(drop.reduced(0.5f), tokens::size::tileRadius);
+        juce::Path dashed;
+        const float dashes[] { static_cast<float>(tokens::space::xs), static_cast<float>(tokens::space::xs) };
+        juce::PathStrokeType(tokens::size::hairline).createDashedStroke(dashed, outline, dashes, 2);
+        graphics.setColour(colour(dragging_ ? tokens::colour::focus : tokens::colour::caption));
+        graphics.fillPath(dashed);
 
-    const auto iconSize = static_cast<float>(tokens::canvas::prism::dropIcon);
-    drawIcon(graphics, Icon::File, juce::Rectangle<float>(iconSize, iconSize).withCentre({ drop.getCentreX(), drop.getY() + static_cast<float>(tokens::canvas::prism::dropIconCentre) }),
-             colour(dragging_ ? tokens::colour::focus : tokens::colour::secondaryInk));
-    drawText(graphics, dropText, drop_.withY(drop_.getY() + tokens::canvas::prism::dropTitleTop).withHeight(tokens::type::itemTitle.lineHeight),
-             tokens::type::itemTitle, juce::Justification::centred);
-    drawText(graphics, dropCaption, drop_.withY(drop_.getBottom() - tokens::space::lg - tokens::type::caption.lineHeight)
-                                        .withHeight(tokens::type::caption.lineHeight),
-             tokens::type::caption, juce::Justification::centred);
+        const auto iconSize = static_cast<float>(tokens::canvas::prism::dropIcon);
+        drawIcon(graphics, Icon::File, juce::Rectangle<float>(iconSize, iconSize).withCentre({ drop.getCentreX(), drop.getY() + static_cast<float>(tokens::canvas::prism::dropIconCentre) }),
+                 colour(dragging_ ? tokens::colour::focus : tokens::colour::secondaryInk));
+        drawText(graphics, dropText, drop_.withY(drop_.getY() + tokens::canvas::prism::dropTitleTop).withHeight(tokens::type::itemTitle.lineHeight),
+                 tokens::type::itemTitle, juce::Justification::centred);
+        drawText(graphics, dropCaption, drop_.withY(drop_.getBottom() - tokens::space::lg - tokens::type::caption.lineHeight)
+                                            .withHeight(tokens::type::caption.lineHeight),
+                 tokens::type::caption, juce::Justification::centred);
+    }
 
     if (!youtubeTitle_.isEmpty())
     {
