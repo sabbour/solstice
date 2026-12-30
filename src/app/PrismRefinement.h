@@ -35,6 +35,7 @@ struct PrismRefinementRequest
     std::vector<PrismRenderAudio> initialAudio;
     /** Opt in a custom renderer that is safe to call on two workers at once. */
     bool rendererSupportsConcurrentCalls = false;
+    PrismScoreProgress scored;
 };
 
 /** A complete scored document and its exact, unaligned stereo renders and replay requests. */

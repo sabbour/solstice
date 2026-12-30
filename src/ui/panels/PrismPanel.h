@@ -234,6 +234,13 @@ struct PrismChangeRow
  */
 struct PrismMatchModel
 {
+    struct ScorePoint
+    {
+        std::size_t renders;
+        double seconds;
+        int current;
+        int best;
+    };
     PrismMatchState state { PrismMatchState::None };
     int beforeScore { 0 };
     int afterScore { 0 };
@@ -258,6 +265,7 @@ struct PrismMatchModel
     bool hasCandidate { false };
     bool scratch { false };
     juce::String timeLimitNotice;
+    std::vector<ScorePoint> scores;
 };
 
 /**
@@ -537,6 +545,8 @@ public:
 
     /** Shows a model. */
     void setModel(PrismPanelModel model);
+    /** The message thread copies completed scores into the current graph. Allocation can fail. */
+    void setScores(const std::vector<PrismMatchModel::ScorePoint>& scores);
     /**
      * Moves the playhead of the shown model to a source frame and repaints the
      * waveform and the time. It does no layout, so the owner can call it for
@@ -756,6 +766,7 @@ private:
     juce::Rectangle<int> youtubeTitle_;
     juce::Rectangle<int> youtubeMessage_;
     juce::Rectangle<int> waveformTitle_;
+    juce::Rectangle<int> scoreGraph_;
     juce::Rectangle<int> emptyWaveform_;
     juce::Rectangle<int> sourceLines_;
     juce::Rectangle<int> axis_;

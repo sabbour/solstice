@@ -1907,9 +1907,12 @@ TEST_CASE("PRISM match time limit keeps the best Factory snapshot and distinguis
     const auto best = filterPreset(0.62);
     std::atomic<int> calls { 0 };
     app::PrismJointMatchers matchers;
-    matchers.field = [&](const auto&, const auto&, const auto&, const auto&, const auto& stop, const auto& progress)
+    matchers.field = [&](const auto& request, const auto&, const auto&, const auto&, const auto& stop, const auto& progress)
         -> std::optional<app::PrismFieldMatchResult> {
         ++calls;
+        if (request.scored)
+            for (std::size_t render = 1; render <= 300; ++render)
+                request.scored(render, render == 1 ? 90 : 60, 90);
         app::PrismPairMatchResult snapshot;
         snapshot.status = app::PrismFieldMatchStatus::Improved;
         snapshot.before = { true, 0.5, 50 };
@@ -1947,9 +1950,15 @@ TEST_CASE("PRISM match time limit keeps the best Factory snapshot and distinguis
     markAndSeparate(prism, "0-57600");
     waitFor(prism, [&] { return model.state != ui::PrismImportState::Importing; });
     prism.act({ ui::PrismActionKind::SelectStem, "bass" });
-    waitFor(prism, [&] { return calls.load() == 1; });
+    waitFor(prism, [&] { return !model.match.scores.empty() && model.match.scores.back().renders == 300; });
+    CHECK(model.match.scores.size() <= 256);
+    CHECK(model.match.scores.front().renders == 1);
+    CHECK(model.match.scores.back().current == 60);
+    CHECK(model.match.scores.back().best == 90);
     limit.finishEdit("300");
     waitForMatch(prism);
+    REQUIRE_FALSE(model.match.scores.empty());
+    CHECK(model.match.scores.back().renders == 300);
     CHECK(prism.matchResult().candidateDocument == best);
     CHECK(prism.matchResult().refinementIncomplete);
     CHECK(model.match.afterScore == 90);
@@ -1963,6 +1972,7 @@ TEST_CASE("PRISM match time limit keeps the best Factory snapshot and distinguis
     CHECK(model.match.state == ui::PrismMatchState::Stopped);
     CHECK_FALSE(model.match.hasCandidate);
     CHECK(model.match.timeLimitNotice.contains("before a candidate"));
+    CHECK(model.match.scores.empty());
 
     limit.finishEdit("300");
     prism.act({ ui::PrismActionKind::SelectMatchMode, "factory" });
@@ -3698,7 +3708,9 @@ TEST_CASE("PRISM match time limit keeps a From scratch pair result and restores 
         return result;
     };
     const auto candidate = filterPreset(0.62);
-    matchers.scratchPair = [&](const auto&, const auto&, const auto&, const auto&, const auto& stop, const auto&) {
+    matchers.scratchPair = [&](const auto& request, const auto&, const auto&, const auto&, const auto& stop, const auto&) {
+        if (request.scored)
+            request.scored(2, 90, 90);
         while (!stop())
             std::this_thread::sleep_for(std::chrono::milliseconds(2));
         app::PrismPairMatchResult result;
@@ -3725,6 +3737,8 @@ TEST_CASE("PRISM match time limit keeps a From scratch pair result and restores 
     CHECK(match.pair);
     CHECK(match.scratch);
     CHECK(match.timeLimitNotice.contains("Time limit reached"));
+    REQUIRE(match.scores.size() == 1);
+    CHECK(match.scores.front().renders == 2);
     CHECK(prism.pairMatchResult().candidateDocument == candidate);
     CHECK(prism.pairMatchResult().refinementIncomplete);
     CHECK(*flow.live->bytes() == flow.liveBytes);

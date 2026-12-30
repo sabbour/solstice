@@ -686,6 +686,8 @@ private:
     // The progress of the running separation. Its worker writes it, and drain shows it.
     struct Progress;
     std::shared_ptr<Progress> progress_;
+    struct MatchRun;
+    std::shared_ptr<MatchRun> matchRun_;
     PrismNoteAnalysisResult noteAnalysis_;
     PrismFieldMatchResult match_;
     // The preset snapshot of the running or last match.

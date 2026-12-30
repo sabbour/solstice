@@ -174,6 +174,7 @@ struct PrismProposalMatchRequest
     std::size_t refinementGenerations = 0;
     /** On an early stop, send the best fully scored proposal to the progress callback. */
     bool reportPartialProposal = false;
+    PrismScoreProgress scored;
 };
 
 /** The pair-shaped result of one local proposal search. */

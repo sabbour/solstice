@@ -18,4 +18,6 @@ An editor change, a mode change or source removal still rejects obsolete results
 
 ## Build order
 
+Factory proposals, the first From scratch render and each completed refinement evaluation report the current and accepted scores. A per-run buffer keeps up to 256 real samples. At capacity it retains every other sample before adding new ones. The message thread reads the buffer on its existing timer and repaints the score graph. The last result takes the final buffer so a late score cannot disappear at the deadline.
+
 The panel sends whole seconds to the controller. The desktop connects its settings store after startup. Controller tests use local fixtures and short limits to cover both modes, paired clips, cancellation and saved settings. The gallery shows the field at canvas, 1024 and 600 widths.

@@ -265,6 +265,35 @@ auto timedMatch(const Matcher& matcher, const Request& request, const std::vecto
 
 } // namespace
 
+struct PrismController::MatchRun
+{
+    explicit MatchRun(std::uint64_t id) : token(id) {}
+
+    const std::uint64_t token;
+    std::mutex mutex;
+    std::vector<ui::PrismMatchModel::ScorePoint> scores;
+    bool changed = false;
+
+    static PrismScoreProgress recorder(const std::shared_ptr<MatchRun>& run)
+    {
+        return [run, start = std::chrono::steady_clock::now()](std::size_t renders, double score, double best) {
+            const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - start;
+            const std::lock_guard lock(run->mutex);
+            auto& points = run->scores;
+            if (!renders || (!points.empty() && renders <= points.back().renders))
+                return;
+            // Thin the old samples in place. Keep the first point and record each new evaluation.
+            if (points.size() == 256) {
+                for (std::size_t i = 1; i < points.size() / 2; ++i)
+                    points[i] = points[i * 2];
+                points.resize(points.size() / 2);
+            }
+            points.push_back({ renders, elapsed.count(), static_cast<int>(score), static_cast<int>(best) });
+            run->changed = true;
+        };
+    }
+};
+
 // The progress of the running separation. The worker writes it under the mutex, and drain reads it.
 struct PrismController::Progress
 {
@@ -660,8 +689,10 @@ std::uint64_t PrismController::submit(JobKind kind, std::function<Outcome(const 
 
 void PrismController::begin(JobKind kind, const juce::String& activity, const juce::String& detail)
 {
-    if (kind == JobKind::Match || kind == JobKind::Pair)
+    if (kind == JobKind::Match || kind == JobKind::Pair) {
         model_.match.timeLimitNotice.clear();
+        model_.match.scores.clear();
+    }
     jobTitle_ = activity;
     jobDetail_ = detail;
     jobCancelling_ = false;
@@ -1938,9 +1969,10 @@ void PrismController::startMatch()
     const auto unavailable = scratch ? kScratchModelUnavailable : kMatchModelUnavailable;
     const auto inbox = inbox_;
     const auto token = nextToken_ + 1;
+    matchRun_ = std::make_shared<MatchRun>(token);
     submit(
         JobKind::Match,
-        [stemPath, renderer, audition, request = std::move(request), shared, revision,
+        [stemPath, renderer, audition, request = std::move(request), shared, revision, run = matchRun_,
          factoryPresets = std::move(factoryPresets), joint, unavailable, inbox, token, seconds = model_.matchSeconds]
         (const std::function<bool()>& cancelled) mutable {
             Outcome outcome;
@@ -1955,6 +1987,7 @@ void PrismController::startMatch()
                 return outcome;
             }
             std::optional<PrismFieldMatchResult> proposed;
+            request.scored = MatchRun::recorder(run);
             if (joint)
                 proposed = timedMatch(joint, request, factoryPresets, renderer, current, cancelled, seconds, outcome.timedOut,
                     [inbox, token](const PrismPairMatchResult& snapshot) {
@@ -2142,9 +2175,10 @@ void PrismController::startPairMatch()
     const auto unavailable = scratch ? kScratchModelUnavailable : kMatchModelUnavailable;
     const auto inbox = inbox_;
     const auto token = nextToken_ + 1;
+    matchRun_ = std::make_shared<MatchRun>(token);
     submit(
         JobKind::Pair,
-        [stems, renderer, audition, launch, request = std::move(request), shared, revision,
+        [stems, renderer, audition, launch, request = std::move(request), shared, revision, run = matchRun_,
          factoryPresets = std::move(factoryPresets), joint, unavailable, inbox, token, seconds = model_.matchSeconds](
             const std::function<bool()>& cancelled) mutable {
             Outcome outcome;
@@ -2162,6 +2196,7 @@ void PrismController::startPairMatch()
                 }
             }
             std::optional<PrismPairMatchResult> proposed;
+            request.scored = MatchRun::recorder(run);
             if (joint)
                 proposed = timedMatch(joint, request, factoryPresets, renderer, current, cancelled, seconds, outcome.timedOut,
                     [inbox, token](const PrismPairMatchResult& snapshot) {
@@ -2259,7 +2294,9 @@ void PrismController::showPair(PrismPairMatchResult result, std::shared_ptr<cons
     referenceAudio_ = std::move(reference);
     candidateAudio_ = std::move(candidate);
     opened_ = 0;
+    auto scores = std::move(model_.match.scores);
     model_.match = {};
+    model_.match.scores = std::move(scores);
     showMatch(matchStart_);
     auto& model = model_.match;
     model.pair = true;
@@ -2528,6 +2565,18 @@ void PrismController::drain()
     if (pairShown_ && !pairCurrent()) {
         leavePair();
         publish();
+    }
+    if (matchRun_ && matchRun_->token == activeToken_ && !jobCancelling_ && !rejectMatch_
+        && (activeKind_ == JobKind::Pair ? pairCurrent(runningPairStart_) : matchCurrent(matchStart_))) {
+        bool changed = false;
+        {
+            const std::lock_guard lock(matchRun_->mutex);
+            changed = std::exchange(matchRun_->changed, false);
+            if (changed)
+                model_.match.scores = matchRun_->scores;
+        }
+        if (changed)
+            panel_.setScores(model_.match.scores);
     }
     // A shown result describes the preset that it started from, so a later edit makes it old.
     if (activeKind_ != JobKind::Match && showsMatchResult() && presetSource_
@@ -2943,6 +2992,14 @@ void PrismController::applyOutcome(Outcome outcome)
         model_.stemChoice = outcome.choice.status == PrismStemChoiceStatus::Measured
             ? ui::PrismStemChoiceState::Measured
             : ui::PrismStemChoiceState::Estimate;
+    }
+    if (matchJob && matchRun_ && matchRun_->token == outcome.token) {
+        auto run = std::move(matchRun_);
+        const std::lock_guard lock(run->mutex);
+        if (!outcome.stale && !rejected && outcome.ready)
+            model_.match.scores = std::move(run->scores);
+        else
+            model_.match.scores.clear();
     }
     if (failure.isEmpty() && !outcome.ready && !outcome.cancelled && !outcome.stale)
         failure = outcome.error.isNotEmpty() ? outcome.error : kJobStopped;
