@@ -240,6 +240,10 @@ It limits the eligible Pulse rows to one for every five other training rows.
 The seed selects whole Pulse patches so all note plans for a selected patch stay together.
 The checkpoint binds to the full input, and the metrics report how many rows each family supplied to the optimizer.
 
+In the matched v1 control, the v2 shard layout still sets the batch order.
+The trainer substitutes v1 patches in the Pulse slots by note plan without opening v2 features.
+This keeps the optimizer exposure and non-Pulse examples fixed while the Pulse corpus changes.
+
 ### Waveform holdout
 
 `waveform-holdout-v1` adds an evaluation-only corpus for #829. The 60-patch pilot uses `[600000,600060)`.

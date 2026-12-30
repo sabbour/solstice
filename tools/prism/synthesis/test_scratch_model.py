@@ -618,6 +618,28 @@ class ScratchModelTests(unittest.TestCase):
         self.assertEqual(stats["optimizer_steps"], 5)
         self.assertEqual(stats["train_family_examples"], {"wavetable:" + family: 3 for family in set(families)})
 
+    def test_pulse_v1_control_substitutes_whole_v1_patches_by_plan(self):
+        baseline = [(dict(patch=ident, plan=plan, family="wavetable:" + family), None, 100)
+                    for ident, family in enumerate(("sine", "triangle", "square", "sawtooth", "scratch-morph"))
+                    for plan in range(3)]
+        v1 = [(dict(patch=ident, plan=plan, family="wavetable:pulse"), object(), 100)
+              for ident in range(500000, 501200) for plan in range(3)]
+        schedule, control = scratch.pulse_v1_control_rows(baseline + v1, 68)
+        self.assertEqual(schedule[:15], baseline)
+        self.assertEqual(control[:15], baseline)
+        self.assertEqual(len(schedule), len(control))
+        self.assertEqual(len(control), 18)
+        reference, source = schedule[15:], control[15:]
+        self.assertEqual(len({row["patch"] for row, _, _ in reference}), 1)
+        self.assertEqual(len({row["patch"] for row, _, _ in source}), 1)
+        for slot, sample in zip(reference, source):
+            self.assertGreaterEqual(slot[0]["patch"], 510000)
+            self.assertLess(sample[0]["patch"], 501200)
+            self.assertEqual(slot[0]["plan"], sample[0]["plan"])
+            self.assertIs(sample, v1[(sample[0]["patch"] - 500000) * 3 + sample[0]["plan"]])
+        with self.assertRaisesRegex(ValueError, "requires all 1,200"):
+            scratch.pulse_v1_control_rows(baseline + v1[:-1], 68)
+
     def test_cloud_bundle_blocks_holdout_without_dataset_generator(self):
         with patch.dict(sys.modules, {"scratch_dataset": None}):
             scratch.evaluation_only({"patch": 510000})
