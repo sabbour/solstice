@@ -1,4 +1,5 @@
 #include "Preset.h"
+#include "EffectChainFile.h"
 
 #include <algorithm>
 #include <tuple>
@@ -307,6 +308,27 @@ std::optional<std::string> parameterInsertionIndent(
     return std::string(line.substr(0, tag));
 }
 
+std::optional<std::string> effectParameterIndent(const PresetDocument& document, std::size_t insertion)
+{
+    if (const auto indent = parameterInsertionIndent(*document.bytes(), insertion))
+        return indent;
+    const ParameterRecord* last = nullptr;
+    for (const auto& record : document.parameters())
+        if (record.span.end <= insertion && (!last || record.span.end > last->span.end))
+            last = &record;
+    if (!last)
+        return std::nullopt;
+    const auto line = raw(document, last->span);
+    const auto tag = line.find("<PARAM");
+    const auto end = line.rfind('>');
+    if (tag == std::string::npos || end == std::string::npos
+        || line.substr(0, tag).find_first_not_of(" \t") != std::string::npos
+        || line.substr(end + 1).find_first_not_of(" \t\r\n") != std::string::npos
+        || line.find('<', tag + 1) != std::string::npos || line.find('\n') == std::string::npos)
+        return std::nullopt;
+    return line.substr(0, tag);
+}
+
 std::string parameterLines(const PresetDocument& document, const std::string& prefix,
     const ParameterDefault* defaults, std::size_t count, const std::string& lineIndent)
 {
@@ -369,6 +391,202 @@ bool effectSetting(std::size_t slot, EffectType type,
         if (record.id == prefix + defaults[index].name)
             return true;
     return false;
+}
+
+std::optional<EffectType> chainType(const std::string& token)
+{
+    if (token.empty() || token.find_first_not_of("0123456789") != std::string::npos)
+        return std::nullopt;
+    const auto first = token.find_first_not_of('0');
+    if (first == std::string::npos)
+        return EffectType::Empty;
+    const auto significant = std::string_view(token).substr(first);
+    if (significant.size() > 2)
+        return std::nullopt;
+    const int value = std::stoi(std::string(significant));
+    if (value > 16)
+        return std::nullopt;
+    return static_cast<EffectType>(value);
+}
+
+bool chainCategory(EffectType type, const std::string& category)
+{
+    static constexpr std::string_view names[] = {
+        "Empty", "Bitcrusher", "Simple Dist", "EQ", "Chorus", "Simple Delay", "Model Delay",
+        "Grain Delay", "Room Reverb", "Big Reverb", "Filter", "Compressor", "Model Dist",
+        "Flanger", "Phaser", "Noise Gate", "Utility Gain",
+    };
+    return category == names[static_cast<std::size_t>(type)];
+}
+
+std::string_view chainSettingName(std::string_view name)
+{
+    static constexpr struct { std::string_view oldName; std::string_view current; } aliases[] = {
+        {"Bitcrusher Blend", "Bitcrusher Dry / Wet"}, {"Distortion Drive", "Simple Distortion Drive"},
+        {"Distortion Bass", "Simple Distortion Bass"}, {"Distortion Tone", "Simple Distortion Tone"},
+        {"Distortion Fuzz", "Simple Distortion Fuzz"}, {"Distortion Bite", "Simple Distortion Bite"},
+        {"Distortion Blend", "Simple Distortion Dry / Wet"}, {"Distortion Level", "Simple Distortion Level"},
+        {"Chorus Wet", "Chorus Dry / Wet"}, {"Chorus Width", "Chorus Stereo Width"},
+        {"Delay Left Feedback", "Simple Delay Left Feedback"}, {"Delay Left Wet", "Simple Delay Left Wet"},
+        {"Delay Right Feedback", "Simple Delay Right Feedback"}, {"Delay Right Wet", "Simple Delay Right Wet"},
+        {"Delay2 Drive", "Model Delay Drive"}, {"Delay2 HPF Frequency", "Model Delay HPF Frequency"},
+        {"Delay2 LPF Frequency", "Model Delay LPF Frequency"}, {"Delay2 Input Gain", "Model Delay Input Gain"},
+        {"Delay2 Slew", "Model Delay Slew"}, {"Delay2 Feedback", "Model Delay Feedback"},
+        {"Delay2 XFeedback", "Model Delay Crossover"}, {"Delay2 Tone", "Model Delay Tone"},
+        {"Delay2 Width", "Model Delay Width"}, {"Delay2 Mix", "Model Delay Dry / Wet"},
+        {"Delay2 Model", "Model Delay Model"}, {"Delay2 Ping Pong Enabled", "Model Delay Ping Pong Enabled"},
+        {"Granular Delay Time", "Grain Delay Time"}, {"Granular Delay Rate", "Grain Delay Rate"},
+        {"Granular Delay Density", "Grain Delay Density"}, {"Granular Delay Tilt", "Grain Delay Tilt"},
+        {"Granular Delay Spread", "Grain Delay Spread"}, {"Granular Delay Detune", "Grain Delay Detune"},
+        {"Granular Delay Pitch", "Grain Delay Pitch"}, {"Granular Delay Width", "Grain Delay Width"},
+        {"Granular Delay Dry", "Grain Delay Dry"}, {"Granular Delay Wet", "Grain Delay Wet"},
+        {"Granular Delay Feedback", "Grain Delay Feedback"}, {"Reverb Pre Delay", "Room Reverb Delay"},
+        {"Reverb Size", "Room Reverb Size"}, {"Reverb Damping", "Room Reverb Damping"},
+        {"Reverb Wet", "Room Reverb Dry / Wet"}, {"Reverb2 Room Size", "Big Reverb Room Size"},
+        {"Reverb2 Decay", "Big Reverb Decay"}, {"Reverb2 Density", "Big Reverb Density"},
+        {"Reverb2 Damping Gain", "Big Reverb Damping Gain"},
+        {"Reverb2 Damping Frequency", "Big Reverb Damping Frequency"},
+        {"Reverb2 Pre Delay", "Big Reverb Pre Delay"}, {"Reverb2 Early Gain", "Big Reverb Early Gain"},
+        {"Reverb2 Late Gain", "Big Reverb Late Gain"}, {"Reverb2 Stereo Width", "Big Reverb Stereo Width"},
+        {"Reverb2 Mix", "Big Reverb Dry / Wet"}, {"Compressor Mix", "Compressor Dry / Wet"},
+        {"Distortion 2 Drive", "Model Distortion Drive"}, {"Distortion 2 Kind", "Model Distortion Kind"},
+        {"Distortion 2 Low Cut", "Model Distortion Low Cut"}, {"Distortion 2 High Cut", "Model Distortion High Cut"},
+        {"Distortion 2 Input Gain", "Model Distortion Input Gain"},
+        {"Distortion 2 Output Gain", "Model Distortion Output Gain"}, {"Distortion 2 Mix", "Model Distortion Dry / Wet"},
+        {"Flanger Spread", "Flanger Stereo Width"}, {"Flanger Mix", "Flanger Dry / Wet"},
+        {"Phaser Mix", "Phaser Dry / Wet"}, {"Noise Gate Mix", "Noise Gate Dry / Wet"},
+    };
+    for (const auto& item : aliases)
+        if (item.oldName == name)
+            return item.current;
+    return name;
+}
+
+// The installed public 2.0.10 single-effect files give these current names and identities.
+// The 2.0.8 files also prove the old names and their identities, including Simple Delay.
+std::optional<std::pair<int, int>> chainSettingIdentity(EffectType type, std::string_view name)
+{
+    static constexpr struct { std::string_view name; int kind; } identities[] = {
+        {"Bitcrusher Drive", 15}, {"Bitcrusher Crush", 16}, {"Bitcrusher Reduce", 17},
+        {"Bitcrusher Tone", 18}, {"Bitcrusher Dry / Wet", 19}, {"Bitcrusher Level", 20},
+        {"Simple Distortion Drive", 21}, {"Simple Distortion Bass", 22}, {"Simple Distortion Tone", 23},
+        {"Simple Distortion Fuzz", 24}, {"Simple Distortion Bite", 25}, {"Simple Distortion Dry / Wet", 26},
+        {"Simple Distortion Level", 27}, {"Chorus Depth", 28}, {"Chorus Speed", 29},
+        {"Chorus Stereo Width", 30}, {"Chorus Dry / Wet", 31}, {"Delay Left Length", 46},
+        {"Delay Right Length", 49}, {"Delay BPM Sync Enabled", 52}, {"LR Delay Link Enabled", 53},
+        {"Model Delay Model", 54}, {"Model Delay Ping Pong Enabled", 55},
+        {"Model Delay LPF Frequency", 56}, {"Model Delay HPF Frequency", 57}, {"Model Delay Input Gain", 58},
+        {"Model Delay Slew", 59}, {"Model Delay Feedback", 60}, {"Model Delay Crossover", 61},
+        {"Model Delay Tone", 62}, {"Model Delay Width", 63}, {"Model Delay Dry / Wet", 64},
+        {"Model Delay Drive", 65}, {"Grain Delay Time", 66}, {"Grain Delay Rate", 67},
+        {"Grain Delay Density", 68}, {"Grain Delay Tilt", 69}, {"Grain Delay Spread", 70},
+        {"Grain Delay Detune", 71}, {"Grain Delay Pitch", 72}, {"Grain Delay Width", 73},
+        {"Grain Delay Dry", 74}, {"Grain Delay Wet", 75}, {"Grain Delay Feedback", 76},
+        {"Filter Type", 80}, {"Filter Cutoff", 81}, {"Filter Resonance", 82}, {"Filter Drive", 83},
+        {"Filter Comb Delay", 84}, {"Filter Comb Mix", 85}, {"Filter Comb Feedback", 86},
+        {"Filter Waveshaper Bias", 87}, {"Filter Waveshaper Level", 88}, {"Filter Tone Enabled", 89},
+        {"Filter Tone Post Mode Enabled", 90}, {"Filter Tone HPF", 91}, {"Filter Tone LPF", 92},
+        {"Filter Dry / Wet", 242}, {"Compressor Attack", 93}, {"Compressor Release", 94},
+        {"Compressor Threshold", 95}, {"Compressor Ratio", 96}, {"Compressor In Gain", 97},
+        {"Compressor Out Gain", 98}, {"Compressor Dry / Wet", 99}, {"Model Distortion Drive", 100},
+        {"Model Distortion Kind", 101}, {"Model Distortion Low Cut", 102}, {"Model Distortion High Cut", 103},
+        {"Model Distortion Input Gain", 104}, {"Model Distortion Output Gain", 105},
+        {"Model Distortion Dry / Wet", 106}, {"Flanger Rate", 107}, {"Flanger Depth", 108},
+        {"Flanger Position", 109}, {"Flanger Feedback", 110}, {"Flanger Stereo Width", 111},
+        {"Flanger Phase", 112}, {"Flanger Mode", 113}, {"Flanger Dry / Wet", 114},
+        {"Phaser Pitch", 115}, {"Phaser Resonance", 116}, {"Phaser Depth", 117}, {"Phaser Rate", 118},
+        {"Phaser Phase Offset", 119}, {"Phaser Dry / Wet", 120}, {"Phaser Sync", 121},
+        {"Phaser Feedback", 122}, {"Phaser Stages", 123}, {"Noise Gate Attack", 124},
+        {"Noise Gate Hold", 125}, {"Noise Gate Release", 126}, {"Noise Gate Threshold", 127},
+        {"Noise Gate Hysteresis", 128}, {"Noise Gate Dry / Wet", 129}, {"Noise Gate Low Pass", 130},
+        {"Noise Gate High Pass", 131}, {"Utility Gain", 132}, {"Utility Pan", 133}, {"Utility Width", 134},
+        {"Utility Phase Shift L", 135}, {"Utility Phase Shift R", 136}, {"Utility Output Config", 137},
+        {"Room Reverb Delay", 32}, {"Room Reverb Size", 33}, {"Room Reverb Damping", 34},
+        {"Room Reverb Dry / Wet", 35}, {"Big Reverb Room Size", 36}, {"Big Reverb Decay", 37},
+        {"Big Reverb Density", 38}, {"Big Reverb Damping Gain", 39},
+        {"Big Reverb Damping Frequency", 40}, {"Big Reverb Pre Delay", 41},
+        {"Big Reverb Early Gain", 42}, {"Big Reverb Late Gain", 43},
+        {"Big Reverb Stereo Width", 44}, {"Big Reverb Dry / Wet", 45},
+        {"Simple Delay Left Feedback", 47}, {"Simple Delay Left Wet", 48},
+        {"Simple Delay Right Feedback", 50}, {"Simple Delay Right Wet", 51},
+    };
+    if (type == EffectType::Eq)
+    {
+        const std::string_view prefix = name.substr(0, name.size() > 2 ? name.size() - 2 : 0);
+        if (name.size() < 2 || name[name.size() - 2] != ' '
+            || name.back() < '1' || name.back() > '5')
+            return std::nullopt;
+        const int kind = prefix == "EQ Frequency" ? 77 : prefix == "EQ Gain" ? 78 : prefix == "EQ Q" ? 79 : 0;
+        if (!kind)
+            return std::nullopt;
+        return std::pair<int, int>{kind, name.back() - '1'};
+    }
+    for (const auto& item : identities)
+        if (item.name == name)
+            return std::pair<int, int>{item.kind, 0};
+    return std::nullopt;
+}
+
+bool chainSettingValue(const EffectSetting& setting, const std::string& text)
+{
+    const auto value = storedNumber(text);
+    return validNumber(text) && value && *value >= setting.minimum && *value <= setting.maximum
+        && (setting.step == 0.0 || std::floor(*value / setting.step) == *value / setting.step);
+}
+
+bool setChainDefault(Edit& edit, const std::string& id, const std::string& value)
+{
+    const std::string prefix = "<PARAM id=\"" + id + "\" value=\"";
+    const auto start = edit.replacement.find(prefix);
+    if (start == std::string::npos)
+        return false;
+    const auto valueStart = start + prefix.size();
+    const auto end = edit.replacement.find('"', valueStart);
+    if (end == std::string::npos)
+        return false;
+    edit.replacement.replace(valueStart, end - valueStart, value);
+    return true;
+}
+
+bool appendChainEdit(std::vector<Edit>& edits, const Edit& edit)
+{
+    for (auto& existing : edits)
+    {
+        if (existing.start != edit.start || existing.end != edit.end)
+            continue;
+        if (existing.start == existing.end)
+        {
+            existing.replacement += edit.replacement;
+            return true;
+        }
+        if (existing.replacement == edit.replacement && existing.expectedOriginal == edit.expectedOriginal
+            && existing.fieldId == edit.fieldId)
+            return true;
+        return false;
+    }
+    edits.push_back(edit);
+    return true;
+}
+
+PlanResult chainParameterAdd(const PresetDocument& document, const std::string& id, const std::string& value)
+{
+    const auto existing = planParamAdd(document, id, value);
+    if (existing.valid())
+        return existing;
+    if (!validText(id) || !validNumber(value) || parameter(document, id)
+        || std::find(document.placeholders().begin(), document.placeholders().end(), id) != document.placeholders().end())
+        return existing;
+    const auto insertion = rootInsertion(*document.bytes());
+    const auto close = document.bytes()->rfind("</EQUATOR_PRESET>");
+    if (insertion == std::string::npos || close == std::string::npos
+        || !standaloneLineIndent(*document.bytes(), close, "</EQUATOR_PRESET>"))
+        return existing;
+    const auto indent = effectParameterIndent(document, insertion);
+    if (!indent)
+        return existing;
+    return plan(document, {replacement(document, {insertion, insertion},
+        *indent + "<PARAM id=\"" + id + "\" value=\"" + value + "\"/>"
+            + newline(*document.bytes(), insertion), "PARAM." + id + ".add")});
 }
 
 void appendAttributeEdit(std::vector<Edit>& edits, const PresetDocument& document,
@@ -870,8 +1088,7 @@ PlanResult planEffectType(const PresetDocument& document, std::size_t slot, Effe
         if (!standaloneLineIndent(
             *document.bytes(), close, "</EQUATOR_PRESET>"))
             return {{}, {blocked("The root close tag shares its line with unknown bytes.")}};
-        const auto indent = parameterInsertionIndent(
-            *document.bytes(), insertion);
+        const auto indent = effectParameterIndent(document, insertion);
         if (!indent)
             return {{}, {blocked("The parameter insertion has unknown indentation.")}};
         edits.push_back(replacement(document, {insertion, insertion},
@@ -882,6 +1099,143 @@ PlanResult planEffectType(const PresetDocument& document, std::size_t slot, Effe
     if (!routeWarning.fields.empty())
         warnings.push_back(std::move(routeWarning));
     return plan(document, std::move(edits), std::move(warnings));
+}
+
+PlanResult planEffectChainLoad(const PresetDocument& document, const EffectChainFile& chain)
+{
+    const auto fail = [](const std::string& code, const std::string& message, std::size_t offset = 0) {
+        return PlanResult{{}, {{code, message, offset}}};
+    };
+    if (!document.valid() || document.version().value != "2.0.11")
+        return fail("unsupported-format", "The target must be a valid 2.0.11 full preset.");
+    if (!chain.valid() || chain.slots.size() != 12 || chain.version.value != "2.0.11")
+        return fail("unsupported-format", "The chain must be valid and use version 2.0.11.");
+    if (!document.effectChain() || document.effectSlots().size() != 12)
+        return fail("blocked-plan", "The target effect chain is not in the supported grammar.");
+    if (std::count_if(document.blocks().begin(), document.blocks().end(),
+        [](const TopLevelBlock& block) { return block.name == "EFFECT_CHAIN"; }) != 1)
+        return fail("blocked-plan", "The target must have one effect chain.");
+    const auto* routing = parameter(document, "Effect Routing Type");
+    const auto chainRouting = chainType(chain.routingKind.value);
+    const auto targetRouting = routing ? storedNumber(routing->value.value) : std::nullopt;
+    if (!chainRouting || static_cast<int>(*chainRouting) > 3 || !targetRouting
+        || *targetRouting != static_cast<int>(*chainRouting))
+        return fail("blocked-plan", "Loading a different routing configuration is not supported.",
+            chain.routingKind.valueSpan.start);
+
+    std::vector<Edit> edits;
+    for (std::size_t index = 0; index < chain.slots.size(); ++index)
+    {
+        const auto& slot = chain.slots[index];
+        if (slot.index != index)
+            return fail("blocked-plan", "The source slots must have their original indexes.");
+        const auto number = slot.index + 1;
+        const auto type = chainType(slot.categoryId.value);
+        const auto current = parsedEffectType(document, number);
+        const auto* enabled = parameter(document, effectPrefix(number) + "Enabled");
+        if (!type || !chainCategory(*type, slot.category.value) || !current || !enabled)
+            return fail("unsupported-field", "The source or target effect type or power is unsupported.",
+                slot.categoryId.valueSpan.start);
+        const auto& targetSlot = document.effectSlots()[slot.index];
+        const auto targetCategory = chainType(targetSlot.categoryId.value);
+        if (targetSlot.index != slot.index || !targetCategory || *targetCategory != *current)
+            return fail("blocked-plan", "The target slot type and category disagree.", targetSlot.categoryId.valueSpan.start);
+
+        const auto typePlan = planEffectType(document, number, *type);
+        if (!typePlan.valid())
+            return {{}, typePlan.diagnostics};
+        if (*current != *type)
+        {
+            for (const auto& route : document.connections())
+            {
+                const auto prefix = "Effect " + std::to_string(number) + ":";
+                if (route.destination.compare(0, prefix.size(), prefix) != 0)
+                    continue;
+                const auto index = std::string_view(route.destination).substr(prefix.size());
+                if (!provenEffectRoute(*type, index))
+                    return fail("blocked-plan", "The type change invalidates a target modulation route.",
+                        route.destinationAttribute.valueSpan.start);
+            }
+        }
+        if (*type == EffectType::Empty && !slot.parameters.empty())
+            return fail("unsupported-field", "An empty slot cannot contain settings.", slot.categoryId.valueSpan.start);
+
+        const auto settings = effectSettings(*type);
+        std::set<std::string> seen;
+        for (const auto& field : slot.parameters)
+        {
+            const auto name = chainSettingName(field.id.value);
+            const auto setting = std::find_if(settings.begin(), settings.end(),
+                [&](const EffectSetting& item) { return item.name == name; });
+            const auto identity = chainSettingIdentity(*type, name);
+            if (setting == settings.end() || !identity || field.kind.value != std::to_string(identity->first)
+                || field.subIndex.value != std::to_string(identity->second)
+                || !seen.insert(setting->name).second || !chainSettingValue(*setting, field.value.value))
+                return fail("unsupported-field", "The standalone effect setting or identity is unsupported.",
+                    field.id.valueSpan.start);
+        }
+
+        auto slotEdits = typePlan.plan.edits;
+        if (*current != *type)
+        {
+            for (const auto& setting : settings)
+            {
+                const auto* existing = parameter(document, effectPrefix(number) + setting.name);
+                if (existing && std::none_of(slotEdits.begin(), slotEdits.end(),
+                    [&](const Edit& edit) {
+                        return edit.start == existing->span.start && edit.end == existing->span.end
+                            && edit.replacement.empty();
+                    }))
+                    return fail("blocked-plan", "A target setting conflicts with a new effect default.",
+                        existing->span.start);
+            }
+        }
+        const auto power = *type == EffectType::Empty ? "0.0" : slot.enabled.value + ".0";
+        const auto targetPower = storedNumber(enabled->value.value);
+        const auto powerEdit = std::find_if(slotEdits.begin(), slotEdits.end(),
+            [&](const Edit& edit) { return edit.fieldId == "Effect." + std::to_string(number) + ".enabled"; });
+        if (powerEdit != slotEdits.end())
+        {
+            if (targetPower && *targetPower == (power == "1.0" ? 1.0 : 0.0))
+                slotEdits.erase(powerEdit);
+            else
+                powerEdit->replacement = power;
+        }
+        else if (enabled->value.value != power)
+        {
+            const auto powerPlan = planParamValue(document, enabled->id, power);
+            if (!powerPlan.valid())
+                return {{}, powerPlan.diagnostics};
+            for (const auto& edit : powerPlan.plan.edits)
+                if (!appendChainEdit(slotEdits, edit))
+                    return fail("blocked-plan", "Two effect edits overlap.");
+        }
+        for (const auto& field : slot.parameters)
+        {
+            const auto id = effectPrefix(number) + std::string(chainSettingName(field.id.value));
+            if (*current != *type)
+            {
+                const auto defaults = std::find_if(slotEdits.begin(), slotEdits.end(),
+                    [](const Edit& edit) { return edit.fieldId == "PARAM.effect.defaults"; });
+                if (defaults == slotEdits.end() || !setChainDefault(*defaults, id, field.value.value))
+                    return fail("blocked-plan", "The new effect setting is not in the generated records.",
+                        field.id.valueSpan.start);
+                continue;
+            }
+            const auto fieldPlan = parameter(document, id)
+                ? planParamValue(document, id, field.value.value)
+                : chainParameterAdd(document, id, field.value.value);
+            if (!fieldPlan.valid())
+                return {{}, fieldPlan.diagnostics};
+            for (const auto& edit : fieldPlan.plan.edits)
+                if (!appendChainEdit(slotEdits, edit))
+                    return fail("blocked-plan", "Two effect edits overlap.");
+        }
+        for (const auto& edit : slotEdits)
+            if (!appendChainEdit(edits, edit))
+                return fail("blocked-plan", "Two effect edits overlap.");
+    }
+    return plan(document, std::move(edits));
 }
 
 PlanResult planEffectMove(const PresetDocument& document, std::size_t fromSlot, std::size_t toSlot)
