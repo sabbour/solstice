@@ -117,6 +117,14 @@ SeaboardSurface::SeaboardSurface()
 
 SeaboardSurface::~SeaboardSurface() = default;
 
+void SeaboardSurface::setAppearance(SeaboardAppearance appearance)
+{
+    if (appearance_ == appearance)
+        return;
+    appearance_ = appearance;
+    repaint();
+}
+
 void SeaboardSurface::setModel(const MpePianoModel& model)
 {
     auto next = model;
@@ -662,6 +670,8 @@ void SeaboardSurface::drawFeedback(juce::Graphics& graphics, std::size_t index) 
 
     // Press: a soft circle that grows with pressure from the light to the largest Press circle.
     softCircle(graphics, colour(dimensionColour(MpeDimension::Press)), *position, pressDiameter(entry.press), 1.0f);
+    if (appearance_ == SeaboardAppearance::Piano)
+        glowRing(graphics, colour(dimensionColour(MpeDimension::Press)), *position, pressDiameter(entry.press), 1.0f);
 
     glowDisc(graphics, slide, *position, light * 0.5f, 1.0f);
     graphics.setColour(slide);
@@ -711,6 +721,8 @@ void SeaboardSurface::drawFade(juce::Graphics& graphics, const Fade& fade, doubl
     if (dissolve > 0.0f)
     {
         softCircle(graphics, colour(dimensionColour(MpeDimension::Press)), centre, fade.press, dissolve);
+        if (appearance_ == SeaboardAppearance::Piano)
+            glowRing(graphics, colour(dimensionColour(MpeDimension::Press)), centre, fade.press, dissolve);
         glowDisc(graphics, colour(dimensionColour(MpeDimension::Slide)), centre, seaboardLightDiameter * 0.5f, dissolve);
     }
     const auto start = juce::jmax(seaboardLightDiameter, fade.press);
@@ -723,14 +735,18 @@ void SeaboardSurface::paint(juce::Graphics& graphics)
     // The tuning labels lie under all marks at the top of the keywave field, clear of the glide ribbons.
     if (PianoKeyboard::hasKeyCents(model_.keyboard.keyCents))
     {
-        const auto ink = colour(model_.keyboard.enabled ? tokens::colour::secondaryInk : tokens::colour::disabledInk);
         const auto top = fieldBounds().getY() + tokens::size::trackWidth + static_cast<float>(tokens::space::xs);
         for (auto note = firstNote(); note <= lastNote(); ++note)
             if (const auto cents = PianoKeyboard::keyCentsOf(model_.keyboard.keyCents, note); cents != 0)
+            {
+                const auto light = appearance_ == SeaboardAppearance::Piano && !PianoKeyboard::isBlackKey(note);
+                const auto ink = colour(light ? tokens::colour::chrome
+                                             : model_.keyboard.enabled ? tokens::colour::secondaryInk : tokens::colour::disabledInk);
                 drawText(graphics, PianoKeyboard::centsLabel(cents),
                          cellBounds(note).withY(top).withHeight(static_cast<float>(tokens::type::caption.lineHeight))
                              .getSmallestIntegerContainer(),
                          tokens::type::caption, ink, juce::Justification::centred);
+            }
     }
 
     // The fading marks lie under the live marks, so a new touch always shows on top.
@@ -745,6 +761,13 @@ void SeaboardSurface::paint(juce::Graphics& graphics)
     if (showsFocusCue())
     {
         const auto cell = cellBounds(selected_).reduced(tokens::size::focusRingOffset + tokens::size::focusRingWidth);
+        if (appearance_ == SeaboardAppearance::Piano)
+        {
+            graphics.setColour(colour(tokens::colour::chrome));
+            graphics.drawRoundedRectangle(cell.expanded(tokens::size::focusRingOffset + tokens::size::focusRingWidth * 0.5f),
+                                          tokens::size::controlRadius + tokens::size::focusRingOffset,
+                                          tokens::size::focusRingWidth + tokens::size::hairline * 2.0f);
+        }
         drawFocusRing(graphics, cell, false);
         const auto diameter = tokens::size::statusDot;
         graphics.setColour(colour(tokens::colour::focus));

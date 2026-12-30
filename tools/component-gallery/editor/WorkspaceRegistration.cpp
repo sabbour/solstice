@@ -308,6 +308,25 @@ const std::vector<WorkspaceState>& seaboardStates()
 {
     static const std::vector<WorkspaceState> states {
         { "seaboard-idle", [](WorkspaceFixture& fixture) { showSeaboard(fixture); } },
+        { "seaboard-piano",
+          [](WorkspaceFixture& fixture)
+          {
+              showSeaboard(fixture);
+              fixture.seaboard().setAppearance(ui::SeaboardAppearance::Piano);
+          } },
+        { "seaboard-piano-feedback",
+          [](WorkspaceFixture& fixture)
+          {
+              showSeaboard(fixture);
+              auto& page = fixture.seaboard();
+              page.setAppearance(ui::SeaboardAppearance::Piano);
+              auto model = page.model();
+              model.keyCents = { -50, -50, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
+              page.setModel(model);
+              page.setPianoFeedback({ seaboardNote(60, ui::PianoInput::Local, 2, 100, 100, 2.0, 88),
+                                      seaboardNote(61, ui::PianoInput::External, 3, 90, 65, 0.0, 40),
+                                      seaboardRelease(67, 4, 90, 80, 85) });
+          } },
         { "seaboard-disabled",
           [](WorkspaceFixture& fixture)
           {

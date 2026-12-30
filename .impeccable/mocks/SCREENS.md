@@ -17,6 +17,7 @@ The new selector and light field define the change.
 | Screen | Mock | Gallery snapshots | Status |
 | --- | --- | --- | --- |
 | Seaboard Piano | [88-seaboard-piano.png](88-seaboard-piano.png) | `seaboard-piano-canvas`, `seaboard-piano-75`, `seaboard-piano-app-min`, `seaboard-piano-plugin-min` | Building |
+| Piano tuning labels, Glide, Press, and Lift | [88-seaboard-piano.png](88-seaboard-piano.png) | `seaboard-piano-feedback-canvas`, `seaboard-piano-feedback-75` | Building |
 
 ## Editor page golden comparison: #739
 

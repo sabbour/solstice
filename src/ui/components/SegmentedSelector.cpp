@@ -136,6 +136,12 @@ void SegmentedSelector::setOptions(juce::StringArray options)
     sync();
 }
 
+void SegmentedSelector::keepFocusOnClick()
+{
+    setMouseClickGrabsKeyboardFocus(false);
+    strip_->setMouseClickGrabsKeyboardFocus(false);
+}
+
 void SegmentedSelector::setEventCallback(ControlEventCallback callback)
 {
     control_.setEventCallback(std::move(callback));

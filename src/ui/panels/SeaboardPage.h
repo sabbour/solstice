@@ -69,10 +69,11 @@ struct SeaboardPresetsModel
  * The SEABOARD page: one Seaboard Block on the dark page, under the top bar.
  * The page holds the preset selector above the body, the playing surface,
  * and the Octave down and Octave up chevrons in the side bezels. It shows no
- * other control, text, or panel. A choice in the preset selector ends each
+ * synth control or panel. The Keys selector changes the appearance between
+ * Dark and Piano. A choice in the preset selector ends each
  * local gesture and then sends LoadPreset. The editor loads the preset, and
  * the page stays open.
- * The page keeps the first note of the range for its life. A chevron moves
+ * The page keeps the first note and key appearance for its life. A chevron moves
  * the range by one octave and stops at each limit. The chevron help gives
  * the range, because the page shows no range text.
  *
@@ -80,7 +81,8 @@ struct SeaboardPresetsModel
  * draws the body shadow and the body art of assets/seaboard/seaboard-block.svg.
  * The art has the keywaves, the ridges, and the light lines, with the
  * centres of the surface cells. The layer is buffered to an image, so it
- * draws again only when the size, the scale, or the enabled state changes.
+ * draws again only when the size, scale, enabled state, or appearance changes.
+ * Piano draws light natural cells over the art, with the same note bounds.
  * While the surface refuses input, the light lines use the caption ink. The
  * surface draws only the marks over the layer. All bounds come from
  * tokens::canvas::seaboard, relative to the page area.
@@ -95,7 +97,7 @@ struct SeaboardPresetsModel
  *
  * Tuning. The Tuning button sits at the right of the view switch. It shows
  * the tuning mode and asks its owner to open the tuning settings. The Tab
- * order is the switch, the Tuning button, and then the preset selector.
+ * order is the switch, Tuning, Keys, and then the preset selector.
  *
  * The page sends each gesture to its callback, as the surface does. A page
  * that leaves its parent ends each local gesture, because a page change does
@@ -147,6 +149,12 @@ public:
     void setTuningButton(TuningButtonModel model);
     /** Returns the Tuning button. The page owns it. */
     TuningButton& tuningButton() noexcept { return tuning_; }
+    /** Changes the drawing without ending gestures. The message thread can call it. It cannot fail. */
+    void setAppearance(SeaboardAppearance appearance);
+    /** Returns the current appearance on the message thread. It cannot fail. */
+    SeaboardAppearance appearance() const noexcept { return surface_.appearance(); }
+    /** Returns the page-owned Keys selector on the message thread. It cannot fail. */
+    SegmentedSelector& keysSelector() noexcept { return keys_; }
 
     /** Returns the first note of the range. */
     int firstNote() const noexcept { return surface_.firstNote(); }
@@ -194,6 +202,7 @@ private:
     SegmentedSelector viewSwitch_;
     std::function<void()> performCallback_;
     TuningButton tuning_;
+    SegmentedSelector keys_;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(SeaboardPage)
 };

@@ -6,6 +6,7 @@
 #include "components/SeaboardSurface.h"
 #include "components/XyPad.h"
 #include "panels/SeaboardPage.h"
+#include "shell/AppShell.h"
 
 #include <algorithm>
 #include <vector>
@@ -1404,6 +1405,151 @@ juce::Rectangle<int> pageBounds(const tokens::canvas::Bounds& bounds)
     return { bounds.x - stage.x, bounds.y - stage.y, bounds.width, bounds.height };
 }
 } // namespace
+
+TEST_CASE("Seaboard Keys supports keyboard choice and survives view changes in both minimum-size profiles")
+{
+    juce::ScopedJuceInitialiser_GUI initialiser;
+    for (const auto profile : { ShellProfile::Desktop, ShellProfile::Plugin })
+    {
+        SeaboardPage page;
+        juce::Component other;
+        AppShell shell;
+        shell.setProfile(profile);
+        shell.setFixedCanvas(true);
+        shell.setNavigationVisible(true);
+        shell.setSelectedTab(EditorTab::Seaboard);
+        shell.setSize(juce::roundToInt(tokens::canvas::width * tokens::canvas::minimumScale),
+                      juce::roundToInt(tokens::canvas::height * tokens::canvas::minimumScale));
+        shell.setPage(&page, "SEABOARD");
+        page.setPerformCallback([&] { shell.setPage(&other, "PERFORM"); });
+        page.setTuningCallback([] {});
+        auto& keys = page.keysSelector();
+        CHECK(page.appearance() == SeaboardAppearance::Dark);
+        const auto traverser = page.createKeyboardFocusTraverser();
+        REQUIRE(traverser != nullptr);
+        const auto focusable = traverser->getAllComponents(&page);
+        const auto entry = std::find_if(focusable.begin(), focusable.end(), [&](auto* item) { return keys.isParentOf(item); });
+        REQUIRE(entry != focusable.end());
+        CHECK_FALSE((*entry)->getMouseClickGrabsKeyboardFocus());
+        auto handler = (*entry)->createAccessibilityHandler();
+        REQUIRE(handler != nullptr);
+        CHECK(handler->getTitle() == "Keys");
+        REQUIRE(handler->getValueInterface() != nullptr);
+        CHECK(handler->getValueInterface()->getCurrentValueAsString() == "Dark");
+        CHECK(keys.keyPressed(key(juce::KeyPress::rightKey)));
+        CHECK(page.appearance() == SeaboardAppearance::Piano);
+        CHECK(handler->getValueInterface()->getCurrentValueAsString() == "Piano");
+        CHECK(keys.getBounds() == pageBounds(tokens::canvas::seaboard::keys));
+        CHECK(shell.getLocalBounds().contains(shell.getLocalArea(&keys, keys.getLocalBounds())));
+        CHECK_FALSE(keys.getBounds().intersects(page.surface().getParentComponent()->getBounds()));
+
+        CHECK(page.viewSwitch().keyPressed(key(juce::KeyPress::rightKey)));
+        REQUIRE(shell.page() == &other);
+        shell.setPage(&page, "SEABOARD");
+        page.setModel({});
+        page.setPresets({ {}, {}, "New preset" });
+        page.stepOctave(1);
+        CHECK(page.appearance() == SeaboardAppearance::Piano);
+        CHECK(keys.model().value == 1.0);
+        CHECK(keys.keyPressed(key(juce::KeyPress::leftKey)));
+        CHECK(page.appearance() == SeaboardAppearance::Dark);
+        shell.setPage(nullptr, {});
+    }
+}
+
+TEST_CASE("Seaboard Piano keeps note cells and held gestures while its cached art changes")
+{
+    juce::ScopedJuceInitialiser_GUI initialiser;
+    SeaboardPage page;
+    page.setSize(tokens::canvas::seaboard::stage.width, tokens::canvas::seaboard::stage.height);
+    auto& surface = page.surface();
+    std::vector<PianoGestureAction> actions;
+    page.setPianoCallback([&](const auto& action) { actions.push_back(action); });
+    const auto start = surface.cellBounds(60).getCentre();
+    surface.mouseDown(timedEvent(surface, start, start, 1000, false));
+    const auto before = page.createComponentSnapshot(page.getLocalBounds());
+    const auto paints = page.instrumentPaints();
+    auto* strip = page.keysSelector().getChildComponent(0);
+    REQUIRE(strip != nullptr);
+    const auto pianoOption = strip->getLocalBounds().toFloat().removeFromRight(strip->getWidth() * 0.5f).getCentre();
+    strip->mouseDown(timedEvent(*strip, pianoOption, pianoOption, 1001, false));
+    REQUIRE(actions.size() == 1);
+    CHECK(surface.isNoteDown(60));
+    const auto piano = page.createComponentSnapshot(page.getLocalBounds());
+    CHECK(page.instrumentPaints() == paints + 1);
+    const auto origin = surface.getParentComponent()->getPosition().toFloat();
+    for (int note = surface.firstNote(); note <= surface.lastNote(); ++note)
+    {
+        const auto centre = surface.cellBounds(note).getCentre();
+        CHECK(surface.noteAt(centre) == note);
+        const auto at = (origin + centre).roundToInt();
+        const auto pixel = piano.getPixelAt(at.x, at.y);
+        if (PianoKeyboard::isBlackKey(note))
+            CHECK(pixel == before.getPixelAt(at.x, at.y));
+        else
+            CHECK(pixel.getARGB() == tokens::colour::primaryInk);
+    }
+    const auto next = start.translated(surface.cellBounds(60).getWidth() * 2.0f, 0.0f);
+    surface.mouseDrag(timedEvent(surface, next, start, 1100, true));
+    REQUIRE(actions.size() >= 2);
+    CHECK(actions.back().note == 60);
+    CHECK(actions.back().glide == doctest::Approx(2.0));
+    surface.mouseUp(timedEvent(surface, next, start, 1200, true));
+    CHECK(countPhase(actions, PianoGesturePhase::Start) == 1);
+    CHECK(countPhase(actions, PianoGesturePhase::End) == 1);
+
+    PianoNoteFeedback feedback;
+    feedback.note = 60;
+    feedback.press = 80;
+    page.setPianoFeedback({ feedback });
+    page.createComponentSnapshot(page.getLocalBounds());
+    CHECK(page.instrumentPaints() == paints + 1);
+}
+
+TEST_CASE("Seaboard Piano tuning labels and pressure rings contrast with light and dark keys")
+{
+    juce::ScopedJuceInitialiser_GUI initialiser;
+    SeaboardPage page;
+    page.setSize(tokens::canvas::seaboard::stage.width, tokens::canvas::seaboard::stage.height);
+    page.setAppearance(SeaboardAppearance::Piano);
+    const auto plain = page.createComponentSnapshot(page.getLocalBounds());
+    auto model = page.model();
+    model.keyCents = { -50, -50, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
+    page.setModel(model);
+    const auto labelled = page.createComponentSnapshot(page.getLocalBounds());
+    auto& surface = page.surface();
+    const auto origin = surface.getParentComponent()->getPosition();
+    const auto top = juce::roundToInt(surface.fieldBounds().getY() + tokens::size::trackWidth) + tokens::space::xs;
+    for (int note : { 60, 61 })
+    {
+        const auto label = surface.cellBounds(note).withY(static_cast<float>(top))
+                               .withHeight(static_cast<float>(tokens::type::caption.lineHeight))
+                               .getSmallestIntegerContainer().translated(origin.x, origin.y);
+        auto visible = 0;
+        for (int y = label.getY(); y < label.getBottom(); ++y)
+            for (int x = label.getX(); x < label.getRight(); ++x)
+            {
+                const auto a = plain.getPixelAt(x, y).getBrightness();
+                const auto b = labelled.getPixelAt(x, y).getBrightness();
+                if (PianoKeyboard::isBlackKey(note) ? b > a + 0.3f : b < a - 0.3f)
+                    ++visible;
+            }
+        CHECK(visible > 20);
+    }
+
+    PianoNoteFeedback feedback;
+    feedback.note = 60;
+    feedback.slide = 64;
+    feedback.press = 20;
+    page.setPianoFeedback({ feedback });
+    const auto low = page.createComponentSnapshot(page.getLocalBounds());
+    const auto centre = origin.toFloat() + *surface.feedbackPosition(0);
+    const auto probe = centre.translated(12.0f, 34.0f).roundToInt();
+    feedback.press = 127;
+    page.setPianoFeedback({ feedback });
+    const auto high = page.createComponentSnapshot(page.getLocalBounds());
+    CHECK(high.getPixelAt(probe.x, probe.y).getBrightness() < low.getPixelAt(probe.x, probe.y).getBrightness() - 0.1f);
+}
 
 TEST_CASE("The SEABOARD page puts the chevrons in the bezels and moves the range by octaves to each limit")
 {

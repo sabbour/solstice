@@ -708,6 +708,8 @@ inline constexpr Bounds viewSwitch { 12, 42, 192, 44 };
  * PERFORM view, so no PERFORM control moves.
  */
 inline constexpr Bounds tuningButton { 216, 42, 100, 44 };
+/** The key appearance selector at the upper right, clear of the instrument and preset selector. */
+inline constexpr Bounds keys { 1257, 42, 192, 44 };
 } // namespace canvas::seaboard
 
 /**

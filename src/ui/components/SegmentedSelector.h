@@ -31,6 +31,8 @@ public:
     void setModel(ControlModel model);
     /** Sets the option labels. If the list is empty, each segment shows its integer value. */
     void setOptions(juce::StringArray options);
+    /** Keeps focus on a playing surface during clicks. Tab still enters the strip. */
+    void keepFocusOnClick();
     /** Returns the last model. */
     const ControlModel& model() const noexcept { return control_.model(); }
     /** Sets the one callback for all events. */
