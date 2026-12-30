@@ -176,8 +176,7 @@ TEST_CASE("Headless PRISM publishes and reopens real deep cache entries without 
     auto result = json(first);
     CHECK_FALSE(static_cast<bool>(result["cached"]));
     const auto source = result["sourceId"].toString().toStdString();
-    const auto stem = result["stems"][0]["path"].toString().toWideCharPointer();
-    const std::filesystem::path stemPath(stem);
+    const std::filesystem::path stemPath(result["stems"][0]["path"].toString().toWideCharPointer());
     CHECK(stemPath.native().size() > 260);
     CHECK(std::filesystem::is_regular_file(stemPath));
     const auto reference = app::readPrismReference(stemPath);

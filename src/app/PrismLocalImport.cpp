@@ -212,8 +212,7 @@ PrismLocalImportResult decodeWav(
     std::string displayName,
     const std::function<bool()>& cancellation)
 {
-    const auto pathText = path.u8string();
-    juce::File file(juce::String::fromUTF8(pathText.c_str()));
+    const juce::File file(win::extendedPath(path).c_str());
     auto* stream = new juce::FileInputStream(file);
     std::unique_ptr<juce::InputStream> ownedStream(stream);
     if (! stream->openedOk())
@@ -326,7 +325,7 @@ PrismLocalImportResult importSource(
 
     const auto relativeAudio = audioKey(sourceId);
     const auto targetAudio = cache.path(relativeAudio);
-    std::filesystem::create_directories(targetAudio.parent_path(), error);
+    std::filesystem::create_directories(win::extendedPath(targetAudio.parent_path(), true), error);
     if (error)
         return { 0, PrismLocalImportStatus::IoError,
                  "The PRISM source cache directory cannot be created: "
