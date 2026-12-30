@@ -683,7 +683,7 @@ The page shows in AppShell in place of PRISM. The browser view fills the page be
 - **Issue:** #495, #68
 - **Spec:** [PRISM.md](../../docs/specs/PRISM.md#choose-the-separator)
 - **Regions:** SOURCE WAVEFORM with the marked clip, clip chip, SEPARATOR with HTDemucs and DeFormer, DeFormer caption, MATCH MODE with Factory and From scratch, TIME LIMIT in seconds, match mode caption, STEMS with 12 chips in wrapped rows, activity row with progress bar
-- **States:** DeFormer selected with its stems, From scratch selected, first DeFormer download with progress
+- **States:** DeFormer selected with its stems, From scratch matching while render 16 plays, first DeFormer download with progress
 
 The image shows DeFormer and From scratch selected. The **SEPARATOR** row shows below the clip chips. The selected segment is the model of the selected clip. A change makes a separated clip wait for **Separate** again. The caption tells that DeFormer takes about one minute for each second of audio and that the first use downloads about 330 MB. The row is disabled while a job runs.
 
