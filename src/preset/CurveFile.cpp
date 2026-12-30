@@ -391,6 +391,8 @@ public:
                 sawRoot = true;
                 if (const auto* category = attribute(item, "category"))
                     result.category = *category;
+                if (const auto* version = attribute(item, "version"))
+                    result.version = *version;
             }
             else if (!inOpaque && item.name == "EQUATOR_CURVE_PRESET")
                 return fail("invalid-structure", "EQUATOR_CURVE_PRESET cannot nest inside the root.", start);

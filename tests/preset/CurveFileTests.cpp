@@ -2,6 +2,9 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
+#include <fstream>
+#include <iterator>
 #include <string>
 
 namespace
@@ -20,6 +23,43 @@ void rejects(const std::string& input, const std::string& code)
     CHECK(document.diagnostics.front().code == code);
     CHECK(document.diagnostics.front().offset <= input.size());
     CHECK_FALSE(solstice::preset::emitCurveFile(document).has_value());
+}
+
+std::string fixture()
+{
+    std::ifstream stream(std::string(SOLSTICE_SOURCE_DIR) + "/test-data/equator2-2.0.11/init-mpe.equatorpreset",
+        std::ios::binary);
+    return {std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>()};
+}
+
+std::string replaceCurve(std::string bytes, const std::string& name, const std::string& content)
+{
+    const auto parsed = solstice::preset::parse(bytes);
+    REQUIRE(parsed.valid());
+    const auto& curves = parsed.document->expressionCurves();
+    const auto found = std::find_if(curves.begin(), curves.end(),
+        [&](const auto& curve) { return curve.name == name; });
+    REQUIRE(found != curves.end());
+    const auto span = found->curveStateSpan;
+    bytes.replace(span.start, span.end - span.start, content);
+    return bytes;
+}
+
+const solstice::preset::ExpressionCurve& curve(const solstice::preset::PresetDocument& document,
+    const std::string& name)
+{
+    const auto& curves = document.expressionCurves();
+    const auto found = std::find_if(curves.begin(), curves.end(),
+        [&](const auto& item) { return item.name == name; });
+    REQUIRE(found != curves.end());
+    return *found;
+}
+
+std::string expressionFile(const std::string& nodes, const std::string& category = "5D",
+    const std::string& version = "2.0.11")
+{
+    return "<EQUATOR_CURVE_PRESET category='" + category + "' version='" + version + "'>" + nodes
+        + "</EQUATOR_CURVE_PRESET>";
 }
 
 } // namespace
@@ -41,6 +81,10 @@ TEST_CASE("curve file preserves exact bytes and reads ordered direct nodes")
     REQUIRE(document.nodes.size() == 4);
     CHECK(document.nodes[0].x.value == "0.00");
     CHECK(document.nodes[0].y.value == "-1.0");
+    REQUIRE(document.category.has_value());
+    REQUIRE(document.version.has_value());
+    CHECK(document.category->value == "5D");
+    CHECK(document.version->value == "future");
     REQUIRE(document.nodes[0].coef.has_value());
     CHECK(document.nodes[0].coef->value == "-0.250");
     REQUIRE(document.nodes[1].coef.has_value());
@@ -202,4 +246,159 @@ TEST_CASE("curve file validates known decimal tokens and reports source offsets"
     CHECK(document.diagnostics.front().offset == input.find("bad"));
     CHECK(document.nodes.size() == 1);
     CHECK_FALSE(solstice::preset::emitCurveFile(document).has_value());
+}
+
+TEST_CASE("expression curve file saves selected nodes and applies same-domain shapes losslessly")
+{
+    using namespace solstice::preset;
+    const auto source = replaceCurve(fixture(), "STRIKE0",
+        "<CURVE_STATE>\r\n"
+        "      <NODE x=\"0.00\" y=\"0.25\" coef=\"-0.500\"/>\r\n"
+        "      <NODE x=\"0.50\" y=\"0.75\" coef=\"0.0\"/>\r\n"
+        "      <NODE x=\"1.00\" y=\"1.00\"/>\r\n"
+        "    </CURVE_STATE>");
+    const auto parsed = parse(source);
+    REQUIRE(parsed.valid());
+    const auto saved = emitExpressionCurveFile(*parsed.document, "STRIKE0");
+    REQUIRE(saved.has_value());
+    const auto file = parseCurveFile(*saved);
+    REQUIRE(file.valid());
+    CHECK(file.category->value == "5D");
+    CHECK(file.version->value == "2.0.11");
+    CHECK(saved->find("uuid=\"") != std::string::npos);
+    REQUIRE(file.nodes.size() == 3);
+    CHECK(file.nodes[0].x.value == "0.00");
+    CHECK(file.nodes[0].coef->value == "-0.500");
+    CHECK_FALSE(file.nodes[2].coef.has_value());
+    CHECK(emitCurveFile(file) == saved);
+
+    const auto base = parse(fixture());
+    REQUIRE(base.valid());
+    const auto planned = planExpressionCurveFileApply(*base.document, "PRESS0", file);
+    REQUIRE(planned.valid());
+    const auto changed = apply(*base.document, planned.plan);
+    REQUIRE(changed.valid());
+    CHECK(*changed.document->bytes() == replaceCurve(fixture(), "PRESS0",
+        "<CURVE_STATE>\r\n"
+        "      <NODE x=\"0.00\" y=\"0.25\" coef=\"-0.500\"/>\r\n"
+        "      <NODE x=\"0.50\" y=\"0.75\" coef=\"0.0\"/>\r\n"
+        "      <NODE x=\"1.00\" y=\"1.00\"/>\r\n"
+        "    </CURVE_STATE>"));
+    CHECK(curve(*changed.document, "STRIKE0").points.empty());
+    const auto repeated = planExpressionCurveFileApply(*changed.document, "PRESS0", file);
+    REQUIRE(repeated.valid());
+    CHECK(repeated.plan.edits.empty());
+    CHECK(*apply(*changed.document, repeated.plan).document->bytes() == *changed.document->bytes());
+
+    const auto glide = parse(replaceCurve(fixture(), "GLIDE0", "<CURVE_STATE>\r\n"
+        "      <NODE x=\"-1.0\" y=\"-0.5\" coef=\"0.25\"/>\r\n"
+        "      <NODE x=\"0.0\" y=\"0.5\" coef=\"0.0\"/>\r\n"
+        "      <NODE x=\"1.0\" y=\"1.0\"/>\r\n"
+        "    </CURVE_STATE>"));
+    REQUIRE(glide.valid());
+    const auto glideFile = emitExpressionCurveFile(*glide.document, "GLIDE0");
+    REQUIRE(glideFile.has_value());
+    const auto glidePlan = planExpressionCurveFileApply(*glide.document, "GLIDE0", parseCurveFile(*glideFile));
+    REQUIRE(glidePlan.valid());
+    CHECK(glidePlan.plan.edits.empty());
+    const auto nonnegative = parseCurveFile(expressionFile(
+        "<NODE x='0' y='0.25'/><NODE x='1' y='0.75'/>"));
+    CHECK_FALSE(planExpressionCurveFileApply(*base.document, "GLIDE0", nonnegative).valid());
+    const auto knownGlide = planExpressionCurveFileApply(*base.document, "GLIDE0", nonnegative, "GLIDE0");
+    REQUIRE(knownGlide.valid());
+    CHECK(apply(*base.document, knownGlide.plan).valid());
+    const auto slidePlan = planExpressionCurveFileApply(*base.document, "SLIDE0", parseCurveFile(*glideFile));
+    REQUIRE(slidePlan.valid());
+    CHECK(apply(*base.document, slidePlan.plan).valid());
+}
+
+TEST_CASE("expression curve file applies only the measured Strike to Glide mapping")
+{
+    using namespace solstice::preset;
+    const auto parsed = parse(fixture());
+    REQUIRE(parsed.valid());
+    const auto file = parseCurveFile(expressionFile(
+        "<NODE x='0' y='0' coef='-0.375'/><NODE x='1' y='1'/>"));
+    REQUIRE(file.valid());
+    const auto plan = planExpressionCurveFileApply(*parsed.document, "GLIDE0", file);
+    REQUIRE(plan.valid());
+    const auto changed = apply(*parsed.document, plan.plan);
+    REQUIRE(changed.valid());
+    const auto& points = curve(*changed.document, "GLIDE0").points;
+    REQUIRE(points.size() == 3);
+    CHECK(points[0].x.value == "-1.0");
+    CHECK(points[0].y.value == "-1.0");
+    CHECK(points[0].coef->value == "-0.375");
+    CHECK(points[1].x.value == "0.0");
+    CHECK(points[1].y.value == "0.0");
+    CHECK(points[1].coef->value == "0.0");
+    CHECK(points[2].x.value == "1.0");
+    CHECK(points[2].y.value == "1.0");
+    CHECK_FALSE(points[2].coef.has_value());
+    CHECK(curve(*changed.document, "STRIKE0").points.empty());
+    CHECK(planExpressionCurveFileApply(*changed.document, "GLIDE0", file).plan.edits.empty());
+    CHECK(planExpressionCurveFileApply(*changed.document, "GLIDE0", file, "STRIKE0").plan.edits.empty());
+
+    const auto empty = parse(replaceCurve(fixture(), "GLIDE0", "<CURVE_STATE/>"));
+    REQUIRE(empty.valid());
+    const auto expanded = apply(*empty.document, planExpressionCurveFileApply(*empty.document, "GLIDE0", file).plan);
+    REQUIRE(expanded.valid());
+    CHECK(curve(*expanded.document, "GLIDE0").points.size() == 3);
+
+    for (const auto& nodes : {
+        "<NODE x='0' y='0'/><NODE x='1' y='1'/>",
+        "<NODE x='0' y='0' coef='0'/><NODE x='1' y='1'/>",
+        "<NODE x='0' y='0.25' coef='0.5'/><NODE x='1' y='1'/>",
+        "<NODE x='0' y='0' coef='0.5'/><NODE x='1' y='1' coef='0'/>",
+        "<NODE x='0' y='0' coef='0.5'/><NODE x='0.5' y='0.5'/><NODE x='1' y='1'/>"})
+    {
+        const auto invalid = planExpressionCurveFileApply(*parsed.document, "GLIDE0",
+            parseCurveFile(expressionFile(nodes)));
+        CHECK_FALSE(invalid.valid());
+        CHECK(invalid.plan.edits.empty());
+        CHECK(*parsed.document->bytes() == fixture());
+    }
+    const auto bipolar = parseCurveFile(expressionFile(
+        "<NODE x='-1' y='-1'/><NODE x='1' y='1'/>"));
+    CHECK_FALSE(planExpressionCurveFileApply(*parsed.document, "STRIKE0", bipolar).valid());
+    CHECK_FALSE(planExpressionCurveFileApply(*parsed.document, "SLIDE1", file).valid());
+    CHECK_FALSE(planExpressionCurveFileApply(*parsed.document, "GLIDE0", file, "PRESS0").valid());
+}
+
+TEST_CASE("expression curve file rejects invalid shapes metadata and unsafe targets atomically")
+{
+    using namespace solstice::preset;
+    const auto parsed = parse(fixture());
+    REQUIRE(parsed.valid());
+    const auto valid = parseCurveFile(expressionFile("<NODE x='0' y='0'/><NODE x='1' y='1'/>"));
+    for (const auto& input : {
+        expressionFile("<NODE x='0' y='0'/><NODE x='1' y='1'/>", "Transfer Curve"),
+        expressionFile("<NODE x='0' y='0'/><NODE x='1' y='1'/>", "5D", "future"),
+        wrap("<NODE x='0' y='0'/><NODE x='1' y='1'/>"),
+        expressionFile(""),
+        expressionFile("<NODE x='0' y='0'/>"),
+        expressionFile("<NODE x='0' y='0'/><NODE x='0.5' y='1.1'/><NODE x='1' y='1'/>"),
+        expressionFile("<NODE x='0.5' y='0'/><NODE x='0.4' y='1'/>"),
+        expressionFile("<NODE x='0' y='0' coef='2'/><NODE x='1' y='1'/>"),
+        expressionFile("<NODE x='0' y='0'/><NODE x='bad' y='1'/>")})
+    {
+        const auto plan = planExpressionCurveFileApply(*parsed.document, "STRIKE0", parseCurveFile(input));
+        CHECK_FALSE(plan.valid());
+        CHECK(plan.plan.edits.empty());
+        CHECK(*parsed.document->bytes() == fixture());
+    }
+    CHECK_FALSE(planExpressionCurveFileApply(*parsed.document, "STRIKE4", valid).valid());
+    CHECK_FALSE(planExpressionCurveFileApply(*parsed.document, "UNKNOWN0", valid).valid());
+    const auto unknown = parse(replaceCurve(fixture(), "STRIKE0",
+        "<CURVE_STATE>\r\n      <NODE x=\"0\" y=\"0\"/><FUTURE/>\r\n"
+        "      <NODE x=\"1\" y=\"1\"/>\r\n    </CURVE_STATE>"));
+    REQUIRE(unknown.valid());
+    const auto blocked = planExpressionCurveFileApply(*unknown.document, "STRIKE0", valid);
+    CHECK_FALSE(blocked.valid());
+    CHECK(blocked.plan.edits.empty());
+    CHECK_FALSE(emitExpressionCurveFile(*unknown.document, "STRIKE0").has_value());
+    const auto changed = apply(*parsed.document, planExpressionCurveFileApply(*parsed.document, "STRIKE0", valid).plan);
+    REQUIRE(changed.valid());
+    CHECK(curve(*changed.document, "STRIKE0").points.size() == 2);
+    CHECK(planExpressionCurveFileApply(*changed.document, "STRIKE0", valid).plan.edits.empty());
 }
