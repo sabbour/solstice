@@ -371,6 +371,9 @@ struct PrismPanelModel
     int matchSeconds { defaultMatchSeconds };
     int activeMatchSeconds { 0 };
     std::uint64_t activeMatchRun { 0 };
+    static constexpr std::size_t maximumPreviews = 3;
+    std::vector<PrismMatchModel::ScorePoint> previews;
+    std::size_t playingRender { 0 };
     PrismListenModel listen;
     int pendingClips { 0 };
     std::vector<PrismSourceRow> recent;
@@ -398,6 +401,7 @@ enum class PrismActionKind
     SetMatchSeconds,  // seconds sets the time limit of the next match.
     ExtendMatch,      // Add one minute to run without restarting it.
     StopAndKeep,      // Finish run with the best completed candidate.
+    PreviewImprovement, // Play the accepted render of run, or stop playback when render is zero.
     SaveCandidate,    // Save As in MATCH
     OpenCandidate,    // Open Candidate in MATCH
     DiscardCandidate, // Discard in MATCH while the candidate is open in the editor
@@ -429,6 +433,7 @@ struct PrismAction
     juce::String value;
     int seconds { 0 };
     std::uint64_t run { 0 };
+    std::size_t render { 0 };
 };
 
 /**
@@ -685,6 +690,8 @@ public:
     /** JUCE calls these methods on the message thread. */
     void paint(juce::Graphics&) override;
     void resized() override;
+    /** On the message thread, play the closest available improvement under the pointer. A miss does nothing. */
+    void mouseDown(const juce::MouseEvent&) override;
     bool isInterestedInFileDrag(const juce::StringArray& files) override;
     void fileDragEnter(const juce::StringArray& files, int x, int y) override;
     void fileDragExit(const juce::StringArray& files) override;
@@ -695,6 +702,7 @@ private:
     class Thumbnail;
 
     void send(PrismAction action);
+    juce::Point<float> scorePosition(const PrismMatchModel::ScorePoint& point) const;
     void update();
     void updateYouTube(bool busy);
     void updateNotes(bool shown);
@@ -740,6 +748,10 @@ private:
     NumberEditor matchTimeLimit_;
     ActionButton extendMatch_ { "+60 s", ActionButton::Variant::Secondary };
     ActionButton stopAndKeep_ { "Stop and keep", ActionButton::Variant::Secondary };
+    std::array<ActionButton, PrismPanelModel::maximumPreviews> previews_ {
+        ActionButton { "Play 1" }, ActionButton { "Play 2" }, ActionButton { "Play 3" }
+    };
+    ActionButton stopPreview_ { "Stop audio", ActionButton::Variant::Secondary };
     TextLine matchModeCaption_ { tokens::type::caption };
     std::vector<std::unique_ptr<TextLine>> notes_;
     TextLine notesCaption_ { tokens::type::caption };

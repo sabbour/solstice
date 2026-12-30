@@ -16,6 +16,8 @@ The stop callback checks Cancel before the clock. It records a timeout when the 
 
 The worker and message thread share the active limit. The first request to stop or expire closes the limit to later extensions. The controller accepts an extension or **Stop and keep** only for the current run. Neither action changes the saved limit.
 
+The matcher already renders each improvement. The worker adjusts that audio to the reference level and keeps the latest three clips. For a pair, it keeps audio from the clip that the user selected at the start. The graph sends a run token and render number. The message thread checks both before it plays the clip through the existing audition output. A later improvement does not interrupt playback.
+
 An editor change, a mode change or source removal still rejects obsolete results. The panel and job tray distinguish a timeout with a candidate from one without a candidate. The command line keeps its own deadline and exit rules.
 
 ## Build order

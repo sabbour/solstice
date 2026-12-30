@@ -3683,6 +3683,7 @@
         "MATCH MODE with Factory and From scratch",
         "TIME LIMIT in seconds",
         "best score by render count, current score and elapsed seconds",
+        "play improvements, stop audio, add 60 seconds or stop and keep",
         "match mode caption",
         "STEMS with 12 chips in wrapped rows",
         "activity row with progress bar"

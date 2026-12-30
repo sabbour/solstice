@@ -742,6 +742,7 @@ PrismPairMatchResult runPrismProposalMatch(
             continue;
         }
         const auto currentScore = point.mean.score;
+        const auto previous = selected ? selected->mean.loss : std::numeric_limits<double>::infinity();
         if (proposal.original) {
             originals.emplace(proposal.classId, point);
             if (! selected || point.mean.loss < selected->mean.loss) {
@@ -758,6 +759,8 @@ PrismPairMatchResult runPrismProposalMatch(
         }
         if (request.scored && selected)
             request.scored(search.renders, currentScore, selected->mean.score);
+        if (request.preview && selected && selected->mean.loss < previous)
+            request.preview(search.renders, selected->audio);
     }
     if (! selected || ! selectedOriginal) {
         if (search.candidateError)
@@ -799,6 +802,8 @@ PrismPairMatchResult runPrismProposalMatch(
         };
         const auto native = runPrismRefinement(refinement, renderer, current, cancelled,
             [&](const PrismRefinementResult& value) {
+                if (request.preview && value.improved)
+                    request.preview(search.renders + value.renders, value.best.audio);
                 if (progress && value.improved)
                     progress(snapshot(value));
             });
@@ -2502,7 +2507,7 @@ PrismPairMatchResult scratchMatch(const std::shared_ptr<const preset::PresetDocu
     const std::vector<std::string>& pinned, const std::vector<PrismPairMatchClip>& clips,
     const PrismJointModel& model, const PrismCandidateRenderer& renderer,
     const std::function<bool()>& current, const std::function<bool()>& cancelled, const PrismMatchProgress& progress,
-    const PrismScoreProgress& scored)
+    const PrismScoreProgress& scored, const PrismPreviewProgress& preview)
 {
     if (stopped(cancelled)) return failure(PrismFieldMatchStatus::Cancelled);
     if (! current || ! current()) return failure(PrismFieldMatchStatus::Stale);
@@ -2530,6 +2535,7 @@ PrismPairMatchResult scratchMatch(const std::shared_ptr<const preset::PresetDocu
         return failure(search.problem ? search.problem->first : PrismFieldMatchStatus::RenderFailed,
                        search.problem ? search.problem->second : "The PRISM From scratch candidate render failed.");
     if (scored) scored(search.renders, initial.mean.score, initial.mean.score);
+    if (preview) preview(search.renders, initial.audio);
     if (progress) progress(proposalResult(initial, initial, prepared, search.renders, false));
     if (decoded.controls.empty())
         return proposalResult(initial, initial, prepared, search.renders, false);
@@ -2576,6 +2582,8 @@ PrismPairMatchResult scratchMatch(const std::shared_ptr<const preset::PresetDocu
         return result;
     };
     const auto native = runPrismRefinement(refinement, renderer, current, cancelled, [&](const PrismRefinementResult& value) {
+        if (preview && value.improved)
+            preview(search.renders + value.renders, value.best.audio);
         if (progress && value.improved) progress(snapshot(value));
     });
     auto result = snapshot(native);
@@ -2703,6 +2711,7 @@ std::optional<PrismFieldMatchResult> runPrismJointFieldMatch(
     search.clipCount = 1;
     search.reportPartialProposal = request.reportPartialProposal;
     search.scored = request.scored;
+    search.preview = request.preview;
     search.refinementGenerations = 150;
     std::vector<MatchClip> prepared;
     MatchClip clip;
@@ -2747,6 +2756,7 @@ std::optional<PrismPairMatchResult> runPrismJointPairMatch(
     search.clipCount = 2;
     search.reportPartialProposal = request.reportPartialProposal;
     search.scored = request.scored;
+    search.preview = request.preview;
     search.pinned = request.pinned;
     search.maximumRenders = 88;
     search.refinementGenerations = 150;
@@ -2784,7 +2794,7 @@ std::optional<PrismFieldMatchResult> runPrismScratchFieldMatch(
     const std::function<bool()>& current, const std::function<bool()>& cancelled, const PrismMatchProgress& progress)
 {
     return fieldResult(scratchMatch(request.document, request.pinned, {{request.reference, request.notes}},
-        model, renderer, current, cancelled, progress, request.scored));
+        model, renderer, current, cancelled, progress, request.scored, request.preview));
 }
 
 std::optional<PrismPairMatchResult> runPrismScratchPairMatch(
@@ -2792,7 +2802,7 @@ std::optional<PrismPairMatchResult> runPrismScratchPairMatch(
     const std::function<bool()>& current, const std::function<bool()>& cancelled, const PrismMatchProgress& progress)
 {
     return scratchMatch(request.document, request.pinned, {request.clips[0], request.clips[1]},
-        model, renderer, current, cancelled, progress, request.scored);
+        model, renderer, current, cancelled, progress, request.scored, request.preview);
 }
 
 } // namespace solstice::app

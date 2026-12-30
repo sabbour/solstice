@@ -947,6 +947,22 @@ TEST_CASE("The PRISM match mode row matches the committed snapshots on the full 
         CHECK(limit.getX() >= prism.matchModeSelector().getRight());
         CHECK(limit.getBottom() <= prism.matchModeCaption().getY());
         checkSnapshot(shell, "prism-match-mode-" + (width == 0 ? juce::String("canvas") : juce::String(width)), update);
+        auto running = model;
+        running.activeMatchRun = 42;
+        running.activeMatchSeconds = 300;
+        running.match.scores = { { 1000, 51.0, 76, 76 }, { 1002, 51.1, 79, 79 }, { 1010, 52.0, 83, 83 } };
+        running.previews = running.match.scores;
+        prism.setModel(running);
+        auto* first = prism.findChildWithID("Play 1");
+        auto* last = prism.findChildWithID("Play 3");
+        auto* stop = prism.findChildWithID("Stop audio");
+        REQUIRE(first != nullptr);
+        REQUIRE(last != nullptr);
+        REQUIRE(stop != nullptr);
+        CHECK(first->isVisible());
+        CHECK(last->getRight() <= stop->getX());
+        CHECK(prism.getLocalBounds().contains(stop->getBounds()));
+        CHECK(first->getX() < last->getX());
         shell.setPage(nullptr, {});
     }
 }

@@ -175,6 +175,7 @@ struct PrismProposalMatchRequest
     /** On an early stop, send the best fully scored proposal to the progress callback. */
     bool reportPartialProposal = false;
     PrismScoreProgress scored;
+    PrismPreviewProgress preview;
 };
 
 /** The pair-shaped result of one local proposal search. */

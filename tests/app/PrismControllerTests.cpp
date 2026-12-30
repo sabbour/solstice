@@ -1989,6 +1989,80 @@ TEST_CASE("PRISM match time limit keeps the best Factory snapshot and distinguis
     CHECK(*flow.live->bytes() == flow.liveBytes);
 }
 
+TEST_CASE("PRISM match time limit plays completed improvements without restarting the search")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    TestDirectory directory;
+    const auto source = directory.path() / "lead.wav";
+    writeWav(source, MatchFlow::frames);
+    MatchFlow flow;
+    std::atomic<int> calls { 0 };
+    app::PrismJointMatchers matchers;
+    matchers.field = [&](const auto& request, const auto&, const auto&, const auto&, const auto& stop, const auto& progress)
+        -> std::optional<app::PrismFieldMatchResult> {
+        ++calls;
+        if (request.scored && request.preview) {
+            auto audio = request.reference;
+            for (std::size_t render = 1; render <= 4; ++render) {
+                const auto score = 80.0 + static_cast<double>(render);
+                request.scored(render, score, score);
+                std::fill(audio.samples.begin(), audio.samples.end(), render == 2 ? -0.1f : 0.1f);
+                request.preview(render, { audio });
+            }
+        }
+        auto snapshot = nativeSnapshot(flow.live);
+        snapshot.render[0] = { request.notes, 0, 48000, MatchFlow::frames };
+        snapshot.after.score = 84;
+        progress(snapshot);
+        while (!stop())
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        return std::nullopt;
+    };
+    matchers.scratchField = matchers.field;
+    std::vector<float> plays;
+    solstice::host::LivePreviewStatus status;
+    app::PrismAuditionOutput output;
+    output.play = [&](const app::PrismRenderAudio& audio, std::size_t, bool) {
+        plays.push_back(audio.samples.front());
+        status = { true, 0 };
+        return std::string();
+    };
+    output.stop = [&] { status = {}; };
+    output.status = [&] { return status; };
+    ui::AppShell shell;
+    prepare(shell);
+    app::PrismController prism(shell, directory.path() / "cache", {}, {}, flow.separator(), flow.analyzer(),
+                               flow.presetSource(), flow.renderer(), {}, output, {}, {}, {}, {}, {}, {}, {}, {}, {}, matchers);
+    importSource(prism, source);
+    markWithAudition(prism, "0-57600", [&] { plays.clear(); });
+    const auto& model = prism.panel().model();
+    waitFor(prism, [&] { return model.state != ui::PrismImportState::Importing; });
+    prism.act({ ui::PrismActionKind::SelectStem, "bass" });
+    waitFor(prism, [&] { return !model.previews.empty() && model.previews.back().renders == 4; });
+    const auto run = model.activeMatchRun;
+    REQUIRE(model.previews.size() == 3);
+    prism.act({ ui::PrismActionKind::PreviewImprovement, {}, 0, run, 1 });
+    CHECK(plays.empty());
+    prism.act({ ui::PrismActionKind::PreviewImprovement, {}, 0, run, 2 });
+    REQUIRE(plays.size() == 1);
+    CHECK(plays.back() < 0.0f);
+    prism.act({ ui::PrismActionKind::PreviewImprovement, {}, 0, run, 4 });
+    REQUIRE(plays.size() == 2);
+    CHECK(plays.back() > 0.0f);
+    CHECK(model.playingRender == 4);
+    CHECK(flow.renders.load() == 0);
+    CHECK(calls.load() == 1);
+    prism.act({ ui::PrismActionKind::StopAndKeep, {}, 0, run });
+    waitForMatch(prism, std::chrono::seconds(5));
+    CHECK_FALSE(status.playing);
+    CHECK(model.previews.empty());
+    CHECK(model.match.hasCandidate);
+    CHECK(model.match.canPlay);
+    CHECK(model.match.timeLimitNotice.contains("kept"));
+    prism.act({ ui::PrismActionKind::PreviewImprovement, {}, 0, run, 4 });
+    CHECK(plays.size() == 2);
+}
+
 TEST_CASE("PRISM runs only the matcher of the selected mode and runs the match again after a mode change")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
