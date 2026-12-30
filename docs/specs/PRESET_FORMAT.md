@@ -341,7 +341,7 @@ The standalone codec parses these records and keeps the original UTF-8 bytes. It
 
 Standalone setting values use the finite stored-number grammar. The planner expands an exponent to an equivalent decimal for a full-preset edit. It preserves the target spelling when the stored values are equal.
 
-`emitEffectChain` writes a new standalone `2.0.11` file from a valid full preset and a supplied lowercase hexadecimal UUID. It writes the routing token, twelve slot types and power states, and all known settings of populated slots. A missing setting uses its native default. Empty slots have no parameters. The emitter does not copy full-preset slot UUIDs or target-only fields.
+`emitEffectChain` writes a new standalone `2.0.11` file from a valid full preset and a supplied lowercase hexadecimal UUID. It writes the routing token, twelve slot types and power states, and all known settings of populated slots. A missing setting uses its native default. The emitter rejects values outside the setting range or step. Empty slots have no parameters. The emitter does not copy full-preset slot UUIDs or target-only fields.
 
 The standalone codec decodes XML entities for field comparisons and retains their original spelling through source spans. It applies XML declaration grammar and XML name rules. It preserves unknown elements, including names that start with `EFFECT_SLOT` but do not end in a slot number. An empty slot has no parameter children. The full-preset parser stays separate and retains its nonstandard grammar.
 

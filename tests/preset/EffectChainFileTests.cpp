@@ -473,6 +473,25 @@ TEST_CASE("standalone effect chain export writes current slots, power and parame
     CHECK(field(*target, "Effect Routing Type").value.value == "2.0");
 }
 
+TEST_CASE("standalone effect chain export rejects settings that matching-routing load rejects")
+{
+    auto document = parse(fullPreset()).document;
+    REQUIRE(static_cast<bool>(document));
+    document = applyTo(document, planEffectType(*document, 1, EffectType::Compressor));
+    const auto uuid = "abcdef0123456789abcdef0123456789";
+    document = applyTo(document, planParamValue(*document, "Effect 1 Compressor Attack", "1.25"));
+    CHECK_FALSE(emitEffectChain(*document, uuid).has_value());
+    const auto bad = parseEffectChainFile(compressorChain(setting("Compressor Attack", 93, 0, "1.25")));
+    REQUIRE(bad.valid());
+    CHECK_FALSE(planEffectChainLoad(*document, bad).valid());
+    document = applyTo(document, planParamValue(*document, "Effect 1 Compressor Attack", "0.5"));
+    document = applyTo(document, planEffectType(*document, 2, EffectType::Filter));
+    document = applyTo(document, planParamValue(*document, "Effect 2 Filter Type", "7.5"));
+    CHECK_FALSE(emitEffectChain(*document, uuid).has_value());
+    document = applyTo(document, planParamValue(*document, "Effect 2 Filter Type", "7.0"));
+    CHECK(emitEffectChain(*document, uuid).has_value());
+}
+
 TEST_CASE("standalone effect chain rejects malformed structure and field values")
 {
     const auto source = chain();
