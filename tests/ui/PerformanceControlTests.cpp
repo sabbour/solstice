@@ -1422,7 +1422,7 @@ TEST_CASE("Seaboard Keys supports keyboard choice and survives view changes in b
                       juce::roundToInt(tokens::canvas::height * tokens::canvas::minimumScale));
         shell.setPage(&page, "SEABOARD");
         page.setPerformCallback([&] { shell.setPage(&other, "PERFORM"); });
-        page.setTuningCallback([] {});
+        page.tuningButton().setActionCallback([](const AudioMidiAction&) {});
         auto& keys = page.keysSelector();
         CHECK(page.appearance() == SeaboardAppearance::Dark);
         const auto traverser = page.createKeyboardFocusTraverser();

@@ -711,6 +711,10 @@ inline constexpr Bounds viewSwitch { 12, 42, 192, 44 };
 inline constexpr Bounds tuningButton { 216, 42, 100, 44 };
 /** The key appearance selector at the upper right, clear of the instrument and preset selector. */
 inline constexpr Bounds keys { 1257, 42, 192, 44 };
+/** Compact tuning occupies the free header space between Perform Scale and Clock. */
+inline constexpr Bounds tuningPanel { 640, 42, 246, 52 };
+inline constexpr int tuningModeWidth { 130 };
+inline constexpr int tuningTonicWidth { 64 };
 } // namespace canvas::seaboard
 
 /**

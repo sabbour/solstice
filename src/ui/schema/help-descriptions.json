@@ -1700,8 +1700,8 @@
     {
       "id": "seaboard.tuning",
       "title": "Tuning",
-      "summary": "Opens the tuning settings with the focus on Tuning mode.",
-      "detail": "The value is the tuning that plays now. Standard plays the usual pitches. Quarter-tone keys adds the +50 cent row and strip. Maqam plays the selected profile from the selected tonic. The button has no tuning control of its own. The settings are in Audio and MIDI Settings in the desktop app and in MIDI Settings in Solstice VST3."
+      "summary": "Opens tuning controls while the instrument stays playable.",
+      "detail": "Select Standard, Quarter-tone keys, or Maqam. For Maqam, select a profile and tonic. New notes use the new tuning. Held notes keep their pitch. Press Escape to close the controls."
     },
     {
       "id": "workspace.notes.mpe",

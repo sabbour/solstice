@@ -1,6 +1,7 @@
 #include "EditorController.h"
 #include "EditorView.h"
 #include "EffectChainFile.h"
+#include "EffectPreset.h"
 #include "LiveCurveMarkers.h"
 #include "PerformanceSettings.h"
 #include "Preset.h"
@@ -13,6 +14,7 @@
 #include "components/VerticalSlider.h"
 #include "panels/ControlFactory.h"
 #include "panels/MidiSettingsPanel.h"
+#include "registrations/EditorRegistration.h"
 
 #include <doctest/doctest.h>
 
@@ -94,6 +96,7 @@ public:
     editor::CommitResult setMpe(
         const editor::MpeLayout&) override { return {}; }
     std::uint64_t generation() const noexcept override { return 7; }
+    std::optional<std::uint64_t> documentRevision() const noexcept override { return liveRevision; }
     solstice::synth::TuningSettings tuning() const override { return tuningValue; }
     editor::CommitResult setTuning(const solstice::synth::TuningSettings& value) override
     {
@@ -101,6 +104,10 @@ public:
         return {};
     }
     bool nativeAudio() const override { return native; }
+    editor::EngineChoice engineChoice() const override
+    {
+        return native ? editor::EngineChoice::Solstice : editor::EngineChoice::Vst3;
+    }
 
     std::vector<editor::DocumentCommit> commits;
     std::vector<std::vector<std::string>> fields;
@@ -116,6 +123,7 @@ public:
     bool native { false };
     bool clockAvailable { false };
     std::vector<double> tempos;
+    std::optional<std::uint64_t> liveRevision { 0 };
 };
 
 juce::Button* clockButton(juce::Component& root)
@@ -611,6 +619,221 @@ TEST_CASE("Effect chain file: desktop and plug-in round trip, cancel, invalid an
     }
 }
 
+TEST_CASE("Single-effect file: both editors save and load one same-type slot with file and chooser locks")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    for (const auto profile : {editor::ShellProfile::Desktop, editor::ShellProfile::Plugin})
+    {
+        RecordingEngine engine;
+        editor::EditorPlatform platform;
+        platform.profile = profile;
+        editor::FileRequest request {};
+        std::function<void(std::optional<std::filesystem::path>)> pending;
+        platform.chooseFile = [&](editor::FileRequest value,
+            std::function<void(std::optional<std::filesystem::path>)> done) {
+            request = value;
+            pending = std::move(done);
+        };
+        editor::EditorController controller(engine, std::move(platform));
+        editor::EditorView view;
+        controller.attach(view);
+        auto* load = dynamic_cast<ui::ComboBox*>(component(view.effects(), "effects.inspector.load"));
+        auto* save = dynamic_cast<ui::IconButton*>(component(view.effects(), "effects.inspector.save"));
+        REQUIRE(load != nullptr);
+        REQUIRE(save != nullptr);
+        CHECK_FALSE(load->model().enabled);
+        CHECK_FALSE(save->model().enabled);
+        auto fixtureBytes = *controller.session().document()->bytes();
+        const auto end = fixtureBytes.find("</EQUATOR_PRESET>");
+        REQUIRE(end != std::string::npos);
+        fixtureBytes.insert(end, "  <Future flag=\"keep &amp; exact\"/>\r\n");
+        const auto fixture = solstice::preset::parse(fixtureBytes);
+        REQUIRE(fixture.valid());
+        REQUIRE(controller.session().newFromTemplate(fixture.document).ok);
+        controller.documentReplaced();
+        auto& wiring = controller.wiring();
+        REQUIRE(wiring.effectType(1, solstice::preset::EffectType::Bitcrusher, wiring.documentGeneration()).changed);
+        REQUIRE(wiring.effectType(2, solstice::preset::EffectType::Bitcrusher, wiring.documentGeneration()).changed);
+        REQUIRE(wiring.control({ "Effect 1 Bitcrusher Drive", ui::ControlGesture::Commit, 0.75 }).changed);
+        REQUIRE(wiring.control({ "Effect 1 Bitcrusher Dry / Wet", ui::ControlGesture::Commit, 0.25 }).changed);
+        REQUIRE(wiring.control({ "Effect 2 Enabled", ui::ControlGesture::Commit, 0.0 }).changed);
+        controller.refresh();
+        CHECK(load->model().enabled);
+        CHECK(save->model().enabled);
+        std::vector<std::string> messages;
+        controller.parts()->showMessage = [&](const std::string& message) { messages.push_back(message); };
+        const auto base = std::filesystem::current_path() / ("solstice-single-effect-" + std::to_string(juce::Time::currentTimeMillis())
+            + (profile == editor::ShellProfile::Desktop ? "-desktop" : "-plugin"));
+        const auto path = base.parent_path() / (base.filename().string() + ".equatoreffect");
+        const auto initial = *controller.session().document()->bytes();
+        save->press();
+        REQUIRE(pending);
+        CHECK(request == editor::FileRequest::SaveEffectPreset);
+        std::exchange(pending, {})(base);
+        REQUIRE(std::filesystem::exists(path));
+        CHECK(*controller.session().document()->bytes() == initial);
+        const auto read = [](const std::filesystem::path& file) {
+            std::ifstream input(file, std::ios::binary);
+            return std::string(std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>());
+        };
+        const auto exported = read(path);
+        const auto parsed = solstice::preset::parseEffectPreset(exported);
+        REQUIRE(parsed.valid());
+        CHECK(parsed.effect->category == "Bitcrusher");
+        CHECK(parsed.effect->parameters.size() == 6);
+        CHECK(exported.find("enabled") == std::string::npos);
+
+        view.effects().card(1).onClick();
+        controller.refresh();
+        const auto beforeLoad = *controller.session().document()->bytes();
+        load->showMenu();
+        REQUIRE(pending);
+        CHECK(request == editor::FileRequest::LoadEffectPreset);
+        std::exchange(pending, {})(path);
+        CHECK(*controller.session().document()->bytes() != beforeLoad);
+        CHECK(controller.session().document()->bytes()->find("id=\"Effect 2 Bitcrusher Drive\" value=\"0.75\"") != std::string::npos);
+        CHECK(controller.session().document()->bytes()->find("id=\"Effect 2 Bitcrusher Dry / Wet\" value=\"0.25\"") != std::string::npos);
+        CHECK(controller.session().document()->bytes()->find("id=\"Effect 2 Enabled\" value=\"0.0\"") != std::string::npos);
+        CHECK(controller.session().document()->bytes()->find("id=\"Effect 1 Bitcrusher Drive\" value=\"0.75\"") != std::string::npos);
+        const auto loaded = *controller.session().document()->bytes();
+        auto expected = beforeLoad;
+        const auto replaceSetting = [&](const std::string& field, const std::string& value) {
+            const auto prefix = "id=\"Effect 2 Bitcrusher " + field + "\" value=\"";
+            const auto start = expected.find(prefix);
+            REQUIRE(start != std::string::npos);
+            const auto offset = start + prefix.size();
+            const auto finish = expected.find('"', offset);
+            REQUIRE(finish != std::string::npos);
+            expected.replace(offset, finish - offset, value);
+        };
+        replaceSetting("Drive", "0.75");
+        replaceSetting("Dry / Wet", "0.25");
+        CHECK(loaded == expected);
+        const auto destination = base.parent_path() / (base.filename().string() + ".equatorpreset");
+        REQUIRE(controller.session().save(destination).ok);
+        CHECK(read(destination) == expected);
+        REQUIRE(controller.session().open(destination).ok);
+        controller.documentReplaced();
+        CHECK(*controller.session().document()->bytes() == expected);
+        std::filesystem::remove(destination);
+        view.effects().card(1).onClick();
+        controller.refresh();
+        load->showMenu();
+        REQUIRE(pending);
+        std::exchange(pending, {})(path);
+        CHECK(*controller.session().document()->bytes() == loaded);
+        load->showMenu();
+        REQUIRE(pending);
+        std::exchange(pending, {})(std::nullopt);
+        CHECK(*controller.session().document()->bytes() == loaded);
+
+        const auto invalid = base.string() + "-invalid.equatoreffect";
+        for (const auto& text : { std::string("<WRONG/>"), std::string("<EQUATOR_EFFECT_PRESET version='2.0.11' "
+            "uuid='test' category='Bitcrusher' categoryId='1'><PARAM id='Bitcrusher Drive' value='0.5' "
+            "pKind='99' pSubIndex='0'/></EQUATOR_EFFECT_PRESET>") })
+        {
+            std::ofstream output(invalid, std::ios::binary);
+            output << text;
+            output.close();
+            load->showMenu();
+            REQUIRE(pending);
+            std::exchange(pending, {})(invalid);
+            CHECK(*controller.session().document()->bytes() == loaded);
+        }
+        CHECK_FALSE(messages.empty());
+
+        const auto overwrite = base.string() + "-overwrite.equatoreffect";
+        save->press();
+        REQUIRE(pending);
+        std::ofstream race(overwrite, std::ios::binary);
+        race << "race";
+        race.close();
+        std::exchange(pending, {})(overwrite);
+        CHECK(read(overwrite) == "race");
+        save->press();
+        REQUIRE(pending);
+        std::exchange(pending, {})(path);
+        CHECK(read(path) == exported);
+        const auto canceled = base.string() + "-canceled.equatoreffect";
+        save->press();
+        REQUIRE(pending);
+        std::exchange(pending, {})(std::nullopt);
+        CHECK_FALSE(std::filesystem::exists(canceled));
+
+        load->showMenu();
+        REQUIRE(pending);
+        view.effects().card(0).onClick();
+        std::exchange(pending, {})(path);
+        CHECK(*controller.session().document()->bytes() == loaded);
+        CHECK(messages.back() == "The selected effect changed. Select it again.");
+        view.effects().card(1).onClick();
+        save->press();
+        REQUIRE(pending);
+        engine.liveRevision = 1;
+        std::exchange(pending, {})(canceled);
+        CHECK_FALSE(std::filesystem::exists(canceled));
+        CHECK(messages.back() == "The selected effect changed. Select it again.");
+        engine.liveRevision = 0;
+
+        load->showMenu();
+        REQUIRE(pending);
+        REQUIRE(wiring.control({ "Source 1 Level", ui::ControlGesture::Commit, 0.3 }).changed);
+        controller.refresh();
+        const auto generationLock = *controller.session().document()->bytes();
+        std::exchange(pending, {})(path);
+        CHECK(*controller.session().document()->bytes() == generationLock);
+        CHECK(messages.back() == "The selected effect changed. Select it again.");
+
+        const auto lockedFile = base.parent_path() / (base.filename().string() + "-locked.equatoreffect");
+        {
+            std::ofstream output(lockedFile, std::ios::binary);
+            output << exported;
+        }
+        const auto handle = CreateFileW(lockedFile.wstring().c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING,
+            FILE_ATTRIBUTE_NORMAL, nullptr);
+        REQUIRE(handle != INVALID_HANDLE_VALUE);
+        load->showMenu();
+        REQUIRE(pending);
+        std::exchange(pending, {})(lockedFile);
+        CHECK(*controller.session().document()->bytes() == generationLock);
+        CHECK(messages.back() == "The effect preset file could not be read.");
+        CHECK(CloseHandle(handle) != 0);
+
+        REQUIRE(wiring.effectType(3, solstice::preset::EffectType::Chorus, wiring.documentGeneration()).changed);
+        controller.refresh();
+        view.effects().card(2).onClick();
+        const auto cross = *controller.session().document()->bytes();
+        load->showMenu();
+        REQUIRE(pending);
+        std::exchange(pending, {})(path);
+        CHECK(*controller.session().document()->bytes() == cross);
+        CHECK(messages.back() == "The effect preset requires a slot of the same type.");
+        CHECK_FALSE(engine.fields.empty());
+        const auto lockedBytes = [&] {
+            auto bytes = *controller.session().document()->bytes();
+            const auto version = bytes.find("version=\"2.0.11\"");
+            REQUIRE(version != std::string::npos);
+            bytes.replace(version, std::string("version=\"2.0.11\"").size(), "version=\"9.9.9\"");
+            return bytes;
+        }();
+        const auto locked = solstice::preset::parse(lockedBytes);
+        REQUIRE(controller.session().restoreDocument(locked.document, {}, editor::PresetSource::Draft, {}).ok);
+        CHECK_FALSE(controller.session().editable());
+        controller.documentReplaced();
+        CHECK_FALSE(load->model().enabled);
+        CHECK_FALSE(save->model().enabled);
+        const auto lockedGeneration = wiring.documentGeneration();
+        const auto lockedLoad = wiring.effectPresetLoad(3, *parsed.effect, lockedGeneration);
+        CHECK_FALSE(lockedLoad.ok());
+        CHECK(lockedLoad.error == "This preset is read-only.");
+        controller.detach();
+        std::filesystem::remove(path);
+        std::filesystem::remove(invalid);
+        std::filesystem::remove(overwrite);
+        std::filesystem::remove(lockedFile);
+    }
+}
+
 TEST_CASE("An Open result after the window closes applies, and after the controller is destroyed does nothing")
 {
     const juce::ScopedJuceInitialiser_GUI juce;
@@ -1053,7 +1276,7 @@ TEST_CASE("The SEABOARD switch shows PERFORM, which sends native settings and pl
     controller.detach();
 }
 
-TEST_CASE("The Tuning button on both SEABOARD views opens the tuning settings with the focus on Tuning mode")
+TEST_CASE("Live tuning updates both playing views without a modal and rejects hosted edits")
 {
     const juce::ScopedJuceInitialiser_GUI juce;
     RecordingEngine engine;
@@ -1077,33 +1300,53 @@ TEST_CASE("The Tuning button on both SEABOARD views opens the tuning settings wi
     REQUIRE(performTuning.isVisible());
     CHECK(performTuning.button().getButtonText() == "Maqam");
 
-    // Return opens the settings of the editor without an audio device: the MIDI settings, at Tuning mode.
+    using Kind = ui::AudioMidiAction::Kind;
     CHECK(static_cast<juce::Component&>(seaboardTuning.button()).keyPressed(juce::KeyPress(juce::KeyPress::returnKey)));
-    auto* settings = dynamic_cast<ui::MidiSettingsPanel*>(view.shell().modal());
-    REQUIRE(settings != nullptr);
-    CHECK(&settings->tuningFocusTarget() == &settings->tuningModeSelector());
-
-    // A change in the settings shows on the button.
-    CHECK(settings->tuningModeSelector().keyPressed(juce::KeyPress(juce::KeyPress::upKey)));
+    REQUIRE(seaboardTuning.panelOpen());
+    REQUIRE(view.shell().modal() == nullptr);
+    CHECK(&seaboardTuning.panelFocusTarget() == &seaboardTuning.selector(Kind::TuningMode));
+    CHECK(seaboardTuning.selector(Kind::TuningMode).keyPressed(juce::KeyPress(juce::KeyPress::upKey)));
     CHECK(engine.tuningValue.mode == solstice::synth::TuningMode::QuarterToneKeys);
-    controller.refresh();
+    CHECK(view.seaboard().model().quarterTones);
+    CHECK(view.perform().model().quarterTones);
     CHECK(seaboardTuning.button().getButtonText() == "Quarter tones");
     CHECK(performTuning.button().getButtonText() == "Quarter tones");
-    settings->doneButton().onClick();
-    CHECK(view.shell().modal() == nullptr);
+    controller.showPerform();
+    CHECK_FALSE(seaboardTuning.panelOpen());
+    auto& page = view.perform();
+    std::vector<std::pair<juce::Component*, juce::Rectangle<int>>> controls;
+    for (auto* child : page.getChildren())
+        if (child != &performTuning && child->isVisible())
+            controls.emplace_back(child, child->getBounds());
+    CHECK(static_cast<juce::Component&>(performTuning.button()).keyPressed(juce::KeyPress(juce::KeyPress::spaceKey)));
+    REQUIRE(performTuning.panelOpen());
+    const auto bounds = page.getLocalArea(&performTuning.panel(), performTuning.panel().getLocalBounds());
+    CHECK(page.getLocalBounds().contains(bounds));
+    for (const auto& [child, before] : controls)
+    {
+        CHECK(child->getBounds() == before);
+        CHECK_FALSE(bounds.intersects(before));
+        if (performTuning.getBounds().contains(before.getCentre()))
+            CHECK_FALSE(performTuning.hitTest(before.getCentreX() - performTuning.getX(),
+                                               before.getCentreY() - performTuning.getY()));
+    }
+    CHECK(performTuning.selector(Kind::TuningMode).keyPressed(juce::KeyPress(juce::KeyPress::downKey)));
+    CHECK(view.seaboard().model().keyCents[4] == -50);
+    CHECK(view.perform().model().keyCents == view.seaboard().model().keyCents);
 
-    // While hosted Studio Player plays, the button shows Unavailable and the card takes the focus.
     engine.native = false;
     controller.refresh();
     CHECK(seaboardTuning.button().getButtonText() == "Unavailable");
     CHECK(seaboardTuning.button().isEnabled());
-    controller.showPerform();
-    CHECK(static_cast<juce::Component&>(performTuning.button()).keyPressed(juce::KeyPress(juce::KeyPress::spaceKey)));
-    settings = dynamic_cast<ui::MidiSettingsPanel*>(view.shell().modal());
-    REQUIRE(settings != nullptr);
-    CHECK(settings->getWantsKeyboardFocus());
-    CHECK(settings->getDescription().startsWith("Tuning modes require the Solstice engine"));
-    view.shell().closeModal();
+    REQUIRE(performTuning.panelOpen());
+    CHECK(&performTuning.panelFocusTarget() == &performTuning.panel());
+    CHECK(performTuning.panel().getWantsKeyboardFocus());
+    CHECK(performTuning.panel().getDescription().startsWith("Tuning modes require the Solstice engine"));
+    CHECK_FALSE(performTuning.selector(Kind::TuningMode).model().enabled);
+    CHECK(performTuning.selector(Kind::TuningMode).keyPressed(juce::KeyPress(juce::KeyPress::upKey)));
+    CHECK(engine.tuningValue.mode == solstice::synth::TuningMode::Maqam);
+    controller.showPage(ui::EditorTab::Synth);
+    CHECK_FALSE(performTuning.panelOpen());
     controller.detach();
 }
 

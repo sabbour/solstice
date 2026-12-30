@@ -361,7 +361,7 @@ void SeaboardPage::resized()
     const auto switchArea = pageArea(tokens::canvas::seaboard::viewSwitch);
     viewSwitch_.setBounds(switchArea.withHeight(viewSwitch_.preferredHeight()));
     const auto tuningArea = pageArea(tokens::canvas::seaboard::tuningButton);
-    tuning_.setBounds(tuningArea.withHeight(tuning_.preferredHeight()));
+    tuning_.setBounds(tuningArea.withSize(tuning_.preferredWidth(), tuning_.preferredHeight()));
     const auto keysArea = pageArea(tokens::canvas::seaboard::keys);
     keys_.setBounds(keysArea.withHeight(keys_.preferredHeight()));
 }
@@ -409,17 +409,6 @@ void SeaboardPage::setPerformCallback(std::function<void()> callback)
     showViewSwitch();
 }
 
-void SeaboardPage::setTuningCallback(std::function<void()> callback)
-{
-    tuning_.setVisible(static_cast<bool>(callback));
-    tuning_.setCallback(std::move(callback));
-}
-
-void SeaboardPage::setTuningButton(TuningButtonModel model)
-{
-    tuning_.setModel(std::move(model));
-}
-
 void SeaboardPage::showViewSwitch()
 {
     ControlModel model;
@@ -438,6 +427,9 @@ void SeaboardPage::parentHierarchyChanged()
 
     // AppShell removes the page when the user leaves it. Notes that the user holds must not stay on.
     if (getParentComponent() == nullptr)
+    {
+        tuning_.closePanel();
         releaseNotes();
+    }
 }
 } // namespace solstice::ui

@@ -102,12 +102,6 @@ public:
      * each view returns to the other. Without an attached view, it does nothing.
      */
     void showPerform();
-    /**
-     * Opens the tuning settings for a Tuning button: Audio and MIDI Settings on the desktop or MIDI Settings in the
-     * plug-in. Tuning mode gets the focus, or the card while hosted Studio Player plays. The opener gets the focus
-     * back when the settings close and must stay alive while they show. Without an attached view, it does nothing.
-     */
-    void openTuning(juce::Component& opener);
     /** Returns true while the PERFORM view shows. It cannot fail. */
     [[nodiscard]] bool performShown() const noexcept { return performShown_; }
     /** Returns the last page that showPage showed, or SYNTH. It cannot fail. */
@@ -199,6 +193,7 @@ private:
     void expressionCurveFile(const ui::ExpressionCurveFileAction& action);
     void chooseFile(FileRequest request, std::function<void(const std::filesystem::path&)> complete);
     void effectChainFile(ui::EffectChainFileAction action);
+    void effectPresetFile(const ui::EffectPresetFileAction& action);
     void openPath(const std::filesystem::path& path);
     void confirm(const std::string& message, std::function<void()> accept, const char* acceptLabel = "Change");
     void restoreEarlierPreset();

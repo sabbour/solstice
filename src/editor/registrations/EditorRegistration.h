@@ -145,6 +145,8 @@ struct EditorParts
     std::function<void(const ui::ContentBrowserAction&)> contentBrowser;
     // Opens the chain file action of the EFFECTS header. Empty: the chain file controls stay disabled.
     std::function<void(ui::EffectChainFileAction)> effectChainFile;
+    // Opens a file action of the selected effect. Empty: the inspector file controls stay disabled.
+    std::function<void(const ui::EffectPresetFileAction&)> effectPresetFile;
     std::function<void(int)> stepPreset;
     std::function<bool()> canStepPreset;
     // Shows the live curve markers of the feedback timer in Strike, Glide, Slide, Press, Lift order. Empty: no pop-up marker.
@@ -156,10 +158,6 @@ struct EditorParts
     ShellProfile profile { ShellProfile::Desktop };
     // Opens the audio device settings of the product. Empty: the menu command opens the MIDI settings.
     std::function<void()> openDeviceSettings;
-    // Opens the audio device settings with the focus on Tuning mode. Empty: showTuning opens the MIDI settings.
-    std::function<void(juce::Component& opener)> openTuningSettings;
-    // Set by the top bar. Opens the tuning settings for the Tuning button. The opener gets the focus back on close.
-    std::function<void(juce::Component& opener)> showTuning;
     // Desktop opens optional ROLI setup. Plugin leaves this empty.
     std::function<void()> openRoliSetup;
     // Opens the Windows Touch settings page. Empty: the menu has no Touch Settings row.

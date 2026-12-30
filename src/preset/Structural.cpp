@@ -1219,6 +1219,137 @@ PlanResult planEffectType(const PresetDocument& document, std::size_t slot, Effe
     return plan(document, std::move(edits), std::move(warnings));
 }
 
+namespace
+{
+PlanResult planEffectSlotLoad(const PresetDocument& document, const ChainSlot& slot, bool preservePower)
+{
+    const auto fail = [](const std::string& code, const std::string& message, std::size_t offset = 0) {
+        return PlanResult{{}, {{code, message, offset}}};
+    };
+    if (slot.index >= 12)
+        return fail("blocked-plan", "The source slot index is not supported.");
+    const auto number = slot.index + 1;
+    const auto type = chainType(slot.categoryId.value);
+    const auto current = parsedEffectType(document, number);
+    const auto* enabled = parameter(document, effectPrefix(number) + "Enabled");
+    if (!type || !chainCategory(*type, slot.category.value) || !current || !enabled)
+        return fail("unsupported-field", "The source or target effect type or power is unsupported.",
+            slot.categoryId.valueSpan.start);
+    if (preservePower && (*current == EffectType::Empty || *current != *type))
+        return fail("unsupported-field", "The effect preset requires a slot of the same type.",
+            slot.categoryId.valueSpan.start);
+    const auto& targetSlot = document.effectSlots()[slot.index];
+    const auto targetCategory = chainType(targetSlot.categoryId.value);
+    if (targetSlot.index != slot.index || !targetCategory || *targetCategory != *current)
+        return fail("blocked-plan", "The target slot type and category disagree.", targetSlot.categoryId.valueSpan.start);
+
+    const auto typePlan = planEffectType(document, number, *type);
+    if (!typePlan.valid())
+        return {{}, typePlan.diagnostics};
+    if (*current != *type)
+    {
+        for (const auto& route : document.connections())
+        {
+            const auto prefix = "Effect " + std::to_string(number) + ":";
+            if (route.destination.compare(0, prefix.size(), prefix) != 0)
+                continue;
+            const auto index = std::string_view(route.destination).substr(prefix.size());
+            if (provenEffectRoute(*current, index) && !provenEffectRoute(*type, index))
+                return fail("blocked-plan", "The type change invalidates a target modulation route.",
+                    route.destinationAttribute.valueSpan.start);
+        }
+    }
+    if (*type == EffectType::Empty && !slot.parameters.empty())
+        return fail("unsupported-field", "An empty slot cannot contain settings.", slot.categoryId.valueSpan.start);
+
+    const auto settings = effectSettings(*type);
+    std::set<std::string> seen;
+    for (const auto& field : slot.parameters)
+    {
+        const auto name = chainSettingName(field.id.value);
+        const auto setting = std::find_if(settings.begin(), settings.end(),
+            [&](const EffectSetting& item) { return item.name == name; });
+        const auto identity = chainSettingIdentity(*type, name);
+        if (setting == settings.end() || !identity || field.kind.value != std::to_string(identity->first)
+            || field.subIndex.value != std::to_string(identity->second)
+            || !seen.insert(setting->name).second || !chainDecimal(field.value.value)
+            || !chainSettingValue(*setting, field.value.value))
+            return fail("unsupported-field", "The standalone effect setting or identity is unsupported.",
+                field.id.valueSpan.start);
+    }
+
+    auto slotEdits = typePlan.plan.edits;
+    if (*current != *type)
+    {
+        for (const auto& setting : settings)
+        {
+            const auto* existing = parameter(document, effectPrefix(number) + setting.name);
+            if (existing && std::none_of(slotEdits.begin(), slotEdits.end(),
+                [&](const Edit& edit) {
+                    return edit.start == existing->span.start && edit.end == existing->span.end
+                        && edit.replacement.empty();
+                }))
+                return fail("blocked-plan", "A target setting conflicts with a new effect default.",
+                    existing->span.start);
+        }
+    }
+    const auto targetPower = storedNumber(enabled->value.value);
+    if (preservePower)
+    {
+        if (!targetPower || (*targetPower != 0 && *targetPower != 1))
+            return fail("unsupported-field", "The target effect power is unsupported.", enabled->value.valueSpan.start);
+    }
+    else
+    {
+        const auto power = *type == EffectType::Empty ? "0.0" : slot.enabled.value + ".0";
+        const auto powerEdit = std::find_if(slotEdits.begin(), slotEdits.end(),
+            [&](const Edit& edit) { return edit.fieldId == "Effect." + std::to_string(number) + ".enabled"; });
+        if (powerEdit != slotEdits.end())
+        {
+            if (targetPower && *targetPower == (power == "1.0" ? 1.0 : 0.0))
+                slotEdits.erase(powerEdit);
+            else
+                powerEdit->replacement = power;
+        }
+        else if (enabled->value.value != power)
+        {
+            const auto powerPlan = planParamValue(document, enabled->id, power);
+            if (!powerPlan.valid())
+                return {{}, powerPlan.diagnostics};
+            for (const auto& edit : powerPlan.plan.edits)
+                if (!appendChainEdit(slotEdits, edit))
+                    return fail("blocked-plan", "Two effect edits overlap.");
+        }
+    }
+    for (const auto& field : slot.parameters)
+    {
+        const auto id = effectPrefix(number) + std::string(chainSettingName(field.id.value));
+        const auto value = chainDecimal(field.value.value);
+        if (!value)
+            return fail("unsupported-field", "The standalone effect value is unsupported.",
+                field.value.valueSpan.start);
+        if (*current != *type)
+        {
+            const auto defaults = std::find_if(slotEdits.begin(), slotEdits.end(),
+                [](const Edit& edit) { return edit.fieldId == "PARAM.effect.defaults"; });
+            if (defaults == slotEdits.end() || !setChainDefault(*defaults, id, *value))
+                return fail("blocked-plan", "The new effect setting is not in the generated records.",
+                    field.id.valueSpan.start);
+            continue;
+        }
+        const auto fieldPlan = parameter(document, id)
+            ? planParamValue(document, id, *value)
+            : chainParameterAdd(document, id, *value);
+        if (!fieldPlan.valid())
+            return {{}, fieldPlan.diagnostics};
+        for (const auto& edit : fieldPlan.plan.edits)
+            if (!appendChainEdit(slotEdits, edit))
+                return fail("blocked-plan", "Two effect edits overlap.");
+    }
+    return plan(document, std::move(slotEdits));
+}
+} // namespace
+
 PlanResult planEffectChainLoad(const PresetDocument& document, const EffectChainFile& chain)
 {
     const auto fail = [](const std::string& code, const std::string& message, std::size_t offset = 0) {
@@ -1247,118 +1378,39 @@ PlanResult planEffectChainLoad(const PresetDocument& document, const EffectChain
         const auto& slot = chain.slots[index];
         if (slot.index != index)
             return fail("blocked-plan", "The source slots must have their original indexes.");
-        const auto number = slot.index + 1;
-        const auto type = chainType(slot.categoryId.value);
-        const auto current = parsedEffectType(document, number);
-        const auto* enabled = parameter(document, effectPrefix(number) + "Enabled");
-        if (!type || !chainCategory(*type, slot.category.value) || !current || !enabled)
-            return fail("unsupported-field", "The source or target effect type or power is unsupported.",
-                slot.categoryId.valueSpan.start);
-        const auto& targetSlot = document.effectSlots()[slot.index];
-        const auto targetCategory = chainType(targetSlot.categoryId.value);
-        if (targetSlot.index != slot.index || !targetCategory || *targetCategory != *current)
-            return fail("blocked-plan", "The target slot type and category disagree.", targetSlot.categoryId.valueSpan.start);
-
-        const auto typePlan = planEffectType(document, number, *type);
-        if (!typePlan.valid())
-            return {{}, typePlan.diagnostics};
-        if (*current != *type)
-        {
-            for (const auto& route : document.connections())
-            {
-                const auto prefix = "Effect " + std::to_string(number) + ":";
-                if (route.destination.compare(0, prefix.size(), prefix) != 0)
-                    continue;
-                const auto index = std::string_view(route.destination).substr(prefix.size());
-                if (provenEffectRoute(*current, index) && !provenEffectRoute(*type, index))
-                    return fail("blocked-plan", "The type change invalidates a target modulation route.",
-                        route.destinationAttribute.valueSpan.start);
-            }
-        }
-        if (*type == EffectType::Empty && !slot.parameters.empty())
-            return fail("unsupported-field", "An empty slot cannot contain settings.", slot.categoryId.valueSpan.start);
-
-        const auto settings = effectSettings(*type);
-        std::set<std::string> seen;
-        for (const auto& field : slot.parameters)
-        {
-            const auto name = chainSettingName(field.id.value);
-            const auto setting = std::find_if(settings.begin(), settings.end(),
-                [&](const EffectSetting& item) { return item.name == name; });
-            const auto identity = chainSettingIdentity(*type, name);
-            if (setting == settings.end() || !identity || field.kind.value != std::to_string(identity->first)
-                || field.subIndex.value != std::to_string(identity->second)
-                || !seen.insert(setting->name).second || !chainDecimal(field.value.value)
-                || !chainSettingValue(*setting, field.value.value))
-                return fail("unsupported-field", "The standalone effect setting or identity is unsupported.",
-                    field.id.valueSpan.start);
-        }
-
-        auto slotEdits = typePlan.plan.edits;
-        if (*current != *type)
-        {
-            for (const auto& setting : settings)
-            {
-                const auto* existing = parameter(document, effectPrefix(number) + setting.name);
-                if (existing && std::none_of(slotEdits.begin(), slotEdits.end(),
-                    [&](const Edit& edit) {
-                        return edit.start == existing->span.start && edit.end == existing->span.end
-                            && edit.replacement.empty();
-                    }))
-                    return fail("blocked-plan", "A target setting conflicts with a new effect default.",
-                        existing->span.start);
-            }
-        }
-        const auto power = *type == EffectType::Empty ? "0.0" : slot.enabled.value + ".0";
-        const auto targetPower = storedNumber(enabled->value.value);
-        const auto powerEdit = std::find_if(slotEdits.begin(), slotEdits.end(),
-            [&](const Edit& edit) { return edit.fieldId == "Effect." + std::to_string(number) + ".enabled"; });
-        if (powerEdit != slotEdits.end())
-        {
-            if (targetPower && *targetPower == (power == "1.0" ? 1.0 : 0.0))
-                slotEdits.erase(powerEdit);
-            else
-                powerEdit->replacement = power;
-        }
-        else if (enabled->value.value != power)
-        {
-            const auto powerPlan = planParamValue(document, enabled->id, power);
-            if (!powerPlan.valid())
-                return {{}, powerPlan.diagnostics};
-            for (const auto& edit : powerPlan.plan.edits)
-                if (!appendChainEdit(slotEdits, edit))
-                    return fail("blocked-plan", "Two effect edits overlap.");
-        }
-        for (const auto& field : slot.parameters)
-        {
-            const auto id = effectPrefix(number) + std::string(chainSettingName(field.id.value));
-            const auto value = chainDecimal(field.value.value);
-            if (!value)
-                return fail("unsupported-field", "The standalone effect value is unsupported.",
-                    field.value.valueSpan.start);
-            if (*current != *type)
-            {
-                const auto defaults = std::find_if(slotEdits.begin(), slotEdits.end(),
-                    [](const Edit& edit) { return edit.fieldId == "PARAM.effect.defaults"; });
-                if (defaults == slotEdits.end() || !setChainDefault(*defaults, id, *value))
-                    return fail("blocked-plan", "The new effect setting is not in the generated records.",
-                        field.id.valueSpan.start);
-                continue;
-            }
-            const auto fieldPlan = parameter(document, id)
-                ? planParamValue(document, id, *value)
-                : chainParameterAdd(document, id, *value);
-            if (!fieldPlan.valid())
-                return {{}, fieldPlan.diagnostics};
-            for (const auto& edit : fieldPlan.plan.edits)
-                if (!appendChainEdit(slotEdits, edit))
-                    return fail("blocked-plan", "Two effect edits overlap.");
-        }
-        for (const auto& edit : slotEdits)
+        const auto result = planEffectSlotLoad(document, slot, false);
+        if (!result.valid())
+            return result;
+        for (const auto& edit : result.plan.edits)
             if (!appendChainEdit(edits, edit))
                 return fail("blocked-plan", "Two effect edits overlap.");
     }
     return plan(document, std::move(edits));
+}
+
+PlanResult planEffectPresetLoad(const PresetDocument& document, std::size_t slot, const EffectPreset& effect)
+{
+    const auto fail = [](const std::string& message) {
+        return PlanResult{{}, {{"unsupported-field", message}}};
+    };
+    if (!document.valid() || document.version().value != "2.0.11" || slot < 1 || slot > 12
+        || !document.effectChain() || document.effectSlots().size() != 12
+        || std::count_if(document.blocks().begin(), document.blocks().end(),
+            [](const TopLevelBlock& block) { return block.name == "EFFECT_CHAIN"; }) != 1)
+        return fail("The target must be a valid 2.0.11 full preset with twelve effect slots.");
+    if (effect.version != "2.0.11" || effect.categoryId == 0 || effect.categoryId > 16
+        || effect.parameters.empty())
+        return fail("The effect preset has no supported effect settings.");
+    const auto type = chainType(effect.categoryIdText);
+    if (!type || static_cast<unsigned int>(*type) != effect.categoryId)
+        return fail("The effect preset type does not match its category ID.");
+    ChainSlot target;
+    target.index = slot - 1;
+    target.category.value = effect.category;
+    target.categoryId.value = effect.categoryIdText;
+    for (const auto& field : effect.parameters)
+        target.parameters.push_back({{field.id, {}}, {field.pKind, {}}, {field.pSubIndex, {}}, {field.value, {}}});
+    return planEffectSlotLoad(document, target, true);
 }
 
 std::optional<std::string> emitEffectChain(const PresetDocument& document, const std::string& uuid)

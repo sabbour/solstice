@@ -1043,7 +1043,7 @@ TEST_CASE("About, the app menu, Audio and MIDI Settings, and New preset match th
     }
 }
 
-TEST_CASE("The SEABOARD page has only its four controls at the target bounds on both canvas scales")
+TEST_CASE("The SEABOARD page has five controls at the target bounds on both canvas scales")
 {
     juce::ScopedJuceInitialiser_GUI initialiser;
     for (const auto scale : { 1.0, 0.75 })

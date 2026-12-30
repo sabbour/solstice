@@ -1109,16 +1109,16 @@ The profile menu keeps the existing selector and shows six fixed profiles in ID 
 <a id="tuning-button"></a>
 ## Tuning button
 
-![Seaboard view with the Tuning button in focus](87-seaboard-tuning-button.png)
+![Seaboard with live tuning in C Rast](87-seaboard-tuning-button.png)
 
-![PERFORM view with the Tuning button](88-perform-tuning-button.png)
+![Perform with live tuning between Scale and Clock](88-perform-tuning-button.png)
 
-![Audio and MIDI settings opened from the Tuning button](89-audio-midi-from-tuning.png)
+- **Goal:** Change the tuning while the instrument stays playable.
+- **Issue:** #877
+- **Specs:** [Maqam tuning](../../docs/specs/MAQAM_TUNING.md#change-tuning-from-the-playing-view)
+- **Regions:** View switch, Tuning button, mode, profile, tonic
+- **States:** Maqam with the panel open in both views
 
-- **Goal:** Find and open the tuning settings from the place where notes play.
-- **Issue:** #704
-- **Specs:** [MAQAM_TUNING.md](../../docs/specs/MAQAM_TUNING.md#find-tuning-from-the-playing-view)
-- **Regions:** View switch, Tuning caption and button, Tuning mode selector, Done
-- **States:** Maqam, Tuning button in keyboard focus, settings opened from the button with focus on Tuning mode
+The `Tuning` button sits 12 px to the right of `View`. It shows the current mode. Enter opens a 246 × 52 px panel in the space between `Scale` and `Clock` in Perform. Seaboard uses the same position. The top row shows the mode. In Maqam, the approximation appears beside the mode and the second row shows the profile and tonic.
 
-The `Tuning` button sits 12 px to the right of the `View` switch, at the same place on the Seaboard view and the PERFORM view. Its caption is on the `View` caption line, and its 24 px button is on the switch line. The button shows the mode, here `Maqam`. The first mock shows the button after Tab from the switch, with the focus ring. The PERFORM controls keep their places, because the button ends 12 px before `Key`. The third mock shows the desktop card that Enter opens, with the focus ring on `Tuning mode`. Solstice VST3 opens [its MIDI settings](#plugin-midi-settings) in the same way. Escape and `Done` give the focus back to the button. While hosted Studio Player plays, the button shows `Unavailable`, and Enter puts the focus on the card. The focus ring then surrounds `Tuning modes require the Solstice engine` at the right of the disabled selector.
+Tab moves through the selectors. Escape closes the panel and returns focus to the button. When Studio Player plays, the button shows `Unavailable`. The focus ring surrounds the reason below the disabled mode selector.
