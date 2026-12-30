@@ -475,6 +475,12 @@ std::uint64_t PluginEditorEngine::generation() const noexcept
     return restoreCount_;
 }
 
+std::optional<std::uint64_t> PluginEditorEngine::documentRevision() const noexcept
+{
+    const auto revision = processor_.documentRevision();
+    return revision == shownRevision_ ? std::optional<std::uint64_t>(revision) : std::nullopt;
+}
+
 std::optional<double> PluginEditorEngine::masterLevel() const
 {
     return processor_.performanceParameter (

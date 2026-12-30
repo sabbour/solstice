@@ -41,7 +41,9 @@ public:
     editor::MpeLayout mpe() const override { return {}; }
     editor::CommitResult setMpe(const editor::MpeLayout&) override { return {}; }
     std::uint64_t generation() const noexcept override { return 1; }
+    std::optional<std::uint64_t> documentRevision() const noexcept override { return liveRevision; }
     std::vector<std::vector<std::string>> edits;
+    std::optional<std::uint64_t> liveRevision { 1 };
 };
 
 std::string read(const std::filesystem::path& path)
@@ -141,6 +143,11 @@ TEST_CASE("Expression curve file: selected slots, atomic save and stale chooser 
         auto& save = icon(view, "workspace.expression.save.0");
         CHECK(load.isEnabled());
         CHECK(save.isEnabled());
+        auto model = view.workspace().model();
+        model.structure.modulation.readOnly = true;
+        view.workspace().setModel(model);
+        CHECK(save.isEnabled());
+        controller.refresh();
 
         const auto path = testPath("curve.equatorcurve");
         const auto base = path.parent_path() / path.stem();
@@ -255,11 +262,24 @@ TEST_CASE("Expression curve file: selected slots, atomic save and stale chooser 
         CHECK_FALSE(std::filesystem::exists(staleSave));
         CHECK_FALSE(engine.edits.empty());
 
+        strikeSave.press();
+        REQUIRE(chooser);
+        const auto liveStale = testPath("live-stale.equatorcurve");
+        ++*engine.liveRevision;
+        const auto beforeLive = *controller.session().document()->bytes();
+        messages.clear();
+        std::exchange(chooser, {})(liveStale);
+        CHECK_FALSE(std::filesystem::exists(liveStale));
+        CHECK(*controller.session().document()->bytes() == beforeLive);
+        REQUIRE_FALSE(messages.empty());
+        CHECK(messages.back() == "The selected curve changed. Select it again.");
+
         controller.detach();
         std::filesystem::remove(path);
         std::filesystem::remove(destination);
         std::filesystem::remove(invalid);
         std::filesystem::remove(staleSave);
+        std::filesystem::remove(liveStale);
         std::filesystem::remove(presetPath);
     }
 }
@@ -281,6 +301,8 @@ TEST_CASE("Expression curve file: captured lane and locked import stay separate"
         controller.attach(view);
         view.shell().setSize(1461, 972);
         controller.showPage(ui::EditorTab::Synth);
+        std::vector<std::string> messages;
+        controller.parts()->showMessage = [&](const std::string& message) { messages.push_back(message); };
         const auto path = testPath("lane.equatorcurve");
         write(path, fileText("<NODE x='0' y='0.25'/><NODE x='1' y='0.75'/>"));
         square(view, 0, 1);
@@ -305,7 +327,15 @@ TEST_CASE("Expression curve file: captured lane and locked import stay separate"
         controller.documentReplaced();
         REQUIRE_FALSE(controller.session().editable());
         CHECK_FALSE(icon(view, "workspace.expression.load.0").isEnabled());
-        CHECK(icon(view, "workspace.expression.save.0").isEnabled());
+        CHECK_FALSE(icon(view, "workspace.expression.save.0").isEnabled());
+        icon(view, "workspace.expression.save.0").press();
+        CHECK_FALSE(chooser);
+        const auto saveAction = ui::ExpressionCurveFileAction { ui::ExpressionCurveFileOperation::Save,
+            "STRIKE2", controller.session().revision(), controller.session().documentGeneration() };
+        controller.parts()->panelAction(saveAction);
+        CHECK_FALSE(chooser);
+        REQUIRE_FALSE(messages.empty());
+        CHECK(messages.back() == "The selected curve cannot be saved.");
         const auto before = *controller.session().document()->bytes();
         const auto lockedAction = ui::ExpressionCurveFileAction { ui::ExpressionCurveFileOperation::Load,
             "STRIKE2", controller.session().revision(), controller.session().documentGeneration() };

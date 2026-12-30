@@ -3,8 +3,10 @@
 #include "AssetFreeSine.h"
 #include "EditorController.h"
 #include "EditorScale.h"
+#include "EditorView.h"
 #include "EffectChainFile.h"
 #include "registrations/EditorRegistration.h"
+#include "PluginEditorEngine.h"
 #include "PluginPaths.h"
 #include "PluginState.h"
 #include "Preset.h"
@@ -913,6 +915,57 @@ TEST_CASE ("Effect chain file: plug-in wiring round trip and stale rejection")
     CHECK_FALSE(stale.ok());
     CHECK(stale.error == "The preset changed. Try the chain action again.");
     CHECK(*controller.session().document()->bytes() == before);
+}
+
+TEST_CASE ("Expression curve file: host restore before the chooser result cannot publish the old slot")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    Processor processor;
+    solstice::plugin::PluginEditorEngine engine(processor);
+    solstice::editor::EditorPlatform platform;
+    platform.profile = solstice::editor::ShellProfile::Plugin;
+    std::function<void(std::optional<std::filesystem::path>)> chooser;
+    platform.chooseFile = [&](solstice::editor::FileRequest, std::function<void(std::optional<std::filesystem::path>)> done)
+    { chooser = std::move(done); };
+    solstice::editor::EditorController controller(engine, std::move(platform));
+    engine.showProcessorPreset(controller);
+    solstice::editor::EditorView view;
+    controller.attach(view);
+    std::vector<std::string> messages;
+    controller.parts()->showMessage = [&](const std::string& message) { messages.push_back(message); };
+    const auto before = *controller.session().document()->bytes();
+    const auto revision = processor.documentRevision();
+    const auto action = solstice::ui::ExpressionCurveFileAction { solstice::ui::ExpressionCurveFileOperation::Save,
+        "STRIKE0", controller.session().revision(), controller.session().documentGeneration() };
+    controller.parts()->panelAction(action);
+    REQUIRE(static_cast<bool>(chooser));
+    REQUIRE(engine.documentRevision().has_value());
+    CHECK(*engine.documentRevision() == revision);
+
+    const auto next = solstice::preset::emitInitMpe("00000000000000000000000000000043");
+    REQUIRE(next != before);
+    solstice::plugin::PluginState state;
+    state.requestedPreset = next;
+    state.acceptedPreset = next;
+    const auto encoded = solstice::plugin::encodePluginState(state);
+    processor.setStateInformation(encoded.data(), static_cast<int>(encoded.size()));
+    CHECK(processor.documentRevision() != revision);
+    CHECK_FALSE(engine.documentRevision().has_value());
+    CHECK(*controller.session().document()->bytes() == before);
+
+    const auto path = std::filesystem::current_path()
+        / ("expression-host-restore-" + std::to_string(juce::Time::currentTimeMillis()) + ".equatorcurve");
+    std::exchange(chooser, {})(path);
+    CHECK_FALSE(std::filesystem::exists(path));
+    CHECK(*controller.session().document()->bytes() == before);
+    REQUIRE_FALSE(messages.empty());
+    CHECK(messages.back() == "The selected curve changed. Select it again.");
+
+    controller.parts()->panelAction(action);
+    CHECK_FALSE(chooser);
+    CHECK(*controller.session().document()->bytes() == before);
+    controller.detach();
+    std::filesystem::remove(path);
 }
 
 TEST_CASE ("The plug-in window opens and closes 50 times and keeps the document and the history")
