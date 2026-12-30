@@ -212,6 +212,8 @@ struct PrismFieldMatchRequest {
     std::string fieldId;
     /** Field IDs that the user set in the open candidate. The search never changes them. */
     std::vector<std::string> pinned;
+    /** Desktop Factory matches report the best complete proposal if initialization stops early. */
+    bool reportPartialProposal = false;
 };
 
 /**
@@ -334,6 +336,8 @@ struct PrismPairMatchRequest {
     std::array<PrismPairMatchClip, 2> clips;
     /** Field IDs that the user set in the open candidate. The search never changes them. */
     std::vector<std::string> pinned;
+    /** Desktop Factory matches report the best complete proposal if initialization stops early. */
+    bool reportPartialProposal = false;
 };
 
 /** The most renders of a pair match: the start and each Cut and R candidate, once for each clip. */

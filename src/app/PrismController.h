@@ -406,6 +406,9 @@ public:
      * shows, it does nothing.
      */
     void open();
+    /** Reads the desktop match limit and writes later changes to settings. The caller owns settings
+     * through controller destruction. Call on the message thread. Invalid values use the default. */
+    void useMatchSettings(juce::PropertySet& settings);
     /** Handles one panel action. The panel callback calls it. Tests can call it. */
     void act(const ui::PrismAction& action);
     /** Drains the finished jobs and updates the panel. The timer calls it. Tests can call it. */
@@ -703,6 +706,7 @@ private:
     // The pair worker compares its revision with this value at each safe point.
     std::shared_ptr<std::atomic<std::uint64_t>> pairRevision_ { std::make_shared<std::atomic<std::uint64_t>>(0) };
     ui::PrismPanelModel model_;
+    juce::PropertySet* matchSettings_ = nullptr;
     bool listed_ = false;
     // True while the shell shows the PRISM page. The page callback compares it to see that the page left.
     bool shown_ = false;

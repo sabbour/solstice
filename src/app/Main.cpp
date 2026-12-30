@@ -287,6 +287,8 @@ public:
           editorController_(editorEngine_, makePlatform(), &log)
     {
         configureSettings();
+        if (auto* settings = settings_.getUserSettings())
+            prism_.useMatchSettings(*settings);
         setUsingNativeTitleBar(true);
         setResizable(true, false);
         setContentNonOwned(&shell_, true);

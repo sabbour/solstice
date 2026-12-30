@@ -1897,6 +1897,84 @@ TEST_CASE("PRISM shows a successful match with no improvement")
     CHECK(*flow.live->bytes() == flow.liveBytes);
 }
 
+TEST_CASE("PRISM match time limit keeps the best Factory snapshot and distinguishes Cancel")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    TestDirectory directory;
+    const auto source = directory.path() / "lead.wav";
+    writeWav(source, MatchFlow::frames);
+    MatchFlow flow;
+    const auto best = filterPreset(0.62);
+    std::atomic<int> calls { 0 };
+    app::PrismJointMatchers matchers;
+    matchers.field = [&](const auto&, const auto&, const auto&, const auto&, const auto& stop, const auto& progress)
+        -> std::optional<app::PrismFieldMatchResult> {
+        ++calls;
+        app::PrismPairMatchResult snapshot;
+        snapshot.status = app::PrismFieldMatchStatus::Improved;
+        snapshot.before = { true, 0.5, 50 };
+        snapshot.after = { true, 0.1, 90 };
+        snapshot.candidateDocument = best;
+        progress(snapshot);
+        while (!stop())
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        app::PrismFieldMatchResult last;
+        last.status = app::PrismFieldMatchStatus::Cancelled;
+        last.candidateDocument = flow.live;
+        last.after = { true, 0.3, 70 };
+        return last;
+    };
+    matchers.scratchField = [](const auto&, const auto&, const auto&, const auto&, const auto& stop, const auto&)
+        -> std::optional<app::PrismFieldMatchResult> {
+        while (!stop())
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        return std::nullopt;
+    };
+    juce::PropertySet settings;
+    ui::AppShell shell;
+    prepare(shell);
+    app::PrismController prism(shell, directory.path() / "cache", {}, {}, flow.separator(), flow.analyzer(),
+                               flow.presetSource(), flow.renderer(), {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, matchers);
+    prism.useMatchSettings(settings);
+    importSource(prism, source);
+    auto& limit = prism.panel().matchTimeLimit();
+    REQUIRE(limit.isVisible());
+    CHECK(limit.model().value == 300);
+    limit.finishEdit("1");
+    CHECK(settings.getIntValue("prism.matchSeconds") == 1);
+    const auto& model = prism.panel().model();
+    CHECK(model.matchSeconds == 1);
+    markAndSeparate(prism, "0-57600");
+    waitFor(prism, [&] { return model.state != ui::PrismImportState::Importing; });
+    prism.act({ ui::PrismActionKind::SelectStem, "bass" });
+    waitFor(prism, [&] { return calls.load() == 1; });
+    limit.finishEdit("300");
+    waitForMatch(prism);
+    CHECK(prism.matchResult().candidateDocument == best);
+    CHECK(prism.matchResult().refinementIncomplete);
+    CHECK(model.match.afterScore == 90);
+    CHECK(prism.panel().matchModeCaption().getText().contains("Time limit reached"));
+    REQUIRE(prism.jobTray().model().last.has_value());
+    CHECK(prism.jobTray().model().last->detail == model.match.timeLimitNotice);
+
+    limit.finishEdit("1");
+    prism.act({ ui::PrismActionKind::SelectMatchMode, "scratch" });
+    waitForMatch(prism);
+    CHECK(model.match.state == ui::PrismMatchState::Stopped);
+    CHECK_FALSE(model.match.hasCandidate);
+    CHECK(model.match.timeLimitNotice.contains("before a candidate"));
+
+    limit.finishEdit("300");
+    prism.act({ ui::PrismActionKind::SelectMatchMode, "factory" });
+    waitFor(prism, [&] { return calls.load() == 2; });
+    prism.act({ ui::PrismActionKind::Cancel, {} });
+    waitFor(prism, [&] { return model.state != ui::PrismImportState::Importing; });
+    CHECK(model.match.timeLimitNotice.isEmpty());
+    REQUIRE(prism.jobTray().model().last.has_value());
+    CHECK_FALSE(prism.jobTray().model().last->detail.contains("Time limit"));
+    CHECK(*flow.live->bytes() == flow.liveBytes);
+}
+
 TEST_CASE("PRISM runs only the matcher of the selected mode and runs the match again after a mode change")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
@@ -3603,6 +3681,54 @@ void markBothClips(app::PrismController& prism)
     waitFor(prism, idle);
 }
 } // namespace
+
+TEST_CASE("PRISM match time limit keeps a From scratch pair result and restores the saved limit")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    TestDirectory directory;
+    const auto source = directory.path() / "lead.wav";
+    writeWav(source, 144000);
+    PairFlow flow;
+    app::PrismJointMatchers matchers;
+    matchers.scratchField = [&](const auto&, const auto&, const auto&, const auto&, const auto&, const auto&) {
+        app::PrismFieldMatchResult result;
+        result.status = app::PrismFieldMatchStatus::NoImprovement;
+        result.candidateDocument = flow.live;
+        result.before = result.after = { true, 0.5, 50 };
+        return result;
+    };
+    const auto candidate = filterPreset(0.62);
+    matchers.scratchPair = [&](const auto&, const auto&, const auto&, const auto&, const auto& stop, const auto&) {
+        while (!stop())
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        app::PrismPairMatchResult result;
+        result.status = app::PrismFieldMatchStatus::Cancelled;
+        result.before = { true, 0.5, 50 };
+        result.after = { true, 0.1, 90 };
+        result.candidateDocument = candidate;
+        return result;
+    };
+    juce::PropertySet settings;
+    settings.setValue("prism.matchSeconds", 1);
+    ui::AppShell shell;
+    prepare(shell);
+    app::PrismController prism(shell, directory.path() / "cache", {}, {}, flow.separator(), flow.analyzer(),
+                               flow.presetSource(), flow.renderer(), {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, matchers);
+    prism.useMatchSettings(settings);
+    importSource(prism, source);
+    CHECK(prism.panel().matchTimeLimit().model().value == 1);
+    prism.act({ ui::PrismActionKind::SelectMatchMode, "scratch" });
+    markBothClips(prism);
+    prism.act({ ui::PrismActionKind::MatchBothClips, {} });
+    waitForMatch(prism);
+    const auto& match = prism.panel().model().match;
+    CHECK(match.pair);
+    CHECK(match.scratch);
+    CHECK(match.timeLimitNotice.contains("Time limit reached"));
+    CHECK(prism.pairMatchResult().candidateDocument == candidate);
+    CHECK(prism.pairMatchResult().refinementIncomplete);
+    CHECK(*flow.live->bytes() == flow.liveBytes);
+}
 
 TEST_CASE("PRISM reports a missing pair model without running another matcher")
 {

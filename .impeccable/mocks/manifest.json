@@ -3681,6 +3681,7 @@
         "SEPARATOR with HTDemucs and DeFormer",
         "DeFormer caption",
         "MATCH MODE with Factory and From scratch",
+        "TIME LIMIT in seconds",
         "match mode caption",
         "STEMS with 12 chips in wrapped rows",
         "activity row with progress bar"

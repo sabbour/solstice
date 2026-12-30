@@ -7,18 +7,21 @@
 #include "schema/ControlValue.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <deque>
 #include <limits>
 #include <mutex>
 #include <optional>
 #include <system_error>
+#include <type_traits>
 #include <utility>
 
 namespace solstice::app {
 namespace {
 
 constexpr int kDrainIntervalMs = 33;
+constexpr auto kMatchSecondsKey = "prism.matchSeconds";
 constexpr std::size_t kDrainLimit = 8;
 const juce::String kNoCacheError { "PRISM cannot find the LocalAppData folder, so it cannot store sources." };
 const juce::String kToolsChanged { "The YouTube tools are missing or changed. Search or import again to download them again." };
@@ -209,6 +212,57 @@ std::vector<ui::PrismStemRow> stemRows(const std::vector<std::filesystem::path>&
     return rows;
 }
 
+PrismFieldMatchResult singleClip(const PrismPairMatchResult& snapshot)
+{
+    return { snapshot.status, snapshot.error, snapshot.fieldId, snapshot.startValue, snapshot.value,
+             snapshot.changes, snapshot.before, snapshot.after, snapshot.renders, snapshot.candidateDocument,
+             snapshot.render.front(), snapshot.startingDocument, snapshot.refinementIncomplete };
+}
+
+// The matcher can poll from parallel renders. Progress reports complete candidates on the calling worker.
+template<class Matcher, class Request>
+auto timedMatch(const Matcher& matcher, const Request& request, const std::vector<std::filesystem::path>& factory,
+                const PrismCandidateRenderer& renderer, const std::function<bool()>& current,
+                const std::function<bool()>& cancelled, int seconds, bool& timedOut, const PrismMatchProgress& report)
+{
+    const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(seconds);
+    std::atomic<bool> expired { false };
+    const auto stop = [&] {
+        if (cancelled())
+            return true;
+        if (std::chrono::steady_clock::now() < end)
+            return false;
+        expired = true;
+        return true;
+    };
+    const auto scored = [](const auto& result) {
+        return result.candidateDocument && result.candidateDocument->valid() && result.after.valid
+            && std::isfinite(result.after.loss) && std::isfinite(result.after.score);
+    };
+    std::optional<PrismPairMatchResult> best;
+    auto result = matcher(request, factory, renderer, current, stop, [&](const PrismPairMatchResult& candidate) {
+        if (scored(candidate) && (!best || candidate.after.loss < best->after.loss))
+            best = candidate;
+        report(candidate);
+    });
+    timedOut = expired && !cancelled() && current();
+    if (!timedOut)
+        return result;
+    if (!result || !scored(*result) || (best && best->after.loss < result->after.loss)) {
+        if (!best)
+            return decltype(result) {};
+        if constexpr (std::is_same_v<Request, PrismFieldMatchRequest>)
+            result = singleClip(*best);
+        else
+            result = std::move(best);
+    }
+    result->refinementIncomplete = true;
+    if (result->status == PrismFieldMatchStatus::Cancelled)
+        result->status = result->after.loss < result->before.loss
+            ? PrismFieldMatchStatus::Improved : PrismFieldMatchStatus::NoImprovement;
+    return result;
+}
+
 } // namespace
 
 // The progress of the running separation. The worker writes it under the mutex, and drain reads it.
@@ -237,6 +291,7 @@ struct PrismController::Outcome
     std::uint64_t token = 0;
     bool ready = false;
     bool cancelled = false;
+    bool timedOut = false;
     bool toolsMissing = false;
     // A retry that renamed its record to this process, or that lost the record to another process.
     bool claimed = false;
@@ -374,6 +429,15 @@ void PrismController::pageChanged()
     updateTray();
 }
 
+void PrismController::useMatchSettings(juce::PropertySet& settings)
+{
+    matchSettings_ = &settings;
+    const auto seconds = settings.getIntValue(kMatchSecondsKey);
+    model_.matchSeconds = seconds > 0 && seconds <= ui::PrismPanelModel::maximumMatchSeconds
+        ? seconds : ui::PrismPanelModel::defaultMatchSeconds;
+    publish();
+}
+
 void PrismController::act(const ui::PrismAction& action)
 {
     switch (action.kind) {
@@ -504,6 +568,15 @@ void PrismController::act(const ui::PrismAction& action)
     case ui::PrismActionKind::SelectMatchMode:
         selectMatchMode(action.value);
         return;
+    case ui::PrismActionKind::SetMatchSeconds:
+        if (action.seconds > 0 && action.seconds <= ui::PrismPanelModel::maximumMatchSeconds
+            && action.seconds != model_.matchSeconds) {
+            model_.matchSeconds = action.seconds;
+            if (matchSettings_)
+                matchSettings_->setValue(kMatchSecondsKey, action.seconds);
+            publish();
+        }
+        return;
     case ui::PrismActionKind::SelectStem:
         selectStem(action.value);
         return;
@@ -585,8 +658,10 @@ std::uint64_t PrismController::submit(JobKind kind, std::function<Outcome(const 
     return token;
 }
 
-void PrismController::begin(JobKind, const juce::String& activity, const juce::String& detail)
+void PrismController::begin(JobKind kind, const juce::String& activity, const juce::String& detail)
 {
+    if (kind == JobKind::Match || kind == JobKind::Pair)
+        model_.match.timeLimitNotice.clear();
     jobTitle_ = activity;
     jobDetail_ = detail;
     jobCancelling_ = false;
@@ -1850,6 +1925,7 @@ void PrismController::startMatch()
     const auto renderer = renderer_;
     const auto audition = audition_.ready();
     PrismFieldMatchRequest request;
+    request.reportPartialProposal = true;
     request.document = start.document;
     request.notes = noteAnalysis_.notes;
     if (editor_.pinned)
@@ -1865,7 +1941,7 @@ void PrismController::startMatch()
     submit(
         JobKind::Match,
         [stemPath, renderer, audition, request = std::move(request), shared, revision,
-         factoryPresets = std::move(factoryPresets), joint, unavailable, inbox, token]
+         factoryPresets = std::move(factoryPresets), joint, unavailable, inbox, token, seconds = model_.matchSeconds]
         (const std::function<bool()>& cancelled) mutable {
             Outcome outcome;
             const auto current = [shared, revision] { return shared->load() == revision; };
@@ -1880,7 +1956,7 @@ void PrismController::startMatch()
             }
             std::optional<PrismFieldMatchResult> proposed;
             if (joint)
-                proposed = joint(request, factoryPresets, renderer, current, cancelled,
+                proposed = timedMatch(joint, request, factoryPresets, renderer, current, cancelled, seconds, outcome.timedOut,
                     [inbox, token](const PrismPairMatchResult& snapshot) {
                         Outcome update;
                         update.token = token;
@@ -1891,7 +1967,7 @@ void PrismController::startMatch()
                             inbox->outcomes.end());
                         inbox->outcomes.push_back(std::move(update));
                     });
-            if (cancelled() && (!proposed || !proposed->candidateDocument)) {
+            if ((cancelled() || outcome.timedOut) && (!proposed || !proposed->candidateDocument)) {
                 outcome.cancelled = true;
                 return outcome;
             }
@@ -2052,6 +2128,7 @@ void PrismController::startPairMatch()
     const auto launch = start.launch;
     const std::array<std::filesystem::path, 2> stems { start.clips[0].stem, start.clips[1].stem };
     PrismPairMatchRequest request;
+    request.reportPartialProposal = true;
     request.document = start.preset.document;
     for (std::size_t index = 0; index < stems.size(); ++index)
         request.clips[index].notes = notesOf(index).notes;
@@ -2068,7 +2145,7 @@ void PrismController::startPairMatch()
     submit(
         JobKind::Pair,
         [stems, renderer, audition, launch, request = std::move(request), shared, revision,
-         factoryPresets = std::move(factoryPresets), joint, unavailable, inbox, token](
+         factoryPresets = std::move(factoryPresets), joint, unavailable, inbox, token, seconds = model_.matchSeconds](
             const std::function<bool()>& cancelled) mutable {
             Outcome outcome;
             const auto current = [shared, revision] { return shared->load() == revision; };
@@ -2086,7 +2163,7 @@ void PrismController::startPairMatch()
             }
             std::optional<PrismPairMatchResult> proposed;
             if (joint)
-                proposed = joint(request, factoryPresets, renderer, current, cancelled,
+                proposed = timedMatch(joint, request, factoryPresets, renderer, current, cancelled, seconds, outcome.timedOut,
                     [inbox, token](const PrismPairMatchResult& snapshot) {
                         Outcome update;
                         update.token = token;
@@ -2097,7 +2174,7 @@ void PrismController::startPairMatch()
                             inbox->outcomes.end());
                         inbox->outcomes.push_back(std::move(update));
                     });
-            if (cancelled() && (!proposed || !proposed->candidateDocument)) {
+            if ((cancelled() || outcome.timedOut) && (!proposed || !proposed->candidateDocument)) {
                 outcome.cancelled = true;
                 return outcome;
             }
@@ -2282,18 +2359,7 @@ void PrismController::showSnapshot(const PrismPairMatchResult& snapshot, bool pa
             }
             return;
         }
-        match_.status = snapshot.status;
-        match_.fieldId = snapshot.fieldId;
-        match_.startValue = snapshot.startValue;
-        match_.value = snapshot.value;
-        match_.changes = snapshot.changes;
-        match_.before = snapshot.before;
-        match_.after = snapshot.after;
-        match_.renders = snapshot.renders;
-        match_.candidateDocument = snapshot.candidateDocument;
-        match_.render = snapshot.render[0];
-        match_.startingDocument = snapshot.startingDocument;
-        match_.refinementIncomplete = snapshot.refinementIncomplete;
+        match_ = singleClip(snapshot);
         showMatch(matchStart_);
     }
     publish();
@@ -2886,6 +2952,12 @@ void PrismController::applyOutcome(Outcome outcome)
         finishJob(ui::PrismJobState::Failed, failure);
     else if (outcome.stale)
         finishJob(ui::PrismJobState::Stopped, kJobStale);
+    else if (outcome.timedOut && !jobCancelling_ && !rejected) {
+        model_.match.timeLimitNotice = outcome.ready
+            ? "Time limit reached. PRISM kept the best completed candidate."
+            : "Time limit reached before a candidate was ready. Increase the limit and try again.";
+        finishJob(ui::PrismJobState::Stopped, model_.match.timeLimitNotice);
+    }
     else if (outcome.cancelled || !outcome.ready)
         finishJob(ui::PrismJobState::Stopped, kJobCancelled);
     else

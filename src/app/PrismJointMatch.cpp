@@ -732,6 +732,9 @@ PrismPairMatchResult runPrismProposalMatch(
         ScoredDocument point;
         if (! search.score(
                 pinned, changes, proposal.searchFields, point)) {
+            if (request.reportPartialProposal && progress && selected && selectedOriginal
+                && search.problem && search.problem->first == PrismFieldMatchStatus::Cancelled)
+                progress(proposalResult(*selectedOriginal, *selected, clips, search.renders, edited));
             if (search.problem && search.problem->first != PrismFieldMatchStatus::RenderFailed)
                 return failure(search.problem->first, search.problem->second);
             if (search.renders + clips.size() > request.maximumRenders)
@@ -2685,6 +2688,7 @@ std::optional<PrismFieldMatchResult> runPrismJointFieldMatch(
     search.clips[0] = { request.reference, request.notes };
     search.pinned = request.pinned;
     search.clipCount = 1;
+    search.reportPartialProposal = request.reportPartialProposal;
     search.refinementGenerations = 150;
     std::vector<MatchClip> prepared;
     MatchClip clip;
@@ -2727,6 +2731,7 @@ std::optional<PrismPairMatchResult> runPrismJointPairMatch(
     search.document = request.document;
     search.clips = request.clips;
     search.clipCount = 2;
+    search.reportPartialProposal = request.reportPartialProposal;
     search.pinned = request.pinned;
     search.maximumRenders = 88;
     search.refinementGenerations = 150;

@@ -1891,6 +1891,31 @@ TEST_CASE("PRISM factory proposals use fixed seeds for both clip orders")
     }
 }
 
+TEST_CASE("PRISM match time limit receives the last complete Factory proposal before refinement")
+{
+    const auto factory = proofDocument(0.25, 0.01);
+    const auto other = proofDocument(0.65, 0.11);
+    const std::vector<app::PrismNote> notes { {0.10, 0.80, 60, 261.6256, 0.95F} };
+    const auto reference = renderNative(*factory, {notes, 0, 48000, 50400}, {});
+    REQUIRE(reference.ok());
+    app::PrismProposalMatchRequest request;
+    request.clips[0] = {reference, notes};
+    request.proposals = {{factory, {}, {}, {}, 1, true}, {other, {}, {}, {}, 2, true}};
+    request.refinementGenerations = 150;
+    for (const bool report : {false, true}) {
+        request.reportPartialProposal = report;
+        int calls = 0;
+        std::optional<app::PrismPairMatchResult> partial;
+        const auto result = app::runPrismProposalMatch(request,
+            [&](const auto&, const auto&, const auto&) { ++calls; return reference; },
+            [] { return true; }, [&] { return calls >= 2; }, [&](const auto& update) { partial = update; });
+        CHECK(result.status == app::PrismFieldMatchStatus::Cancelled);
+        REQUIRE(partial.has_value() == report);
+        if (partial)
+            CHECK(partial->candidateDocument == factory);
+    }
+}
+
 TEST_CASE("PRISM factory integration uses native full scoring and keeps a completed candidate on cancellation")
 {
     const auto factory = proofDocument(0.25, 0.01);
