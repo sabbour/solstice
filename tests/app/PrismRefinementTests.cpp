@@ -268,6 +268,13 @@ TEST_CASE("PRISM refinement overlaps two safe renders and keeps serial progress 
     using Progress = std::pair<std::size_t, double>;
     std::vector<Progress> serialProgress, parallelProgress;
     std::mutex mutex;
+    using Score = std::pair<std::size_t, std::pair<double, double>>;
+    std::vector<Score> scores;
+    input.scored = [&](std::size_t renders, double current, double best) {
+        checkCaller();
+        const std::lock_guard lock(mutex);
+        scores.push_back({renders, {current, best}});
+    };
     const auto update = [&](auto& entries, const auto& value) {
         checkCaller();
         const std::lock_guard lock(mutex);
@@ -280,6 +287,9 @@ TEST_CASE("PRISM refinement overlaps two safe renders and keeps serial progress 
         }, {}, {}, [&](const auto& value) { update(serialProgress, value); });
     REQUIRE(serial.status == app::PrismRefinementStatus::Completed);
     REQUIRE_FALSE(serialProgress.empty());
+    REQUIRE(scores.size() == serial.evaluations);
+    const auto serialScores = scores;
+    scores.clear();
 
     std::condition_variable ready;
     std::size_t active = 0, entered = 0, peak = 0;
@@ -304,6 +314,7 @@ TEST_CASE("PRISM refinement overlaps two safe renders and keeps serial progress 
     CHECK_FALSE(wrongThread.load());
     CHECK(peak == 2);
     CHECK(parallelProgress == serialProgress);
+    CHECK(scores == serialScores);
     CHECK(parallel.generations == serial.generations);
     CHECK(parallel.evaluations == serial.evaluations);
     CHECK(parallel.renders == serial.renders);
