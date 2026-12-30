@@ -104,6 +104,30 @@ Each draw samples ten patches per family with replacement and keeps all three pl
 The 95% interval uses the 2.5th and 97.5th percentiles of the defined draws. The report gives their count.
 The pilot measures uncertainty across these patches. Keep the pilot separate from model selection and the 6,000-patch acceptance run.
 
+### Calibrate Scratch waveform starts
+
+`scratch_starts.py` fits a family-balanced ridge classifier on the first eight native baseline shards and Pulse v1 shard `005000`.
+It uses the three training notes per patch. It skips validation patches and rejects duplicate training or pilot parameters.
+The input combines the mean-centered mid spectrum, adjacent band differences and variation over frames 10 through 39.
+
+Set `PRISM_PROBE` to the pilot probe. Set `PRISM_LAB_DIR` to a writable local folder.
+Use native corpus roots with their `documents` and `completion` folders. Choose a new output folder.
+
+```powershell
+$env:OPENBLAS_NUM_THREADS = $env:OMP_NUM_THREADS = $env:MKL_NUM_THREADS = '1'
+python tools\prism\synthesis\scratch_starts.py --base $base --pulse $pulse --pilot $pilot --output build\starts-829 --patches 60
+```
+
+The default run compares 12 patches. It checks the 300-second budget between patches.
+The output contains local `weights.npy` and `results.json`. The bundled ONNX model stays unchanged.
+Each patch starts with the bundled prediction. Two more arms keep that start and include Pulse.
+Each fills three distinct slots in rank order from the bundled logits or the new classifier.
+To lock the decoded waveform, add `--pin "Source 1 Wavetable"`. A position pin also prevents waveform changes.
+
+The test selects the lowest lab spectral error on plan A, then replays the same edits on plan B.
+Both plans use known MIDI and verified native reference hashes. Each score pair gives spectral and log-mel errors in that order.
+The arms share identical renders. This benchmark compares starts before continuous refinement.
+
 ### Pulse supplement
 
 Generate the versioned, train-only Pulse supplement in a separate folder:
