@@ -58,6 +58,14 @@ void rejects(const std::string& bytes, const std::string& code)
 
 using namespace solstice::preset;
 
+std::string diagnosticText(const std::vector<Diagnostic>& diagnostics)
+{
+    std::string text;
+    for (const auto& diagnostic : diagnostics)
+        text += diagnostic.code + ": " + diagnostic.message + "\n";
+    return text;
+}
+
 std::string fullPreset()
 {
     return emitInitMpe("0123456789abcdef0123456789abcdef");
@@ -66,8 +74,10 @@ std::string fullPreset()
 std::shared_ptr<const PresetDocument> applyTo(const std::shared_ptr<const PresetDocument>& document,
     const PlanResult& plan)
 {
+    INFO(diagnosticText(plan.diagnostics));
     REQUIRE(plan.valid());
     const auto result = apply(*document, plan.plan);
+    INFO(diagnosticText(result.diagnostics));
     REQUIRE(result.valid());
     return result.document;
 }
@@ -83,9 +93,27 @@ std::shared_ptr<const PresetDocument> target()
     document = applyTo(document, planParamValue(*document, "Output to FX 1 Mixer Gain", "0.75"));
     document = applyTo(document, planParamValue(*document, "Effect Routing Feedback", "0.37"));
     document = applyTo(document, planModMatrixAdd(*document, "LFO 1:0", "Effect 1:68", "0.25"));
+    // The full-preset lexer accepts double-quoted attributes, not standalone XML single quotes.
     const auto withUnknown = replace(*document->bytes(), "</EQUATOR_PRESET>",
-        "  <Future flag='keep &amp; exact'/>\r\n</EQUATOR_PRESET>");
-    return parse(withUnknown).document;
+        "  <Future flag=\"keep &amp; exact\"/>\r\n</EQUATOR_PRESET>");
+    const auto parsed = parse(withUnknown);
+    INFO(diagnosticText(parsed.diagnostics()));
+    REQUIRE(parsed.valid());
+    return parsed.document;
+}
+
+std::size_t routeIndex(const PresetDocument& document, const std::string& destination)
+{
+    const auto found = std::find_if(document.connections().begin(), document.connections().end(),
+        [&](const ModMatrixConnection& route) { return route.destination == destination; });
+    REQUIRE(found != document.connections().end());
+    return static_cast<std::size_t>(found - document.connections().begin());
+}
+
+std::string routeBytes(const PresetDocument& document, const std::string& destination)
+{
+    const auto& route = document.connections()[routeIndex(document, destination)];
+    return document.bytes()->substr(route.span.start, route.span.end - route.span.start);
 }
 
 const ParameterRecord& field(const PresetDocument& document, const std::string& id)
@@ -194,6 +222,7 @@ TEST_CASE("standalone effect chain load applies owned slots and preserves other 
     const auto chain = parseEffectChainFile(currentChain());
     REQUIRE(chain.valid());
     const auto plan = planEffectChainLoad(*document, chain);
+    INFO(diagnosticText(plan.diagnostics));
     REQUIRE(plan.valid());
     const auto changed = applyTo(document, plan);
     const auto& bytes = *changed->bytes();
@@ -216,12 +245,10 @@ TEST_CASE("standalone effect chain load applies owned slots and preserves other 
         CHECK(bytes.substr(before.span.start, before.span.end - before.span.start)
             == original.substr(before.span.start, before.span.end - before.span.start));
     }
-    REQUIRE(changed->connections().size() == 1);
-    const auto& route = changed->connections().front();
-    CHECK(bytes.substr(route.span.start, route.span.end - route.span.start)
-        == original.substr(document->connections().front().span.start,
-            document->connections().front().span.end - document->connections().front().span.start));
-    CHECK(bytes.find("  <Future flag='keep &amp; exact'/>\r\n") != std::string::npos);
+    REQUIRE(changed->connections().size() == document->connections().size());
+    for (const auto& route : document->connections())
+        CHECK(routeBytes(*changed, route.destination) == routeBytes(*document, route.destination));
+    CHECK(bytes.find("  <Future flag=\"keep &amp; exact\"/>\r\n") != std::string::npos);
     CHECK(changed->effectSlots()[1].categoryId.value == "0");
     CHECK(bytes.find("<EFFECT_SLOT1 uuid=\"\" categoryId=\"0\"") != std::string::npos);
     CHECK(bytes.find("abcdef0123456789abcdef0123456789") == std::string::npos);
@@ -236,6 +263,7 @@ TEST_CASE("standalone effect chain load preserves disabled new-type settings and
     REQUIRE(static_cast<bool>(document));
     const auto chain = parseEffectChainFile(currentChain());
     const auto plan = planEffectChainLoad(*document, chain);
+    INFO(diagnosticText(plan.diagnostics));
     REQUIRE(plan.valid());
     document = applyTo(document, plan);
     CHECK(field(*document, "Effect 1 Enabled").value.value == "1.0");
@@ -254,8 +282,11 @@ TEST_CASE("standalone effect chain load preserves disabled new-type settings and
 TEST_CASE("standalone effect chain load accepts the complete captured Compressor and EQ fields")
 {
     const auto original = replace(fullPreset(), "</EQUATOR_PRESET>",
-        "  <Future flag='keep &amp; exact'/>\r\n</EQUATOR_PRESET>");
-    const auto document = parse(original).document;
+        "  <Future flag=\"keep &amp; exact\"/>\r\n</EQUATOR_PRESET>");
+    const auto parsed = parse(original);
+    INFO(diagnosticText(parsed.diagnostics()));
+    REQUIRE(parsed.valid());
+    const auto document = parsed.document;
     REQUIRE(static_cast<bool>(document));
     std::string compressor;
     for (const auto& entry : {
@@ -275,12 +306,13 @@ TEST_CASE("standalone effect chain load accepts the complete captured Compressor
     source = replace(source, "2.0.7", "2.0.11");
     source = replace(source, "routingKind=\"1\"", "routingKind=\"0\"");
     const auto plan = planEffectChainLoad(*document, parseEffectChainFile(source));
+    INFO(diagnosticText(plan.diagnostics));
     REQUIRE(plan.valid());
     const auto changed = applyTo(document, plan);
     CHECK(field(*changed, "Effect 1 Compressor Out Gain").value.value == "0.5");
     CHECK(field(*changed, "Effect 12 EQ Q 5").value.value == "0.5");
     CHECK(field(*changed, "Effect 12 Enabled").value.value == "0.0");
-    CHECK(changed->bytes()->find("  <Future flag='keep &amp; exact'/>\r\n") != std::string::npos);
+    CHECK(changed->bytes()->find("  <Future flag=\"keep &amp; exact\"/>\r\n") != std::string::npos);
 }
 
 TEST_CASE("standalone effect chain load rejects unsupported fields and invalid routes atomically")
@@ -293,10 +325,11 @@ TEST_CASE("standalone effect chain load rejects unsupported fields and invalid r
     CHECK_FALSE(badRoute.valid());
     REQUIRE_FALSE(badRoute.diagnostics.empty());
     CHECK(badRoute.diagnostics.front().code == "blocked-plan");
+    CHECK(badRoute.diagnostics.front().message == "The type change invalidates a target modulation route.");
     CHECK(badRoute.plan.edits.empty());
     CHECK(*document->bytes() == original);
 
-    document = applyTo(document, planModMatrixRemove(*document, 1));
+    document = applyTo(document, planModMatrixRemove(*document, routeIndex(*document, "Effect 2:0")));
     const auto before = *document->bytes();
     for (const auto& source : {
         replace(currentChain(), "pKind=\"78\"", "pKind=\"79\""),
@@ -367,23 +400,29 @@ TEST_CASE("standalone effect chain load preserves routes inactive for both effec
     document = applyTo(document, planEffectType(*document, 1, EffectType::Chorus));
     document = applyTo(document, planModMatrixAdd(*document, "LFO 1:0", "Effect 1:13", "0.25"));
     document = applyTo(document, planEffectType(*document, 1, EffectType::Bitcrusher));
-    const auto& route = document->connections().front();
-    const auto bytes = *document->bytes();
-    const auto raw = bytes.substr(route.span.start, route.span.end - route.span.start);
-    CHECK(route.destination == "Effect 1:13");
+    const auto count = document->connections().size();
+    CHECK(count == 11);
+    const auto raw = routeBytes(*document, "Effect 1:13");
+    const auto original = *document->bytes();
     const auto source = parseEffectChainFile(compressorChain(setting("Compressor Attack", 93, 0, "0.5")));
     const auto plan = planEffectChainLoad(*document, source);
+    INFO(diagnosticText(plan.diagnostics));
     REQUIRE(plan.valid());
     document = applyTo(document, plan);
-    REQUIRE(document->connections().size() == 1);
-    const auto& after = document->connections().front();
-    CHECK(document->bytes()->substr(after.span.start, after.span.end - after.span.start) == raw);
+    REQUIRE(document->connections().size() == count);
+    CHECK(routeBytes(*document, "Effect 1:13") == raw);
+    for (const auto& route : document->connections())
+        if (route.destination != "Effect 1:13")
+            CHECK(routeBytes(*document, route.destination) == original.substr(
+                route.span.start, route.span.end - route.span.start));
 
     document = applyTo(document, planEffectType(*document, 1, EffectType::Bitcrusher));
     document = applyTo(document, planModMatrixAdd(*document, "LFO 2:0", "Effect 1:0", "0.5"));
     const auto before = *document->bytes();
     const auto rejected = planEffectChainLoad(*document, source);
     CHECK_FALSE(rejected.valid());
+    REQUIRE_FALSE(rejected.diagnostics.empty());
+    CHECK(rejected.diagnostics.front().message == "The type change invalidates a target modulation route.");
     CHECK(rejected.plan.edits.empty());
     CHECK(*document->bytes() == before);
 }
