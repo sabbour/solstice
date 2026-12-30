@@ -2,4 +2,4 @@
 "solstice": patch
 ---
 
-PRISM applies the control changes for each Factory and From scratch trial in one pass. This leaves more time to compare sounds before the match deadline.
+PRISM uses note lengths to guide early attack and decay trials in Factory and From scratch matches. It applies each trial's control changes in one pass.

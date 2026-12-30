@@ -368,6 +368,33 @@ TEST_CASE("PRISM refinement reuses a supplied baseline and rejects invalid basel
     CHECK(app::runPrismRefinement(input, fake()).status == app::PrismRefinementStatus::InvalidInput);
 }
 
+TEST_CASE("PRISM refinement scales unsynced amp attack and decay trials to note duration")
+{
+    const auto firstTrial = [](const std::string& id, double duration, bool synced) {
+        auto input = request();
+        input.document = set(input.document, id, "0.0");
+        input.document = set(input.document, "Amp Envelope BPM Sync Enabled", synced ? "1.0" : "0.0");
+        input.controls = {id};
+        auto& clip = input.clips.front().clip;
+        clip.notes = {{0.0, duration, 60, 440.0, 0.9F}, {0.0, 0.01, 62, 440.0, 0.9F},
+                      {0.0, 1.0, 64, 440.0, 0.9F}};
+        input.initialAudio = {clip.reference};
+        double trial = -1.0;
+        const auto result = app::runPrismRefinement(input,
+            [&](const preset::PresetDocument& doc, const app::PrismRenderRequest&, const std::function<bool()>&) {
+                trial = field(doc, id);
+                return clip.reference;
+            }, {}, [&] { return trial >= 0.0; });
+        REQUIRE(result.status == app::PrismRefinementStatus::Cancelled);
+        REQUIRE(trial > 0.0);
+        return trial;
+    };
+    for (const auto* id : {"Amp Envelope Attack", "Amp Envelope Decay"}) {
+        CHECK(firstTrial(id, 0.16, false) == doctest::Approx(2.0 * firstTrial(id, 0.04, false)));
+        CHECK(firstTrial(id, 0.16, true) == firstTrial(id, 0.04, true));
+    }
+}
+
 TEST_CASE("PRISM refinement validates clips and keeps release without a tail")
 {
     auto input = request(2);

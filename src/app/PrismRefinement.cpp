@@ -363,6 +363,18 @@ bool prepare(const PrismRefinementClip& input, PrismRenderRequest& output)
     return true;
 }
 
+double noteTimeStep(const std::vector<PrismRenderRequest>& requests)
+{
+    std::vector<double> durations;
+    for (const auto& request : requests)
+        for (const auto& note : request.notes)
+            durations.push_back(note.endSeconds - note.startSeconds);
+    const auto middle = durations.begin() + durations.size() / 2;
+    std::nth_element(durations.begin(), middle, durations.end());
+    // Unsynced attack and decay span 32 seconds on a square-law scale.
+    return std::sqrt(*middle / 32.0);
+}
+
 std::vector<double> envelope(const PrismRenderAudio& audio)
 {
     std::vector<double> result((audio.frames + kAlignmentStep - 1) / kAlignmentStep);
@@ -540,9 +552,14 @@ PrismRefinementResult runPrismRefinement(
     search.generations = request.generations;
     search.population = request.population;
     search.seed = request.seed;
+    const bool synced = enabled(*request.document, "Amp Envelope BPM Sync Enabled");
+    const auto timeStep = noteTimeStep(requests);
     for (const auto& item : selected) {
         result.controls.push_back(item.coordinate.id);
-        search.controls.push_back(item.coordinate);
+        auto coordinate = item.coordinate;
+        if (! synced && (coordinate.id == "Amp Envelope Attack" || coordinate.id == "Amp Envelope Decay"))
+            coordinate.step = std::min(0.25, std::max(coordinate.initial, timeStep));
+        search.controls.push_back(std::move(coordinate));
     }
     if (! request.initialAudio.empty()) {
         if (request.initialAudio.size() != request.clips.size())
