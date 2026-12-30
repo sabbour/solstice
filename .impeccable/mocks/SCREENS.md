@@ -8,16 +8,16 @@ Snapshot names omit `.png`. For #66 editor rows, replace the legacy `-1024` and 
 
 ## Seaboard key contrast
 
-The [Piano target](88-seaboard-piano.png) for #878 keeps the instrument bounds and the dark stage.
+The [Contrast target](88-seaboard-contrast.png) for #878 keeps the instrument bounds and the dark stage.
 The upper-right Keys selector uses the View control style.
-Natural keywaves are light, accidentals and ribbons stay dark, and tuning text changes ink with the cell.
-The target uses the existing idle gallery capture as its background.
-The new selector and light field define the change.
+The target uses the idle gallery capture and the generated Contrast artwork.
+Compare the natural crests, curved shoulders, and groove shadows with the original Dark surface.
+Both versions fade into smooth glide ribbons.
 
 | Screen | Mock | Gallery snapshots | Status |
 | --- | --- | --- | --- |
-| Seaboard Piano | [88-seaboard-piano.png](88-seaboard-piano.png) | `seaboard-piano-canvas`, `seaboard-piano-75`, `seaboard-piano-app-min`, `seaboard-piano-plugin-min` | Building |
-| Piano tuning labels, Glide, Press, and Lift | [88-seaboard-piano.png](88-seaboard-piano.png) | `seaboard-piano-feedback-canvas`, `seaboard-piano-feedback-75` | Building |
+| Seaboard Contrast | [88-seaboard-contrast.png](88-seaboard-contrast.png) | `seaboard-contrast-canvas`, `seaboard-contrast-75`, `seaboard-contrast-app-min`, `seaboard-contrast-plugin-min` | Building |
+| Contrast tuning labels, Glide, Press, and Lift | [88-seaboard-contrast.png](88-seaboard-contrast.png) | `seaboard-contrast-feedback-canvas`, `seaboard-contrast-feedback-75` | Building |
 
 ## Editor page golden comparison: #739
 

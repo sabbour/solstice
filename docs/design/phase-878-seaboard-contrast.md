@@ -6,7 +6,7 @@ Visual contract: [Seaboard key contrast](../../.impeccable/mocks/SCREENS.md#seab
 
 ## What this phase delivers
 
-Players can distinguish natural notes from accidentals with the Piano appearance.
+Players can distinguish natural notes from accidentals with the Contrast appearance.
 The original Dark appearance stays the default.
 A compact Keys selector sits at the upper right, clear of the preset selector and the instrument.
 
@@ -19,20 +19,20 @@ It can retain the appearance in the same way.
 
 ## Change the drawing, keep the instrument
 
-The page owns a typed Dark or Piano choice and a shared `SegmentedSelector`.
+The page owns a typed Dark or Contrast choice and a shared `SegmentedSelector`.
 The selector changes the stage and the surface together.
 An appearance change leaves the gesture tracker and the feedback list intact.
 The model update path leaves the appearance intact, so engine and preset updates cannot reset the choice.
 
-In Piano mode, the cached stage draws light natural cells over the original field.
-The dark accidental cells and both ribbons keep the original artwork.
-The cells use the existing surface bounds and note classification.
-This preserves the equal touch targets and one-semitone Glide distance.
+The 25 equal touch cells describe the gestures, not the shape of the rubber.
+Drawing those cells as keys would cut across the curved shoulders and hide the valleys.
+Instead, `tools/ui/seaboard_art.py` generates both appearances from the same paths.
+Contrast gives the natural crests more light and fades each dark shoulder into the crest below it.
+The valleys, ridge highlights, light lines, and ribbon transitions follow the original contours.
+The stage caches the selected artwork. The surface keeps the equal touch targets and one-semitone Glide distance.
 
-The surface uses dark tuning text on natural cells in Piano mode.
-Dark cells keep the existing light text.
-Pressure circles gain the existing outlined ring treatment in Piano mode.
-That treatment remains visible when Glide carries the circle across a cell boundary.
+Contrast uses bright tuning text across the whole surface.
+Pressure circles gain an outlined ring that stays visible as Glide crosses a crest.
 The focus cue also gains a dark underlay on the light field.
 
 ## Build order
@@ -40,7 +40,8 @@ The focus cue also gains a dark underlay on the light field.
 The spec and target mock come first.
 The next slice adds the selector, cached drawing, contrast treatment, and focused UI tests.
 The tests cover keyboard access, view retention, unchanged gesture geometry, stage caching, and the two editor profiles at minimum scale.
-Gallery captures show Dark and Piano at full scale and 75%, plus Piano at the 68% minimum.
+The comparison follows each ridge shadow as it bends into the groove and checks the fade from each crest into the ribbon.
+Gallery captures show Dark and Contrast at full scale and 75%, plus Contrast at the 68% minimum.
 
 ## Related work
 

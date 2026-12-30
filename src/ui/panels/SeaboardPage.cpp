@@ -72,7 +72,7 @@ public:
         const auto body = pageArea(tokens::canvas::seaboard::body).toFloat();
         paintShadow(graphics, body);
 
-        const auto* art = seaboardArt();
+        const auto* art = seaboardArt(appearance_ == SeaboardAppearance::Contrast);
         const auto* composite = dynamic_cast<const juce::DrawableComposite*>(art);
         if (composite == nullptr)
             return;
@@ -89,22 +89,6 @@ public:
             auto copy = art->createCopy();
             copy->replaceColour(colour(tokens::colour::secondaryInk), colour(tokens::colour::caption));
             copy->draw(graphics, 1.0f, transform);
-        }
-        if (appearance_ == SeaboardAppearance::Piano)
-        {
-            const auto field = pageArea(tokens::canvas::seaboard::surface).toFloat()
-                                   .reduced(0.0f, static_cast<float>(tokens::size::seaboardRibbonHeight));
-            const auto width = field.getWidth() / static_cast<float>(seaboardNoteCount);
-            for (int index = 0; index < seaboardNoteCount; ++index)
-            {
-                if (PianoKeyboard::isBlackKey(index))
-                    continue;
-                const auto cell = field.withX(field.getX() + width * static_cast<float>(index)).withWidth(width);
-                graphics.setColour(colour(tokens::colour::primaryInk));
-                graphics.fillRect(cell);
-                graphics.setColour(colour(tokens::colour::keywaveShadow));
-                graphics.drawRect(cell, tokens::size::hairline);
-            }
         }
     }
 
@@ -202,14 +186,14 @@ SeaboardPage::SeaboardPage()
     // The Tuning button follows the switch. It is hidden until the owner sets its callback.
     tuning_.setExplicitFocusOrder(2);
     addChildComponent(tuning_);
-    keys_.setOptions({ "Dark", "Piano" });
+    keys_.setOptions({ "Dark", "Contrast" });
     keys_.keepFocusOnClick();
     keys_.setExplicitFocusOrder(3);
     addAndMakeVisible(keys_);
     keys_.setEventCallback([this](const ControlEvent& event)
     {
         if (event.gesture == ControlGesture::Commit || event.gesture == ControlGesture::Reset)
-            setAppearance(event.value >= 0.5 ? SeaboardAppearance::Piano : SeaboardAppearance::Dark);
+            setAppearance(event.value >= 0.5 ? SeaboardAppearance::Contrast : SeaboardAppearance::Dark);
     });
     setAppearance(SeaboardAppearance::Dark);
     octaveDown_.setEventCallback([this](const ItemEvent&) { stepOctave(-1); });
@@ -391,7 +375,7 @@ void SeaboardPage::setAppearance(SeaboardAppearance appearance)
     model.label = "Keys";
     model.maximum = 1.0;
     model.step = 1.0;
-    model.value = appearance == SeaboardAppearance::Piano ? 1.0 : 0.0;
+    model.value = appearance == SeaboardAppearance::Contrast ? 1.0 : 0.0;
     model.compact = true;
     keys_.setModel(std::move(model));
 }

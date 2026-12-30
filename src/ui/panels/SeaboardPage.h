@@ -70,7 +70,7 @@ struct SeaboardPresetsModel
  * The page holds the preset selector above the body, the playing surface,
  * and the Octave down and Octave up chevrons in the side bezels. It shows no
  * synth control or panel. The Keys selector changes the appearance between
- * Dark and Piano. A choice in the preset selector ends each
+ * Dark and Contrast. A choice in the preset selector ends each
  * local gesture and then sends LoadPreset. The editor loads the preset, and
  * the page stays open.
  * The page keeps the first note and key appearance for its life. A chevron moves
@@ -78,11 +78,11 @@ struct SeaboardPresetsModel
  * the range, because the page shows no range text.
  *
  * Display. A child stage layer fills the page with the window color and
- * draws the body shadow and the body art of assets/seaboard/seaboard-block.svg.
+ * draws the body shadow and the body art from assets/seaboard.
  * The art has the keywaves, the ridges, and the light lines, with the
  * centres of the surface cells. The layer is buffered to an image, so it
  * draws again only when the size, scale, enabled state, or appearance changes.
- * Piano draws light natural cells over the art, with the same note bounds.
+ * Contrast lights the natural crests along the same curves.
  * While the surface refuses input, the light lines use the caption ink. The
  * surface draws only the marks over the layer. All bounds come from
  * tokens::canvas::seaboard, relative to the page area.

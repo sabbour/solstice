@@ -106,7 +106,7 @@ struct WorkspaceState
 const std::vector<WorkspaceState>& workspaceStates();
 
 /**
- * Returns the SEABOARD page states for Dark and Piano, including tuning,
+ * Returns the SEABOARD page states for Dark and Contrast, including tuning,
  * feedback, and the preset list. Each state shows the page without the workspace and
  * with three fixture presets in the preset selector. The list has static
  * lifetime. Call it on the JUCE message thread.

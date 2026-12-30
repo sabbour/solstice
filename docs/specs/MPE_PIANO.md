@@ -18,16 +18,17 @@ The page keeps its range for the life of the editor window. Each window starts w
 
 ### Choose the Seaboard key appearance
 
-The `Keys` selector at the upper right of the Seaboard page offers `Dark` and `Piano`.
+The `Keys` selector at the upper right of the Seaboard page offers `Dark` and `Contrast`.
 Each editor window starts with `Dark`, the original rubber surface.
-`Piano` gives natural notes light keywaves and keeps accidentals dark.
+`Contrast` brightens the curved crests of the natural notes.
+The accidental ridges keep their highlights and bend into dark grooves.
+Both surfaces blend into the same smooth ribbons.
 The 25 note cells, glide ribbons, tuning, and gesture response stay the same.
 The page keeps the choice through view changes, preset loads, and octave changes for the life of the editor window.
 
 The selector supports Tab and arrow keys and announces its name and selected value.
-Tuning labels use dark ink on light keywaves and light ink on dark keywaves.
-Pressure marks keep their size response and gain a dark outline in Piano mode.
-The outline keeps the marks visible when a gesture crosses a light keywave.
+In Contrast, bright tuning labels and outlined pressure marks stay visible across the crests and grooves.
+Pressure changes the size of each mark as it does in Dark.
 
 ### Play a note
 
@@ -92,8 +93,8 @@ These results apply in standalone Solstice and Solstice VST3:
 7. Cancel one of two touches. The other note continues. Start a new pair for each interruption: focus loss, page change, octave change and VST3 window close. Each interruption ends both local notes once and leaves a held external note active.
 8. A short tap shows Strike and Lift. After 200 ms the piano release mark disappears, and after 900 ms the Seaboard ripple has faded out. A new Strike on the same key remains visible. With steady input and no active bloom or ripple, the surface requests zero repaints.
 9. On a computer with a touch screen, open the app menu. `Touch Settings` shows, and its help gives the Windows Settings path. Click it. Windows Settings opens the Touch page, and no Windows setting changes. On a computer without a touch screen, the menu has no `Touch Settings`.
-10. In both editor profiles at the minimum size, select `Piano` with the keyboard. Natural notes are light and accidentals are dark. Select another view and return. The choice remains `Piano`.
-11. Change the appearance during a held gesture. The note, pitch, pressure, Slide position, and release remain unchanged. Tuning labels and pressure marks remain visible on both key colors.
+10. In both editor profiles at the minimum size, select `Contrast` with the keyboard. The natural crests brighten along their curves. Select another view and return. The choice remains `Contrast`.
+11. Change the appearance during a held gesture. The note, pitch, pressure, Slide position, and release remain unchanged. Tuning labels and pressure marks remain visible on the crests and in the grooves.
 
 ## Delivery
 

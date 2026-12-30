@@ -390,7 +390,7 @@ The page has these controls in keyboard order:
 
 | Control | Type | Place | Action |
 | --- | --- | --- | --- |
-| `Keys` | Segmented selector | Upper right of the page | Choose `Dark` or `Piano`. |
+| `Keys` | Segmented selector | Upper right of the page | Choose `Dark` or `Contrast`. |
 | `Preset` | Selector | Above the body, over the seven centre keywaves | Load the chosen preset. The page stays open. |
 | `Octave down` | Icon button | Left chevron, in the side bezel beside the upper ribbon | Move the range down one octave. The button is disabled while the range starts at `C-2`. |
 | `Seaboard Block` | Piano | Body center | Play the keywaves and the ribbons. |
@@ -399,7 +399,7 @@ The page has these controls in keyboard order:
 The `View` switch and the `Tuning` button sit at the top left of the page, outside the body. [Performance layers](PERFORMANCE.md#high-fidelity-performance-view) owns the switch. [Maqam tuning](MAQAM_TUNING.md#find-tuning-from-the-playing-view) owns the button. In keyboard order, both come before `Keys` and the preset selector.
 
 The [key appearance](MPE_PIANO.md#choose-the-seaboard-key-appearance) starts at `Dark`.
-`Piano` makes natural keywaves light and leaves accidentals dark.
+`Contrast` lights the curved natural crests and preserves the dark grooves, ridge highlights, and soft transitions into both ribbons.
 The stage, body, ribbons, touch targets, and gesture response keep their geometry.
 
 The preset selector lets the player change the sound without leaving the instrument. A player who tries presets on the Seaboard Block wants to play each one at once, and a trip to the preset browser would take the hands and the eyes away from the keywaves. The selector is a compact box with no label line, because the box shows the name of the open preset and the top bar already names the preset. It sits 32 px above the body and has the width of the seven keywaves under it, so it reads as part of the instrument and leaves the dark stage clear.

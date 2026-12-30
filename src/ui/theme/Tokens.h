@@ -37,7 +37,7 @@ inline constexpr std::uint32_t inactiveVeil { 0x99131315 };
 inline constexpr std::uint32_t coverShadeTop { 0x12000000 };
 inline constexpr std::uint32_t coverShadeBottom { 0xb3000000 };
 /**
- * The SEABOARD page. The art in assets/seaboard/seaboard-block.svg uses these colors: the charcoal rubber of the body
+ * The SEABOARD page. Both drawings in assets/seaboard use these colors: the charcoal rubber of the body
  * and the ribbons, the shadows in the grooves, the lit crests, and the highlight on the ridge tops and the top edge.
  * The page behind the body is the window color, and the body casts a black shadow at 25% opacity on it. No other
  * page uses these colors.
@@ -45,6 +45,7 @@ inline constexpr std::uint32_t coverShadeBottom { 0xb3000000 };
 inline constexpr std::uint32_t seaboardBody { 0xff29292a };
 inline constexpr std::uint32_t keywaveShadow { 0xff161617 };
 inline constexpr std::uint32_t keywaveCrest { 0xff303031 };
+inline constexpr std::uint32_t keywaveContrastCrest { 0xff68686a };
 inline constexpr std::uint32_t keywaveHighlight { 0xff38383a };
 inline constexpr std::uint32_t seaboardShadow { 0x40000000 };
 
@@ -174,7 +175,7 @@ inline constexpr int quarterToneRowHeight { 24 };
 inline constexpr int compactQuarterToneRowHeight { 16 };
 /**
  * Seaboard Block. Each glide ribbon has this height at the top and bottom of the playing surface. The keywaves,
- * the ridges, and the light lines come from assets/seaboard/seaboard-block.svg, which tools/ui/seaboard_art.py
+ * the ridges, and the light lines come from the SVG files in assets/seaboard, which tools/ui/seaboard_art.py
  * writes from the same ribbon height and the surface bounds. The Slide light, the largest Press circle, the Strike
  * bloom, and the largest Lift ripple use the diameters. A Strike bloom and a Lift ripple fade out over their times.
  */

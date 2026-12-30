@@ -308,18 +308,18 @@ const std::vector<WorkspaceState>& seaboardStates()
 {
     static const std::vector<WorkspaceState> states {
         { "seaboard-idle", [](WorkspaceFixture& fixture) { showSeaboard(fixture); } },
-        { "seaboard-piano",
+        { "seaboard-contrast",
           [](WorkspaceFixture& fixture)
           {
               showSeaboard(fixture);
-              fixture.seaboard().setAppearance(ui::SeaboardAppearance::Piano);
+              fixture.seaboard().setAppearance(ui::SeaboardAppearance::Contrast);
           } },
-        { "seaboard-piano-feedback",
+        { "seaboard-contrast-feedback",
           [](WorkspaceFixture& fixture)
           {
               showSeaboard(fixture);
               auto& page = fixture.seaboard();
-              page.setAppearance(ui::SeaboardAppearance::Piano);
+              page.setAppearance(ui::SeaboardAppearance::Contrast);
               auto model = page.model();
               model.keyCents = { -50, -50, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
               page.setModel(model);

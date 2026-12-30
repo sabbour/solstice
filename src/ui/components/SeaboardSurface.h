@@ -13,7 +13,7 @@
 namespace solstice::ui
 {
 /** The page-owned key appearance. Plain value, safe to copy on any thread. It cannot fail. */
-enum class SeaboardAppearance { Dark, Piano };
+enum class SeaboardAppearance { Dark, Contrast };
 
 /**
  * The Seaboard Block playing surface: 25 keywave cells between two glide

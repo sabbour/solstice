@@ -1201,7 +1201,7 @@ TEST_CASE("SEABOARD page states match the committed snapshots on the full canvas
     }
 }
 
-TEST_CASE("SEABOARD Piano shows both editor profiles at minimum scale")
+TEST_CASE("SEABOARD Contrast shows both editor profiles at minimum scale")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
     const auto update = updateSnapshots();
@@ -1214,8 +1214,8 @@ TEST_CASE("SEABOARD Piano shows both editor profiles at minimum scale")
                         juce::roundToInt(ui::tokens::canvas::height * ui::tokens::canvas::minimumScale));
         auto* page = dynamic_cast<ui::SeaboardPage*>(shell.page());
         REQUIRE(page != nullptr);
-        page->setAppearance(ui::SeaboardAppearance::Piano);
-        checkSnapshot(shell, profile == ui::ShellProfile::Plugin ? "seaboard-piano-plugin-min" : "seaboard-piano-app-min", update);
+        page->setAppearance(ui::SeaboardAppearance::Contrast);
+        checkSnapshot(shell, profile == ui::ShellProfile::Plugin ? "seaboard-contrast-plugin-min" : "seaboard-contrast-app-min", update);
     }
 }
 
