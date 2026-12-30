@@ -156,6 +156,10 @@ The job measures energy near those pitches in each of the six stems. At each pit
 
 PRISM shows one stem choice for the clip set. A change to the stem chip replaces that choice and starts a new analysis and match. It leaves the six-stem cache intact. The stem choice follows the current clip selection, so a different instrument can use a different stem from the same source.
 
+Basic Pitch sometimes splits a held pitch where two analysis windows meet. PRISM examines consecutive events at the same pitch when the gap is at most one model frame. The residual decoder can leave one frame between parts of a single note.
+
+PRISM measures power at that pitch in nine short Hann windows around the split. A rise of at least 1 dB from a local minimum keeps the attack, even when the second note is quieter. Otherwise PRISM joins the events and averages the original frame activations over the full note. The v2 analysis cache keeps these results separate from v1.
+
 ## Measure a sound before naming its controls
 
 Note analysis takes an isolated stem and clip range. PRISM fixes the note list before retrieval. A correction comes from the reference alone, so a candidate cannot win by moving a note.
