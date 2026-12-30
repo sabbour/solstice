@@ -962,6 +962,7 @@ TEST_CASE("The PRISM match mode row matches the committed snapshots on the full 
         CHECK(start.getButtonText() == "Start analysis");
         CHECK(banner.getTitle() == pending.error);
         CHECK(banner.getY() >= prism.matchModeCaption().getBottom());
+        CHECK(banner.getHeight() > ui::MessageBanner::preferredHeight());
         CHECK(banner.getHeight() == banner.wrappedHeight(banner.getWidth()));
         CHECK(start.getY() >= banner.getBottom());
         CHECK(start.getHeight() == start.preferredHeight());
@@ -970,6 +971,8 @@ TEST_CASE("The PRISM match mode row matches the committed snapshots on the full 
         auto running = model;
         running.state = ui::PrismImportState::Importing;
         running.activity = "Matching active controls";
+        running.listen.canPlay = true;
+        running.activityProgress = 0.4;
         running.activeMatchRun = 42;
         running.activeMatchSeconds = 300;
         running.match.scores = { { 1, 0.4, 34, 34 }, { 5, 2.1, 53, 53 }, { 16, 6.5, 70, 70 },
