@@ -3,6 +3,7 @@
 #include "EditorEngine.h"
 #include "EditorViewState.h"
 #include "EffectChainFile.h"
+#include "EffectPreset.h"
 #include "PresetSession.h"
 
 #include "InstrumentCatalog.h"
@@ -271,6 +272,12 @@ public:
      */
     [[nodiscard]] PresetWiringResult effectChainLoad(
         const preset::EffectChainFile& chain, std::uint64_t documentGeneration);
+    /**
+     * Loads one standalone effect into the same type of one-based slot. Stale, read-only, invalid or cross-type
+     * requests write nothing. Target power stays unchanged. Call it on the message thread. Allocation can throw.
+     */
+    [[nodiscard]] PresetWiringResult effectPresetLoad(std::size_t slot, const preset::EffectPreset& effect,
+        std::uint64_t documentGeneration);
     /**
      * Moves an effect to an empty slot or swaps it with an occupied slot.
      * Slot numbers are one-based. A stale documentGeneration returns an error.

@@ -199,6 +199,7 @@ private:
     void expressionCurveFile(const ui::ExpressionCurveFileAction& action);
     void chooseFile(FileRequest request, std::function<void(const std::filesystem::path&)> complete);
     void effectChainFile(ui::EffectChainFileAction action);
+    void effectPresetFile(const ui::EffectPresetFileAction& action);
     void openPath(const std::filesystem::path& path);
     void confirm(const std::string& message, std::function<void()> accept, const char* acceptLabel = "Change");
     void restoreEarlierPreset();

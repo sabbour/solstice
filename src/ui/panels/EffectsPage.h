@@ -40,6 +40,16 @@ enum class EffectChainFileAction { Load, Save };
 /** Receives a chain file action on the JUCE message thread. */
 using EffectChainFileCallback = std::function<void(EffectChainFileAction)>;
 
+/** One selected-effect file action. slot is zero-based, as in the panel state. */
+struct EffectPresetFileAction
+{
+    enum class Operation { Load, Save };
+    Operation operation { Operation::Load };
+    int slot { 0 };
+};
+/** Receives a selected-effect file action on the JUCE message thread. */
+using EffectPresetFileCallback = std::function<void(const EffectPresetFileAction&)>;
+
 /**
  * EFFECTS page on the fixed editor canvas. It fills the top panel with the
  * Equator2 arrangement:
@@ -65,8 +75,7 @@ using EffectChainFileCallback = std::function<void(EffectChainFileAction)>;
  * "Effect N Enabled" field of the slot. Both send a ControlEvent with that
  * schema ID. The header and rail controls show fields that the GLOBAL and
  * ROUTING panels also show, so they have page IDs and send their events with
- * the schema IDs. The chain file controls send typed actions. The single-effect
- * preset controls stay disabled.
+ * the schema IDs. The chain and selected-effect file controls send typed actions.
  *
  * A loaded card and the inspector show the original Solstice icon of the
  * effect type. The inspector shows one knob for each setting of the effect
@@ -96,7 +105,7 @@ using EffectChainFileCallback = std::function<void(EffectChainFileAction)>;
  * detail tell that the card only selects the slot. Without a structural
  * model, an empty slot adds a notice that Solstice cannot add an effect. The
  * Load... selectors and the save icons have no catalog entry. The page gives
- * their help and a notice for the unsupported single-effect files. A disabled save icon keeps a frame that takes the focus and
+ * their help and a notice when no action is available. A disabled save icon keeps a frame that takes the focus and
  * the pointer with that help, so keyboard and pointer users can read it. The
  * setting knobs have no catalog entry. The page gives their help, the stored
  * value, and the notices of their fields. Without a structural model, it adds
@@ -129,6 +138,8 @@ public:
     void setStructureCallback(EffectStructureCallback callback);
     /** Sets the chain header file callback. An empty callback disables the chain file controls. */
     void setChainFileCallback(EffectChainFileCallback callback);
+    /** Sets the selected-effect file callback. An empty callback disables the inspector file controls. */
+    void setEffectPresetFileCallback(EffectPresetFileCallback callback);
     /** Shows the shared selection. A slot outside the 12 slots moves to the nearest slot. */
     void setPanelState(const EditorPanelState& state);
     /** Returns the last shared state. */
@@ -187,6 +198,7 @@ private:
     EditorPanelCallback panelCallback_;
     EffectStructureCallback structureCallback_;
     EffectChainFileCallback chainFileCallback_;
+    EffectPresetFileCallback effectPresetFileCallback_;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(EffectsPage)
 };

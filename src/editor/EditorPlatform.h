@@ -50,7 +50,9 @@ enum class FileRequest
     LoadExpressionCurve,
     SaveExpressionCurve,
     OpenEffectChain,
-    SaveEffectChain
+    SaveEffectChain,
+    LoadEffectPreset,
+    SaveEffectPreset
 };
 
 /** An update command of the desktop app menu. Any thread can read it. It cannot fail. */

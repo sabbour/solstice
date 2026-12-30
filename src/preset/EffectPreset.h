@@ -58,4 +58,9 @@ std::string emitEffectPreset(const EffectPreset& effect);
 std::optional<std::string> emitEffectPreset(const PresetDocument& document, std::size_t slot,
     const std::string& uuid);
 
+/// Plans a same-type load into one populated, one-based slot of a valid 2.0.11 full preset.
+/// The caller owns the plan. Any non-audio thread can call it. Invalid fields or a different type return
+/// diagnostics and no edits. The target power and absent settings stay unchanged. Allocation exceptions propagate.
+PlanResult planEffectPresetLoad(const PresetDocument& document, std::size_t slot, const EffectPreset& effect);
+
 } // namespace solstice::preset

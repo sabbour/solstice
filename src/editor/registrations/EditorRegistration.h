@@ -145,6 +145,8 @@ struct EditorParts
     std::function<void(const ui::ContentBrowserAction&)> contentBrowser;
     // Opens the chain file action of the EFFECTS header. Empty: the chain file controls stay disabled.
     std::function<void(ui::EffectChainFileAction)> effectChainFile;
+    // Opens a file action of the selected effect. Empty: the inspector file controls stay disabled.
+    std::function<void(const ui::EffectPresetFileAction&)> effectPresetFile;
     std::function<void(int)> stepPreset;
     std::function<bool()> canStepPreset;
     // Shows the live curve markers of the feedback timer in Strike, Glide, Slide, Press, Lift order. Empty: no pop-up marker.

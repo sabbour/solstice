@@ -377,3 +377,52 @@ TEST_CASE("single-effect export rejects selected invalid state and ignores inval
     REQUIRE(parsed.valid());
     CHECK_FALSE(emitEffectPreset(*parsed.document, 1, uuid).has_value());
 }
+
+TEST_CASE("single-effect load applies same-type settings atomically and leaves target power exact")
+{
+    const auto uuid = "abcdef0123456789abcdef0123456789";
+    auto source = full();
+    source = edited(source, planEffectType(*source, 1, EffectType::Compressor));
+    source = edited(source, planParamValue(*source, "Effect 1 Compressor Attack", "0.625"));
+    const auto text = emitEffectPreset(*source, 1, uuid);
+    REQUIRE(text.has_value());
+    const auto file = parseEffectPreset(*text);
+    REQUIRE(file.valid());
+
+    auto target = full();
+    target = edited(target, planEffectType(*target, 2, EffectType::Compressor));
+    target = edited(target, planParamValue(*target, "Effect 2 Enabled", "0.000"));
+    target = edited(target, planEffectType(*target, 3, EffectType::Chorus));
+    const auto before = *target->bytes();
+    const auto plan = planEffectPresetLoad(*target, 2, *file.effect);
+    REQUIRE(plan.valid());
+    REQUIRE(plan.plan.edits.size() == 1);
+    CHECK(plan.plan.edits[0].fieldId == "PARAM.Effect 2 Compressor Attack.value");
+    target = edited(target, plan);
+    CHECK(target->bytes()->find("id=\"Effect 2 Enabled\" value=\"0.000\"") != std::string::npos);
+    CHECK(target->bytes()->find("id=\"Effect 2 Compressor Attack\" value=\"0.625\"") != std::string::npos);
+    const auto noOp = planEffectPresetLoad(*target, 2, *file.effect);
+    REQUIRE(noOp.valid());
+    CHECK(noOp.plan.edits.empty());
+    const auto unchanged = *target->bytes();
+    for (const auto slot : {0U, 1U, 3U, 13U})
+    {
+        const auto rejected = planEffectPresetLoad(*target, slot, *file.effect);
+        CHECK_FALSE(rejected.valid());
+        CHECK(rejected.plan.edits.empty());
+    }
+    auto invalid = *file.effect;
+    invalid.parameters[0].pKind = "94";
+    CHECK_FALSE(planEffectPresetLoad(*target, 2, invalid).valid());
+    invalid = *file.effect;
+    invalid.parameters[0].value = "1.25";
+    CHECK_FALSE(planEffectPresetLoad(*target, 2, invalid).valid());
+    invalid = *file.effect;
+    invalid.parameters[0].id = "Unknown";
+    CHECK_FALSE(planEffectPresetLoad(*target, 2, invalid).valid());
+    invalid = *file.effect;
+    invalid.parameters.clear();
+    CHECK_FALSE(planEffectPresetLoad(*target, 2, invalid).valid());
+    CHECK(*target->bytes() == unchanged);
+    CHECK(before != unchanged);
+}
