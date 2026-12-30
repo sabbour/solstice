@@ -1489,7 +1489,8 @@ void EditorController::effectPresetFile(const ui::EffectPresetFileAction& action
     {
         return attachment_ && attachment_->view.effects().selectedSlot() == action.slot;
     };
-    if (action.slot < 0 || action.slot >= 12 || !selected())
+    const auto engineRevision = engine_.documentRevision();
+    if (!engineRevision || action.slot < 0 || action.slot >= 12 || !selected())
     {
         report("The selected effect changed. Select it again.");
         return;
@@ -1501,7 +1502,6 @@ void EditorController::effectPresetFile(const ui::EffectPresetFileAction& action
         return;
     }
     const auto generation = session_.documentGeneration();
-    const auto engineRevision = engine_.documentRevision();
     const auto document = session_.document();
     const auto output = save && document
         ? preset::emitEffectPreset(*document, static_cast<std::size_t>(action.slot + 1), preset::newPresetUuid())

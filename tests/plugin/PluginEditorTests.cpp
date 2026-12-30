@@ -948,7 +948,19 @@ TEST_CASE ("Single-effect file: plug-in wiring preserves target power and reject
     CHECK(*controller.session().document()->bytes() == before);
 }
 
+static void checkSaveAcrossHostRestore(bool singleEffect);
+
+TEST_CASE ("Single-effect file: host restore blocks pending saves and saves before editor refresh")
+{
+    checkSaveAcrossHostRestore(true);
+}
+
 TEST_CASE ("Expression curve file: host restore before the chooser result cannot publish the old slot")
+{
+    checkSaveAcrossHostRestore(false);
+}
+
+static void checkSaveAcrossHostRestore(bool singleEffect)
 {
     const juce::ScopedJuceInitialiser_GUI juce;
     Processor processor;
@@ -969,11 +981,19 @@ TEST_CASE ("Expression curve file: host restore before the chooser result cannot
     } detach { *controller };
     controller->attach(*view);
     controller->parts()->showMessage = [&](const std::string& message) { messages.push_back(message); };
+    if (singleEffect)
+        editEffect(*controller);
     const auto before = *controller->session().document()->bytes();
     const auto revision = processor.documentRevision();
-    const auto action = solstice::ui::ExpressionCurveFileAction { solstice::ui::ExpressionCurveFileOperation::Save,
-        "STRIKE0", controller->session().revision(), controller->session().documentGeneration() };
-    controller->parts()->panelAction(action);
+    const auto save = [&] {
+        if (singleEffect)
+            controller->parts()->effectPresetFile({ solstice::ui::EffectPresetFileAction::Operation::Save, 0 });
+        else
+            controller->parts()->panelAction(solstice::ui::ExpressionCurveFileAction {
+                solstice::ui::ExpressionCurveFileOperation::Save, "STRIKE0",
+                controller->session().revision(), controller->session().documentGeneration() });
+    };
+    save();
     REQUIRE(static_cast<bool>(chooser));
     REQUIRE(engine->documentRevision().has_value());
     CHECK(*engine->documentRevision() == revision);
@@ -990,15 +1010,22 @@ TEST_CASE ("Expression curve file: host restore before the chooser result cannot
     CHECK(*controller->session().document()->bytes() == before);
 
     const auto path = std::filesystem::current_path()
-        / ("expression-host-restore-" + std::to_string(juce::Time::currentTimeMillis()) + ".equatorcurve");
+        / ("slot-host-restore-" + std::to_string(juce::Time::currentTimeMillis())
+            + (singleEffect ? ".equatoreffect" : ".equatorcurve"));
+    REQUIRE_FALSE(std::filesystem::exists(path));
     std::exchange(chooser, {})(path);
     CHECK_FALSE(std::filesystem::exists(path));
     CHECK(*controller->session().document()->bytes() == before);
     REQUIRE_FALSE(messages.empty());
-    CHECK(messages.back() == "The selected curve changed. Select it again.");
+    CHECK(messages.back() == (singleEffect ? "The selected effect changed. Select it again."
+                                         : "The selected curve changed. Select it again."));
 
-    controller->parts()->panelAction(action);
+    save();
     CHECK_FALSE(chooser);
+    if (chooser)
+        std::exchange(chooser, {})(path);
+    CHECK_FALSE(std::filesystem::exists(path));
+    CHECK(processor.requestedPresetBytes() == next);
     CHECK(*controller->session().document()->bytes() == before);
     std::filesystem::remove(path);
 }
