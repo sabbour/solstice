@@ -26,17 +26,23 @@ A Solstice profile fixes one pitch pattern across octaves. The player supplies t
 
 The desktop disables **Tuning mode** while hosted ROLI Studio Player plays. It shows **Tuning modes require the Solstice engine**. Studio Player plays the usual MIDI and does not get Solstice tuning offsets. Returning to the native engine restores the saved settings.
 
-### Find tuning from the playing view
+<a id="find-tuning-from-the-playing-view"></a>
 
-A player looks for tuning where notes play. The names **Audio and MIDI Settings** and **MIDI Settings** describe devices and channels, so the SEABOARD tab gives a direct path to the same controls.
+### Change tuning from the playing view
 
-A **Tuning** button sits at the right of the **Seaboard** and **Perform** switch, at the same place in both views of the SEABOARD tab. The button shows the current mode as `Standard`, `Quarter tones`, or `Maqam`. While hosted ROLI Studio Player plays, it shows `Unavailable`. Its tooltip and accessible name give the full setting and the action, such as **Tuning: Maqam, Rast (Upper Rast), C. Opens Audio and MIDI Settings.**
+A player looks for tuning where notes play, and often changes it between two phrases. The names **Audio and MIDI Settings** and **MIDI Settings** describe devices and channels, and a settings card covers the instrument. For these reasons, the SEABOARD tab has its own tuning controls next to the instrument.
 
-A click, Enter, or Space opens desktop **Audio and MIDI Settings** or plug-in **MIDI Settings** with the keyboard focus on **Tuning mode**. The button has no tuning control of its own, so each setting keeps one owner and the app menu path stays the same. A change in the settings shows on the button at once. When **Done** or Escape closes the settings, the focus goes back to the button.
+A **Tuning** button sits at the right of the **Seaboard** and **Perform** switch, at the same place in both views of the SEABOARD tab. The button shows the current mode as `Standard`, `Quarter tones`, or `Maqam`. While hosted ROLI Studio Player plays, it shows `Unavailable`. Its tooltip and accessible name give the full setting, such as **Tuning: Maqam, Rast (Upper Rast), C.**
 
-While hosted ROLI Studio Player plays, the desktop disables **Tuning mode**, and a disabled control cannot take the keyboard focus. The button then gives the focus to the settings card itself. A screen reader reads the card title and the reason **Tuning modes require the Solstice engine. Select the Solstice engine in the app menu.** The focus ring shows on the reason next to the selector. Tab moves to the first enabled control, and Escape returns the focus to the button. The app menu opens the settings with its current focus in every state.
+A click, Enter, or Space opens a compact tuning panel in the free header space to the right. The panel stays at the same place in both views. It leaves the Perform **Key**, **Scale**, and clock controls in place. The panel has the same **Tuning mode**, **Maqam profile**, and **Tonic** selectors as the settings. It shows **50-cent approximation** in Maqam. The compact selectors show their values, and their tooltips and accessible names include their labels. The keyboard focus goes to **Tuning mode**.
 
-On both views, Tab moves from the view switch to **Tuning**. The Seaboard view still gives the focus to the playing surface when it opens.
+A change applies at once through the same saved setting as the settings card. The button, key labels, and settings then show the new value. The desktop app saves it in its settings. Solstice VST3 saves it in the DAW project.
+
+The panel does not cover the instrument, the piano, or the Performance controls. These stay visible and playable while the panel is open, and a held note keeps its tuning by the rule in [Change settings while notes play](#change-settings-while-notes-play). Escape, a second click on the button, or a press of the button closes the panel. Escape puts the focus back on the button. Tab moves through the selectors in the panel. A change of view or page closes the panel. The app menu still opens the full settings with the same tuning controls.
+
+While hosted ROLI Studio Player plays, the desktop disables **Tuning mode** in the panel and in the settings. The panel then takes the keyboard focus itself, and a screen reader reads **Tuning modes require the Solstice engine. Select the Solstice engine in the app menu.** The focus ring shows on this reason in the panel. Escape returns the focus to the button.
+
+On both views, Tab moves from the view switch to **Tuning**. When the panel is open, Tab from **Tuning** moves into the panel. The Seaboard view still gives the focus to the playing surface when it opens.
 
 ### Play a profile
 
@@ -90,8 +96,8 @@ Tuning settings do not write to an `.equatorpreset` file, change preset undo his
 7. Select each new profile in both native players. Compare all 12 pitch classes with the table at C and B across two octaves. Check the labels on the altered keys. Check that the tonic and unlisted keys keep their usual pitches.
 8. Hold E in C Suznak. Select B as the tonic. Check that the held E keeps its offset through release. Check that a new E has no offset. Check that a new D♯ plays 50 cents lower.
 9. Save each new profile and its tonic in desktop settings and in a DAW project. Restart the desktop app. Reopen the project. Check that each profile and tonic return. Check that existing Rast and Bayati settings and the default selection stay the same.
-10. In both native players, open the Seaboard view and the PERFORM view. Use only the keyboard. Press Tab from the view switch to **Tuning** and press Enter. Check that the settings open with the focus on **Tuning mode**. Select **Maqam** and check that the button shows `Maqam`. Press Escape and check that the focus is on the button. Check that the app menu opens the same settings as before.
-11. In the desktop app, select hosted Studio Player. Press Tab to **Tuning** and press Enter. Check that the settings card has the focus and that a screen reader reads **Tuning modes require the Solstice engine**. Check the focus ring on the reason. Press Tab and check that the focus moves to the first enabled control. Press Escape and check that the focus is on the button. Open the settings from the app menu and check that the focus is the same as before.
+10. In both native players, open the Seaboard view and the PERFORM view at the minimum window size. Use only the keyboard. Press Tab from the view switch to **Tuning** and press Enter. Check that the tuning panel opens beside the button with the focus on **Tuning mode**, and that no Performance control or key moves or hides. Select **Maqam**, **Bayati (Nahawand)**, and **D**. Check that the button shows `Maqam` and that the key labels change at once. Play a key while the panel is open. Press Escape and check that the panel closes and the focus is on the button. Open the settings from the app menu and check that they show the same values. Restart the desktop app and reopen the DAW project, and check that the values return.
+11. In the desktop app, select hosted Studio Player. Press Tab to **Tuning** and press Enter. Check that the panel has the focus, that **Tuning mode** is disabled, and that a screen reader reads **Tuning modes require the Solstice engine**. Check the focus ring on the reason. Press Escape and check that the focus is on the button.
 
 ## Delivery
 
@@ -100,6 +106,7 @@ Tuning settings do not write to an `.equatorpreset` file, change preset undo his
 | Maqam tuning | [#488](https://github.com/sabbour/solstice/issues/488) | [Maqam tuning design](../design/maqam-tuning.md) | Shared native tuning, existing-key feedback, and per-instance settings. |
 | Profile expansion | [#705](https://github.com/sabbour/solstice/issues/705) | [Existing profile rules](../design/maqam-tuning.md#resolve-tuning-once-at-strike) | Four fixed profiles in the existing selector. |
 | Tuning button | [#704](https://github.com/sabbour/solstice/issues/704) | [Tuning button design](../design/phase-704-tuning-button.md) | A keyboard path from the SEABOARD tab to the existing tuning settings. |
+| Live tuning | [#877](https://github.com/sabbour/solstice/issues/877) | [Live tuning design](../design/phase-877-live-tuning.md) | A tuning panel beside the Tuning button replaces the path to the settings card. |
 
 ## Related documents
 
