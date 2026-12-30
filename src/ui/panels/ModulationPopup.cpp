@@ -71,6 +71,22 @@ std::optional<std::pair<juce::String, juce::String>> routeIdentity(const Modulat
     return std::pair { source, destination };
 }
 
+std::optional<int> uniqueRouteIndex(const ModulationPopupModel& model,
+                                     const std::optional<std::pair<juce::String, juce::String>>& identity)
+{
+    if (!identity)
+        return std::nullopt;
+    std::optional<int> match;
+    for (int index = 0; index < static_cast<int>(model.rows.size()); ++index)
+        if (routeIdentity(model, model.rows[static_cast<std::size_t>(index)]) == identity)
+        {
+            if (match)
+                return std::nullopt;
+            match = index;
+        }
+    return match;
+}
+
 std::vector<ModulationSourceId> instances(ModulatorKind kind, int first, int count)
 {
     std::vector<ModulationSourceId> result;
@@ -756,19 +772,7 @@ void ModulationPopup::setModel(ModulationPopupModel model)
     }
     else if (editing_)
     {
-        std::optional<int> match;
-        if (editingIdentity_)
-            for (int index = 0; index < static_cast<int>(model.rows.size()); ++index)
-                if (routeIdentity(model, model.rows[static_cast<std::size_t>(index)]) == editingIdentity_)
-                {
-                    if (match)
-                    {
-                        match.reset();
-                        break;
-                    }
-                    match = index;
-                }
-        editing_ = match;
+        editing_ = uniqueRouteIndex(model, editingIdentity_);
         if (!editing_)
             editingIdentity_.reset();
     }
@@ -1051,8 +1055,9 @@ void ModulationPopup::sync()
             }
             else
             {
-                editing_ = index;
-                editingIdentity_ = routeIdentity(model_, model_.rows[static_cast<std::size_t>(index)]);
+                const auto identity = routeIdentity(model_, model_.rows[static_cast<std::size_t>(index)]);
+                editing_ = uniqueRouteIndex(model_, identity);
+                editingIdentity_ = editing_ ? identity : std::nullopt;
             }
             sync();
             resized();
