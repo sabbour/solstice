@@ -53,6 +53,14 @@ void write(const std::filesystem::path& path, const std::string& text)
     REQUIRE(stream.good());
 }
 
+std::string diagnosticText(const editor::PresetSessionResult& result)
+{
+    std::string text = result.error;
+    for (const auto& diagnostic : result.diagnostics)
+        text += " [" + diagnostic.code + " at " + std::to_string(diagnostic.offset) + ": " + diagnostic.message + "]";
+    return text;
+}
+
 juce::Component* find(juce::Component& root, const juce::String& id)
 {
     if (root.getComponentID() == id)
@@ -147,10 +155,15 @@ TEST_CASE("Transfer curve file: selected routes in the matrix and both pop-ups")
         const auto root = std::filesystem::current_path();
         const auto id = std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
         const auto presetPath = root / ("transfer-route-" + id + ".equatorpreset");
+        const std::string marker = "<UNKNOWN_ROUTE_TEST keep=\"yes\"/>";
         auto presetBytes = *controller.session().document()->bytes();
-        presetBytes.insert(presetBytes.find("</EQUATOR_PRESET>"), "<UNKNOWN_ROUTE_TEST keep='yes'/>\n");
+        const auto close = presetBytes.find("</EQUATOR_PRESET>");
+        REQUIRE(close != std::string::npos);
+        presetBytes.insert(close, marker + "\n");
         write(presetPath, presetBytes);
-        REQUIRE(controller.session().open(presetPath).ok);
+        CHECK(read(presetPath) == presetBytes);
+        const auto opened = controller.session().open(presetPath);
+        REQUIRE_MESSAGE(opened.ok, diagnosticText(opened));
         controller.wiring().documentReplaced();
         controller.attach(view);
         view.shell().setSize(1461, 972);
@@ -192,7 +205,7 @@ TEST_CASE("Transfer curve file: selected routes in the matrix and both pop-ups")
         const auto changed = *controller.session().document()->bytes();
         CHECK(changed != original);
         CHECK(outsideRoute(controller, target) == originalOutside);
-        CHECK(changed.find("<UNKNOWN_ROUTE_TEST keep='yes'/>") != std::string::npos);
+        CHECK(changed.find(marker) != std::string::npos);
         REQUIRE(controller.session().document()->connections()[target].nodes[1].coef);
         REQUIRE(controller.session().document()->connections()[target].nodes[2].coef);
         CHECK(controller.session().document()->connections()[target].nodes[1].coef->value == "-0.5");
@@ -283,7 +296,7 @@ TEST_CASE("Transfer curve file: selected routes in the matrix and both pop-ups")
         const auto targetBytes = routeBytes(controller, target);
         const auto all = *controller.session().document()->bytes();
         CHECK(all.find(targetBytes) != std::string::npos);
-        CHECK(all.find("<UNKNOWN_ROUTE_TEST keep='yes'/>") != std::string::npos);
+        CHECK(all.find(marker) != std::string::npos);
         controller.detach();
         std::filesystem::remove(path);
         std::filesystem::remove(presetPath);
@@ -317,7 +330,8 @@ TEST_CASE("Transfer curve file: same-line nodes export once and import validates
         "<NODE x=\"0.5\" y=\"0.75\" coef=\"-0.5\"/><NODE x=\"1\" y=\"1\"/>" + std::string(lineEnd);
     bytes.replace(start, end - start, joined);
     write(presetPath, bytes);
-    REQUIRE(controller.session().open(presetPath).ok);
+    const auto opened = controller.session().open(presetPath);
+    REQUIRE_MESSAGE(opened.ok, diagnosticText(opened));
     controller.wiring().documentReplaced();
     editor::EditorView view;
     controller.attach(view);
