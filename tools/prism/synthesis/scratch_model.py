@@ -1,7 +1,7 @@
 """Train and export a PRISM absolute patch model from sanitized local shards."""
 
 import argparse
-from collections import OrderedDict
+from collections import Counter, OrderedDict
 import gzip
 import hashlib
 import json
@@ -563,6 +563,19 @@ def training_family(row):
     return family
 
 
+def pulse_capped_rows(examples, seed):
+    pulse_patches = Counter(row["patch"] for row, _, _ in examples
+                            if training_family(row) == "wavetable:pulse")
+    budget = (len(examples) - sum(pulse_patches.values())) // 5
+    keep = set()
+    for patch in sorted(pulse_patches, key=lambda ident: hashlib.sha256(f"{seed}:{ident}".encode()).digest()):
+        if pulse_patches[patch] <= budget:
+            keep.add(patch)
+            budget -= pulse_patches[patch]
+    return [example for example in examples if example[0]["patch"] in keep
+            or training_family(example[0]) != "wavetable:pulse"]
+
+
 def mixed_stream_capacity(examples, contract):
     stores = {id(feature.store): feature.store for _, feature, _ in examples
               if isinstance(feature, Feature) and feature.store is not None}
@@ -1002,7 +1015,7 @@ def decode(continuous, categorical, topology, active_logits, contract):
 
 
 def train(examples, contract, output, epochs=1, batch_size=8, learning_rate=.001, seed=68, device="cpu",
-          resume=False, dataset_hash=None, max_steps=None, family_mixed=False):
+          resume=False, dataset_hash=None, max_steps=None, family_mixed=False, cap_pulse=False):
     for row, _, _ in examples:
         evaluation_only(row)
         if row.get("split") not in ("train", "validation"):
@@ -1019,7 +1032,7 @@ def train(examples, contract, output, epochs=1, batch_size=8, learning_rate=.001
                     store_capacities.append((store, old))
                     store.capacity = max(old, capacity)
         return _train(examples, contract, output, epochs, batch_size, learning_rate, seed, device,
-                      resume, dataset_hash, max_steps, family_mixed)
+                      resume, dataset_hash, max_steps, family_mixed, cap_pulse)
     finally:
         for store, old in store_capacities:
             store.capacity = old
@@ -1029,7 +1042,7 @@ def train(examples, contract, output, epochs=1, batch_size=8, learning_rate=.001
 
 
 def _train(examples, contract, output, epochs, batch_size, learning_rate, seed, device,
-           resume, dataset_hash, max_steps, family_mixed):
+           resume, dataset_hash, max_steps, family_mixed, cap_pulse):
     import torch
     if max_steps is not None and (type(max_steps) is not int or max_steps <= 0):
         raise ValueError("max steps must be a positive integer")
@@ -1037,10 +1050,14 @@ def _train(examples, contract, output, epochs, batch_size, learning_rate, seed, 
         raise ValueError("max-steps does not support resume")
     if family_mixed and resume:
         raise ValueError("family-mixed does not support resume")
+    if cap_pulse and max_steps is None:
+        raise ValueError("cap-pulse requires max-steps")
     if any(row.get("validated") is not True for row, _, _ in examples):
         raise ValueError("training requires native-validated rows")
     train_rows = [row for row in examples if row[0]["split"] == "train"]
     valid_rows = [row for row in examples if row[0]["split"] == "validation"]
+    if cap_pulse:
+        train_rows = pulse_capped_rows(train_rows, seed)
     if not train_rows or not valid_rows:
         raise ValueError("training and validation rows required")
     if max_steps is not None:
@@ -1064,6 +1081,8 @@ def _train(examples, contract, output, epochs, batch_size, learning_rate, seed, 
         settings["max_steps"] = max_steps
     if family_mixed:
         settings["family_mixed"] = True
+    if cap_pulse:
+        settings["cap_pulse"] = True
     first, metrics = 0, []
     if resume:
         state = resume_output(output, contract, settings, examples)
@@ -1075,11 +1094,13 @@ def _train(examples, contract, output, epochs, batch_size, learning_rate, seed, 
         atomic_text(output / "metrics.jsonl", metrics_text(metrics))
     else:
         new_output(output)
-    atomic_text(output / "coverage.json", json.dumps(coverage(examples, contract), indent=2))
+    covered = train_rows + valid_rows if cap_pulse else examples
+    atomic_text(output / "coverage.json", json.dumps(coverage(covered, contract), indent=2))
     steps = 0
     for epoch in range(first, epochs):
         model.train()
         total, seen, epoch_steps = 0, 0, 0
+        seen_families = Counter()
         order = training_order(train_rows, generator)
         if family_mixed:
             order = family_mixed_batches(train_rows, order, generator, batch_size,
@@ -1095,6 +1116,8 @@ def _train(examples, contract, output, epochs, batch_size, learning_rate, seed, 
                 steps += 1
                 epoch_steps += 1
                 seen += len(selected)
+                if cap_pulse:
+                    seen_families.update(training_family(row) for row, _, _ in selected)
                 total += float(value.detach()) * len(selected)
                 if max_steps is not None and steps >= max_steps:
                     break
@@ -1111,6 +1134,8 @@ def _train(examples, contract, output, epochs, batch_size, learning_rate, seed, 
                   "validation_loss": total_valid/len(valid_rows)}
         if max_steps is not None:
             record.update(optimizer_steps=steps, epoch_steps=epoch_steps, train_examples=seen)
+        if cap_pulse:
+            record["train_family_examples"] = dict(sorted(seen_families.items()))
         metrics.append(record)
         checkpoint(output / "checkpoint.pt", model, optimizer, generator, contract, epoch+1, metrics, settings)
         atomic_text(output / "metrics.jsonl", metrics_text(metrics))
@@ -1251,6 +1276,8 @@ def main():
     parser.add_argument("--batch-size", type=int, default=8)
     parser.add_argument("--max-steps", type=int, help="maximum total optimizer updates; does not support resume")
     parser.add_argument("--family-mixed", action="store_true", help="mix training families in local or streamed batches; does not support resume")
+    parser.add_argument("--cap-pulse", action="store_true",
+                        help="limit the training pool to at most one-sixth Pulse; requires --max-steps")
     parser.add_argument("--learning-rate", type=float, default=.001)
     parser.add_argument("--seed", type=int, default=68)
     parser.add_argument("--device", default="cpu")
@@ -1269,6 +1296,8 @@ def main():
         parser.error("max-steps does not support resume or export-only")
     if args.family_mixed and (args.resume or args.export_only):
         parser.error("family-mixed does not support resume or export-only")
+    if args.cap_pulse and args.max_steps is None:
+        parser.error("--cap-pulse requires --max-steps")
     if args.shard_cache <= 0:
         parser.error("shard cache must be positive")
     Feature.capacity = args.shard_cache
@@ -1314,7 +1343,8 @@ def main():
     model = train(examples, contract, args.output, args.epochs, args.batch_size,
                   args.learning_rate, args.seed, args.device, args.resume, examples.binding,
                   **({"max_steps": args.max_steps} if args.max_steps is not None else {}),
-                  **({"family_mixed": True} if args.family_mixed else {}))
+                  **({"family_mixed": True} if args.family_mixed else {}),
+                  **({"cap_pulse": True} if args.cap_pulse else {}))
     export(model, contract, destination, checkpoint_path=args.output / "checkpoint.pt",
            replace_hash=prior_hash if destination == args.output else None,
            coverage_path=args.output / "coverage.json",
