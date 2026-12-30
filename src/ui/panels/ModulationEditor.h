@@ -31,6 +31,7 @@ struct DimensionCurveModel
     std::vector<GraphPoint> trace;  // the line that the engine plays, or empty for straight segments
     std::uint64_t revision { 0 };
     std::uint64_t generation { 0 };
+    bool fileSave { false }; // the stored document supports standalone Expression export
 };
 
 /**

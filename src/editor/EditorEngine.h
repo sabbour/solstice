@@ -194,6 +194,11 @@ public:
     virtual CommitResult setTuning(const synth::TuningSettings&) { return {}; }
     /** Returns the current engine generation. It cannot fail. */
     virtual std::uint64_t generation() const noexcept = 0;
+    /**
+     * Returns the live revision of the document shown by the editor. Zero means no external document.
+     * No value means an external restore has not reached the editor yet. It cannot fail.
+     */
+    virtual std::optional<std::uint64_t> documentRevision() const noexcept { return 0; }
     /** Returns the master level from 0 to 1, or no value while the engine has no master control. */
     virtual std::optional<double> masterLevel() const { return std::nullopt; }
     /** Returns the engine text of one master level. Empty text: the editor shows a percent. */

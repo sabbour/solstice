@@ -607,6 +607,7 @@ void projectExpression(const preset::PresetDocument& document, ui::SynthStructur
             model.instance = instance;
             model.revision = revision;
             model.generation = generation;
+            model.fileSave = document.valid();
             for (const auto& point : found->points)
             {
                 model.points.push_back({ expressionGraphValue(choice, point.x.value),

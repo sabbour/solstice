@@ -319,7 +319,7 @@ One lower workspace stays under `SYNTH`, `ROUTING`, and `EFFECTS`. It keeps the 
 | Math controls | Operation selector, `Source 1`, `Source 2`, `Scale Factor` | Choose the operation, such as `Add`. Turn the three knobs to set the two inputs and the output scale. |
 | Random controls | `RANDOM 1`, `RANDOM 2`, `RANDOM 3`, `RANDOM 4`, `FLIP FLOP` | Each source has a source dot and a polarity selector. The choices are `Bipolar` and `Unipolar`. |
 
-The expression curve load and save icons use `.equatorcurve` files in both editor profiles. Select a gesture and a curve square first. Load applies to that slot as one undo step. Save writes that slot, including an empty curve or a read-only preset. A read-only preset disables Load. Cancel, invalid input, a changed selection revision, or an existing save destination leave the preset and existing file unchanged. The [curve file format](PRESET_FORMAT.md#expression-curve-files) defines the supported shapes and the proven Strike-to-Glide import.
+The expression curve load and save icons use `.equatorcurve` files in both editor profiles. Select a gesture and a curve square first. Load applies to that slot as one undo step. Save writes that slot, including an empty curve. A read-only preset disables Load. A play-only preset disables both actions. Cancel, invalid input, a changed selection or live document revision, or an existing save destination leave the preset and existing file unchanged. The [curve file format](PRESET_FORMAT.md#expression-curve-files) defines the supported shapes and the proven Strike-to-Glide import.
 
 The fader layout replaces the five macro knobs with vertical faders. Each fader shows its value above the control. The X/Y pad stays in the same control group.
 

@@ -1473,7 +1473,7 @@ public:
         load.enabled = available && !readOnly;
         load_.setModel(std::move(load));
         auto save = save_.model();
-        save.enabled = available;
+        save.enabled = available && curve->fileSave;
         save_.setModel(std::move(save));
         std::vector<HelpNotice> fileNotices;
         if (enabled && bank == ExpressionBank::Standard)
@@ -1481,6 +1481,8 @@ public:
                                               "Select MPE to see the curves of the preset."));
         else if (enabled && !stored)
             fileNotices.push_back(unsupported("This curve has no preset file.", "Select a stored MPE curve."));
+        else if (enabled && !curve->fileSave)
+            fileNotices.push_back(unsupported("This preset format cannot save a curve file.", "Open a supported preset."));
         attachHelp(save_, workspaceHelp("workspace.expression.save", fileNotices));
         if (enabled && stored && readOnly)
             fileNotices.push_back(storedCurveNotice());

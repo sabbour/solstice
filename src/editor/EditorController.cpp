@@ -1332,7 +1332,8 @@ void EditorController::expressionCurveFile(const ui::ExpressionCurveFileAction& 
         else
             showMessage(message);
     };
-    if (!wiring_.selectedExpressionCurve(action))
+    const auto engineRevision = engine_.documentRevision();
+    if (!engineRevision || !wiring_.selectedExpressionCurve(action))
     {
         report("The selected curve changed. Select it again.");
         return;
@@ -1350,9 +1351,9 @@ void EditorController::expressionCurveFile(const ui::ExpressionCurveFileAction& 
         return;
     }
     chooseFile(save ? FileRequest::SaveExpressionCurve : FileRequest::LoadExpressionCurve,
-        [this, action, output, report, save](const std::filesystem::path& selected)
+        [this, action, output, report, save, engineRevision](const std::filesystem::path& selected)
         {
-            if (!wiring_.selectedExpressionCurve(action))
+            if (!wiring_.selectedExpressionCurve(action) || engineRevision != engine_.documentRevision())
             {
                 report("The selected curve changed. Select it again.");
                 return;

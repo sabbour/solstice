@@ -10,6 +10,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <vector>
 
 namespace solstice::editor
@@ -69,6 +70,7 @@ public:
     synth::TuningSettings tuning() const override;
     editor::CommitResult setTuning (const synth::TuningSettings& settings) override;
     std::uint64_t generation() const noexcept override;
+    std::optional<std::uint64_t> documentRevision() const noexcept override;
     std::optional<double> masterLevel() const override;
     bool pianoReady() const override;
     /** The plugin always plays the native Solstice synth. */
