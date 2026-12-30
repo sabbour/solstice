@@ -3262,7 +3262,7 @@ private:
         return voice.sample;
     }
 
-    void startGrain (Voice& voice) const noexcept
+    void startGrain (Voice& voice, bool negativeScan) const noexcept
     {
         std::array<Grain*, grainsPerLaunch> free {};
         std::size_t found = 0;
@@ -3277,13 +3277,13 @@ private:
         // The first grain reads the left sample channel and the second grain reads the right
         // channel. Stereo Width moves the first grain to the left and the second to the right.
         const auto width = voice.inPreset ? voice.granularStereoWidth : config.grainWidth;
-        launchGrain (voice, *free[0], -width);
-        launchGrain (voice, *free[1], width);
+        launchGrain (voice, *free[0], -width, negativeScan);
+        launchGrain (voice, *free[1], width, negativeScan);
         free[0]->rightChannel = false;
         free[1]->rightChannel = true;
     }
 
-    void launchGrain (Voice& voice, Grain& grain, float pan) const noexcept
+    void launchGrain (Voice& voice, Grain& grain, float pan, bool negativeScan) const noexcept
     {
         const auto pitchRandom = noiseSample (voice.noiseState) + noiseBinWidth * 0.5F;
         const auto reverseChance = 1.0F - voice.granularDirection;
@@ -3352,8 +3352,10 @@ private:
         if (voice.inPreset)
         {
             voice.grainScanRange = range;
-            // Equator2 plays no grain that starts outside the scan range.
-            const auto base = start * range + voice.grainScanOffset;
+            auto base = start * range + voice.grainScanOffset;
+            // Wrap a negative scan before the grain reads. A positive overflow still skips the grain.
+            if (negativeScan && base < 0.0 && range > 0.0)
+                base = std::min (base + range + 1.0, range);
             if (base < 0.0 || base > range)
                 return;
             offset = base + (reverse ? travel : 0.0);
@@ -3419,14 +3421,13 @@ private:
             ? 4.0 * (std::clamp ((voice.inPreset ? voice.granularScanRate : config.grainScanRate)
                                      + config.ampEnvelopeScan.offset (ampLevel), 0.0F, 1.0F) - 0.5)
             : 0.0;
-        // Equator2 moves the scan before it starts a grain in the same frame. A start outside
-        // the scan range plays no grain; after that grain, the scan wraps around the range.
+        // Equator2 moves the scan before it starts a grain in the same frame.
         if (voice.inPreset && running)
             voice.grainScanOffset += scanStep;
         // The first grain starts after the silent onset. Later grains sound on the clock tick.
         const bool onTick = sampleRate >= 40000.0 && ! voice.firstGrain;
         if (launch && onTick)
-            startGrain (voice);
+            startGrain (voice, scanStep < 0.0);
         StereoFrame output;
         for (auto& grain : voice.grains)
         {
@@ -3464,7 +3465,7 @@ private:
             if (launch)
             {
                 if (! onTick)
-                    startGrain (voice);
+                    startGrain (voice, scanStep < 0.0);
                 // The first grain sounds one frame after its launch, so the next launch waits one
                 // frame more.
                 voice.grainClock += wholeFrames
