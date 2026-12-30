@@ -62,7 +62,9 @@ Before you start, set **TIME LIMIT** beside **MATCH MODE**. Enter 1 to 86,400 wh
 
 The graph below the waveform plots the best accepted score out of 100 against the number of renders. **Current** shows the last completed score. The time in seconds is the elapsed match time at that evaluation. A flat line means the search continued without a higher score. For two clips, the graph uses their combined score after both renders finish. The graph stays with the result when time runs out. Each new match starts with an empty graph.
 
-Select **+60 s** to extend the current match by one minute, up to 86,400 seconds. The search continues from the same point. The saved limit does not change. Select **Stop and keep** to finish early with the best completed preset. If the first score is not ready, PRISM reports that it stopped without a candidate. **Cancel** still cancels the job.
+Select **+60 s** to extend the current match by one minute, up to 86,400 seconds. The search continues from the same point. The next match uses the saved limit. Select **Stop and keep** to finish early with the best completed preset. If the first score is not ready, PRISM reports that it stopped without a candidate. **Cancel** still cancels the job.
+
+To hear an intermediate preset, select a dot on the graph or its **Play** button. Each button shows the render number and score. PRISM keeps the latest three improvements available during the match. For two clips, you hear the clip selected at the start. **Stop audio** stops playback without stopping the search. The editor keeps its preset, and PRISM keeps the best candidate even if you play an earlier one.
 
 Each **Factory** or **From scratch** match gets its own time limit. **Match both clips** shares one limit between the two clips. Separation, note analysis and playback preparation do not use match time. At the limit, the search stops at the next safe point. PRISM and the job tray report the time limit separately from **Cancel**. You can play or save the best completed candidate. If no candidate is ready, increase the limit and select the stem or **Match both clips** again.
 

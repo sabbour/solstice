@@ -689,7 +689,7 @@ The image shows DeFormer and From scratch selected. The **SEPARATOR** row shows 
 
 The **MATCH MODE** row below it shows **Factory** and **From scratch**. A mode change stops a running match and starts it again in the new mode. **TIME LIMIT** starts at 300 seconds. A change to the limit applies to the next match. When time runs out, the caption tells you if PRISM kept a candidate.
 
-During a match, the waveform shares its well with the score graph. The line tracks the best score by render count. The header shows the best score, current score and elapsed seconds.
+During a match, the waveform shares its well with the score graph. The line tracks the best score by render count. The header shows the best score, current score, elapsed seconds and active limit. Select **+60 s** or **Stop and keep** to control the search. Select a dot or its **Play** button to hear one of the three latest improvements. **Stop audio** ends playback.
 
 **STEMS** shows one chip for each stem, and the chips wrap into more rows. During the first DeFormer download, a progress bar shows below the activity row. The **JOBS** tray shows the same bar below the current job.
 

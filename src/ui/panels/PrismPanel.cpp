@@ -755,10 +755,20 @@ PrismPanel::PrismPanel() : waveform_(std::make_unique<Waveform>())
     extendMatch_.setTitle("Add 60 seconds to this match");
     extendMatch_.onClick = [this] { send({ PrismActionKind::ExtendMatch, {}, 0, model_.activeMatchRun }); };
     stopAndKeep_.onClick = [this] { send({ PrismActionKind::StopAndKeep, {}, 0, model_.activeMatchRun }); };
-    for (auto* button : { &extendMatch_, &stopAndKeep_ })
+    stopPreview_.onClick = [this] { send({ PrismActionKind::PreviewImprovement, {}, 0, model_.activeMatchRun }); };
+    for (auto* button : { &extendMatch_, &stopAndKeep_, &stopPreview_ })
     {
         button->setCompact(true);
         addChildComponent(*button);
+    }
+    for (std::size_t i = 0; i < previews_.size(); ++i)
+    {
+        previews_[i].setCompact(true);
+        previews_[i].onClick = [this, i] {
+            if (i < model_.previews.size())
+                send({ PrismActionKind::PreviewImprovement, {}, 0, model_.activeMatchRun, model_.previews[i].renders });
+        };
+        addChildComponent(previews_[i]);
     }
     matchModeCaption_.setMaximumLines(2);
     addChildComponent(matchModeCaption_);
@@ -1050,6 +1060,21 @@ void PrismPanel::update()
     extendMatch_.setVisible(hasSource && model_.activeMatchRun != 0);
     extendMatch_.setEnabled(model_.activeMatchSeconds < PrismPanelModel::maximumMatchSeconds);
     stopAndKeep_.setVisible(extendMatch_.isVisible());
+    stopPreview_.setVisible(extendMatch_.isVisible() && !model_.previews.empty());
+    stopPreview_.setEnabled(model_.playingRender != 0);
+    for (std::size_t i = 0; i < previews_.size(); ++i)
+    {
+        auto& button = previews_[i];
+        button.setVisible(stopPreview_.isVisible() && i < model_.previews.size());
+        if (!button.isVisible())
+            continue;
+        const auto& point = model_.previews[i];
+        const juce::String render(static_cast<juce::int64>(point.renders));
+        button.setButtonText("Play #" + render + " (" + juce::String(point.best) + ")");
+        button.setTitle("Play render " + render + ", score " + juce::String(point.best) + " out of 100");
+        button.setVariant(point.renders == model_.playingRender ? ActionButton::Variant::Primary
+                                                               : ActionButton::Variant::Secondary);
+    }
     matchModeCaption_.setText(model_.match.timeLimitNotice.isNotEmpty()
         ? model_.match.timeLimitNotice : juce::String(matchModeText));
     matchModeCaption_.setVisible(matchMode_.isVisible());
@@ -1511,6 +1536,22 @@ void PrismPanel::layoutWaveform(juce::Rectangle<int>& area)
         row = row.withSizeKeepingCentre(extend + keep + tokens::space::xs, row.getHeight());
         extendMatch_.setBounds(row.removeFromLeft(extend));
         stopAndKeep_.setBounds(row.removeFromRight(keep));
+        if (stopPreview_.isVisible())
+        {
+            auto line = scoreGraph_.withTop(scoreGraph_.getBottom() - stopPreview_.preferredHeight());
+            auto width = stopPreview_.preferredWidth(tokens::space::sm);
+            for (auto& button : previews_)
+                if (button.isVisible())
+                    width += button.preferredWidth(tokens::space::sm) + tokens::space::xs;
+            line = line.withSizeKeepingCentre(width, line.getHeight());
+            for (auto& button : previews_)
+                if (button.isVisible())
+                {
+                    button.setBounds(line.removeFromLeft(button.preferredWidth(tokens::space::sm)));
+                    line.removeFromLeft(tokens::space::xs);
+                }
+            stopPreview_.setBounds(line);
+        }
     }
     transportTime_ = {};
     transportHint_ = {};
@@ -1788,6 +1829,36 @@ void PrismPanel::resized()
     layoutMatch(area);
 }
 
+juce::Point<float> PrismPanel::scorePosition(const PrismMatchModel::ScorePoint& point) const
+{
+    auto graph = scoreGraph_;
+    graph.removeFromTop(extendMatch_.isVisible() ? extendMatch_.preferredHeight() : tokens::type::caption.lineHeight);
+    graph.removeFromBottom(stopPreview_.isVisible() ? stopPreview_.preferredHeight() : tokens::type::caption.lineHeight);
+    const auto plot = graph.reduced(tokens::space::xs).toFloat();
+    const auto renders = static_cast<float>(model_.match.scores.back().renders);
+    return { plot.getX() + plot.getWidth() * static_cast<float>(point.renders) / renders,
+             plot.getBottom() - plot.getHeight() * static_cast<float>(point.best) / 100.0f };
+}
+
+void PrismPanel::mouseDown(const juce::MouseEvent& event)
+{
+    if (!stopPreview_.isVisible() || model_.match.scores.empty() || !scoreGraph_.contains(event.getPosition()))
+        return;
+    auto distance = tokens::size::graphNodeHitRadius;
+    std::size_t render = 0;
+    for (const auto& point : model_.previews)
+    {
+        const auto delta = scorePosition(point).getDistanceFrom(event.position);
+        if (delta <= distance)
+        {
+            distance = delta;
+            render = point.renders;
+        }
+    }
+    if (render)
+        send({ PrismActionKind::PreviewImprovement, {}, 0, model_.activeMatchRun, render });
+}
+
 void PrismPanel::paint(juce::Graphics& graphics)
 {
     graphics.fillAll(colour(tokens::colour::window));
@@ -1847,32 +1918,38 @@ void PrismPanel::paint(juce::Graphics& graphics)
         const auto limit = active ? " / " + juce::String(model_.activeMatchSeconds) : juce::String();
         drawText(graphics, juce::String(last.seconds, 1) + limit + " s", header, tokens::type::caption,
                  juce::Justification::centredRight);
-        auto axis = graph.removeFromBottom(tokens::type::caption.lineHeight);
+        auto axis = graph.removeFromBottom(stopPreview_.isVisible() ? stopPreview_.preferredHeight()
+                                                                    : tokens::type::caption.lineHeight);
         drawText(graphics, "0 renders", axis, tokens::type::caption);
         drawText(graphics, juce::String(static_cast<juce::int64>(last.renders)) + " renders", axis,
                  tokens::type::caption, juce::Justification::centredRight);
         graphics.setColour(colour(tokens::colour::display));
         graphics.fillRoundedRectangle(graph.toFloat(), tokens::size::insetRadius);
-        const auto plot = graph.reduced(tokens::space::xs).toFloat();
         juce::Path trace;
         juce::Point<float> end;
         for (const auto& score : scores)
         {
-            const auto x = plot.getX() + plot.getWidth() * static_cast<float>(score.renders) / static_cast<float>(last.renders);
-            const auto y = plot.getBottom() - plot.getHeight() * static_cast<float>(score.best) / 100.0f;
+            const auto position = scorePosition(score);
             if (&score == &scores.front())
-                trace.startNewSubPath(x, y);
+                trace.startNewSubPath(position);
             else
             {
-                trace.lineTo(x, end.y);
-                trace.lineTo(x, y);
+                trace.lineTo(position.x, end.y);
+                trace.lineTo(position);
             }
-            end = { x, y };
+            end = position;
         }
         graphics.setColour(colour(tokens::colour::press));
         graphics.strokePath(trace, juce::PathStrokeType(tokens::size::graphTraceWidth));
         constexpr auto diameter = tokens::size::graphNodeDiameter;
-        graphics.fillEllipse(juce::Rectangle<float>(diameter, diameter).withCentre(end));
+        if (model_.previews.empty())
+            graphics.fillEllipse(juce::Rectangle<float>(diameter, diameter).withCentre(end));
+        for (const auto& preview : model_.previews)
+        {
+            graphics.setColour(colour(model_.playingRender == preview.renders ? tokens::colour::primaryInk
+                                                                              : tokens::colour::press));
+            graphics.fillEllipse(juce::Rectangle<float>(diameter, diameter).withCentre(scorePosition(preview)));
+        }
     }
     if (!emptyWaveform_.isEmpty())
         drawText(graphics, emptyWaveformText, emptyWaveform_, tokens::type::caption, juce::Justification::topLeft);

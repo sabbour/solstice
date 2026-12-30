@@ -42,6 +42,8 @@ struct PrismAudioScore {
 /** The matcher calls this on its worker after a complete evaluation, including ties.
  * Arguments are render count, current score and best accepted score. Return promptly without throwing. */
 using PrismScoreProgress = std::function<void(std::size_t, double, double)>;
+/** The worker lends each accepted improvement's exact renders for this call. The receiver must not throw. */
+using PrismPreviewProgress = std::function<void(std::size_t, const std::vector<PrismRenderAudio>&)>;
 
 /**
  * Compares complete offline renders at up to four proportional positions with
@@ -219,6 +221,7 @@ struct PrismFieldMatchRequest {
     /** Desktop Factory matches report the best complete proposal if initialization stops early. */
     bool reportPartialProposal = false;
     PrismScoreProgress scored;
+    PrismPreviewProgress preview;
 };
 
 /**
@@ -344,6 +347,7 @@ struct PrismPairMatchRequest {
     /** Desktop Factory matches report the best complete proposal if initialization stops early. */
     bool reportPartialProposal = false;
     PrismScoreProgress scored;
+    PrismPreviewProgress preview;
 };
 
 /** The most renders of a pair match: the start and each Cut and R candidate, once for each clip. */
