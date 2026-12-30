@@ -34,7 +34,9 @@ Update each issue with its results. Close an issue only after its full acceptanc
 ## Team responsibilities
 
 For parallel work, the main agent acts as CTO and answers to the user for the overall result.
-Assign one Astra lead to each independent area. Give each lead a clear outcome and a way to verify it.
+Assign one lead to each independent area. Give each lead a clear outcome and a way to verify it.
+Prefer Astra for complex decisions. Choose models for leads and their agents according to the task and available token budgets.
+If a deployment reaches its limit, move the work to another suitable deployment or stagger the starts.
 Include the issue and pull request numbers in agent session names. Use `no-pr` until a pull request exists.
 
 Each lead assigns specific tasks to its own agents, checks their work, and reports the combined result to the CTO.
@@ -42,5 +44,8 @@ If a lead cannot start agents, the CTO starts them on the lead's behalf and rout
 The CTO coordinates shared resources, checks the evidence against the agreed outcome, and resolves or reassigns stalled work.
 
 While work continues, the CTO gives the user regular updates at the agreed interval.
-For each area, state what changed, how the lead verified it, what comes next, and who owns each blocker.
+Start with the highest priority. Compare the latest verified result with the next delivery milestone and explain what remains.
+If the gap is unknown, name the test that will measure it. Do not estimate progress from task counts.
+For each blocker, explain its effect on delivery, who owns it, and what that person or agent is doing.
+State when to change course and what to try next.
 Raise decisions that need the user as soon as they arise.
