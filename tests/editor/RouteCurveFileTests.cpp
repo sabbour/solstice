@@ -101,6 +101,22 @@ void selectMatrix(editor::EditorController& controller, editor::EditorView& view
     REQUIRE_MESSAGE(view.workspace().view().matrixCurve == static_cast<int>(index), selectionDiagnostic);
 }
 
+ui::IconButton& matrixButton(editor::EditorView& view, const juce::String& id)
+{
+    auto* button = dynamic_cast<ui::IconButton*>(find(view.workspace(), id));
+    REQUIRE(button != nullptr);
+    REQUIRE(button->isVisible());
+    REQUIRE(button->isEnabled());
+    return *button;
+}
+
+ui::ModulationPopup& currentPopup(editor::EditorView& view)
+{
+    auto* popup = dynamic_cast<ui::ModulationPopup*>(view.shell().modal());
+    REQUIRE(popup != nullptr);
+    return *popup;
+}
+
 ui::ModulationPopup& selectPopup(editor::EditorController& controller, editor::EditorView& view,
                                  const std::string& source, const std::string& destination, bool fromSource)
 {
@@ -110,17 +126,21 @@ ui::ModulationPopup& selectPopup(editor::EditorController& controller, editor::E
             ui::ModulationSourceId { ui::ModulatorKind::Expression, 0, 0 } });
     else
         controller.parts()->panelAction(ui::OpenModulation { { ui::FocusArea::Page, "Amp Envelope Level" } });
-    auto* popup = dynamic_cast<ui::ModulationPopup*>(view.shell().modal());
-    REQUIRE(popup != nullptr);
+    auto& popup = currentPopup(view);
     const auto index = route(controller, source, destination);
     const auto& stored = controller.session().document()->connections();
     int shown = 0;
     for (std::size_t item = 0; item < index; ++item)
         if (fromSource ? stored[item].source == source : stored[item].destination == destination)
             ++shown;
-    REQUIRE(shown < static_cast<int>(popup->model().rows.size()));
-    popup->editButton(shown).onClick();
-    return *popup;
+    REQUIRE(shown < static_cast<int>(popup.model().rows.size()));
+    if (popup.editedCurve() != shown)
+        popup.editButton(shown).onClick();
+    REQUIRE(popup.editedCurve() == shown);
+    REQUIRE(popup.curveEditor().isVisible());
+    REQUIRE(popup.importCurveButton().isVisible());
+    REQUIRE(popup.importCurveButton().isEnabled());
+    return currentPopup(view);
 }
 
 std::string routeBytes(const editor::EditorController& controller, std::size_t index)
@@ -191,6 +211,10 @@ TEST_CASE("Transfer curve file: selected routes in the matrix and both pop-ups")
         write(path, input);
         const auto import = [&](ui::IconButton& button)
         {
+            REQUIRE_FALSE(chooser);
+            messages.clear();
+            REQUIRE(button.isVisible());
+            REQUIRE(button.isEnabled());
             button.press();
             const auto chooserDiagnostic = "No import chooser for " + button.model().id.toStdString() + ": "
                 + (messages.empty() ? "no editor message" : messages.back());
@@ -198,12 +222,8 @@ TEST_CASE("Transfer curve file: selected routes in the matrix and both pop-ups")
             CHECK(request == editor::FileRequest::ImportRouteCurve);
             std::exchange(chooser, {})(path);
         };
-        auto& workspace = view.workspace();
         selectMatrix(controller, view, target);
-        auto* matrixImport = dynamic_cast<ui::IconButton*>(find(workspace, "workspace.matrix.curve.import"));
-        REQUIRE(matrixImport != nullptr);
-        REQUIRE(matrixImport->isEnabled());
-        import(*matrixImport);
+        import(matrixButton(view, "workspace.matrix.curve.import"));
         REQUIRE(controller.session().document()->connections()[target].nodes.size() == 3);
         CHECK(controller.session().document()->connections()[target].source == source);
         CHECK(controller.session().document()->connections()[target].destination == destination);
@@ -217,26 +237,31 @@ TEST_CASE("Transfer curve file: selected routes in the matrix and both pop-ups")
         CHECK(controller.session().document()->connections()[target].nodes[1].coef->value == "-0.5");
         CHECK(controller.session().document()->connections()[target].nodes[2].coef->value == "0.25");
 
-        auto& sourcePopup = selectPopup(controller, view, source, destination, true);
+        selectPopup(controller, view, source, destination, true);
         const auto base = path.parent_path() / path.stem();
-        sourcePopup.exportCurveButton().press();
+        messages.clear();
+        currentPopup(view).exportCurveButton().press();
         REQUIRE(chooser);
         std::exchange(chooser, {})(base);
         CHECK(read(path) == input);
         CHECK_FALSE(std::filesystem::exists(base));
         CHECK_FALSE(messages.empty());
         std::filesystem::remove(path);
-        sourcePopup.exportCurveButton().press();
+        messages.clear();
+        currentPopup(view).exportCurveButton().press();
         REQUIRE(chooser);
         write(path, "created while the chooser was open");
         std::exchange(chooser, {})(base);
         CHECK(read(path) == "created while the chooser was open");
         CHECK_FALSE(std::filesystem::exists(base));
+        CHECK_FALSE(messages.empty());
+        messages.clear();
         std::filesystem::remove(path);
-        sourcePopup.exportCurveButton().press();
+        currentPopup(view).exportCurveButton().press();
         REQUIRE(chooser);
         CHECK(request == editor::FileRequest::ExportRouteCurve);
         std::exchange(chooser, {})(path);
+        CHECK(messages.empty());
         const auto exported = read(path);
         const auto file = preset::parseCurveFile(exported);
         REQUIRE(file.valid());
@@ -257,13 +282,11 @@ TEST_CASE("Transfer curve file: selected routes in the matrix and both pop-ups")
         selectMatrix(controller, view, other);
         const auto otherOutside = outsideRoute(controller, other);
         const auto sourceRoute = routeBytes(controller, target);
-        auto* matrixExport = dynamic_cast<ui::IconButton*>(find(workspace, "workspace.matrix.curve.export"));
-        REQUIRE(matrixExport != nullptr);
-        matrixExport->press();
+        matrixButton(view, "workspace.matrix.curve.export").press();
         REQUIRE(chooser);
         CHECK(request == editor::FileRequest::ExportRouteCurve);
         std::exchange(chooser, {})(std::nullopt);
-        import(*matrixImport);
+        import(matrixButton(view, "workspace.matrix.curve.import"));
         CHECK(routeBytes(controller, target) == sourceRoute);
         CHECK(outsideRoute(controller, other) == otherOutside);
         CHECK(controller.session().document()->connections()[other].weight.value == otherWeight);
@@ -271,33 +294,38 @@ TEST_CASE("Transfer curve file: selected routes in the matrix and both pop-ups")
         CHECK(controller.session().document()->connections()[other].nodes[1].y.value == "0.75");
 
         selectPopup(controller, view, source, destination, true);
-        import(sourcePopup.importCurveButton());
+        import(currentPopup(view).importCurveButton());
         const auto crossRoute = *controller.session().document()->bytes();
-        sourcePopup.importCurveButton().press();
+        currentPopup(view).importCurveButton().press();
         REQUIRE(chooser);
         std::exchange(chooser, {})(std::nullopt);
         CHECK(*controller.session().document()->bytes() == crossRoute);
-        sourcePopup.exportCurveButton().press();
+        currentPopup(view).exportCurveButton().press();
         REQUIRE(chooser);
         std::exchange(chooser, {})(std::nullopt);
         CHECK(read(path) == exported);
         write(path, "<WRONG/>");
-        sourcePopup.importCurveButton().press();
+        messages.clear();
+        currentPopup(view).importCurveButton().press();
         REQUIRE(chooser);
         std::exchange(chooser, {})(path);
         CHECK(*controller.session().document()->bytes() == crossRoute);
         CHECK_FALSE(messages.empty());
 
-        auto& destinationPopup = selectPopup(controller, view, source, destination, false);
-        destinationPopup.importCurveButton().press();
+        selectPopup(controller, view, source, destination, false);
+        messages.clear();
+        currentPopup(view).importCurveButton().press();
         REQUIRE(chooser);
         write(path, input);
         controller.wiring().connectionWeight(target, controller.session().revision(), 0.6);
         const auto stale = *controller.session().document()->bytes();
+        messages.clear();
         std::exchange(chooser, {})(path);
         CHECK(*controller.session().document()->bytes() == stale);
+        REQUIRE_FALSE(messages.empty());
+        CHECK(messages.back() == "The selected route changed. Select it again.");
         selectPopup(controller, view, source, destination, false);
-        import(destinationPopup.importCurveButton());
+        import(currentPopup(view).importCurveButton());
         CHECK(controller.session().document()->connections()[target].weight.value != originalWeight);
         const auto targetBytes = routeBytes(controller, target);
         const auto all = *controller.session().document()->bytes();
@@ -347,12 +375,10 @@ TEST_CASE("Transfer curve file: same-line nodes export once and import validates
     controller.parts()->showMessage = [&](const std::string& message) { messages.push_back(message); };
 
     selectMatrix(controller, view, target);
-    auto* button = dynamic_cast<ui::IconButton*>(find(view.workspace(), "workspace.matrix.curve.import"));
-    REQUIRE(button != nullptr);
-    CHECK(button->isEnabled());
-    auto& popup = selectPopup(controller, view, "Strike 1:0", "Amp Envelope:4", true);
-    CHECK(popup.importCurveButton().isEnabled());
-    popup.exportCurveButton().press();
+    CHECK(matrixButton(view, "workspace.matrix.curve.import").isEnabled());
+    selectPopup(controller, view, "Strike 1:0", "Amp Envelope:4", true);
+    CHECK(currentPopup(view).importCurveButton().isEnabled());
+    currentPopup(view).exportCurveButton().press();
     REQUIRE(chooser);
     std::exchange(chooser, {})(filePath);
     const auto file = preset::parseCurveFile(read(filePath));
@@ -369,7 +395,7 @@ TEST_CASE("Transfer curve file: same-line nodes export once and import validates
     const auto originalWeight = controller.session().document()->connections()[target].weight.value;
     write(importPath, "<EQUATOR_CURVE_PRESET><NODE x=\"0\" y=\"0.25\" coef=\"0.5\"/>"
         "<NODE x=\"0.5\" y=\"0.75\" coef=\"-0.5\"/><NODE x=\"1\" y=\"1\"/></EQUATOR_CURVE_PRESET>");
-    popup.importCurveButton().press();
+    currentPopup(view).importCurveButton().press();
     REQUIRE(chooser);
     std::exchange(chooser, {})(importPath);
     CHECK(controller.session().document()->connections()[target].nodes[0].y.value == "0.25");
@@ -378,7 +404,8 @@ TEST_CASE("Transfer curve file: same-line nodes export once and import validates
     const auto changed = *controller.session().document()->bytes();
 
     write(importPath, "<EQUATOR_CURVE_PRESET><NODE x=\"0\" y=\"0\"/><NODE x=\"1\" y=\"1\"/></EQUATOR_CURVE_PRESET>");
-    popup.importCurveButton().press();
+    messages.clear();
+    currentPopup(view).importCurveButton().press();
     REQUIRE(chooser);
     std::exchange(chooser, {})(importPath);
     CHECK(*controller.session().document()->bytes() == changed);
