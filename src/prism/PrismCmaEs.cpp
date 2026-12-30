@@ -133,11 +133,14 @@ Matrix scaled(const Eigen& decomposition, const double exponent)
 {
     const auto n = decomposition.values.size();
     Matrix output(n);
+    Vector powers(n);
+    for (std::size_t k = 0; k < n; ++k)
+        powers[k] = std::pow(decomposition.values[k], exponent);
     for (std::size_t i = 0; i < n; ++i)
         for (std::size_t j = 0; j < n; ++j)
             for (std::size_t k = 0; k < n; ++k)
                 output(i, j) += decomposition.vectors(i, k)
-                    * std::pow(decomposition.values[k], exponent) * decomposition.vectors(j, k);
+                    * powers[k] * decomposition.vectors(j, k);
     return output;
 }
 
