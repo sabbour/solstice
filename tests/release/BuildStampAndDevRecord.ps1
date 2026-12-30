@@ -29,8 +29,14 @@ if ($LASTEXITCODE -ne 0 -or $commit -cnotmatch '^[0-9a-f]{40}$') {
 
 $assertStamp = Join-Path $SourceDirectory 'tools\release\assert-build-stamp.ps1'
 if (-not $SkipStamp) {
+$signScript = Join-Path $SourceDirectory 'tools\release\sign.ps1'
+$stampExecutable = $Executable
+if ($Channel -ceq 'Dev' -and $env:SOLSTICE_SIGNED_DEV_STAMP) {
+    $stampExecutable = $env:SOLSTICE_SIGNED_DEV_STAMP
+    & $signScript -VerifyOnly -Path $stampExecutable
+}
 & $assertStamp `
-    -Executable $Executable `
+    -Executable $stampExecutable `
     -Channel $Channel `
     -Version ([string] $package.version) `
     -Commit $commit `
@@ -40,7 +46,7 @@ $staleChannel = if ($Channel -ceq 'Stable') { 'Dev' } else { 'Stable' }
 $staleRejected = $false
 try {
     & $assertStamp `
-        -Executable $Executable `
+        -Executable $stampExecutable `
         -Channel $staleChannel `
         -Version ([string] $package.version) `
         -Commit $commit `
@@ -52,7 +58,7 @@ if (-not $staleRejected) {
     throw 'A stale executable stamp was not rejected.'
 }
 
-$signScript = Join-Path $SourceDirectory 'tools\release\sign.ps1'
+# The build tree stays unsigned even when the stamp comes from the signed ZIP.
 $unsignedRejected = $false
 try {
     & $signScript -VerifyOnly -Path $Executable
@@ -200,25 +206,35 @@ try {
 
     $buildFixture = Join-Path $fixtureDirectory 'dev-build.ps1'
     $buildChannelPath = Join-Path $OutputDirectory 'build-channel.txt'
+    Remove-Item -LiteralPath $buildChannelPath -ErrorAction SilentlyContinue
     $env:MOCK_BUILD_CHANNEL_FILE = $buildChannelPath
     $oldChannel = $env:SOLSTICE_BUILD_CHANNEL
+    $oldStamp = $env:SOLSTICE_SIGNED_DEV_STAMP
     $env:SOLSTICE_BUILD_CHANNEL = 'Caller'
     Invoke-DevBuild -BuildScript $buildFixture -RepositoryRoot $SourceDirectory
-    if ((Get-Content -Raw -LiteralPath $buildChannelPath).Trim() -cne 'Dev' `
+    $signedApp = Join-Path $OutputDirectory 'verified ZIP\Solstice.exe'
+    Invoke-DevBuild -BuildScript $buildFixture -RepositoryRoot $SourceDirectory -SignedExecutable $signedApp
+    if (((Get-Content -LiteralPath $buildChannelPath) -join '|') -cne "configure|build|test|$signedApp" `
+            -or $env:SOLSTICE_SIGNED_DEV_STAMP -cne $oldStamp `
             -or $env:SOLSTICE_BUILD_CHANNEL -cne 'Caller') {
-        throw 'The dev build did not dispatch with Dev or restore the caller channel.'
+        throw 'The Dev publisher did not test the signed app or restore the caller environment.'
     }
-    $buildFailed = $false
     $env:MOCK_BUILD_FAIL = '1'
     try {
-        Invoke-DevBuild -BuildScript $buildFixture -RepositoryRoot $SourceDirectory
-    } catch {
-        $buildFailed = $true
+        foreach ($target in @('', $signedApp)) {
+            $buildFailed = $false
+            try {
+                Invoke-DevBuild -BuildScript $buildFixture -RepositoryRoot $SourceDirectory -SignedExecutable $target
+            } catch {
+                $buildFailed = $_.Exception.Message -eq 'fixture build failure'
+            }
+            if (-not $buildFailed -or $env:SOLSTICE_BUILD_CHANNEL -cne 'Caller' `
+                    -or $env:SOLSTICE_SIGNED_DEV_STAMP -cne $oldStamp) {
+                throw 'A failed Dev step did not restore the caller environment.'
+            }
+        }
     } finally {
         Remove-Item Env:MOCK_BUILD_FAIL -ErrorAction SilentlyContinue
-    }
-    if (-not $buildFailed -or $env:SOLSTICE_BUILD_CHANNEL -cne 'Caller') {
-        throw 'A failed dev build did not restore the caller channel.'
     }
     $env:SOLSTICE_BUILD_CHANNEL = $oldChannel
 

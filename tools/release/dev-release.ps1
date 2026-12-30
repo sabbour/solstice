@@ -690,20 +690,31 @@ function Invoke-DevBuild {
         [string] $BuildScript,
 
         [Parameter(Mandatory)]
-        [string] $RepositoryRoot
+        [string] $RepositoryRoot,
+
+        [string] $SignedExecutable
     )
 
     $hadChannel = Test-Path Env:SOLSTICE_BUILD_CHANNEL
     $oldChannel = $env:SOLSTICE_BUILD_CHANNEL
+    $oldStamp = $env:SOLSTICE_SIGNED_DEV_STAMP
     $env:SOLSTICE_BUILD_CHANNEL = 'Dev'
     Push-Location $RepositoryRoot
     try {
-        & $BuildScript all -Preset x64-release
-        if ($LASTEXITCODE -ne 0) {
-            throw "The x64 release build failed with exit code $LASTEXITCODE."
+        $steps = @('configure', 'build')
+        if ($SignedExecutable) {
+            $env:SOLSTICE_SIGNED_DEV_STAMP = $SignedExecutable
+            $steps = @('test')
+        }
+        foreach ($step in $steps) {
+            & $BuildScript $step -Preset x64-release
+            if ($LASTEXITCODE -ne 0) {
+                throw "The x64 release $step failed with exit code $LASTEXITCODE."
+            }
         }
     } finally {
         Pop-Location
+        $env:SOLSTICE_SIGNED_DEV_STAMP = $oldStamp
         if ($hadChannel) {
             $env:SOLSTICE_BUILD_CHANNEL = $oldChannel
         } else {

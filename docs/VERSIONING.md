@@ -101,6 +101,10 @@ To build and publish the same artifacts locally, install Inno Setup 6. Authentic
 
 Use `-SkipBuild` to reuse an existing `x64-release` build. The script moves the `dev` tag and replaces the release assets. Run it from a clean tracked checkout at the latest `origin/main` commit.
 
+For a fresh build, the local Dev publisher runs the full test suite after it verifies the signed ZIP and installer.
+The stamp test launches the signed app from the extracted ZIP. It also checks that signature verification rejects the unsigned build output.
+If a test fails, the publisher stops before it replaces local artifacts or updates GitHub.
+
 The Dev and Stable publishers resolve relative build and output paths against `-RepositoryRoot`. An absolute output path stays unchanged.
 Packaging rejects the checkout, its ancestors, and filesystem roots as output. It replaces only its named artifacts and keeps unrelated files.
 

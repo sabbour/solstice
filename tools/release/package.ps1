@@ -19,6 +19,8 @@ param(
 
     [switch] $SkipInstaller,
 
+    [switch] $TestDevBuild,
+
     [switch] $DevBuild
 )
 
@@ -26,6 +28,10 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
 . (Join-Path $PSScriptRoot 'dev-release.ps1')
+
+if ($TestDevBuild -and (-not $DevBuild -or -not $Sign -or $SkipInstaller)) {
+    throw 'Dev release tests require a signed Dev package with an installer.'
+}
 
 Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -497,6 +503,11 @@ if (-not $SkipInstaller) {
                     'Solstice.vst3\Contents\x86_64-win\Solstice.vst3')
                 $installerPath
             )
+            if ($TestDevBuild) {
+                Invoke-DevBuild -BuildScript (Join-Path $PSScriptRoot '..\dev.ps1') `
+                    -RepositoryRoot $RepositoryRoot `
+                    -SignedExecutable (Join-Path $verificationStagePath 'Solstice.exe')
+            }
         } finally {
             Remove-Item -LiteralPath $verificationStagePath -Recurse -Force `
                 -ErrorAction SilentlyContinue

@@ -39,6 +39,7 @@ try {
         -OutputDirectory $OutputDirectory `
         -RepositoryRoot $RepositoryRoot `
         -DevBuild `
+        -TestDevBuild:(-not $SkipBuild) `
         -Sign
     if ($LASTEXITCODE -ne 0) {
         throw "The dev package failed with exit code $LASTEXITCODE."
