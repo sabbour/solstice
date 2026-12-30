@@ -9682,7 +9682,7 @@ TEST_CASE("Granular grain starts follow the Equator2 scan range")
             channel[i] = static_cast<float> (i) / static_cast<float> (channel.size());
     }
     // A ramp sample, so each output value shows the read position of the grain.
-    const auto play = [&] (const char* position, const char* scan, const char* depth)
+    const auto play = [&] (const char* position, const char* scan, const char* depth, bool right = false)
     {
         const auto document = graphDocument (0x04U, "1", "1", "0", {
             {"Source 3 Granular Rate", "0.1515151560306549"}, {"Source 3 Granular Grain Size", "0"},
@@ -9694,21 +9694,34 @@ TEST_CASE("Granular grain starts follow the Equator2 scan range")
         const auto compiled = compileRuntimePreset (*document, assets);
         REQUIRE(compiled.preset);
         PresetProcessor processor (*compiled.preset, 48000.0);
-        std::vector<float> left;
+        std::vector<float> samples;
         for (int block = 0; block < 40; ++block)
         {
             StereoBlock output;
             const MidiEvent note {MidiEvent::Type::NoteOn, 0, 60, 127, 2};
             processor.processBlock (output, &note, block == 0 ? 1 : 0);
-            left.insert (left.end(), output.left.begin(), output.left.end());
+            const auto& channel = right ? output.right : output.left;
+            samples.insert (samples.end(), channel.begin(), channel.end());
         }
-        return left;
+        return samples;
     };
     // At Position 1, Scan Rate 1 moves the first start past the range, so Equator2 plays no
     // first grain. The scan then wraps to the start of the sample.
     const auto wrapped = play ("1", "1", "0");
     CHECK(std::all_of (wrapped.begin(), wrapped.begin() + 2999, [] (float v) { return v == 0.0F; }));
     CHECK(wrapped[3000 + 48] > 0.0F);
+    for (const bool right : {false, true})
+    {
+        const auto nearEnd = play ("0.99", "0.5", "0", right);
+        REQUIRE(nearEnd[48] > 0.0F);
+        for (const auto* scan : {"0", "0.03125", "0.375"})
+        {
+            CAPTURE(scan, right);
+            const auto backward = play ("0", scan, "0", right);
+            CHECK(backward[1] > 0.0F);
+            CHECK(backward[48] > nearEnd[48]);
+        }
+    }
     // Start Position Random Depth moves each grain only forward from Position.
     const auto fixed = play ("0.5", "0.5", "0");
     const auto random = play ("0.5", "0.5", "0.4");
