@@ -1,5 +1,6 @@
 #include "Preset.h"
 #include "EffectChainFile.h"
+#include "CurveFile.h"
 
 #include <algorithm>
 #include <tuple>
@@ -2001,6 +2002,99 @@ bool ownedExpressionPointLine(const PresetDocument& document, const CurvePoint& 
     return line.substr(start, end - start + 1) == expected;
 }
 
+enum class ExpressionDomain { Unipolar, Bipolar };
+
+std::optional<ExpressionDomain> expressionDomain(std::string_view curve)
+{
+    if (!curve.empty() && curve.back() >= '0' && curve.back() <= '3')
+    {
+        const auto family = curve.substr(0, curve.size() - 1);
+        if (family == "STRIKE" || family == "PRESS" || family == "LIFT")
+            return ExpressionDomain::Unipolar;
+        if (family == "GLIDE")
+            return ExpressionDomain::Bipolar;
+    }
+    return std::nullopt;
+}
+
+std::optional<ExpressionDomain> expressionTargetDomain(const PresetDocument& document, std::string_view curve)
+{
+    if (curve.size() == 6 && curve.front() == 'S' && curve.substr(0, 5) == "SLIDE"
+        && curve.back() >= '0' && curve.back() <= '3')
+    {
+        const auto* mode = parameter(document, "Slide Absolute To Relative Mode Enabled");
+        if (!mode)
+            return std::nullopt;
+        const auto value = storedNumber(mode->value.value);
+        if (!value || (*value != 0 && *value != 1))
+            return std::nullopt;
+        return *value == 0 ? ExpressionDomain::Unipolar : ExpressionDomain::Bipolar;
+    }
+    return expressionDomain(curve);
+}
+
+bool expressionPointValue(const std::string& value, ExpressionDomain domain)
+{
+    return validNumber(value) && compareCurveTokens(value, domain == ExpressionDomain::Bipolar ? "-1" : "0") >= 0
+        && compareCurveTokens(value, "1") <= 0;
+}
+
+bool expressionBend(const std::optional<std::string>& value)
+{
+    return !value || (validNumber(*value) && compareCurveTokens(*value, "-1") >= 0
+        && compareCurveTokens(*value, "1") <= 0);
+}
+
+bool expressionPointsValid(const std::vector<ModMatrixCurvePoint>& points, ExpressionDomain domain)
+{
+    if (points.size() < 2 || points.size() > 16)
+        return false;
+    std::optional<std::string_view> previous;
+    for (const auto& point : points)
+    {
+        if (!expressionPointValue(point.x, domain) || !expressionPointValue(point.y, domain)
+            || !expressionBend(point.coef) || (previous && compareCurveTokens(*previous, point.x) > 0))
+            return false;
+        previous = point.x;
+    }
+    return true;
+}
+
+bool expressionHasNegative(const std::vector<ModMatrixCurvePoint>& points)
+{
+    return std::any_of(points.begin(), points.end(), [](const auto& point) {
+        return compareCurveTokens(point.x, "0") < 0 || compareCurveTokens(point.y, "0") < 0;
+    });
+}
+
+bool expressionSlideBoundary(const std::vector<ModMatrixCurvePoint>& points, ExpressionDomain domain)
+{
+    return compareCurveTokens(points.front().x, domain == ExpressionDomain::Bipolar ? "-1" : "0") == 0;
+}
+
+bool strikeToGlideShape(const std::vector<ModMatrixCurvePoint>& points)
+{
+    return points.size() == 2 && compareCurveTokens(points[0].x, "0") == 0
+        && compareCurveTokens(points[0].y, "0") == 0 && compareCurveTokens(points[1].x, "1") == 0
+        && compareCurveTokens(points[1].y, "1") == 0 && points[0].coef
+        && compareCurveTokens(*points[0].coef, "0") != 0 && !points[1].coef;
+}
+
+std::vector<ModMatrixCurvePoint> expressionFilePoints(const CurveFileDocument& file)
+{
+    std::vector<ModMatrixCurvePoint> points;
+    for (const auto& node : file.nodes)
+        points.push_back({node.x.value, node.y.value,
+            node.coef ? std::optional<std::string>(node.coef->value) : std::nullopt});
+    return points;
+}
+
+bool expressionFileMetadata(const CurveFileDocument& file)
+{
+    return file.valid() && file.category && file.category->value == "5D"
+        && file.version && file.version->value == "2.0.11";
+}
+
 std::optional<std::pair<std::string, std::string>> expressionBounds(
     const PresetDocument& document, std::string_view curve)
 {
@@ -2020,6 +2114,152 @@ std::optional<std::pair<std::string, std::string>> expressionBounds(
     return *value == 0
         ? std::pair<std::string, std::string>{"0.0", "1.0"}
         : std::pair<std::string, std::string>{"-1.0", "1.0"};
+}
+
+std::optional<std::string> emitExpressionCurveFile(const PresetDocument& document, const std::string& curve)
+{
+    const auto* expression = expressionCurve(document, curve);
+    const auto domain = expressionTargetDomain(document, curve);
+    if (!document.valid() || !expression || !domain || !knownExpressionBlock(document, *expression))
+        return std::nullopt;
+    std::vector<ModMatrixCurvePoint> points;
+    for (const auto& point : expression->points)
+        points.push_back({point.x.value, point.y.value,
+            point.coef ? std::optional<std::string>(point.coef->value) : std::nullopt});
+    if (!points.empty() && (!expressionPointsValid(points, *domain)
+        || (curve.rfind("SLIDE", 0) == 0 && !expressionSlideBoundary(points, *domain))))
+        return std::nullopt;
+    std::string text = "<EQUATOR_CURVE_PRESET category=\"5D\" uuid=\"" + newPresetUuid()
+        + "\" version=\"2.0.11\">\n";
+    for (const auto& point : expression->points)
+        text += expressionNodeTag(point) + "\n";
+    text += "</EQUATOR_CURVE_PRESET>\n";
+    return emitCurveFile(parseCurveFile(std::move(text)));
+}
+
+PlanResult planExpressionCurveFileApply(const PresetDocument& document, const std::string& curve,
+    const CurveFileDocument& file, std::optional<std::string> source)
+{
+    if (!document.valid() || !expressionFileMetadata(file))
+        return {{}, {blocked("The file must be a valid 2.0.11 / 5D Expression curve.")}};
+    const auto* expression = expressionCurve(document, curve);
+    const auto domain = expressionTargetDomain(document, curve);
+    if (!expression || !domain)
+        return {{}, {missing("The MPE Expression slot or Slide mode is missing.")}};
+    const auto sourceDomain = source ? expressionTargetDomain(document, *source) : std::nullopt;
+    if (source && (!sourceDomain || !expressionCurve(document, *source)))
+        return {{}, {missing("The known Expression source slot is missing.")}};
+    auto points = expressionFilePoints(file);
+    if (points.empty())
+        return {{}, {blocked("An empty file has no proven Expression target domain.")}};
+    if (!expressionPointsValid(points, ExpressionDomain::Bipolar))
+        return {{}, {{"invalid-number", "Expression curve values, order or point count are invalid."}}};
+    const bool negative = expressionHasNegative(points);
+    if (*domain == ExpressionDomain::Unipolar && (negative || (sourceDomain && *sourceDomain != *domain)))
+        return {{}, {blocked("The file has no proven mapping to this Expression domain.")}};
+    if (curve.rfind("SLIDE", 0) == 0 && !expressionSlideBoundary(points, *domain))
+        return {{}, {blocked("The file does not match the selected Slide domain.")}};
+    if (curve.rfind("GLIDE", 0) == 0 && !negative)
+    {
+        const bool knownGlide = source && source->rfind("GLIDE", 0) == 0;
+        if (!knownGlide)
+        {
+            if ((source && source->rfind("STRIKE", 0) != 0) || !strikeToGlideShape(points))
+                return {{}, {blocked("The file has no proven mapping to Glide.")}};
+            points.insert(points.begin(), {"-1.0", "-1.0", points[0].coef});
+            points[1].coef = "0.0";
+        }
+    }
+    if (!expressionPointsValid(points, *domain))
+        return {{}, {blocked("The file has no proven mapping to this Expression domain.")}};
+    if (!knownExpressionBlock(document, *expression))
+        return {{}, {blocked("The Expression curve contains unknown bytes.")}};
+    std::vector<ModMatrixCurvePoint> stored;
+    for (const auto& point : expression->points)
+        stored.push_back({point.x.value, point.y.value,
+            point.coef ? std::optional<std::string>(point.coef->value) : std::nullopt});
+    if (!stored.empty() && (!expressionPointsValid(stored, *domain)
+        || (curve.rfind("SLIDE", 0) == 0 && !expressionSlideBoundary(stored, *domain))))
+        return {{}, {blocked("The Expression target contains an unsupported stored shape.")}};
+    const std::string field = expression->name + ".curve.replace";
+    const auto& bytes = *document.bytes();
+    const auto nodeText = [](const ModMatrixCurvePoint& point) {
+        return "<NODE x=\"" + point.x + "\" y=\"" + point.y + "\""
+            + (point.coef ? " coef=\"" + *point.coef + "\"" : "") + "/>";
+    };
+    if (stored.empty())
+    {
+        const auto indent = standaloneLineIndent(bytes, expression->curveStateSpan.start, "<CURVE_STATE/>");
+        if (raw(document, expression->curveStateSpan) != "<CURVE_STATE/>" || !indent)
+            return {{}, {blocked("The Expression curve shares its line with unknown bytes.")}};
+        const auto lineEnd = newline(bytes, expression->curveStateSpan.start);
+        std::string output = "<CURVE_STATE>" + lineEnd;
+        for (const auto& point : points)
+            output += *indent + "  " + nodeText(point) + lineEnd;
+        output += *indent + "</CURVE_STATE>";
+        return plan(document, {replacement(document, expression->curveStateSpan, output, field)});
+    }
+
+    std::vector<Edit> edits;
+    const auto set = [&](const AttributeValue& attribute, const std::string& value) {
+        if (compareCurveTokens(attribute.value, value) != 0)
+            edits.push_back(attributeReplacement(document, attribute, value, field));
+    };
+    const auto update = [&](const CurvePoint& old, const ModMatrixCurvePoint& point) {
+        set(old.x, point.x);
+        set(old.y, point.y);
+        const std::string bend = point.coef ? *point.coef : "0";
+        if (old.coef)
+            set(*old.coef, bend);
+        else if (compareCurveTokens(bend, "0") != 0)
+        {
+            const auto quote = old.y.valueSpan.end;
+            if (quote >= bytes.size() || bytes[quote] != '"')
+                return false;
+            edits.push_back(replacement(document, {quote + 1, quote + 1},
+                " coef=\"" + bend + "\"", field));
+        }
+        return true;
+    };
+    const auto& old = expression->points;
+    const auto shared = std::min(old.size(), points.size());
+    if (old.size() == points.size())
+    {
+        for (std::size_t i = 0; i < shared; ++i)
+            if (!update(old[i], points[i]))
+                return {{}, {blocked("The Expression node has unknown bytes.")}};
+    }
+    else
+    {
+        for (std::size_t i = 0; i + 1 < shared; ++i)
+            if (!update(old[i], points[i]))
+                return {{}, {blocked("The Expression node has unknown bytes.")}};
+        if (!update(old.back(), points.back()))
+            return {{}, {blocked("The Expression node has unknown bytes.")}};
+        if (old.size() > points.size())
+        {
+            for (std::size_t i = shared - 1; i + 1 < old.size(); ++i)
+            {
+                if (!ownedExpressionPointLine(document, old[i]))
+                    return {{}, {blocked("The Expression node shares its line with unknown bytes.")}};
+                edits.push_back(replacement(document, old[i].span, "", field));
+            }
+        }
+        else
+        {
+            if (!ownedExpressionPointLine(document, old.back()))
+                return {{}, {blocked("The Expression node shares its line with unknown bytes.")}};
+            const auto indent = standaloneLineIndent(bytes, old.back().span.start + raw(document, old.back().span).find('<'),
+                expressionNodeTag(old.back()));
+            if (!indent)
+                return {{}, {blocked("The Expression node shares its line with unknown bytes.")}};
+            std::string inserted;
+            for (std::size_t i = shared - 1; i + 1 < points.size(); ++i)
+                inserted += *indent + nodeText(points[i]) + newline(bytes, old.back().span.start);
+            edits.push_back(replacement(document, {old.back().span.start, old.back().span.start}, inserted, field));
+        }
+    }
+    return plan(document, std::move(edits));
 }
 
 PlanResult planExpressionPointMove(const PresetDocument& document, std::string curve,
