@@ -1,0 +1,21 @@
+# Phase 894 design: PRISM match time limit
+
+Issue: [#894](https://github.com/sabbour/solstice/issues/894). Spec: [Start a match](../specs/PRISM.md#mark-clips-and-start-a-match). Architecture: [Module boundaries](../ARCHITECTURE.md). Visual contract: [PRISM controls](../../.impeccable/mocks/README.md#prism-separator).
+
+## What this phase delivers
+
+The desktop starts a match as soon as it finds notes. A musician must therefore see the time limit before separation starts. A compact number editor shares the mode row and leaves room for the explanation below it. The desktop stores the number of seconds in user settings, outside the preset.
+
+## Starting point
+
+`PrismController` starts one worker for a single clip or a pair. Both modes already check a stop request and report complete candidates. The controller snapshots the limit at submission and starts a steady clock on the worker. Queue time does not consume the limit.
+
+## Keep the best completed result
+
+The stop callback checks Cancel before the clock. It records a timeout when the matcher observes the deadline. The worker keeps the best valid score from progress and the final result. A final audition render uses the user cancellation signal, so the expired clock does not silence the candidate.
+
+An editor change, a mode change or source removal still rejects obsolete results. The panel and job tray distinguish a timeout with a candidate from one without a candidate. The command line keeps its own deadline and exit rules.
+
+## Build order
+
+The panel sends whole seconds to the controller. The desktop connects its settings store after startup. Controller tests use local fixtures and short limits to cover both modes, paired clips, cancellation and saved settings. The gallery shows the field at canvas, 1024 and 600 widths.

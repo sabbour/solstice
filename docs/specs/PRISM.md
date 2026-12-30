@@ -58,6 +58,10 @@ The page shows detected notes and their frequencies in Hz. Matching starts as so
 
 PRISM checks the sound at each pitch before it splits a held note. This keeps chord notes together across analysis windows. A new attack at the same pitch or a rest separates the notes. Quiet notes stay in the result.
 
+Before you start, set **TIME LIMIT** beside **MATCH MODE**. Enter 1 to 86,400 whole seconds or use the arrows. The default is 300 seconds. Solstice remembers the value on this computer. A change applies to the next match, not the one in progress.
+
+Each **Factory** or **From scratch** match gets its own time limit. **Match both clips** shares one limit between the two clips. Separation, note analysis and playback preparation do not use match time. At the limit, the search stops at the next safe point. PRISM and the job tray report the time limit separately from **Cancel**. You can play or save the best completed candidate. If no candidate is ready, increase the limit and select the stem or **Match both clips** again.
+
 You can edit the preset or change editor pages while Solstice works. Live preview stays available between candidate auditions. Leaving the PRISM page leaves the job active.
 
 ### Choose the separator
