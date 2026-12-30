@@ -67,6 +67,27 @@ It checks canonical parameter fingerprints against native documents and their co
 Use `--start` and `--count` only to check a smaller explicit range. `--plans-only` writes proposals, not native proof.
 Set `PRISM_HOLDOUT_ROOT` outside Git and `PRISM_NATIVE_BASE` to an available native baseline root.
 
+### Compare Factory and Scratch starts
+
+`joint_precision.py` renders the same pilot notes through both models before refinement.
+It checks each reference against its replay hash. Both Factory models rank the same 1,042 installed presets by class.
+The test compares the first choice with the best spectral match among the first four unedited presets.
+Scratch uses the bundled 7,500-patch model and two exports from the 200,000-patch run.
+
+Use the pilot folder from the preceding command. Set `PRISM_PROBE` to the same native probe.
+Set `$previous` to the epoch 27 Factory folder with `model.onnx` and `factory-match-labels.json`.
+Set `$epoch1` and `$epoch8` to the Scratch ONNX files. Install NumPy, SciPy and ONNX Runtime in the lab environment.
+
+```powershell
+$presets = 'C:\Users\Public\Documents\ROLI\Equator2\Factory Library\Presets'
+python tools\prism\synthesis\joint_precision.py --pilot $pilot --previous $previous --epoch1 $epoch1 --epoch8 $epoch8 --presets $presets --patches 6 --output "$pilot\joint.json"
+```
+
+Six patches give one patch per family and 18 clips. Omit `--patches` for all 60 pilot patches.
+The report gives two errors per clip and their means. Lower values indicate a closer match.
+The first is stereo spectral convergence with 512, 1024 and 2048 sample windows after gain and onset alignment.
+The second is the lab mid-side log-mel error after gain alignment. The Factory selection uses the first error alone.
+
 Generate the versioned, train-only Pulse supplement in a separate folder:
 
 ```powershell
