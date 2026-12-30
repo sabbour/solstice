@@ -618,6 +618,13 @@ class ScratchModelTests(unittest.TestCase):
         self.assertEqual(stats["optimizer_steps"], 5)
         self.assertEqual(stats["train_family_examples"], {"wavetable:" + family: 3 for family in set(families)})
 
+    def test_cloud_bundle_blocks_holdout_without_dataset_generator(self):
+        with patch.dict(sys.modules, {"scratch_dataset": None}):
+            scratch.evaluation_only({"patch": 510000})
+            for part in ("pilot", "acceptance"):
+                with self.assertRaisesRegex(ValueError, "evaluation-only"):
+                    scratch.evaluation_only({"patch": data.HOLDOUT[part][0]})
+
     def test_feature_cache_keeps_only_bounded_shards(self):
         scratch.Feature.cache.clear()
         self.addCleanup(scratch.Feature.cache.clear)

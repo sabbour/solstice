@@ -14,7 +14,8 @@ import tempfile
 
 import numpy as np
 
-from scratch_energy import DATASET_VERSION, ENERGY_POLICY, validate_energy, validate_policy
+from scratch_energy import (DATASET_VERSION, ENERGY_POLICY, HOLDOUT_ACCEPTANCE, HOLDOUT_PILOT,
+                            HOLDOUT_VERSION, validate_energy, validate_policy)
 
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -143,11 +144,10 @@ def compatible(dataset, contract):
 
 
 def evaluation_only(value):
-    from scratch_dataset import HOLDOUT, HOLDOUT_VERSION
     if (value.get("version") == HOLDOUT_VERSION or value.get("holdout") or
             value.get("purpose") == "evaluation-only" or value.get("split") == "evaluation" or
             (integer(value.get("patch")) and any(start <= value["patch"] < end
-                                                for start, end in (HOLDOUT["pilot"], HOLDOUT["acceptance"])))):
+                                                for start, end in (HOLDOUT_PILOT, HOLDOUT_ACCEPTANCE)))):
         raise ValueError("waveform holdout is evaluation-only; training is forbidden")
 
 
