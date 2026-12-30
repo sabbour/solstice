@@ -948,10 +948,14 @@ TEST_CASE("The PRISM match mode row matches the committed snapshots on the full 
         CHECK(limit.getBottom() <= prism.matchModeCaption().getY());
         checkSnapshot(shell, "prism-match-mode-" + (width == 0 ? juce::String("canvas") : juce::String(width)), update);
         auto running = model;
+        running.state = ui::PrismImportState::Importing;
+        running.activity = "Matching active controls";
         running.activeMatchRun = 42;
         running.activeMatchSeconds = 300;
-        running.match.scores = { { 1000, 51.0, 76, 76 }, { 1002, 51.1, 79, 79 }, { 1010, 52.0, 83, 83 } };
-        running.previews = running.match.scores;
+        running.match.scores = { { 1, 0.4, 34, 34 }, { 5, 2.1, 53, 53 }, { 16, 6.5, 70, 70 },
+                                 { 24, 9.8, 81, 81 }, { 42, 17.2, 75, 81 } };
+        running.previews = { running.match.scores[1], running.match.scores[2], running.match.scores[3] };
+        running.playingRender = 16;
         prism.setModel(running);
         auto* first = prism.findChildWithID("Play 1");
         auto* last = prism.findChildWithID("Play 3");
@@ -963,6 +967,7 @@ TEST_CASE("The PRISM match mode row matches the committed snapshots on the full 
         CHECK(last->getRight() <= stop->getX());
         CHECK(prism.getLocalBounds().contains(stop->getBounds()));
         CHECK(first->getX() < last->getX());
+        checkSnapshot(shell, "prism-match-live-" + (width == 0 ? juce::String("canvas") : juce::String(width)), update);
         shell.setPage(nullptr, {});
     }
 }
