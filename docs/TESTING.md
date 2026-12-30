@@ -130,7 +130,9 @@ Readback writes the minimum, the maximum, a legal interior value, and each choic
 
 ### Measure hosted portamento
 
-Run `python tools\vst3-probe\global_controls.py --work <new-folder>` with the Release probe. Use a folder outside the repository. The probe checks both mono modes with overlapping notes 60 and 72. A positive tempo sets a stopped playhead. Each case starts a new process, so a case without a playhead tests the initial tempo only.
+Run `python tools\vst3-probe\global_controls.py --work <new-folder>` with the Release probe. Use a folder outside the repository. The probe checks both mono modes with overlapping notes 60 and 72. A positive tempo sets a stopped playhead. By default, each case starts a new process.
+
+Add `--clock-sequence` to measure tempo changes in one Studio Player instance after the voice checks. Each step reloads the same Mono Legato settings with a new UUID. The first step has no playhead and expects 120 BPM. The probe supplies 93.5 BPM, removes the playhead, supplies 145.25 BPM, removes the playhead again and restores 93.5 BPM. Each step without a playhead after a valid tempo must keep the previous rate.
 
 In `summary.json`, `rampSeconds` measures the octave time from the slope between MIDI pitches 63 and 69. `rampOffsetSeconds` gives the time where that line crosses pitch 60, relative to note-on. The actual pitch starts to change before that point. The probe compares the slope with the [free or synced duration](specs/SYNTH_ENGINE.md) to within one 10 ms measurement step. At zero Duration, the pitch must settle within half a pitch window.
 

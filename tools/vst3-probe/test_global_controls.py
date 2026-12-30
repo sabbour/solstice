@@ -179,6 +179,21 @@ class GlobalControlProbeTests(unittest.TestCase):
                 probe.check_ramp(cases[f"sync-retrigger-{duration}-120"], track, record)
                 self.assertEqual(not record["errors"], passes)
 
+    def test_clock_sequence_removes_the_playhead_without_restarting_the_plugin(self):
+        cases = probe.clock_sequence()
+        with tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parent) as owned:
+            records = dict(probe.run_cases(Path("probe.exe"), Path(owned), cases, probe.INIT.read_bytes(), run=False))
+        command = records["clock-0"]["command"]
+        self.assertTrue(all(record["command"] == command for record in records.values()))
+        self.assertEqual(command.count("--load-preset"), 6)
+        self.assertEqual([command[i + 1] for i, flag in enumerate(command) if flag == "--tempo"],
+                         ["93.5", "145.25", "93.5"])
+        fallback = [(probe.GLIDE_START + 480 * step, 60 + 0.36 * step) for step in range(34)]
+        for index in (0, 2, 4):
+            record = {"errors": []}
+            probe.check_ramp(cases[f"clock-{index}"], fallback, record)
+            self.assertEqual(not record["errors"], index == 0)
+
     def test_unfinished_glide_has_no_settle_time(self):
         track = [(probe.GLIDE_START + 480 * index, 60.0 + 0.01 * index) for index in range(100)]
         self.assertIsNone(probe.glide_metrics(track)["settleSeconds"])
