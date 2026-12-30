@@ -3,6 +3,7 @@ import unittest
 import numpy as np
 
 import joint_precision as joint
+import joint_report
 
 
 class JointPrecisionTests(unittest.TestCase):
@@ -23,3 +24,21 @@ class JointPrecisionTests(unittest.TestCase):
         candidate = audio.copy()
         candidate[-3000:, 1] = 0
         self.assertTrue(all(d > 0 for d in joint.distances(audio, candidate)))
+
+    def test_bootstrap_pairs_whole_patches_and_counts_missing_families(self):
+        truth = np.broadcast_to(np.arange(6)[:, None, None], (6, 2, 3))
+        guesses = truth.copy()
+        guesses[3] = 2
+        stats = joint_report.waveform_stats(
+            {"scratch_7500": truth, "scratch_1": guesses}, joint_report.bootstrap(2, 100))
+        self.assertIsNone(stats["pulse"]["precision"]["scratch_1"]["value"])
+        self.assertEqual(stats["square"]["precision"]["scratch_1"]["value"]["estimate"], .5)
+        self.assertAlmostEqual(stats["macro"]["recall"]["scratch_1"]["delta"]["estimate"], -1/6)
+        self.assertEqual(stats["pulse"]["recall"]["scratch_1"]["delta"]["ci95"], [-1, -1])
+
+    def test_audio_delta_uses_paired_patch_means(self):
+        rows = [{"scores": {"factory_new": [i, i], "factory_old": [i + 1, i - 1],
+                            "scratch_7500": [i, i]}} for i in range(36)]
+        stats = joint_report.audio_stats(rows, joint_report.bootstrap(2, 100))
+        self.assertEqual(stats["sine"]["factory_spectral"]["factory_new"]["value"]["estimate"], 10)
+        np.testing.assert_allclose(stats["macro"]["factory_log_mel"]["factory_old"]["delta"]["ci95"], -1)
