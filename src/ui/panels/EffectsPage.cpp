@@ -201,6 +201,20 @@ HelpNotice chainFileNotice()
              "Open the preset in the editor to load or save a chain." };
 }
 
+HelpNotice effectFileNotice(bool owner, bool loaded, bool editable = true)
+{
+    if (!owner)
+        return { HelpNoticeKind::Unsupported, "Effect file actions need an editor owner.",
+                 "Open the preset in the editor to load or save an effect." };
+    if (!loaded)
+        return { HelpNoticeKind::Unsupported, "The selected slot has no effect.",
+                 "Select a loaded effect to use its preset file." };
+    if (!editable)
+        return { HelpNoticeKind::Unsupported, "This preset is read-only.",
+                 "Open an editable preset to load an effect." };
+    return {};
+}
+
 HelpModel effectLoadHelp()
 {
     return pageHelp("effects.inspector.load", "Load effect preset",
@@ -943,10 +957,16 @@ EffectsPage::EffectsPage() : parts_(std::make_unique<Parts>())
     });
     parts.effectLoad.control.setOptions({ "Load..." });
     parts.effectLoad.control.setComponentID("effects.inspector.load");
-    parts.effectLoad.control.setModel(unavailableModel("effects.inspector.load", effectLoadHelp(), "effect"));
-    auto effectSave = effectSaveHelp();
-    effectSave.notices.push_back(presetFileNotice("effect"));
-    parts.effectSave.show(saveModel("effects.inspector.save", "Save effect preset"), std::move(effectSave));
+    parts.effectLoad.control.setOpenCallback([this] {
+        if (effectPresetFileCallback_ && model_.enabled && model_.structural
+            && effectType(model_.values, selectedSlot()) > 0 && effectType(model_.values, selectedSlot()) <= 16)
+            effectPresetFileCallback_({ EffectPresetFileAction::Operation::Load, selectedSlot() });
+    });
+    parts.effectSave.button.setEventCallback([this](const ItemEvent& event) {
+        if (event.gesture == ItemGesture::Press && effectPresetFileCallback_ && model_.enabled && model_.structural
+            && effectType(model_.values, selectedSlot()) > 0 && effectType(model_.values, selectedSlot()) <= 16)
+            effectPresetFileCallback_({ EffectPresetFileAction::Operation::Save, selectedSlot() });
+    });
     for (auto* child : std::initializer_list<juce::Component*> { &parts.inspectorPower, &parts.inspectorType,
                                                                 &parts.effectLoad, &parts.effectSave })
         parts.inspectorHeader.addAndMakeVisible(*child);
@@ -995,6 +1015,12 @@ void EffectsPage::setStructureCallback(EffectStructureCallback callback)
 void EffectsPage::setChainFileCallback(EffectChainFileCallback callback)
 {
     chainFileCallback_ = std::move(callback);
+    update();
+}
+
+void EffectsPage::setEffectPresetFileCallback(EffectPresetFileCallback callback)
+{
+    effectPresetFileCallback_ = std::move(callback);
     update();
 }
 
@@ -1205,6 +1231,22 @@ void EffectsPage::update()
     parts.inspectorType.control.setComponentID(inspectorTypeId);
     parts.inspectorType.control.setModel(std::move(type));
     parts.title.show(selectedType, effectName(values, selected), selectedOn);
+
+    const auto owner = static_cast<bool>(effectPresetFileCallback_);
+    const auto loaded = selectedType > 0 && selectedType <= 16;
+    auto effectLoad = unavailableModel("effects.inspector.load", effectLoadHelp(), "effect");
+    effectLoad.help->notices.clear();
+    effectLoad.enabled = enabled && structural && owner && loaded;
+    if (effectLoad.enabled)
+        effectLoad.help->value = "Load...";
+    else
+        effectLoad.help->notices.push_back(effectFileNotice(owner, loaded, structural));
+    parts.effectLoad.control.setModel(std::move(effectLoad));
+    auto effectSave = saveModel("effects.inspector.save", "Save effect preset", enabled && structural && owner && loaded);
+    auto effectSaveHelpModel = effectSaveHelp();
+    if (!effectSave.enabled)
+        effectSaveHelpModel.notices.push_back(effectFileNotice(owner, loaded, structural));
+    parts.effectSave.show(std::move(effectSave), std::move(effectSaveHelpModel));
 
     // Preset format 2.0.11 has no display facts for these settings. The knobs show the stored decimal.
     const auto bitcrusher = selectedType == bitcrusherType;

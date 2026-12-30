@@ -5,6 +5,7 @@
 #include "EditorScale.h"
 #include "EditorView.h"
 #include "EffectChainFile.h"
+#include "EffectPreset.h"
 #include "registrations/EditorRegistration.h"
 #include "PluginEditorEngine.h"
 #include "PluginPaths.h"
@@ -914,6 +915,36 @@ TEST_CASE ("Effect chain file: plug-in wiring round trip and stale rejection")
     const auto stale = wiring.effectChainLoad(chain, generation);
     CHECK_FALSE(stale.ok());
     CHECK(stale.error == "The preset changed. Try the chain action again.");
+    CHECK(*controller.session().document()->bytes() == before);
+}
+
+TEST_CASE ("Single-effect file: plug-in wiring preserves target power and rejects stale and cross-type loads")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    Processor processor;
+    auto window = openWindow(processor);
+    auto& controller = processor.editorController();
+    REQUIRE(controller.parts() != nullptr);
+    REQUIRE(static_cast<bool>(controller.parts()->effectPresetFile));
+    auto& wiring = controller.wiring();
+    REQUIRE(wiring.effectType(1, solstice::preset::EffectType::Bitcrusher, wiring.documentGeneration()).changed);
+    REQUIRE(wiring.effectType(2, solstice::preset::EffectType::Bitcrusher, wiring.documentGeneration()).changed);
+    REQUIRE(wiring.effectType(3, solstice::preset::EffectType::Chorus, wiring.documentGeneration()).changed);
+    REQUIRE(wiring.control({ "Effect 1 Bitcrusher Drive", solstice::ui::ControlGesture::Commit, 0.75 }).changed);
+    REQUIRE(wiring.control({ "Effect 2 Enabled", solstice::ui::ControlGesture::Commit, 0.0 }).changed);
+    const auto document = controller.session().document();
+    const auto text = solstice::preset::emitEffectPreset(*document, 1, "abcdef0123456789abcdef0123456789");
+    REQUIRE(text.has_value());
+    const auto file = solstice::preset::parseEffectPreset(*text);
+    REQUIRE(file.valid());
+    const auto generation = wiring.documentGeneration();
+    const auto loaded = wiring.effectPresetLoad(2, *file.effect, generation);
+    REQUIRE(loaded.changed);
+    const auto before = *controller.session().document()->bytes();
+    CHECK(before.find("id=\"Effect 2 Enabled\" value=\"0.0\"") != std::string::npos);
+    CHECK(before.find("id=\"Effect 2 Bitcrusher Drive\" value=\"0.75\"") != std::string::npos);
+    CHECK_FALSE(wiring.effectPresetLoad(3, *file.effect, wiring.documentGeneration()).ok());
+    CHECK_FALSE(wiring.effectPresetLoad(2, *file.effect, generation).ok());
     CHECK(*controller.session().document()->bytes() == before);
 }
 

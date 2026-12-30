@@ -549,6 +549,7 @@ void EditorController::attach(EditorView& view)
     registerHelp(parts);
     parts.contentBrowser = [this](const ui::ContentBrowserAction& action) { contentBrowserAction(action); };
     parts.effectChainFile = [this](ui::EffectChainFileAction action) { effectChainFile(action); };
+    parts.effectPresetFile = [this](const ui::EffectPresetFileAction& action) { effectPresetFile(action); };
 
     refresh();
     if (!contentScanned_ && platform_.content)
@@ -1218,13 +1219,16 @@ void EditorController::chooseFile(FileRequest request, std::function<void(const 
 
     const auto start = juce::File(juce::String(platform_.paths.myPresets.wstring().c_str()));
     const auto chain = request == FileRequest::OpenEffectChain || request == FileRequest::SaveEffectChain;
+    const auto effect = request == FileRequest::LoadEffectPreset || request == FileRequest::SaveEffectPreset;
     const auto expression = request == FileRequest::LoadExpressionCurve || request == FileRequest::SaveExpressionCurve;
     const auto save = request == FileRequest::SavePreset || request == FileRequest::SaveEffectChain
-        || request == FileRequest::SaveExpressionCurve;
+        || request == FileRequest::SaveEffectPreset || request == FileRequest::SaveExpressionCurve;
     chooser_ = std::make_unique<juce::FileChooser>(
         expression ? (save ? "Save curve" : "Load curve")
-            : chain ? (save ? "Save effect chain" : "Load effect chain") : (save ? "Save preset" : "Open preset"),
-        start, expression ? "*.equatorcurve" : chain ? "*.equatoreffectchain" : "*.equatorpreset", true);
+            : chain ? (save ? "Save effect chain" : "Load effect chain")
+            : effect ? (save ? "Save effect preset" : "Load effect preset") : (save ? "Save preset" : "Open preset"),
+        start, expression ? "*.equatorcurve" : chain ? "*.equatoreffectchain"
+            : effect ? "*.equatoreffect" : "*.equatorpreset", true);
     chooser_->launchAsync(
         (save ? juce::FileBrowserComponent::saveMode : juce::FileBrowserComponent::openMode)
             | (expression && save ? juce::FileBrowserComponent::warnAboutOverwriting : 0)
@@ -1462,6 +1466,97 @@ void EditorController::effectChainFile(ui::EffectChainFileAction action)
                 win::removeCreatedTemp(temp.path);
                 showMessage(published.message);
             }
+        });
+}
+
+void EditorController::effectPresetFile(const ui::EffectPresetFileAction& action)
+{
+    const auto report = [this](const std::string& message)
+    {
+        if (attachment_ && attachment_->parts.showMessage)
+            attachment_->parts.showMessage(message);
+        else
+            showMessage(message);
+    };
+    const auto selected = [this, action]
+    {
+        return attachment_ && attachment_->view.effects().selectedSlot() == action.slot;
+    };
+    if (action.slot < 0 || action.slot >= 12 || !selected())
+    {
+        report("The selected effect changed. Select it again.");
+        return;
+    }
+    const auto save = action.operation == ui::EffectPresetFileAction::Operation::Save;
+    if (!session_.editable())
+    {
+        report("This preset is read-only.");
+        return;
+    }
+    const auto generation = session_.documentGeneration();
+    const auto engineRevision = engine_.documentRevision();
+    const auto document = session_.document();
+    const auto output = save && document
+        ? preset::emitEffectPreset(*document, static_cast<std::size_t>(action.slot + 1), preset::newPresetUuid())
+        : std::nullopt;
+    if (save && !output)
+    {
+        report("The selected effect cannot be saved.");
+        return;
+    }
+    chooseFile(save ? FileRequest::SaveEffectPreset : FileRequest::LoadEffectPreset,
+        [this, action, generation, engineRevision, output, report, save, selected](const std::filesystem::path& path)
+        {
+            if (!selected() || generation != session_.documentGeneration() || engineRevision != engine_.documentRevision())
+            {
+                report("The selected effect changed. Select it again.");
+                return;
+            }
+            const auto extension = path.extension().string();
+            if (!extension.empty() && !juce::String(extension).equalsIgnoreCase(".equatoreffect"))
+            {
+                report("Choose an .equatoreffect file.");
+                return;
+            }
+            auto destination = path;
+            if (extension.empty())
+                destination += ".equatoreffect";
+            if (save)
+            {
+                std::error_code error;
+                if (std::filesystem::exists(destination, error))
+                {
+                    report("The effect preset file already exists. Choose a new file.");
+                    return;
+                }
+                if (error)
+                {
+                    report("The effect preset destination could not be checked.");
+                    return;
+                }
+                if (const auto failure = publishCurveFile(destination, *output); !failure.empty())
+                    report(failure);
+                return;
+            }
+            const auto bytes = readFileBytes(destination);
+            if (!bytes)
+            {
+                report("The effect preset file could not be read.");
+                return;
+            }
+            const auto parsed = preset::parseEffectPreset(*bytes);
+            if (!parsed.valid())
+            {
+                report(parsed.diagnostics.empty() ? "The effect preset file is invalid."
+                                                   : parsed.diagnostics.front().message);
+                return;
+            }
+            const auto result = wiring_.effectPresetLoad(static_cast<std::size_t>(action.slot + 1),
+                *parsed.effect, generation);
+            if (!result.ok())
+                report(result.error);
+            else if (result.changed)
+                refresh();
         });
 }
 

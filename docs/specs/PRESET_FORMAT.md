@@ -385,7 +385,9 @@ The codec accepts self-closing and empty paired `PARAM` tags. The XML declaratio
 
 The codec compares parameter IDs after XML attribute normalization. Literal tabs and line endings become spaces, while whitespace from character references stays distinct. No-op emission keeps the original spelling.
 
-`emitEffectPreset` writes one populated, one-based slot from a valid `2.0.11` full preset. It uses the chain writer's known effect categories, setting identities, ranges, steps, and native defaults for absent settings. It takes a supplied 32-character lowercase hexadecimal UUID. It writes the standalone root and direct setting records. It writes no power, slot UUID, routing, or other preset data. An empty slot or an unsupported or invalid selected setting returns no output. The editor does not expose this operation yet.
+`emitEffectPreset` writes one populated, one-based slot from a valid `2.0.11` full preset. It uses the chain writer's known effect categories, setting identities, ranges, steps, and native defaults for absent settings. It takes a supplied 32-character lowercase hexadecimal UUID. It writes the standalone root and direct setting records. It writes no power, slot UUID, routing, or other preset data. An empty slot or an unsupported or invalid selected setting returns no output.
+
+`planEffectPresetLoad` applies a standalone effect to a populated slot of the same type. It reuses the chain slot planner and validates each setting identity and range. Absent settings stay at their target values. Solstice leaves the target power bytes unchanged because the standalone file has no power field. The reference same-type Load power remains unproven. The planner rejects a different type, an empty target, and invalid fields without changing the preset.
 
 ### Survey results
 
