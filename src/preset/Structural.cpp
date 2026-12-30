@@ -1,5 +1,6 @@
 #include "Preset.h"
 #include "EffectChainFile.h"
+#include "EffectPreset.h"
 #include "CurveFile.h"
 
 #include <algorithm>
@@ -601,6 +602,54 @@ bool chainSettingValue(const EffectSetting& setting, const std::string& text)
     const auto value = storedNumber(text);
     return value && *value >= setting.minimum && *value <= setting.maximum
         && (setting.step == 0.0 || std::floor(*value / setting.step) == *value / setting.step);
+}
+
+bool validEffectExportUuid(const std::string& uuid)
+{
+    return uuid.size() == 32 && std::all_of(uuid.begin(), uuid.end(), [](char c) {
+        return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
+    });
+}
+
+std::optional<ChainSlot> exportEffectSlot(const PresetDocument& document, std::size_t slot)
+{
+    if (!document.valid() || document.version().value != "2.0.11" || slot < 1 || slot > 12
+        || !document.effectChain() || document.effectSlots().size() != 12)
+        return std::nullopt;
+    const auto type = parsedEffectType(document, slot);
+    const auto* power = parameter(document, effectPrefix(slot) + "Enabled");
+    const auto enabled = power ? storedNumber(power->value.value) : std::nullopt;
+    const auto& record = document.effectSlots()[slot - 1];
+    const auto category = chainType(record.categoryId.value);
+    if (!type || !enabled || (*enabled != 0 && *enabled != 1) || !category || *category != *type
+        || record.index != slot - 1 || (*type == EffectType::Empty && *enabled != 0))
+        return std::nullopt;
+    ChainSlot result;
+    result.index = slot - 1;
+    result.category.value = chainCategoryName(*type);
+    result.categoryId.value = std::to_string(static_cast<int>(*type));
+    result.enabled.value = *enabled == 1 ? "1" : "0";
+    for (const auto& setting : effectSettings(*type))
+    {
+        const auto identity = chainSettingIdentity(*type, setting.name);
+        if (!identity)
+            return std::nullopt;
+        const auto* field = parameter(document, effectPrefix(slot) + setting.name);
+        const auto value = field ? field->value.value : setting.defaultValue;
+        if (!chainDecimal(value) || !chainSettingValue(setting, value))
+            return std::nullopt;
+        std::string exported = setting.name;
+        if (*type == EffectType::SimpleDelay)
+        {
+            if (setting.name == "Simple Delay Left Feedback") exported = "Delay Left Feedback";
+            else if (setting.name == "Simple Delay Left Wet") exported = "Delay Left Wet";
+            else if (setting.name == "Simple Delay Right Feedback") exported = "Delay Right Feedback";
+            else if (setting.name == "Simple Delay Right Wet") exported = "Delay Right Wet";
+        }
+        result.parameters.push_back({{std::move(exported), {}}, {std::to_string(identity->first), {}},
+            {std::to_string(identity->second), {}}, {value, {}}});
+    }
+    return result;
 }
 
 bool setChainDefault(Edit& edit, const std::string& id, const std::string& value)
@@ -1314,10 +1363,8 @@ PlanResult planEffectChainLoad(const PresetDocument& document, const EffectChain
 
 std::optional<std::string> emitEffectChain(const PresetDocument& document, const std::string& uuid)
 {
-    if (!document.valid() || document.version().value != "2.0.11" || uuid.size() != 32
-        || std::any_of(uuid.begin(), uuid.end(), [](char c) {
-            return !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'));
-        }) || !document.effectChain() || document.effectSlots().size() != 12)
+    if (!document.valid() || document.version().value != "2.0.11" || !validEffectExportUuid(uuid)
+        || !document.effectChain() || document.effectSlots().size() != 12)
         return std::nullopt;
     const auto* routing = parameter(document, "Effect Routing Type");
     const auto routingValue = routing ? storedNumber(routing->value.value) : std::nullopt;
@@ -1328,50 +1375,46 @@ std::optional<std::string> emitEffectChain(const PresetDocument& document, const
         + "\" uuid=\"" + uuid + "\" version=\"2.0.11\">\r\n";
     for (std::size_t index = 0; index < 12; ++index)
     {
-        const auto slot = index + 1;
-        const auto type = parsedEffectType(document, slot);
-        const auto* power = parameter(document, effectPrefix(slot) + "Enabled");
-        const auto enabled = power ? storedNumber(power->value.value) : std::nullopt;
-        const auto category = chainType(document.effectSlots()[index].categoryId.value);
-        if (!type || !enabled || (*enabled != 0 && *enabled != 1) || !category || *category != *type
-            || document.effectSlots()[index].index != index
-            || (*type == EffectType::Empty && *enabled != 0))
+        const auto slot = exportEffectSlot(document, index + 1);
+        if (!slot)
             return std::nullopt;
-        const auto name = chainCategoryName(*type);
         const auto tag = "EFFECT_SLOT" + std::to_string(index);
-        text += "  <" + tag + " category=\"" + std::string(name) + "\" categoryId=\""
-            + std::to_string(static_cast<int>(*type)) + "\" enabled=\""
-            + (*enabled == 1 ? "1" : "0") + "\"";
-        if (*type == EffectType::Empty)
+        text += "  <" + tag + " category=\"" + slot->category.value + "\" categoryId=\""
+            + slot->categoryId.value + "\" enabled=\"" + slot->enabled.value + "\"";
+        if (slot->categoryId.value == "0")
         {
             text += "/>\r\n";
             continue;
         }
         text += ">\r\n";
-        for (const auto& setting : effectSettings(*type))
-        {
-            const auto identity = chainSettingIdentity(*type, setting.name);
-            if (!identity)
-                return std::nullopt;
-            const auto* field = parameter(document, effectPrefix(slot) + setting.name);
-            const auto value = field ? field->value.value : setting.defaultValue;
-            if (!chainDecimal(value) || !chainSettingValue(setting, value))
-                return std::nullopt;
-            std::string exported = setting.name;
-            if (*type == EffectType::SimpleDelay)
-            {
-                if (setting.name == "Simple Delay Left Feedback") exported = "Delay Left Feedback";
-                else if (setting.name == "Simple Delay Left Wet") exported = "Delay Left Wet";
-                else if (setting.name == "Simple Delay Right Feedback") exported = "Delay Right Feedback";
-                else if (setting.name == "Simple Delay Right Wet") exported = "Delay Right Wet";
-            }
-            text += "    <PARAM id=\"" + exported + "\" pKind=\"" + std::to_string(identity->first)
-                + "\" pSubIndex=\"" + std::to_string(identity->second) + "\" value=\"" + value + "\"/>\r\n";
-        }
+        for (const auto& setting : slot->parameters)
+            text += "    <PARAM id=\"" + setting.id.value + "\" pKind=\"" + setting.kind.value
+                + "\" pSubIndex=\"" + setting.subIndex.value + "\" value=\"" + setting.value.value + "\"/>\r\n";
         text += "  </" + tag + ">\r\n";
     }
     text += "</EQUATOR_EFFECT_CHAIN_PRESET>\r\n";
     return text;
+}
+
+std::optional<std::string> emitEffectPreset(const PresetDocument& document, std::size_t slot,
+    const std::string& uuid)
+{
+    if (!validEffectExportUuid(uuid))
+        return std::nullopt;
+    const auto selected = exportEffectSlot(document, slot);
+    if (!selected || selected->categoryId.value == "0")
+        return std::nullopt;
+    std::string text = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\r\n"
+        "<EQUATOR_EFFECT_PRESET version=\"2.0.11\" uuid=\"" + uuid + "\" category=\""
+        + selected->category.value + "\" categoryId=\"" + selected->categoryId.value + "\">\r\n";
+    for (const auto& setting : selected->parameters)
+        text += "  <PARAM id=\"" + setting.id.value + "\" value=\"" + setting.value.value + "\" pKind=\""
+            + setting.kind.value + "\" pSubIndex=\"" + setting.subIndex.value + "\"/>\r\n";
+    text += "</EQUATOR_EFFECT_PRESET>\r\n";
+    const auto parsed = parseEffectPreset(std::move(text));
+    if (!parsed.valid())
+        return std::nullopt;
+    return emitEffectPreset(*parsed.effect);
 }
 
 PlanResult planEffectMove(const PresetDocument& document, std::size_t fromSlot, std::size_t toSlot)

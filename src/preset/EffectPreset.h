@@ -50,4 +50,12 @@ EffectPresetResult parseEffectPreset(std::string bytes);
 /// It allocates and may run off the audio thread. It does not validate a mutated effect.
 std::string emitEffectPreset(const EffectPreset& effect);
 
+/// Exports one populated, one-based slot from a valid 2.0.11 full preset as standalone UTF-8 XML.
+/// The caller owns the result and supplies a 32-character lowercase hexadecimal UUID.
+/// Any non-audio thread can call it. Empty slots and unsupported or invalid settings return no value.
+/// Missing settings use proven native defaults. Power and unrelated fields are not written.
+/// Allocation exceptions propagate. The input document stays unchanged.
+std::optional<std::string> emitEffectPreset(const PresetDocument& document, std::size_t slot,
+    const std::string& uuid);
+
 } // namespace solstice::preset
