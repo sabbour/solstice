@@ -230,7 +230,7 @@ public:
     [[nodiscard]] PresetWiringResult connectionCurveReset(std::size_t index, std::uint64_t revision);
     /**
      * Returns the NODE tags of the transfer function of connection index,
-     * one tag on each line in curve order, with their stored bytes. The text
+     * one tag on each line in curve order, with their stored values. The text
      * has no source, destination, or weight. A read-only preset gives the
      * text too. A stale revision or a missing connection gives no value.
      * Call it on the message thread. Allocation can throw an exception.

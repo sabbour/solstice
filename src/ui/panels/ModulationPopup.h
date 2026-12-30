@@ -15,6 +15,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <utility>
 #include <vector>
 
 namespace solstice::ui
@@ -83,6 +84,8 @@ struct ModulationPopupRow
     double amount { 0.0 };                  // percent, -100 to 100
     juce::String destination;               // source mode: the destination schema ID, or empty for an unknown destination
     juce::String destinationText;           // source mode: the shown destination, for example "Filter 1 - Cutoff"
+    juce::String storedSource;              // exact MODMATRIX source, when supplied by the editor
+    juce::String storedDestination;         // exact MODMATRIX destination, when supplied by the editor
     std::vector<GraphPoint> curve;          // source mode: the transfer function nodes
     std::vector<double> bends;              // source mode: the bend of the segment after each node, -1 to 1, or empty for none
     std::vector<GraphPoint> trace;          // source mode: the line that the engine plays, or empty for straight segments
@@ -321,6 +324,7 @@ private:
     std::optional<ModulationSourceId> pending_;
     juce::String pendingDestination_;
     std::optional<int> editing_;
+    std::optional<std::pair<juce::String, juce::String>> editingIdentity_;
     std::optional<int> focusAfterDelete_;
     ModulationPopupCallback callback_;
     IconButton close_;

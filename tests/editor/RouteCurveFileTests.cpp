@@ -199,6 +199,21 @@ TEST_CASE("Transfer curve file: selected routes in the matrix and both pop-ups")
         CHECK(controller.session().document()->connections()[target].nodes[2].coef->value == "0.25");
 
         auto& sourcePopup = selectPopup(controller, view, source, destination, true);
+        const auto base = path.parent_path() / path.stem();
+        sourcePopup.exportCurveButton().press();
+        REQUIRE(chooser);
+        std::exchange(chooser, {})(base);
+        CHECK(read(path) == input);
+        CHECK_FALSE(std::filesystem::exists(base));
+        CHECK_FALSE(messages.empty());
+        std::filesystem::remove(path);
+        sourcePopup.exportCurveButton().press();
+        REQUIRE(chooser);
+        write(path, "created while the chooser was open");
+        std::exchange(chooser, {})(base);
+        CHECK(read(path) == "created while the chooser was open");
+        CHECK_FALSE(std::filesystem::exists(base));
+        std::filesystem::remove(path);
         sourcePopup.exportCurveButton().press();
         REQUIRE(chooser);
         CHECK(request == editor::FileRequest::ExportRouteCurve);
@@ -273,4 +288,83 @@ TEST_CASE("Transfer curve file: selected routes in the matrix and both pop-ups")
         std::filesystem::remove(path);
         std::filesystem::remove(presetPath);
     }
+}
+
+TEST_CASE("Transfer curve file: same-line nodes export once and import validates the actual point count")
+{
+    juce::ScopedJuceInitialiser_GUI initialiser;
+    Engine engine;
+    editor::EditorPlatform platform;
+    std::function<void(std::optional<std::filesystem::path>)> chooser;
+    platform.chooseFile = [&](editor::FileRequest, std::function<void(std::optional<std::filesystem::path>)> done)
+    {
+        chooser = std::move(done);
+    };
+    editor::EditorController controller(engine, platform);
+    const auto root = std::filesystem::current_path();
+    const auto id = std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
+    const auto presetPath = root / ("transfer-same-line-" + id + ".equatorpreset");
+    const auto filePath = root / ("transfer-same-line-" + id + ".equatorcurve");
+    const auto importPath = root / ("transfer-same-line-import-" + id + ".equatorcurve");
+    auto bytes = *controller.session().document()->bytes();
+    const auto target = route(controller, "Strike 1:0", "Amp Envelope:4");
+    const auto& nodes = controller.session().document()->connections()[target].nodes;
+    const auto start = nodes.front().span.start;
+    const auto end = nodes.back().span.end;
+    const auto newline = bytes.find('\n', start);
+    const auto lineEnd = newline != std::string::npos && newline > 0 && bytes[newline - 1] == '\r' ? "\r\n" : "\n";
+    const std::string joined = "        <NODE x=\"0\" y=\"0\" coef=\"0.5\"/>"
+        "<NODE x=\"0.5\" y=\"0.75\" coef=\"-0.5\"/><NODE x=\"1\" y=\"1\"/>" + std::string(lineEnd);
+    bytes.replace(start, end - start, joined);
+    write(presetPath, bytes);
+    REQUIRE(controller.session().open(presetPath).ok);
+    controller.wiring().documentReplaced();
+    editor::EditorView view;
+    controller.attach(view);
+    view.shell().setSize(1461, 972);
+    controller.showPage(ui::EditorTab::Synth);
+    std::vector<std::string> messages;
+    controller.parts()->showMessage = [&](const std::string& message) { messages.push_back(message); };
+
+    selectMatrix(controller, view, target);
+    auto* button = dynamic_cast<ui::IconButton*>(find(view.workspace(), "workspace.matrix.curve.import"));
+    REQUIRE(button != nullptr);
+    CHECK(button->isEnabled());
+    auto& popup = selectPopup(controller, view, "Strike 1:0", "Amp Envelope:4", true);
+    CHECK(popup.importCurveButton().isEnabled());
+    popup.exportCurveButton().press();
+    REQUIRE(chooser);
+    std::exchange(chooser, {})(filePath);
+    const auto file = preset::parseCurveFile(read(filePath));
+    REQUIRE(file.valid());
+    REQUIRE(file.nodes.size() == 3);
+    CHECK(file.nodes[0].x.value == "0");
+    CHECK(file.nodes[1].x.value == "0.5");
+    CHECK(file.nodes[2].x.value == "1");
+    REQUIRE(file.nodes[0].coef);
+    CHECK(file.nodes[0].coef->value == "0.5");
+    CHECK_FALSE(file.nodes[2].coef);
+
+    const auto outside = outsideRoute(controller, target);
+    const auto originalWeight = controller.session().document()->connections()[target].weight.value;
+    write(importPath, "<EQUATOR_CURVE_PRESET><NODE x=\"0\" y=\"0.25\" coef=\"0.5\"/>"
+        "<NODE x=\"0.5\" y=\"0.75\" coef=\"-0.5\"/><NODE x=\"1\" y=\"1\"/></EQUATOR_CURVE_PRESET>");
+    popup.importCurveButton().press();
+    REQUIRE(chooser);
+    std::exchange(chooser, {})(importPath);
+    CHECK(controller.session().document()->connections()[target].nodes[0].y.value == "0.25");
+    CHECK(controller.session().document()->connections()[target].weight.value == originalWeight);
+    CHECK(outsideRoute(controller, target) == outside);
+    const auto changed = *controller.session().document()->bytes();
+
+    write(importPath, "<EQUATOR_CURVE_PRESET><NODE x=\"0\" y=\"0\"/><NODE x=\"1\" y=\"1\"/></EQUATOR_CURVE_PRESET>");
+    popup.importCurveButton().press();
+    REQUIRE(chooser);
+    std::exchange(chooser, {})(importPath);
+    CHECK(*controller.session().document()->bytes() == changed);
+    CHECK_FALSE(messages.empty());
+    controller.detach();
+    std::filesystem::remove(presetPath);
+    std::filesystem::remove(filePath);
+    std::filesystem::remove(importPath);
 }

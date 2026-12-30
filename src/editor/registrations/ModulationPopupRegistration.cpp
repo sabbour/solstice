@@ -177,6 +177,8 @@ ui::ModulationPopupModel projectSource(const EditorParts& parts, PopupState& sta
         ui::ModulationPopupRow row;
         row.source = ui::modulationSourceName(id);
         row.id = id;
+        row.storedSource = juce::String(connection.source);
+        row.storedDestination = juce::String(connection.destination);
         row.amount = number(connection.weight) * 100.0 * scale;
         row.destination = field ? juce::String(field->field) : juce::String();
         row.destinationText = destinationChoice(connection.destination, row.destination).group + " - "
@@ -190,9 +192,7 @@ ui::ModulationPopupModel projectSource(const EditorParts& parts, PopupState& sta
         }
         row.trace = curveTrace(row.curve, row.bends);
         if (!model.readOnly)
-            if (const auto replacement = preset::planModMatrixCurveReplace(document, index,
-                    { { "0", "0" }, { "1", "1" } }); !replacement.valid() && !replacement.diagnostics.empty())
-                row.curveLocked = juce::String(replacement.diagnostics.front().message);
+            row.curveLocked = routeCurveLock(document, index);
         model.rows.push_back(std::move(row));
         state.connections.push_back(shown);
     }
@@ -235,6 +235,8 @@ ui::ModulationPopupModel project(const EditorParts& parts, PopupState& state)
         ui::ModulationPopupRow row;
         row.source = id ? ui::modulationSourceName(*id) : source;
         row.id = id;
+        row.storedSource = juce::String(connection.source);
+        row.storedDestination = juce::String(connection.destination);
         row.amount = weight * 100.0 * field->amountScale;
         row.destination = model.target;
         row.destinationText = ui::modulationPopupTitle(model.target);
@@ -255,9 +257,7 @@ ui::ModulationPopupModel project(const EditorParts& parts, PopupState& state)
         }
         row.trace = curveTrace(row.curve, row.bends);
         if (!model.readOnly)
-            if (const auto replacement = preset::planModMatrixCurveReplace(document, index,
-                    { { "0", "0" }, { "1", "1" } }); !replacement.valid() && !replacement.diagnostics.empty())
-                row.curveLocked = juce::String(replacement.diagnostics.front().message);
+            row.curveLocked = routeCurveLock(document, index);
         model.rows.push_back(std::move(row));
         state.connections.push_back(shown);
     }

@@ -1238,9 +1238,18 @@ void EditorController::routeCurveFile(const ui::RouteCurveFileAction& action)
                 destination += ".equatorcurve";
             const std::vector<std::byte> bytes(reinterpret_cast<const std::byte*>(output->data()),
                                                reinterpret_cast<const std::byte*>(output->data() + output->size()));
-            const auto result = win::writeFileDurable(destination, bytes);
+            const auto temp = win::writeTempFile(destination, bytes);
+            if (!temp.status.ok)
+            {
+                report(temp.status.message);
+                return;
+            }
+            const auto result = win::publishNewFile(temp.path, destination);
             if (!result.ok)
+            {
+                win::removeCreatedTemp(temp.path);
                 report(result.message);
+            }
             return;
         }
         std::ifstream input(*path, std::ios::binary);
@@ -1271,6 +1280,7 @@ void EditorController::routeCurveFile(const ui::RouteCurveFileAction& action)
     chooser_ = std::make_unique<juce::FileChooser>(exporting ? "Export curve" : "Import curve", start,
                                                    "*.equatorcurve", true);
     const auto mode = exporting ? juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles
+                                    | juce::FileBrowserComponent::warnAboutOverwriting
                                 : juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles;
     chooser_->launchAsync(mode, [finish = std::move(finish)](const juce::FileChooser& chooser)
     {
