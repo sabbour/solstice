@@ -649,7 +649,7 @@ TEST_CASE("Single-effect file: both editors save and load one same-type slot wit
         CHECK(save->model().enabled);
         std::vector<std::string> messages;
         controller.parts()->showMessage = [&](const std::string& message) { messages.push_back(message); };
-        const auto base = tempRoot() / ("solstice-single-effect-" + std::to_string(juce::Time::currentTimeMillis())
+        const auto base = std::filesystem::current_path() / ("solstice-single-effect-" + std::to_string(juce::Time::currentTimeMillis())
             + (profile == editor::ShellProfile::Desktop ? "-desktop" : "-plugin"));
         const auto path = base.parent_path() / (base.filename().string() + ".equatoreffect");
         const auto initial = *controller.session().document()->bytes();
