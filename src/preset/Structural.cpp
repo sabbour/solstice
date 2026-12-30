@@ -1354,7 +1354,7 @@ std::optional<std::string> emitEffectChain(const PresetDocument& document, const
                 return std::nullopt;
             const auto* field = parameter(document, effectPrefix(slot) + setting.name);
             const auto value = field ? field->value.value : setting.defaultValue;
-            if (!storedNumber(value))
+            if (!chainDecimal(value) || !chainSettingValue(setting, value))
                 return std::nullopt;
             std::string exported = setting.name;
             if (*type == EffectType::SimpleDelay)
