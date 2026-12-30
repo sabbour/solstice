@@ -44,7 +44,7 @@ constexpr float kOnsetThreshold = 0.5F;
 constexpr float kFrameThreshold = 0.3F;
 constexpr double kMaximumClipSeconds = 4.0;
 constexpr std::uintmax_t kMaximumManifestBytes = 64 * 1024;
-constexpr std::string_view kAnalysisVersion = "v2";
+constexpr std::string_view kAnalysisVersion = "v3";
 constexpr int kReadBlockFrames = 4096;
 
 struct ModelPin
@@ -640,18 +640,41 @@ double frequency(std::size_t midiNote)
         2.0, (static_cast<double>(midiNote) - 69.0) / 12.0);
 }
 
-bool hasPitchAttack(const juce::AudioBuffer<float>& audio, std::size_t frame, double hz)
+bool isHeldSplit(const juce::AudioBuffer<float>& audio, const Prediction& prediction,
+                 std::size_t frame, std::size_t end, std::size_t bin, double hz)
 {
-    // Measure one pitch with a Hann window so another chord voice does not trigger it.
+    // Only a model window boundary or a short release fragment can explain a split.
+    constexpr std::size_t stride = kModelFrames - kOverlapFrames;
+    constexpr std::size_t radiusFrames = 4;
+    if (frame < radiusFrames || frame + radiusFrames >= prediction.frames)
+        return false;
+    const bool shortFragment = end - frame <= kOverlapFrames;
+    bool seam = frame % stride == 0;
+    if (seam) {
+        // A real attack can change the overtones while the fundamental stays flat.
+        for (auto i = frame - radiusFrames; i <= frame + radiusFrames; ++i) {
+            if (prediction.onsets[offset(i, bin, kNoteBins)] >= kOnsetThreshold) {
+                seam = false;
+                break;
+            }
+        }
+    }
+    if (! seam && ! shortFragment)
+        return false;
+
     constexpr int halfWindow = 3 * kFftHop;
-    constexpr int radius = 4 * kFftHop;
+    constexpr int radius = static_cast<int>(radiusFrames) * kFftHop;
+    constexpr double oneDbPower = 1.258925;
     constexpr double twoPi = juce::MathConstants<double>::twoPi;
     const auto center = static_cast<int>(std::lround(frameSeconds(frame) * kModelSampleRate));
     if (center < radius + halfWindow || center + radius + halfWindow > audio.getNumSamples())
-        return true;
+        return false;
 
     const auto coefficient = 2.0 * std::cos(twoPi * hz / kModelSampleRate);
     auto minimum = std::numeric_limits<double>::infinity();
+    double maximum = 0.0;
+    double minimumBefore = 0.0;
+    double power = 0.0;
     for (int shift = -radius; shift <= radius; shift += kFftHop) {
         const auto* samples = audio.getReadPointer(0, center + shift - halfWindow);
         double previous = 0.0;
@@ -662,13 +685,19 @@ bool hasPitchAttack(const juce::AudioBuffer<float>& audio, std::size_t frame, do
             older = previous;
             previous = next;
         }
-        const auto power = previous * previous + older * older - coefficient * previous * older;
-        // Keep a rise of at least 1 dB, even if the next attack is quieter than the last.
-        if (power > minimum * 1.258925)
-            return true;
+        power = previous * previous + older * older - coefficient * previous * older;
+        if (power > minimum * oneDbPower)
+            return false;
         minimum = std::min(minimum, power);
+        maximum = std::max(maximum, power);
+        if (shift == 0) {
+            // A dip before the split can mark the end of the previous note.
+            if (minimum <= 0.0 || maximum > minimum * oneDbPower)
+                return false;
+            minimumBefore = minimum;
+        }
     }
-    return false;
+    return seam || (shortFragment && power * oneDbPower < minimumBefore);
 }
 
 std::vector<PrismNote> decodeNotes(
@@ -780,7 +809,7 @@ std::vector<PrismNote> decodeNotes(
                && events[i].start >= event.end && events[i].start <= event.end + 1) {
             if (cancelled(cancellation))
                 return {};
-            if (hasPitchAttack(audio, events[i].start, hz))
+            if (! isHeldSplit(audio, prediction, events[i].start, events[i].end, event.bin, hz))
                 break;
             event.end = events[i++].end;
         }

@@ -158,7 +158,9 @@ PRISM shows one stem choice for the clip set. A change to the stem chip replaces
 
 Basic Pitch sometimes splits a held pitch where two analysis windows meet. PRISM examines consecutive events at the same pitch when the gap is at most one model frame. The residual decoder can leave one frame between parts of a single note.
 
-PRISM measures power at that pitch in nine short Hann windows around the split. A rise of at least 1 dB from a local minimum keeps the attack, even when the second note is quieter. Otherwise PRISM joins the events and averages the original frame activations over the full note. The v2 analysis cache keeps these results separate from v1.
+The fundamental can stay flat when the overtones of a repeated note start again. A flat fundamental alone does not justify a join. PRISM checks for two causes of a false split. At a model window boundary, the frame activations can jump without a new attack. PRISM checks the original onset output within four frames of that boundary before it joins the notes. A short fragment can also come from the release of a held note. PRISM limits that fragment to one model overlap (30 frames) and requires a drop in pitch power of more than 1 dB.
+
+For both checks, PRISM measures power at the pitch in nine short Hann windows around the split. The pitch must stay within 1 dB through the split. A rise of more than 1 dB from a local minimum keeps the attack. PRISM averages the original frame activations over each joined note. The v3 analysis cache keeps these results separate from earlier versions.
 
 ## Measure a sound before naming its controls
 

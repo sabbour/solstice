@@ -56,7 +56,7 @@ Separation waits until your clips are final. Each marked clip without stems wait
 
 The page shows detected notes and their frequencies in Hz. Matching starts as soon as PRISM has notes for the selection. If a clip has no detected notes, change the clip or stem. The **Separate**, **Notes**, and **Match** stages appear below the waveform with a progress bar and **Cancel**.
 
-PRISM checks the sound at each pitch before it splits a held note. This keeps chord notes together across analysis windows. A new attack at the same pitch or a rest separates the notes. Quiet notes stay in the result.
+PRISM checks the sound at each pitch before it joins parts of a held note. This keeps chord notes together across analysis windows. PRISM keeps repeated attacks even when the earlier note still sounds. A rest separates the notes. Quiet notes stay in the result.
 
 Before you start, set **TIME LIMIT** beside **MATCH MODE**. Enter 1 to 86,400 whole seconds or use the arrows. The default is 300 seconds. Solstice remembers the value on this computer. A change applies to the next match, not the one in progress.
 

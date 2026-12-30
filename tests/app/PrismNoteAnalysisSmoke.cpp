@@ -175,7 +175,7 @@ TEST_CASE("PRISM runs bounded Basic Pitch CPU analysis on one selected cached st
     CHECK(std::filesystem::is_regular_file(result.cachePath));
 
     auto oldName = result.cachePath.filename().string();
-    oldName.replace(oldName.rfind("-v"), std::string::npos, "-v1.json");
+    oldName.replace(oldName.rfind("-v"), std::string::npos, "-v2.json");
     const auto legacy = result.cachePath.parent_path() / oldName;
     REQUIRE(legacy != result.cachePath);
     std::filesystem::rename(result.cachePath, legacy);
@@ -266,6 +266,34 @@ TEST_CASE("PRISM keeps a held chord across Basic Pitch windows and preserves qui
     CHECK(std::abs(played.notes[1].startSeconds - 0.8) < 0.06);
     CHECK(std::abs(played.notes[1].endSeconds - 1.7) < 0.08);
     CHECK(std::abs(played.notes[2].startSeconds - 2.0) < 0.06);
+}
+
+TEST_CASE("PRISM keeps repeated attacks over a steady fundamental")
+{
+    SmokeDirectory directory;
+    app::PrismCache cache(directory.path() / "cache");
+    const auto manifest = std::filesystem::path(SOLSTICE_SOURCE_DIR)
+        / "tools" / "prism" / "note-model.json";
+    // The second and third harmonics restart before, at, or after the window boundary.
+    for (const double attack : { 1.4, 1.65, 2.7 }) {
+        CAPTURE(attack);
+        const auto stem = cache.root() / "sources" / "synthetic" / "clips"
+            / (std::to_string(attack) + ".wav");
+        writePhrase(stem, { { 0.1, 2.95, 220.0, 0.22 },
+                            { 0.1, attack - 0.2, 440.0, 0.12 },
+                            { 0.1, attack - 0.2, 660.0, 0.09 },
+                            { attack, 2.95, 440.0, 0.12 },
+                            { attack, 2.95, 660.0, 0.09 } }, 3.0);
+        const auto result = app::analyzePrismStem(
+            cache, manifest, "synthetic", { stem, "other", 0, 66150 });
+        INFO(result.error);
+        REQUIRE(result.status == app::PrismNoteAnalysisStatus::Ready);
+        REQUIRE(result.notes.size() == 2);
+        CHECK(result.notes[0].midiNote == 57);
+        CHECK(result.notes[1].midiNote == 57);
+        CHECK(std::abs(result.notes[0].endSeconds - attack) < 0.05);
+        CHECK(std::abs(result.notes[1].startSeconds - attack) < 0.05);
+    }
 }
 
 TEST_CASE("PRISM terminates an active Basic Pitch call on Cancel")
