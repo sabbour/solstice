@@ -75,7 +75,9 @@ void press(juce::Component& root, const juce::String& id)
 {
     auto* button = dynamic_cast<juce::Button*>(find(root, id));
     REQUIRE(button != nullptr);
-    button->triggerClick();
+    REQUIRE(button->isEnabled());
+    REQUIRE(button->onClick);
+    button->onClick();
 }
 
 std::size_t route(const editor::EditorController& controller, const std::string& source, const std::string& destination)
@@ -95,6 +97,8 @@ void selectMatrix(editor::EditorController& controller, editor::EditorView& view
     selection.modulation = ui::ModulationView::Matrix;
     view.workspace().setView(selection);
     press(view.workspace(), "route." + juce::String(static_cast<int>(index)) + ".edit");
+    REQUIRE_MESSAGE(view.workspace().view().matrixCurve == static_cast<int>(index),
+                    "Matrix Edit did not select route " + std::to_string(index));
 }
 
 ui::ModulationPopup& selectPopup(editor::EditorController& controller, editor::EditorView& view,
@@ -150,8 +154,9 @@ TEST_CASE("Transfer curve file: selected routes in the matrix and both pop-ups")
             request = value;
             chooser = std::move(done);
         };
-        editor::EditorController controller(engine, platform);
+        std::vector<std::string> messages;
         editor::EditorView view;
+        editor::EditorController controller(engine, platform);
         const auto root = std::filesystem::current_path();
         const auto id = std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
         const auto presetPath = root / ("transfer-route-" + id + ".equatorpreset");
@@ -169,7 +174,6 @@ TEST_CASE("Transfer curve file: selected routes in the matrix and both pop-ups")
         view.shell().setSize(1461, 972);
         controller.showPage(ui::EditorTab::Synth);
         auto& parts = *controller.parts();
-        std::vector<std::string> messages;
         parts.showMessage = [&](const std::string& message) { messages.push_back(message); };
         const auto source = "Strike 1:0";
         const auto destination = "Amp Envelope:4";
@@ -188,7 +192,8 @@ TEST_CASE("Transfer curve file: selected routes in the matrix and both pop-ups")
         const auto import = [&](ui::IconButton& button)
         {
             button.press();
-            REQUIRE(chooser);
+            REQUIRE_MESSAGE(chooser, "No import chooser for " + button.model().id.toStdString() + ": "
+                + (messages.empty() ? "no editor message" : messages.back()));
             CHECK(request == editor::FileRequest::ImportRouteCurve);
             std::exchange(chooser, {})(path);
         };
@@ -313,6 +318,8 @@ TEST_CASE("Transfer curve file: same-line nodes export once and import validates
     {
         chooser = std::move(done);
     };
+    std::vector<std::string> messages;
+    editor::EditorView view;
     editor::EditorController controller(engine, platform);
     const auto root = std::filesystem::current_path();
     const auto id = std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
@@ -333,11 +340,9 @@ TEST_CASE("Transfer curve file: same-line nodes export once and import validates
     const auto opened = controller.session().open(presetPath);
     REQUIRE_MESSAGE(opened.ok, diagnosticText(opened));
     controller.wiring().documentReplaced();
-    editor::EditorView view;
     controller.attach(view);
     view.shell().setSize(1461, 972);
     controller.showPage(ui::EditorTab::Synth);
-    std::vector<std::string> messages;
     controller.parts()->showMessage = [&](const std::string& message) { messages.push_back(message); };
 
     selectMatrix(controller, view, target);
