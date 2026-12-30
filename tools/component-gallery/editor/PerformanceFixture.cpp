@@ -179,12 +179,14 @@ PerformanceFixture::PerformanceFixture(PerformanceView view) : strip_(std::make_
     perform_.setModel(fixtureModel(view));
     perform_.setActionCallback([this](const ui::PerformancePanelAction& action)
     {
+        auto model = perform_.model();
         if (const auto* change = std::get_if<ui::PerformanceSettingsChange>(&action))
-        {
-            auto model = perform_.model();
             model.settings = change->settings;
-            perform_.setModel(model);
-        }
+        else if (const auto* tempo = std::get_if<ui::PerformanceTempoChange>(&action))
+            model.tempoBpm = tempo->bpm;
+        else
+            return;
+        perform_.setModel(model);
     });
     if (view == PerformanceView::Single)
     {

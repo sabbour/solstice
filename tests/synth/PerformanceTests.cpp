@@ -1270,6 +1270,41 @@ TEST_CASE("fine arpeggiator steps and free timing keep their exact frames")
     }
 }
 
+TEST_CASE("all three held layers keep the step and chord position after a tempo edit")
+{
+    for (const bool sync : {true, false})
+    {
+        Harness h;
+        h.config = chords (true);
+        h.config.layers.fill (h.config.layers[0]);
+        h.config.sync = sync;
+        h.config.hold = true;
+        h.begin();
+        h.input (note (0, 60));
+        h.run (1000);
+        h.input (off (1000, 60));
+        h.run (3000);
+        // One quarter of the first eighth note has elapsed. Free ignores the new Sync tempo.
+        h.tempo = 112.5;
+        if (! sync)
+            h.config.freeBeatMs = 750;
+        h.begin (3000);
+        h.play (35000);
+        for (int layer = 0; layer < 3; ++layer)
+        {
+            CAPTURE(sync);
+            CAPTURE(layer);
+            const auto result = h.notes (layer);
+            REQUIRE(result.size() >= 5);
+            CHECK(result[0].frame == 0);
+            CHECK(result[2].frame == (sync ? 12600 : 16500));
+            CHECK(result[4].frame == (sync ? 25400 : 34500));
+            CHECK(result[2].event.note == result[0].event.note + 4);
+            CHECK(result[4].event.note == result[0].event.note + 7);
+        }
+    }
+}
+
 TEST_CASE("Basic Triplets uses three independent clocks and only hits advance a cursor")
 {
     Harness h;

@@ -68,7 +68,9 @@ All Notes Off releases the affected notes and removes their keys from the patter
 
 Each Arpeggiator layer uses one of 17 exact [beat divisions](../design/performance-layers.md#use-one-rational-grid). One beat is a quarter note. Rate 8 with Straight gives 1/2 beat. Triplet gives 1/3 beat and Dotted gives 3/4 beat. A fine subdivision sets the interval directly, from 1/128 beat to 2 beats. Double-click Subdivision to restore 1/2 beat.
 
-With Sync on, the desktop application uses 120 BPM. Solstice VST3 follows the DAW tempo and uses 120 BPM without a valid tempo. With Sync off, you set the beat duration from 50 to 2,000 milliseconds. A DAW tempo change then has no effect. Both modes place each event at the first sample at or after its deadline. Short steps retain fractional samples, so the pattern stays in time.
+In Sync, the BPM control beside Clock uses the same tempo as GLOBAL in the desktop Solstice engine. The tempo starts at 120 BPM. The buttons and arrow keys change it by one BPM from 30 to 240. A double-click on the value restores 120 BPM. Both views show whole BPM and keep fractional tempo for playback. The tempo belongs to the player, not the preset. In Solstice VST3, BPM reads `DAW`. The plug-in follows the host and uses 120 BPM without a valid tempo.
+
+In Free, the BPM control shows the equivalent tempo. Free beat replaces Arp start and sets the saved duration from 50 to 2,000 milliseconds. For example, 750 ms gives 80 BPM. Changes to the desktop or DAW tempo have no effect in Free. Both modes place each event at the first sample at or after its deadline. Short steps retain fractional samples, so the pattern stays in time.
 
 A tempo change keeps the elapsed fraction of the step. A change to timing, gate or order starts at the next interval. Zero Hits releases that layer immediately at the next block. Changing an active chord shape or switching either note tool releases the old outputs. The held keys start again at the next audio block.
 

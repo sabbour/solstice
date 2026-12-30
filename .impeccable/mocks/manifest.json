@@ -3920,6 +3920,17 @@
         "focus on Tuning mode"
       ],
       "spec": "../../docs/specs/MAQAM_TUNING.md#find-tuning-from-the-playing-view"
+    },
+    {
+      "id": "perform-arp-bpm",
+      "title": "Perform clock and arpeggiator tempo",
+      "file": "perform-arp-bpm.png",
+      "issue": 879,
+      "mode": "operate",
+      "goal": "Set the shared desktop tempo or read the equivalent tempo of a Free beat.",
+      "regions": ["Clock", "BPM", "Arp start", "Free beat"],
+      "states": ["Desktop Sync", "VST3 Sync", "Free"],
+      "spec": "../../docs/specs/PERFORMANCE.md"
     }
   ]
 }

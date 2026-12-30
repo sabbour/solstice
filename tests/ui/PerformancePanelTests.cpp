@@ -355,11 +355,42 @@ TEST_CASE("PERFORM Arp start chooses Key press or DAW grid and is off in Free")
     CHECK(panel.arpStart().model().note.isNotEmpty());
 }
 
+TEST_CASE("PERFORM steps the tapped tempo and derives Free BPM from the saved milliseconds")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    PerformancePanel panel;
+    auto model = basicModel();
+    model.tempoBpm = 106.75;
+    model.settings.freeBeatMs = 731;
+    panel.setModel(model);
+    std::vector<PerformancePanelAction> actions;
+    panel.setActionCallback([&actions](const PerformancePanelAction& action) { actions.push_back(action); });
+    CHECK(panel.tempo().model().valueText == "106");
+    CHECK(panel.tempo().keyPressed(key(juce::KeyPress::upKey)));
+    REQUIRE(actions.size() == 1);
+    REQUIRE(std::holds_alternative<PerformanceTempoChange>(actions.front()));
+    CHECK(std::get<PerformanceTempoChange>(actions.front()).bpm == 107.75);
+
+    model.settings.sync = false;
+    model.clock = PerformanceClock::Daw;
+    panel.setModel(model);
+    CHECK(panel.tempo().model().readOnly);
+    CHECK(panel.tempo().model().valueText == "82.08");
+    CHECK_FALSE(panel.arpStart().isVisible());
+    CHECK(panel.freeBeat().isVisible());
+    CHECK(panel.freeBeat().model().value == 731);
+    panel.tempo().keyPressed(key(juce::KeyPress::upKey));
+    CHECK(panel.freeBeat().keyPressed(key(juce::KeyPress::upKey)));
+    REQUIRE(actions.size() == 2);
+    REQUIRE(std::holds_alternative<PerformanceSettingsChange>(actions.back()));
+    CHECK(std::get<PerformanceSettingsChange>(actions.back()).settings.freeBeatMs == 732);
+    CHECK(panel.tempo().model().valueText == "81.97");
+}
+
 TEST_CASE("PERFORM reaches each setting by keyboard and names it")
 {
     const juce::ScopedJuceInitialiser_GUI juce;
     std::vector<juce::String> reached;
-    // Sync dims Free beat, and Free dims Arp start, so each clock mode checks the controls that it enables.
     for (const bool sync : { true, false })
     {
         PerformancePanel panel;
@@ -408,7 +439,7 @@ TEST_CASE("PERFORM reaches each setting by keyboard and names it")
             reached.push_back(control->getTitle());
         }
     }
-    for (const auto* title : { "Free beat", "Arp start", "Pattern Hold", "Reverb Hold", "Swing", "Gate", "Strum" })
+    for (const auto* title : { "BPM", "Free beat", "Arp start", "Pattern Hold", "Reverb Hold", "Swing", "Gate", "Strum" })
     {
         INFO(title);
         CHECK(std::find(reached.begin(), reached.end(), juce::String(title)) != reached.end());
