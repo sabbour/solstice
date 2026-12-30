@@ -22,7 +22,8 @@ TEST_CASE("The launch arguments give the preset path that Explorer sends")
 
 TEST_CASE("The version and stamp runs and an empty command line open no preset")
 {
-    for (const auto* line : { "--version-file \"C:\\out\\v.txt\"", "--build-stamp-file C:\\out\\s.json" })
+    for (const auto* line : { "--version-file \"C:\\out\\v.txt\"", "--build-stamp-file C:\\out\\s.json",
+                             R"("--version-file" "C:\My Files\v.txt")", R"("--build-stamp-file" "C:\My Files\s.json")" })
     {
         const auto launch = app::parseLaunchArguments(line);
         CHECK(launch.utility);
@@ -31,6 +32,36 @@ TEST_CASE("The version and stamp runs and an empty command line open no preset")
     CHECK_FALSE(app::parseLaunchArguments("").preset);
     CHECK_FALSE(app::parseLaunchArguments("  \"\"  ").preset);
     CHECK_FALSE(app::parseLaunchArguments("--unknown-option").preset);
+}
+
+TEST_CASE("Headless PRISM accepts quoted switches and actions without a desktop preset")
+{
+    for (const auto* prefix : { R"("--prism")", R"("--prism-headless")", R"("--headless")",
+                                R"("--headless" "--prism")" }) {
+        CAPTURE(prefix);
+        const auto launch = app::parseLaunchArguments(std::string(prefix)
+            + R"( "match" "--input" "C:\Music Clips\tone.wav" "--clip" "10:48010" "--offline")");
+        CHECK(launch.utility);
+        CHECK_FALSE(launch.preset);
+        REQUIRE(launch.prism);
+        CHECK(launch.prism->error.empty());
+        CHECK(launch.prism->action == "match");
+        CHECK(launch.prism->input == std::filesystem::path(L"C:\\Music Clips\\tone.wav"));
+        CHECK(launch.prism->offline);
+    }
+}
+
+TEST_CASE("Headless PRISM keeps invalid quoted commands out of the editor")
+{
+    for (const auto* line : { R"("--prism" "match")", R"("--prism-headless" "separate" "--input")",
+                             R"("--headless" "unknown")", R"("--prism" --prism-headless help)" }) {
+        CAPTURE(line);
+        const auto launch = app::parseLaunchArguments(line);
+        CHECK(launch.utility);
+        CHECK_FALSE(launch.preset);
+        REQUIRE(launch.prism);
+        CHECK_FALSE(launch.prism->error.empty());
+    }
 }
 
 TEST_CASE("Headless PRISM parses quoted paths and frame ranges without a desktop preset")

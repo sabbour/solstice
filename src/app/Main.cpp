@@ -1214,7 +1214,7 @@ public:
             headlessOutput_ = command.output;
             return;
         }
-        const auto arguments = juce::StringArray::fromTokens(commandLine, " \t", "\"");
+        const auto arguments = app::launchTokens(commandLine);
         const auto versionIndex = arguments.indexOf("--version-file");
         if (versionIndex >= 0)
         {
@@ -1225,7 +1225,7 @@ public:
                 return;
             }
 
-            const auto result = juce::File(arguments[versionIndex + 1].unquoted())
+            const auto result = juce::File(arguments[versionIndex + 1])
                 .replaceWithText(solstice::nativeVersion);
             setApplicationReturnValue(result ? 0 : 1);
             systemRequestedQuit();
@@ -1249,7 +1249,7 @@ public:
                 + "\",\"commit\":\""
                 + solstice::buildCommitFull
                 + "\"}";
-            const auto result = juce::File(arguments[stampIndex + 1].unquoted())
+            const auto result = juce::File(arguments[stampIndex + 1])
                 .replaceWithText(stamp);
             setApplicationReturnValue(result ? 0 : 1);
             systemRequestedQuit();
