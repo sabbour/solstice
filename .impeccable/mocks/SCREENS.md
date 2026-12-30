@@ -6,6 +6,18 @@ Use this inventory to find the mock, spec, and gallery snapshots for a Solstice 
 
 Snapshot names omit `.png`. For #66 editor rows, replace the legacy `-1024` and `-600` suffixes with `-canvas` and `-75` when the slice adds fixed-canvas snapshots. Workflow rows keep their 1024 and 600 logical px pairs. **Planned** marks names that do not exist in the gallery yet.
 
+## Seaboard key contrast
+
+The [Piano target](88-seaboard-piano.png) for #878 keeps the instrument bounds and the dark stage.
+The upper-right Keys selector uses the View control style.
+Natural keywaves are light, accidentals and ribbons stay dark, and tuning text changes ink with the cell.
+The target uses the existing idle gallery capture as its background.
+The new selector and light field define the change.
+
+| Screen | Mock | Gallery snapshots | Status |
+| --- | --- | --- | --- |
+| Seaboard Piano | [88-seaboard-piano.png](88-seaboard-piano.png) | `seaboard-piano-canvas`, `seaboard-piano-75`, `seaboard-piano-app-min`, `seaboard-piano-plugin-min` | Building |
+
 ## Editor page golden comparison: #739
 
 The 18 captures below are the gallery output from the Windows ARM64 `x64-debug` run. The existing goldens matched the corresponding PNGs from before [#634](https://github.com/sabbour/solstice/issues/634) and [#725](https://github.com/sabbour/solstice/issues/725). The captures change only the dimmed `FILTER 2` strip and the brighter outline of the inactive `KEYTRACKING` source dot. The dot stays an outline, not a filled active dot. The Filter 2 power switch stays unchanged.

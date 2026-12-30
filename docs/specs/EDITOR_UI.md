@@ -386,16 +386,21 @@ The `SEABOARD` tab shows the Seaboard Block as a full instrument page. Only the 
 
 The window color fills the whole page area under the top bar, as on the other pages, so the page has no light background. One dark Seaboard Block sits at its center, as in the [Seaboard Block mock](../../.impeccable/mocks/seaboard-block.png). The body is twice as wide as it is high, has rounded corners, and casts one soft shadow on the page. The playing surface fills the body inside a thin bezel. It has 25 contoured keywaves with the centres of 25 equal hit cells, 10 raised sharp ridges in groups of two and three, and smooth glide ribbons along the top and the bottom. A light line runs down the centre of each sharp ridge. Each ridge drops on a curved shoulder, and its soft shadow bends into the groove of its lower keywave. [DESIGN.md](../../DESIGN.md#semantic-colors) gives the shading of the body and the glow of the gesture marks. The page draws this art from one SVG file with JUCE `Drawable` and uses no 3D engine.
 
-The page has four controls in this order:
+The page has these controls in keyboard order:
 
 | Control | Type | Place | Action |
 | --- | --- | --- | --- |
+| `Keys` | Segmented selector | Upper right of the page | Choose `Dark` or `Piano`. |
 | `Preset` | Selector | Above the body, over the seven centre keywaves | Load the chosen preset. The page stays open. |
 | `Octave down` | Icon button | Left chevron, in the side bezel beside the upper ribbon | Move the range down one octave. The button is disabled while the range starts at `C-2`. |
 | `Seaboard Block` | Piano | Body center | Play the keywaves and the ribbons. |
 | `Octave up` | Icon button | Right chevron, in the side bezel beside the upper ribbon | Move the range up one octave. The button is disabled while the range ends at `C8`. |
 
-The `View` switch and the `Tuning` button sit at the top left of the page, outside the body. [Performance layers](PERFORMANCE.md#high-fidelity-performance-view) owns the switch. [Maqam tuning](MAQAM_TUNING.md#find-tuning-from-the-playing-view) owns the button. In keyboard order, both come before the preset selector.
+The `View` switch and the `Tuning` button sit at the top left of the page, outside the body. [Performance layers](PERFORMANCE.md#high-fidelity-performance-view) owns the switch. [Maqam tuning](MAQAM_TUNING.md#find-tuning-from-the-playing-view) owns the button. In keyboard order, both come before `Keys` and the preset selector.
+
+The [key appearance](MPE_PIANO.md#choose-the-seaboard-key-appearance) starts at `Dark`.
+`Piano` makes natural keywaves light and leaves accidentals dark.
+The stage, body, ribbons, touch targets, and gesture response keep their geometry.
 
 The preset selector lets the player change the sound without leaving the instrument. A player who tries presets on the Seaboard Block wants to play each one at once, and a trip to the preset browser would take the hands and the eyes away from the keywaves. The selector is a compact box with no label line, because the box shows the name of the open preset and the top bar already names the preset. It sits 32 px above the body and has the width of the seven keywaves under it, so it reads as part of the instrument and leaves the dark stage clear.
 
@@ -888,6 +893,7 @@ Equator2 has no Seaboard Block page, so these rows are Solstice targets. The bod
 | --- | --- | --- | --- |
 | Seaboard | Stage | `(0, 30, 1461, 942)` | Bounds of the Solstice target |
 | Seaboard | Preset selector | `(562, 121, 336, 24)` | Bounds of the Solstice target |
+| Seaboard | Keys selector | `(1257, 42, 192, 44)` | Bounds of the Solstice target |
 | Seaboard | Instrument body | `(98, 177, 1264, 632)` | Bounds of the Solstice target |
 | Seaboard | Playing surface | `(130, 189, 1200, 588)` | Bounds of the Solstice target |
 | Seaboard | Octave chevrons | `(102, 205, 24, 24)`, `(1334, 205, 24, 24)` | Bounds of the Solstice target |
@@ -1340,6 +1346,7 @@ The page reads in table order. It has no other control.
 
 | Page | State | Region | Side | Occurrence | Label | Type |
 | --- | --- | --- | --- | --- | --- | --- |
+| Seaboard Block | All | Appearance | Right | — | Keys | Segmented selector |
 | Seaboard Block | All | Preset | Center | — | Preset | Selector |
 | Seaboard Block | All | Instrument | Center | — | Octave down | Icon button |
 | Seaboard Block | All | Instrument | Center | — | Seaboard Block | Piano |

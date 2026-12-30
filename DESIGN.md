@@ -92,6 +92,20 @@ The body art is one SVG file, [`assets/seaboard/seaboard-block.svg`](assets/seab
 
 The gesture marks keep the dimension hues and use other shapes than the piano marks. Each mark is soft and dreamy, and each change fades out. Press is a soft circle that grows with pressure up to 72 px. It is faint at its centre, brightest just inside its edge, and clear at the edge. Slide is a light with a vertical trail that fades out toward the bottom of the field. Glide is a line on both ribbons from the original note to a tick at the current pitch. Strike is a red bloom that opens out from the touch and fades out over 700 ms, brighter for a harder strike. Lift is a violet ripple that grows from the Press circle and fades out over 900 ms, larger for a faster release, while the Press circle and the light dissolve. Each mark has a soft glow in its hue, from half opacity at its edge to zero at twice its radius. Each ring, line, and tick draws over a `chrome` underlay 2 px wider, so the hue keeps its contrast on a crest. With reduced motion, nothing animates: a fixed Strike bar and a fixed Lift ring replace the bloom and the ripple. The selected note shows as a `focus` dot in the lower ribbon only while the surface has keyboard focus.
 
+### Seaboard key contrast
+
+The `Keys` selector at the upper right offers `Dark` and `Piano`.
+Dark keeps the original rubber artwork.
+Piano uses `primaryInk` for natural keywaves and keeps the dark accidental artwork.
+Each light cell has a `keywaveShadow` hairline boundary.
+Both glide ribbons stay dark.
+The selector uses the same compact segmented control as View.
+
+Piano tuning labels use `chrome` on light keywaves and `secondaryInk` on dark keywaves.
+Pressure circles keep their soft fill and add a Press ring over a wider `chrome` stroke.
+The keyboard focus ring also has a `chrome` underlay.
+These outlines remain visible across both key colors.
+
 ## Shape and spacing
 
 Sizes are 1x logical pixels. The mocks show the 1x window at a 1.5x scale. `src/ui/theme/Tokens.h` holds every value in this document as constexpr data. UI code reads only those tokens.
