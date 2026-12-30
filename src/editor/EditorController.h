@@ -14,6 +14,7 @@
 
 #include "panels/AudioMidiSettings.h"
 #include "panels/ContentBrowserModel.h"
+#include "panels/EffectsPage.h"
 #include "shell/AppShell.h"
 
 #include <juce_events/juce_events.h>
