@@ -1188,7 +1188,7 @@ TEST_CASE("PRISM cancels a running separation, shows a separation error, and sto
         waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
         CHECK(model.state == ui::PrismImportState::Failed);
         CHECK(model.error
-              == "The separation model did not download. Select Separate to try again.");
+              == "The separation model did not download. Select Start analysis to try again.");
         CHECK(prism.panel().errorBanner().isVisible());
         CHECK(model.stems.empty());
 
@@ -1197,7 +1197,7 @@ TEST_CASE("PRISM cancels a running separation, shows a separation error, and sto
         prism.act({ ui::PrismActionKind::SeparateClips, {} });
         waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
         CHECK(model.error == "The separation model did not download. DeFormer needs numpy.whl. "
-                             "files.pythonhosted.org refused the secure connection. Select Separate to try again.");
+                             "files.pythonhosted.org refused the secure connection. Select Start analysis to try again.");
         CHECK(model.pendingClips == 1);
         CHECK(prism.panel().separateButton().isVisible());
         fake.failure = app::PrismSeparationStatus::Ready;
@@ -5601,7 +5601,40 @@ TEST_CASE("PRISM DeFormer names the file and the server when a download fails")
     CHECK(result.error == "DeFormer needs python-3.12.10-embed-amd64.zip. solstice.invalid cannot be found.");
     CHECK_FALSE(std::filesystem::exists(cache.root() / "deformer" / "deformer-s-cpu-x64-1" / "active.json"));
 }
-TEST_CASE("PRISM separates only after Separate and then only the clips that changed")
+TEST_CASE("PRISM keeps the clip after a DeFormer memory error and retries with HTDemucs")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    TestDirectory directory;
+    const auto source = directory.path() / "lead.wav";
+    writeWav(source);
+    FakeSeparator htdemucs;
+    FakeSeparator deformer;
+    deformer.failure = app::PrismSeparationStatus::RuntimeError;
+    deformer.error = "DeFormer needs 18 GB of free memory, and this computer has 7 GB free. Close other apps or use HTDemucs.";
+    ui::AppShell shell;
+    prepare(shell);
+    app::PrismController prism(shell, directory.path() / "cache", {}, {}, htdemucs.separator(), {}, {}, {}, {}, {},
+                               {}, {}, {}, {}, {}, {}, deformer.separator(), [] { return std::string(64, 'b'); });
+    importSource(prism, source);
+    auto& panel = prism.panel();
+    const auto& model = panel.model();
+    prism.act({ ui::PrismActionKind::SelectSeparator, "deformer" });
+    prism.act({ ui::PrismActionKind::MarkClip, "1200-3600" });
+    panel.separateButton().onClick();
+    waitFor(prism, [&] { return model.state == ui::PrismImportState::Failed; });
+    CHECK(panel.errorBanner().getTitle() == juce::String("Stem separation failed. ") + juce::String(deformer.error));
+    CHECK(model.separator == "deformer");
+    CHECK(model.pendingClips == 1);
+    prism.act({ ui::PrismActionKind::SelectSeparator, "htdemucs" });
+    panel.separateButton().onClick();
+    waitFor(prism, [&] { return model.state == ui::PrismImportState::Idle; });
+    REQUIRE(htdemucs.calls() == 1);
+    CHECK(htdemucs.clips.front().startFrame == 1200);
+    CHECK(htdemucs.clips.front().endFrame == 3600);
+    CHECK_FALSE(panel.errorBanner().isVisible());
+}
+
+TEST_CASE("PRISM separates only after Start analysis and then only the clips that changed")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
     TestDirectory directory;
@@ -5616,7 +5649,7 @@ TEST_CASE("PRISM separates only after Separate and then only the clips that chan
     auto& panel = prism.panel();
     CHECK_FALSE(panel.separateButton().isVisible());
 
-    // A mark and a second clip start no separation. Separate counts the clips that wait.
+    // A mark and a second clip start no separation. The controller counts the clips that wait.
     prism.act({ ui::PrismActionKind::MarkClip, "0-1200" });
     prism.act({ ui::PrismActionKind::AddClip, {} });
     prism.act({ ui::PrismActionKind::MarkClip, "2400-3600" });
@@ -5625,9 +5658,10 @@ TEST_CASE("PRISM separates only after Separate and then only the clips that chan
     CHECK(model.stems.empty());
     CHECK(model.pendingClips == 2);
     REQUIRE(panel.separateButton().isVisible());
-    CHECK(panel.separateButton().getButtonText() == "Separate 2 clips");
+    CHECK(panel.separateButton().getButtonText() == "Start analysis");
 
-    // Separate runs clip 1 and then the selected clip 2, one at a time.
+    // A second request during the run must not queue either clip again.
+    panel.separateButton().onClick();
     prism.act({ ui::PrismActionKind::SeparateClips, {} });
     CHECK(model.pendingClips == 0);
     CHECK_FALSE(panel.separateButton().isVisible());
@@ -5643,7 +5677,7 @@ TEST_CASE("PRISM separates only after Separate and then only the clips that chan
     prism.act({ ui::PrismActionKind::MarkClip, "2400-3000" });
     CHECK(model.stems.empty());
     CHECK(model.pendingClips == 1);
-    CHECK(panel.separateButton().getButtonText() == "Separate");
+    CHECK(panel.separateButton().getButtonText() == "Start analysis");
     prism.act({ ui::PrismActionKind::SeparateClips, {} });
     waitFor(prism, [&] { return fake.calls() == 3 && model.state != ui::PrismImportState::Importing; });
     CHECK(fake.clips[2].startFrame == 2400);

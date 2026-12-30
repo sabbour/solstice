@@ -332,7 +332,7 @@ struct PrismListenModel
  * From scratch, and matchMode is "factory" or "scratch". listen gives the
  * source transport. pendingClips is the number of
  * marked clips without stems for their current range and model. With
- * pendingClips above 0, Separate shows. A value type.
+ * pendingClips above 0, Start analysis shows. A value type.
  * Any thread can make and copy it. Copy can throw an allocation exception.
  */
 struct PrismPanelModel
@@ -421,7 +421,7 @@ enum class PrismActionKind
     CancelMark,       // Escape while a clip start waits for its end
     PlayClip,         // Play clip. value has the clip index. It plays the source frames of that clip once.
     PlayStem,         // Play stem. It plays the selected stem of the selected clip once.
-    SeparateClips,    // Separate. It separates each marked clip that has no stems for its range and model.
+    SeparateClips,    // Start analysis separates each marked clip that has no stems for its range and model.
     HighlightControl, // a line of the Changes list. value has the schema ID of its control.
     RemoveSource      // Remove on a recent source row. value has the source ID. The owner asks before it removes the source.
 };
@@ -488,7 +488,7 @@ struct PrismAction
  * waveform after a click, so Space and P keep working. With a source and the
  * keyboard focus on the waveform or on the page, Space sends MarkPoint and P
  * sends PlaySource. Escape sends CancelMark while marking is true. A text field
- * keeps its keys. With pendingClips above 0, Separate shows in the clip row and
+ * keeps its keys. With pendingClips above 0, Start analysis shows below the settings and
  * sends SeparateClips. The panel never starts audio itself.
  *
  * With clip slots in the model, a row below the clip caption shows one chip
@@ -621,7 +621,7 @@ public:
     ActionButton& addClipButton() noexcept { return addClip_; }
     /** Returns Match both clips. It shows with canMatchBoth. The panel owns it. */
     ActionButton& matchBothButton() noexcept { return matchBoth_; }
-    /** Returns Separate. It shows with pendingClips above 0 and sends SeparateClips. The panel owns it. */
+    /** Returns Start analysis. It shows with pendingClips above 0 and sends SeparateClips. The panel owns it. */
     ActionButton& separateButton() noexcept { return separate_; }
     /** Returns Play or Pause of the transport row. It shows with a source and is enabled with listen.canPlay. The panel owns it. */
     ActionButton& playSourceButton() noexcept { return playSource_; }
@@ -712,6 +712,8 @@ private:
     void layoutSource(juce::Rectangle<int>& area);
     void layoutYouTube(juce::Rectangle<int>& area);
     void layoutWaveform(juce::Rectangle<int>& area);
+    void layoutSettings(juce::Rectangle<int>& area);
+    void layoutScores(juce::Rectangle<int>& area);
     void layoutStems(juce::Rectangle<int>& area);
     void layoutMatch(juce::Rectangle<int>& area);
     void layoutRecent(juce::Rectangle<int>& area);
@@ -738,7 +740,7 @@ private:
     std::vector<std::unique_ptr<Chip>> clipChips_;
     ActionButton addClip_ { "Add clip", ActionButton::Variant::Secondary };
     ActionButton matchBoth_ { "Match both clips", ActionButton::Variant::Secondary };
-    ActionButton separate_ { "Separate", ActionButton::Variant::Primary };
+    ActionButton separate_ { "Start analysis", ActionButton::Variant::Primary };
     ActionButton playSource_ { "Play", ActionButton::Variant::Secondary };
     ActionButton playClip_ { "Play clip", ActionButton::Variant::Secondary };
     ActionButton playStem_ { "Play stem", ActionButton::Variant::Secondary };

@@ -210,6 +210,9 @@ juce::String nextText(const PrismPanelModel& model, bool busy)
 {
     if (busy)
         return "Wait for this step, or select Cancel. You can edit the preset while it runs.";
+    if (model.pendingClips > 0)
+        return model.pendingClips == 1 ? "Select Start analysis to separate the clip, find notes and match the sound."
+                                       : "Select Start analysis to separate both clips and match the selected clip.";
     if (model.state == PrismImportState::Failed && model.error.isNotEmpty())
         return "Read the message, then try again or choose other audio.";
     const auto stem = selectedStemName(model);
@@ -218,8 +221,6 @@ juce::String nextText(const PrismPanelModel& model, bool busy)
         case 0: return "Drop a WAV file, select Open file, search YouTube, or select a recent source.";
         case 1: return "Drag across the waveform to mark up to 4 seconds of the synth. Space also marks a clip while the source plays.";
         case 2:
-            if (model.pendingClips > 0)
-                return "Select Separate to split the clip into stems.";
             if (stem.isEmpty())
                 return "Select the stem that holds the synth.";
             if (model.notesState == PrismNotesState::Ready)
@@ -695,8 +696,7 @@ PrismPanel::PrismPanel() : waveform_(std::make_unique<Waveform>())
     transport(playClip_, PrismActionKind::PlayClip, [this] { return juce::String(static_cast<int>(model_.selectedClip)); });
     playStem_.setTitle("Play the selected stem of the selected clip");
     transport(playStem_, PrismActionKind::PlayStem, {});
-    separate_.setCompact(true);
-    separate_.setTitle("Separate the marked clips into stems");
+    separate_.setTitle("Start analysis");
     separate_.onClick = [this] { send({ PrismActionKind::SeparateClips, {} }); };
     addChildComponent(separate_);
     for (int index = 0; index < maximumClips; ++index)
@@ -1002,7 +1002,6 @@ void PrismPanel::update()
     addClip_.setEnabled(!importing);
     matchBoth_.setVisible(hasSource && clips.size() == 2 && model_.canMatchBoth);
     matchBoth_.setEnabled(!importing);
-    separate_.setButtonText(model_.pendingClips > 1 ? "Separate " + juce::String(model_.pendingClips) + " clips" : juce::String("Separate"));
     separate_.setVisible(hasSource && model_.pendingClips > 0);
     separate_.setEnabled(!importing);
 
@@ -1129,8 +1128,9 @@ void PrismPanel::update()
 
 void PrismPanel::updateStatus(bool busy)
 {
-    const auto stage = stageIndex(model_);
-    juce::String text { "STEP " + juce::String(stage + 1) + " OF " + juce::String(stageCount) + ": " + stageNames[stage] };
+    const auto stage = model_.pendingClips > 0 ? 2 : stageIndex(model_);
+    const auto name = stage == 2 && model_.stems.empty() ? "ANALYZE CLIPS" : stageNames[stage];
+    juce::String text { "STEP " + juce::String(stage + 1) + " OF " + juce::String(stageCount) + ": " + name };
     if (busy && model_.activity.isNotEmpty())
         text << ", " << model_.activity.toUpperCase();
     stageLine_.setText(text);
@@ -1500,7 +1500,7 @@ void PrismPanel::layoutSource(juce::Rectangle<int>& area)
         if (activityProgress_.isVisible())
             activityProgress_.setBounds(area.removeFromTop(tokens::space::sm));
     }
-    if (error_.isVisible())
+    if (error_.isVisible() && !separate_.isVisible())
     {
         area.removeFromTop(tokens::space::md);
         error_.setBounds(area.removeFromTop(bannerHeight));
@@ -1523,36 +1523,8 @@ void PrismPanel::layoutWaveform(juce::Rectangle<int>& area)
     }
     sourceLines_ = area.removeFromTop(tokens::type::itemTitle.lineHeight + tokens::type::detail.lineHeight);
     area.removeFromTop(tokens::space::sm);
-    const auto graphHeight = model_.match.scores.empty() && !extendMatch_.isVisible()
-        ? 0 : tokens::canvas::prism::scoreGraphHeight;
-    waveform_->setBounds(area.removeFromTop(waveformHeight - graphHeight));
+    waveform_->setBounds(area.removeFromTop(waveformHeight));
     axis_ = area.removeFromTop(tokens::type::caption.lineHeight);
-    scoreGraph_ = area.removeFromTop(graphHeight);
-    if (extendMatch_.isVisible())
-    {
-        auto row = scoreGraph_.withHeight(extendMatch_.preferredHeight());
-        const auto extend = extendMatch_.preferredWidth(tokens::space::md);
-        const auto keep = stopAndKeep_.preferredWidth(tokens::space::md);
-        row = row.withSizeKeepingCentre(extend + keep + tokens::space::xs, row.getHeight());
-        extendMatch_.setBounds(row.removeFromLeft(extend));
-        stopAndKeep_.setBounds(row.removeFromRight(keep));
-        if (stopPreview_.isVisible())
-        {
-            auto line = scoreGraph_.withTop(scoreGraph_.getBottom() - stopPreview_.preferredHeight());
-            auto width = stopPreview_.preferredWidth(tokens::space::sm);
-            for (auto& button : previews_)
-                if (button.isVisible())
-                    width += button.preferredWidth(tokens::space::sm) + tokens::space::xs;
-            line = line.withSizeKeepingCentre(width, line.getHeight());
-            for (auto& button : previews_)
-                if (button.isVisible())
-                {
-                    button.setBounds(line.removeFromLeft(button.preferredWidth(tokens::space::sm)));
-                    line.removeFromLeft(tokens::space::xs);
-                }
-            stopPreview_.setBounds(line);
-        }
-    }
     transportTime_ = {};
     transportHint_ = {};
     if (playSource_.isVisible())
@@ -1598,19 +1570,13 @@ void PrismPanel::layoutWaveform(juce::Rectangle<int>& area)
             addClip_.setBounds(line.removeFromLeft(addClip_.preferredWidth(tokens::space::md)));
             line.removeFromLeft(tokens::space::xs);
         }
-        if (separate_.isVisible())
-        {
-            separate_.setBounds(line.removeFromLeft(separate_.preferredWidth(tokens::space::md)));
-            line.removeFromLeft(tokens::space::xs);
-        }
         if (matchBoth_.isVisible())
             matchBoth_.setBounds(line.removeFromLeft(matchBoth_.preferredWidth(tokens::space::md)));
     }
-    else if (separate_.isVisible())
-    {
-        area.removeFromTop(tokens::space::sm);
-        separate_.setBounds(area.removeFromTop(tokens::size::compactControlHeight).withWidth(separate_.preferredWidth(tokens::space::md)));
-    }
+}
+
+void PrismPanel::layoutSettings(juce::Rectangle<int>& area)
+{
     if (separator_.isVisible())
     {
         area.removeFromTop(tokens::space::md);
@@ -1635,6 +1601,54 @@ void PrismPanel::layoutWaveform(juce::Rectangle<int>& area)
         const auto lines = textWidth(matchModeCaption_.getText(), tokens::type::caption) > static_cast<float>(area.getWidth()) ? 2 : 1;
         matchModeCaption_.setBounds(area.removeFromTop(tokens::type::caption.lineHeight * lines));
     }
+    if (separate_.isVisible())
+    {
+        area.removeFromTop(tokens::space::md);
+        if (error_.isVisible())
+        {
+            error_.setBounds(area.removeFromTop(error_.wrappedHeight(area.getWidth())));
+            area.removeFromTop(tokens::space::sm);
+        }
+        separate_.setBounds(area.removeFromTop(separate_.preferredHeight()).withWidth(separate_.preferredWidth(tokens::space::xxl)));
+    }
+}
+
+void PrismPanel::layoutScores(juce::Rectangle<int>& area)
+{
+    if (model_.match.scores.empty() && !extendMatch_.isVisible())
+        return;
+    area.removeFromTop(tokens::space::md);
+    scoreGraph_ = area.removeFromTop(tokens::canvas::prism::scoreGraphHeight);
+    if (!extendMatch_.isVisible())
+        return;
+    auto row = area.removeFromTop(extendMatch_.preferredHeight());
+    extendMatch_.setBounds(row.removeFromLeft(extendMatch_.preferredWidth(tokens::space::md)));
+    row.removeFromLeft(tokens::space::xs);
+    stopAndKeep_.setBounds(row.removeFromLeft(stopAndKeep_.preferredWidth(tokens::space::md)));
+    if (!stopPreview_.isVisible())
+        return;
+    area.removeFromTop(tokens::space::xs);
+    row = area.removeFromTop(stopPreview_.preferredHeight());
+    for (auto& button : previews_)
+    {
+        if (!button.isVisible())
+            continue;
+        const auto width = button.preferredWidth(tokens::space::sm);
+        if (row.getWidth() < width)
+        {
+            area.removeFromTop(tokens::space::xs);
+            row = area.removeFromTop(button.preferredHeight());
+        }
+        button.setBounds(row.removeFromLeft(width));
+        row.removeFromLeft(tokens::space::xs);
+    }
+    const auto width = stopPreview_.preferredWidth(tokens::space::sm);
+    if (row.getWidth() < width)
+    {
+        area.removeFromTop(tokens::space::xs);
+        row = area.removeFromTop(stopPreview_.preferredHeight());
+    }
+    stopPreview_.setBounds(row.removeFromLeft(width));
 }
 
 void PrismPanel::layoutStems(juce::Rectangle<int>& area)
@@ -1806,10 +1820,16 @@ void PrismPanel::resized()
     if (area.getWidth() < tokens::size::workflowNarrowWidth)
     {
         // A narrow page shows one column in the order of the work.
+        const auto scores = !model_.match.scores.empty() || extendMatch_.isVisible();
         layoutSource(area);
         layoutWaveform(area);
-        layoutStems(area);
+        layoutSettings(area);
+        if (!scores)
+            layoutStems(area);
+        layoutScores(area);
         layoutMatch(area);
+        if (scores)
+            layoutStems(area);
         layoutRecent(area);
         return;
     }
@@ -1823,8 +1843,20 @@ void PrismPanel::resized()
     layoutRecent(source);
     area.setTop(area.getY() - tokens::space::xl);
     layoutWaveform(area);
+    const auto split = area.getWidth() >= sourceColumnWidth * 2 + tokens::space::xxl
+                       && (!model_.match.scores.empty() || extendMatch_.isVisible());
+    if (!split)
+    {
+        layoutSettings(area);
+        layoutScores(area);
+    }
     auto stems = area.removeFromLeft((area.getWidth() - tokens::space::xxl) / 2);
     area.removeFromLeft(tokens::space::xxl);
+    if (split)
+    {
+        layoutSettings(stems);
+        layoutScores(area);
+    }
     layoutStems(stems);
     layoutMatch(area);
 }
@@ -1832,8 +1864,8 @@ void PrismPanel::resized()
 juce::Point<float> PrismPanel::scorePosition(const PrismMatchModel::ScorePoint& point) const
 {
     auto graph = scoreGraph_;
-    graph.removeFromTop(extendMatch_.isVisible() ? extendMatch_.preferredHeight() : tokens::type::caption.lineHeight);
-    graph.removeFromBottom(stopPreview_.isVisible() ? stopPreview_.preferredHeight() : tokens::type::caption.lineHeight);
+    graph.removeFromTop(tokens::type::caption.lineHeight);
+    graph.removeFromBottom(tokens::type::caption.lineHeight);
     const auto plot = graph.reduced(tokens::space::xs).toFloat();
     const auto renders = static_cast<float>(model_.match.scores.back().renders);
     return { plot.getX() + plot.getWidth() * static_cast<float>(point.renders) / renders,
@@ -1901,7 +1933,7 @@ void PrismPanel::paint(juce::Graphics& graphics)
     drawText(graphics, "SOURCE WAVEFORM", waveformTitle_, tokens::type::sectionTitle);
     if (!scoreGraph_.isEmpty() && model_.match.scores.empty())
     {
-        auto header = scoreGraph_.withHeight(extendMatch_.preferredHeight());
+        auto header = scoreGraph_.withHeight(tokens::type::caption.lineHeight);
         drawText(graphics, "Waiting for the first score", header, tokens::type::caption);
         drawText(graphics, "Limit " + juce::String(model_.activeMatchSeconds) + " s", header,
                  tokens::type::caption, juce::Justification::centredRight);
@@ -1910,7 +1942,7 @@ void PrismPanel::paint(juce::Graphics& graphics)
     {
         auto graph = scoreGraph_;
         const auto active = extendMatch_.isVisible();
-        auto header = graph.removeFromTop(active ? extendMatch_.preferredHeight() : tokens::type::caption.lineHeight);
+        auto header = graph.removeFromTop(tokens::type::caption.lineHeight);
         const auto& scores = model_.match.scores;
         const auto& last = scores.back();
         drawText(graphics, "Best " + juce::String(last.best) + "/100     Current " + juce::String(last.current)
@@ -1918,8 +1950,7 @@ void PrismPanel::paint(juce::Graphics& graphics)
         const auto limit = active ? " / " + juce::String(model_.activeMatchSeconds) : juce::String();
         drawText(graphics, juce::String(last.seconds, 1) + limit + " s", header, tokens::type::caption,
                  juce::Justification::centredRight);
-        auto axis = graph.removeFromBottom(stopPreview_.isVisible() ? stopPreview_.preferredHeight()
-                                                                    : tokens::type::caption.lineHeight);
+        auto axis = graph.removeFromBottom(tokens::type::caption.lineHeight);
         drawText(graphics, "0 renders", axis, tokens::type::caption);
         drawText(graphics, juce::String(static_cast<juce::int64>(last.renders)) + " renders", axis,
                  tokens::type::caption, juce::Justification::centredRight);
