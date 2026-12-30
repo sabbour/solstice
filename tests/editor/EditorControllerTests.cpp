@@ -520,8 +520,11 @@ TEST_CASE("Effect chain file: desktop and plug-in round trip, cancel, invalid an
         CHECK(request == editor::FileRequest::SaveEffectChain);
         REQUIRE(static_cast<bool>(pending));
         std::exchange(pending, {})(path);
-        std::ifstream input(path, std::ios::binary);
-        const std::string bytes((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
+        std::string bytes;
+        {
+            std::ifstream input(path, std::ios::binary);
+            bytes.assign(std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>());
+        }
         const auto exported = solstice::preset::parseEffectChainFile(bytes);
         REQUIRE(exported.valid());
         CHECK(exported.slots[0].category.value == "Compressor");
@@ -575,8 +578,10 @@ TEST_CASE("Effect chain file: desktop and plug-in round trip, cancel, invalid an
         save->press();
         REQUIRE(static_cast<bool>(pending));
         std::exchange(pending, {})(path);
-        std::ifstream unchanged(path, std::ios::binary);
-        CHECK(std::string(std::istreambuf_iterator<char>(unchanged), std::istreambuf_iterator<char>()) == bytes);
+        {
+            std::ifstream unchanged(path, std::ios::binary);
+            CHECK(std::string(std::istreambuf_iterator<char>(unchanged), std::istreambuf_iterator<char>()) == bytes);
+        }
         const auto cancelPath = path.parent_path() / (path.stem().string() + "-cancel.equatoreffectchain");
         save->press();
         REQUIRE(static_cast<bool>(pending));
@@ -588,6 +593,16 @@ TEST_CASE("Effect chain file: desktop and plug-in round trip, cancel, invalid an
         REQUIRE(wiring.effectType(3, solstice::preset::EffectType::Chorus, wiring.documentGeneration()).changed);
         std::exchange(pending, {})(cancelPath);
         CHECK_FALSE(std::filesystem::exists(cancelPath));
+        const auto invalidSave = path.parent_path() / (path.stem().string() + "-invalid.equatoreffectchain");
+        const auto invalidPlan = controller.session().planParamValue(
+            controller.session().revision(), "Effect 1 Compressor Attack", "1.25");
+        REQUIRE(controller.session().applyEdit(controller.session().revision(), invalidPlan).ok);
+        const auto invalidBytes = *controller.session().document()->bytes();
+        save->press();
+        REQUIRE(static_cast<bool>(pending));
+        std::exchange(pending, {})(invalidSave);
+        CHECK_FALSE(std::filesystem::exists(invalidSave));
+        CHECK(*controller.session().document()->bytes() == invalidBytes);
         CHECK(original != empty);
         controller.detach();
         std::filesystem::remove(path);
