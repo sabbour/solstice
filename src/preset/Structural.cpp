@@ -527,10 +527,73 @@ std::optional<std::pair<int, int>> chainSettingIdentity(EffectType type, std::st
     return std::nullopt;
 }
 
+std::optional<std::string> chainDecimal(const std::string& text)
+{
+    if (!storedNumber(text))
+        return std::nullopt;
+    if (validNumber(text))
+        return text;
+    // Shift digits directly so exponent expansion does not round through binary64.
+    const auto exponent = text.find_first_of("eE");
+    const bool negative = text.front() == '-';
+    const auto dot = text.find('.');
+    std::size_t point = (dot == std::string::npos ? exponent : dot) - (negative ? 1U : 0U);
+    std::string digits;
+    bool nonzero = false;
+    for (std::size_t i = negative ? 1U : 0U; i < exponent; ++i)
+    {
+        if (text[i] == '.')
+            continue;
+        digits += text[i];
+        nonzero = nonzero || text[i] != '0';
+    }
+    if (!nonzero)
+        return negative ? "-0" : "0";
+    std::size_t cursor = exponent + 1;
+    const bool subtract = text[cursor] == '-';
+    if (text[cursor] == '-' || text[cursor] == '+')
+        ++cursor;
+    const auto limit = text.size() + 400;
+    std::size_t shift = 0;
+    for (; cursor < text.size(); ++cursor)
+    {
+        const auto digit = static_cast<std::size_t>(text[cursor] - '0');
+        if (shift > (limit - digit) / 10)
+            shift = limit;
+        else
+            shift = shift * 10 + digit;
+    }
+    if (shift == limit)
+        return std::nullopt;
+    std::string value = negative ? "-" : "";
+    if (subtract && shift >= point)
+    {
+        value += "0.";
+        value.append(shift - point, '0');
+        value += digits;
+    }
+    else if (subtract)
+    {
+        point -= shift;
+        value += digits.substr(0, point) + "." + digits.substr(point);
+    }
+    else if (shift >= digits.size() - point)
+    {
+        value += digits;
+        value.append(shift - (digits.size() - point), '0');
+    }
+    else
+    {
+        point += shift;
+        value += digits.substr(0, point) + "." + digits.substr(point);
+    }
+    return value;
+}
+
 bool chainSettingValue(const EffectSetting& setting, const std::string& text)
 {
     const auto value = storedNumber(text);
-    return validNumber(text) && value && *value >= setting.minimum && *value <= setting.maximum
+    return value && *value >= setting.minimum && *value <= setting.maximum
         && (setting.step == 0.0 || std::floor(*value / setting.step) == *value / setting.step);
 }
 
@@ -1152,7 +1215,7 @@ PlanResult planEffectChainLoad(const PresetDocument& document, const EffectChain
                 if (route.destination.compare(0, prefix.size(), prefix) != 0)
                     continue;
                 const auto index = std::string_view(route.destination).substr(prefix.size());
-                if (!provenEffectRoute(*type, index))
+                if (provenEffectRoute(*current, index) && !provenEffectRoute(*type, index))
                     return fail("blocked-plan", "The type change invalidates a target modulation route.",
                         route.destinationAttribute.valueSpan.start);
             }
@@ -1170,7 +1233,8 @@ PlanResult planEffectChainLoad(const PresetDocument& document, const EffectChain
             const auto identity = chainSettingIdentity(*type, name);
             if (setting == settings.end() || !identity || field.kind.value != std::to_string(identity->first)
                 || field.subIndex.value != std::to_string(identity->second)
-                || !seen.insert(setting->name).second || !chainSettingValue(*setting, field.value.value))
+                || !seen.insert(setting->name).second || !chainDecimal(field.value.value)
+                || !chainSettingValue(*setting, field.value.value))
                 return fail("unsupported-field", "The standalone effect setting or identity is unsupported.",
                     field.id.valueSpan.start);
         }
@@ -1213,18 +1277,22 @@ PlanResult planEffectChainLoad(const PresetDocument& document, const EffectChain
         for (const auto& field : slot.parameters)
         {
             const auto id = effectPrefix(number) + std::string(chainSettingName(field.id.value));
+            const auto value = chainDecimal(field.value.value);
+            if (!value)
+                return fail("unsupported-field", "The standalone effect value is unsupported.",
+                    field.value.valueSpan.start);
             if (*current != *type)
             {
                 const auto defaults = std::find_if(slotEdits.begin(), slotEdits.end(),
                     [](const Edit& edit) { return edit.fieldId == "PARAM.effect.defaults"; });
-                if (defaults == slotEdits.end() || !setChainDefault(*defaults, id, field.value.value))
+                if (defaults == slotEdits.end() || !setChainDefault(*defaults, id, *value))
                     return fail("blocked-plan", "The new effect setting is not in the generated records.",
                         field.id.valueSpan.start);
                 continue;
             }
             const auto fieldPlan = parameter(document, id)
-                ? planParamValue(document, id, field.value.value)
-                : chainParameterAdd(document, id, field.value.value);
+                ? planParamValue(document, id, *value)
+                : chainParameterAdd(document, id, *value);
             if (!fieldPlan.valid())
                 return {{}, fieldPlan.diagnostics};
             for (const auto& edit : fieldPlan.plan.edits)
