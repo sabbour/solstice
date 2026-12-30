@@ -92,6 +92,55 @@ TEST_CASE("CMA-ES reflects out-of-range proposals and retains boundary optima")
     CHECK(result.bestLosses[0] < 0.001);
 }
 
+TEST_CASE("CMA-ES paired evaluations keep the serial draw and tie order")
+{
+    auto input = request();
+    input.population = 5;
+    const auto loss = [](const auto& point) {
+        return std::vector<double> {std::floor(4.0 * quadratic(point).front())};
+    };
+    std::vector<std::vector<double>> serialOrder, pairedOrder;
+    const auto serial = runPrismCmaEs(input, [&](const auto& point) {
+        serialOrder.push_back(point);
+        return loss(point);
+    });
+    const auto paired = runPrismCmaEs(input, [&](const auto& point) {
+        pairedOrder.push_back(point);
+        return loss(point);
+    }, {}, [&](const auto& first, const auto& second) {
+        const auto complete = [&](const auto& point) {
+            return [&, point] { pairedOrder.push_back(point); return loss(point); };
+        };
+        return std::array<PrismCmaEsPending, 2> {complete(first), complete(second)};
+    });
+    REQUIRE(serial.status == PrismCmaEsStatus::Completed);
+    REQUIRE(paired.status == serial.status);
+    CHECK(pairedOrder == serialOrder);
+    CHECK(paired.bestValues == serial.bestValues);
+    CHECK(paired.bestLosses == serial.bestLosses);
+    CHECK(paired.generations == serial.generations);
+    CHECK(paired.evaluations == serial.evaluations);
+}
+
+TEST_CASE("CMA-ES does not accept a later paired result after cancellation")
+{
+    auto input = request();
+    input.initialLosses = {10.0};
+    bool stopped = false, secondRecorded = false;
+    const auto result = runPrismCmaEs(input, quadratic, [&] { return stopped; },
+        [&](const auto&, const auto&) {
+            return std::array<PrismCmaEsPending, 2> {
+                [&] { stopped = true; return std::vector<double> {8.0}; },
+                [&] { secondRecorded = true; return std::vector<double> {1.0}; }
+            };
+        });
+    CHECK(result.status == PrismCmaEsStatus::Cancelled);
+    CHECK(result.bestLosses == std::vector<double> {8.0});
+    CHECK_FALSE(secondRecorded);
+    CHECK(result.evaluations == 1);
+    CHECK(result.generations == 0);
+}
+
 TEST_CASE("CMA-ES never keeps a better mean that worsens another clip")
 {
     auto input = request();

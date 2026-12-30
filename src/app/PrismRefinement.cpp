@@ -8,14 +8,18 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <charconv>
+#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <exception>
+#include <future>
 #include <optional>
 #include <set>
 #include <string_view>
 #include <system_error>
+#include <thread>
 #include <utility>
 
 namespace solstice::app
@@ -548,6 +552,10 @@ PrismRefinementResult runPrismRefinement(
             return fail(PrismRefinementStatus::InvalidInput, "A PRISM refinement control is invalid or inactive: " + requested);
     }
     const auto native = renderer ? renderer : PrismCandidateRenderer(renderPrismNotes);
+    const auto function = native.target<decltype(&renderPrismNotes)>();
+    const auto parallel = request.rendererSupportsConcurrentCalls
+        || (std::thread::hardware_concurrency() > 2 && function
+            && (*function == renderPrismNotes || *function == renderPrismNotesSeeded));
     prism::PrismCmaEsRequest search;
     search.generations = request.generations;
     search.population = request.population;
@@ -583,51 +591,74 @@ PrismRefinementResult runPrismRefinement(
         result.initial.combined = combined(result.initial.scores);
         result.best = result.initial;
     }
-    std::string problem;
-    bool renderCancelled = false;
-    const auto objective = [&](const std::vector<double>& values) {
-        if (stopped(cancelled) || (current && ! current()))
-            return std::vector<double> {};
-        const bool unchanged = std::equal(values.begin(), values.end(), selected.begin(),
-            [](const double value, const auto& item) { return value == item.coordinate.initial; });
-        const auto document = unchanged ? request.document : edit(*request.document, selected, values);
-        if (! document) {
-            problem = "A PRISM refinement edit cannot be applied.";
-            return std::vector<double> {};
-        }
+    const auto interruption = [&]() -> std::optional<PrismRefinementStatus> {
+        if (stopped(cancelled))
+            return PrismRefinementStatus::Cancelled;
+        if (current && ! current())
+            return PrismRefinementStatus::Stale;
+        return {};
+    };
+    const std::function<bool()> interrupted = [&] { return interruption().has_value(); };
+    struct Evaluation
+    {
         PrismRefinementSnapshot snapshot;
-        snapshot.document = document;
-        for (std::size_t index = 0; index < requests.size(); ++index) {
-            snapshot.clipIds.push_back(request.clips[index].id);
-            snapshot.requests.push_back(requests[index]);
-            PrismRenderAudio audio;
-            ++result.renders;
-            try {
-                audio = native(*document, requests[index], cancelled);
-            } catch (const std::exception& error) {
-                problem = error.what();
-                return std::vector<double> {};
+        std::string error;
+        std::size_t renders = 0;
+    };
+    std::atomic<std::size_t> actualRenders {0};
+    const auto evaluate = [&](const std::vector<double>& values, const std::function<bool()>& stop,
+                              const std::function<bool()>& renderStop) {
+        Evaluation trial;
+        auto& snapshot = trial.snapshot;
+        try {
+            if (stop())
+                return trial;
+            const bool unchanged = std::equal(values.begin(), values.end(), selected.begin(),
+                [](const double value, const auto& item) { return value == item.coordinate.initial; });
+            snapshot.document = unchanged ? request.document : edit(*request.document, selected, values);
+            if (! snapshot.document) {
+                trial.error = "A PRISM refinement edit cannot be applied.";
+                return trial;
             }
-            if (stopped(cancelled) || (current && ! current()))
-                return std::vector<double> {};
-            if (! audio.ok() || ! finite(audio) || audio.sampleRate != kRate || audio.channels != 2
-                || audio.frames != requests[index].frames) {
-                problem = audio.error.empty() ? "A PRISM refinement render is invalid." : audio.error;
-                renderCancelled = audio.error == "cancelled";
-                return std::vector<double> {};
+            for (std::size_t index = 0; index < requests.size(); ++index) {
+                if (stop())
+                    return trial;
+                snapshot.clipIds.push_back(request.clips[index].id);
+                snapshot.requests.push_back(requests[index]);
+                ++trial.renders;
+                actualRenders.fetch_add(1, std::memory_order_relaxed);
+                auto audio = native(*snapshot.document, requests[index], renderStop);
+                if (stop())
+                    return trial;
+                if (! audio.ok() || ! finite(audio) || audio.sampleRate != kRate || audio.channels != 2
+                    || audio.frames != requests[index].frames) {
+                    trial.error = audio.error.empty() ? "A PRISM refinement render is invalid." : audio.error;
+                    return trial;
+                }
+                const auto score = scorePrismFullClip(request.clips[index].clip.reference,
+                    align(request.clips[index].clip.reference, referenceEnvelopes[index], audio));
+                if (! score.valid) {
+                    trial.error = "A PRISM refinement score is invalid.";
+                    return trial;
+                }
+                snapshot.audio.push_back(std::move(audio));
+                snapshot.scores.push_back(score);
             }
-            const auto score = scorePrismFullClip(request.clips[index].clip.reference,
-                align(request.clips[index].clip.reference, referenceEnvelopes[index], audio));
-            if (! score.valid) {
-                problem = "A PRISM refinement score is invalid.";
-                return std::vector<double> {};
-            }
-            snapshot.audio.push_back(audio);
-            snapshot.scores.push_back(score);
+            if (! stop())
+                snapshot.combined = combined(snapshot.scores);
+        } catch (const std::exception& error) {
+            trial.error = error.what();
         }
-        if (stopped(cancelled) || (current && ! current()))
-            return std::vector<double> {};
-        snapshot.combined = combined(snapshot.scores);
+        return trial;
+    };
+    std::string problem;
+    const auto record = [&](Evaluation trial) -> std::vector<double> {
+        result.renders += trial.renders;
+        if (! trial.snapshot.combined.valid) {
+            problem = std::move(trial.error);
+            return {};
+        }
+        auto& snapshot = trial.snapshot;
         std::vector<double> losses;
         for (const auto& score : snapshot.scores)
             losses.push_back(score.loss);
@@ -657,17 +688,72 @@ PrismRefinementResult runPrismRefinement(
             progress(result);
         return losses;
     };
-    const auto searchResult = prism::runPrismCmaEs(search, objective, [&] {
-        return stopped(cancelled) || (current && ! current());
-    });
+    const auto objective = [&](const std::vector<double>& values) {
+        return record(evaluate(values, interrupted, cancelled));
+    };
+    std::optional<PrismRefinementStatus> pairInterruption;
+    prism::PrismCmaEsPairObjective pairObjective;
+    if (parallel) {
+        struct Pair
+        {
+            std::atomic<bool> stopping {false};
+            std::array<std::future<Evaluation>, 2> tasks;
+
+            ~Pair()
+            {
+                stopping.store(true, std::memory_order_relaxed);
+                // The remaining async futures join before the stop flag is destroyed.
+            }
+        };
+        pairObjective = [&](const std::vector<double>& first, const std::vector<double>& second) {
+            auto pair = std::make_shared<Pair>();
+            const auto pollStop = [&, state = pair.get()] {
+                if (! pairInterruption)
+                    pairInterruption = interruption();
+                if (pairInterruption)
+                    state->stopping.store(true, std::memory_order_relaxed);
+                return state->stopping.load(std::memory_order_relaxed);
+            };
+            const std::array<const std::vector<double>*, 2> values {&first, &second};
+            std::array<prism::PrismCmaEsPending, 2> pending;
+            for (std::size_t i = 0; i < pending.size(); ++i) {
+                const auto* draw = values[i];
+                if (! pollStop()) {
+                    try {
+                        pair->tasks[i] = std::async(std::launch::async, [&, draw, state = pair.get()] {
+                            const std::function<bool()> stopWorker = [&] {
+                                return state->stopping.load(std::memory_order_relaxed);
+                            };
+                            return evaluate(*draw, stopWorker, stopWorker);
+                        });
+                    } catch (const std::system_error&) {
+                        // The calling thread evaluates this draw if a worker cannot start.
+                    }
+                }
+                pending[i] = [&, pair, pollStop, draw, i]() -> std::vector<double> {
+                    auto& task = pair->tasks[i];
+                    if (! task.valid())
+                        return record(evaluate(*draw, pollStop, pollStop));
+                    while (task.wait_for(std::chrono::milliseconds(5)) != std::future_status::ready)
+                        pollStop();
+                    auto trial = task.get();
+                    return pollStop() ? std::vector<double> {} : record(std::move(trial));
+                };
+            }
+            return pending;
+        };
+    }
+    const auto searchResult = prism::runPrismCmaEs(search, objective,
+        [&] { return pairInterruption.has_value() || interrupted(); }, pairObjective);
     result.generations = searchResult.generations;
     result.population = searchResult.population;
     result.evaluations = searchResult.evaluations;
-    if (stopped(cancelled))
+    result.renders = actualRenders.load(std::memory_order_relaxed);
+    if (pairInterruption == PrismRefinementStatus::Cancelled || stopped(cancelled))
         return fail(PrismRefinementStatus::Cancelled, "The PRISM refinement was cancelled.");
-    if (current && ! current())
+    if (pairInterruption == PrismRefinementStatus::Stale || (current && ! current()))
         return fail(PrismRefinementStatus::Stale, "The PRISM refinement inputs changed.");
-    if (renderCancelled)
+    if (problem == "cancelled")
         return fail(PrismRefinementStatus::Cancelled, "The PRISM refinement was cancelled.");
     if (searchResult.status == prism::PrismCmaEsStatus::EvaluationFailed)
         return fail(PrismRefinementStatus::EvaluationFailed,

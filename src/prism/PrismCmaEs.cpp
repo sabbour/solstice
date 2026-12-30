@@ -224,7 +224,8 @@ struct Candidate
 PrismCmaEsResult runPrismCmaEs(
     const PrismCmaEsRequest& request,
     const PrismCmaEsObjective& objective,
-    const PrismCmaEsCancellation& cancelled)
+    const PrismCmaEsCancellation& cancelled,
+    const PrismCmaEsPairObjective& pairObjective)
 {
     PrismCmaEsResult result;
     if (! validRequest(request) || ! objective)
@@ -308,40 +309,70 @@ PrismCmaEsResult runPrismCmaEs(
         const auto root = scaled(decomposition, 0.5);
         const auto inverseRoot = scaled(decomposition, -0.5);
         std::vector<Candidate> candidates;
-        for (std::size_t index = 0; index < population; ++index) {
-            if (stopped(cancelled)) {
-                result.status = PrismCmaEsStatus::Cancelled;
-                return result;
-            }
+        const auto sample = [&] {
             Vector draw(n);
             for (auto& value : draw)
                 value = normal(random);
             auto step = product(root, draw);
             Vector point(n);
-            for (std::size_t i = 0; i < n; ++i) {
+            for (std::size_t i = 0; i < n; ++i)
                 point[i] = reflect(center[i] + sigma * step[i]);
-                if (! std::isfinite(point[i])) {
-                    result.status = PrismCmaEsStatus::EvaluationFailed;
-                    return result;
-                }
-            }
-            const auto values = raw(point, request.controls);
-            auto losses = evaluate(objective, values);
-            ++result.evaluations;
-            const auto valid = validLosses(losses) && losses.size() == result.initialLosses.size();
-            if (valid && improves(losses, result.bestLosses)) {
-                result.bestValues = values;
-                result.bestLosses = losses;
-            }
+            return point;
+        };
+        for (std::size_t index = 0; index < population;) {
             if (stopped(cancelled)) {
                 result.status = PrismCmaEsStatus::Cancelled;
                 return result;
             }
-            if (! valid) {
-                result.status = PrismCmaEsStatus::EvaluationFailed;
-                return result;
+            const std::size_t count = pairObjective && index + 1 < population ? 2 : 1;
+            std::array<Vector, 2> points, values;
+            for (std::size_t item = 0; item < count; ++item) {
+                points[item] = sample();
+                if (! finite(points[item])) {
+                    result.status = PrismCmaEsStatus::EvaluationFailed;
+                    return result;
+                }
+                values[item] = raw(points[item], request.controls);
             }
-            candidates.push_back({std::move(point), std::move(losses)});
+            std::array<PrismCmaEsPending, 2> pair;
+            if (count == 2) {
+                try {
+                    pair = pairObjective(values[0], values[1]);
+                } catch (const std::exception&) {
+                    // Empty losses report a failed evaluation.
+                }
+            }
+            for (std::size_t item = 0; item < count; ++item, ++index) {
+                if (count == 2 && stopped(cancelled)) {
+                    result.status = PrismCmaEsStatus::Cancelled;
+                    return result;
+                }
+                Vector losses;
+                if (count == 1) {
+                    losses = evaluate(objective, values[item]);
+                } else if (pair[item]) {
+                    try {
+                        losses = pair[item]();
+                    } catch (const std::exception&) {
+                        // Empty losses report a failed evaluation.
+                    }
+                }
+                ++result.evaluations;
+                const auto valid = validLosses(losses) && losses.size() == result.initialLosses.size();
+                if (valid && improves(losses, result.bestLosses)) {
+                    result.bestValues = values[item];
+                    result.bestLosses = losses;
+                }
+                if (stopped(cancelled)) {
+                    result.status = PrismCmaEsStatus::Cancelled;
+                    return result;
+                }
+                if (! valid) {
+                    result.status = PrismCmaEsStatus::EvaluationFailed;
+                    return result;
+                }
+                candidates.push_back({std::move(points[item]), std::move(losses)});
+            }
         }
         if (stopped(cancelled)) {
             result.status = PrismCmaEsStatus::Cancelled;
