@@ -921,26 +921,31 @@ TEST_CASE ("Expression curve file: host restore before the chooser result cannot
 {
     const juce::ScopedJuceInitialiser_GUI juce;
     Processor processor;
-    solstice::plugin::PluginEditorEngine engine(processor);
+    auto engine = std::make_unique<solstice::plugin::PluginEditorEngine>(processor);
     solstice::editor::EditorPlatform platform;
     platform.profile = solstice::editor::ShellProfile::Plugin;
     std::function<void(std::optional<std::filesystem::path>)> chooser;
     platform.chooseFile = [&](solstice::editor::FileRequest, std::function<void(std::optional<std::filesystem::path>)> done)
     { chooser = std::move(done); };
-    solstice::editor::EditorController controller(engine, std::move(platform));
-    engine.showProcessorPreset(controller);
-    solstice::editor::EditorView view;
-    controller.attach(view);
+    auto controller = std::make_unique<solstice::editor::EditorController>(*engine, std::move(platform));
+    engine->showProcessorPreset(*controller);
+    auto view = std::make_unique<solstice::editor::EditorView>();
     std::vector<std::string> messages;
-    controller.parts()->showMessage = [&](const std::string& message) { messages.push_back(message); };
-    const auto before = *controller.session().document()->bytes();
+    struct DetachOnExit
+    {
+        solstice::editor::EditorController& controller;
+        ~DetachOnExit() { controller.detach(); }
+    } detach { *controller };
+    controller->attach(*view);
+    controller->parts()->showMessage = [&](const std::string& message) { messages.push_back(message); };
+    const auto before = *controller->session().document()->bytes();
     const auto revision = processor.documentRevision();
     const auto action = solstice::ui::ExpressionCurveFileAction { solstice::ui::ExpressionCurveFileOperation::Save,
-        "STRIKE0", controller.session().revision(), controller.session().documentGeneration() };
-    controller.parts()->panelAction(action);
+        "STRIKE0", controller->session().revision(), controller->session().documentGeneration() };
+    controller->parts()->panelAction(action);
     REQUIRE(static_cast<bool>(chooser));
-    REQUIRE(engine.documentRevision().has_value());
-    CHECK(*engine.documentRevision() == revision);
+    REQUIRE(engine->documentRevision().has_value());
+    CHECK(*engine->documentRevision() == revision);
 
     const auto next = solstice::preset::emitInitMpe("00000000000000000000000000000043");
     REQUIRE(next != before);
@@ -950,21 +955,20 @@ TEST_CASE ("Expression curve file: host restore before the chooser result cannot
     const auto encoded = solstice::plugin::encodePluginState(state);
     processor.setStateInformation(encoded.data(), static_cast<int>(encoded.size()));
     CHECK(processor.documentRevision() != revision);
-    CHECK_FALSE(engine.documentRevision().has_value());
-    CHECK(*controller.session().document()->bytes() == before);
+    CHECK_FALSE(engine->documentRevision().has_value());
+    CHECK(*controller->session().document()->bytes() == before);
 
     const auto path = std::filesystem::current_path()
         / ("expression-host-restore-" + std::to_string(juce::Time::currentTimeMillis()) + ".equatorcurve");
     std::exchange(chooser, {})(path);
     CHECK_FALSE(std::filesystem::exists(path));
-    CHECK(*controller.session().document()->bytes() == before);
+    CHECK(*controller->session().document()->bytes() == before);
     REQUIRE_FALSE(messages.empty());
     CHECK(messages.back() == "The selected curve changed. Select it again.");
 
-    controller.parts()->panelAction(action);
+    controller->parts()->panelAction(action);
     CHECK_FALSE(chooser);
-    CHECK(*controller.session().document()->bytes() == before);
-    controller.detach();
+    CHECK(*controller->session().document()->bytes() == before);
     std::filesystem::remove(path);
 }
 
