@@ -1,9 +1,14 @@
 #!/usr/bin/env python3
-"""Probe VST3 state for the four effect routing choices. It does not prove Equator2 selector saves."""
+"""Probe VST3 state for the four effect routing choices, not Equator2 selector saves.
+
+Each choice updates summary.json. A failed load or restore records the error and
+log name. The probe checks the remaining choices and exits with a failure.
+"""
 
 import argparse
 import json
 import re
+import struct
 import subprocess
 import sys
 from pathlib import Path
@@ -128,19 +133,26 @@ def run_case(probe, work, choice, source, execute=True):
               "commands": commands_for_case}
     if not execute:
         return record
-    for index, command in enumerate(commands_for_case):
-        invoke(command, (initial, restored)[index], work / f"{choice}-{index}.log")
-    initial_tree = preset_tree(initial)
-    restored_tree = preset_tree(restored)
     fixture = dict(fixture_params(source))
-    initial_values, restored_values = params(initial_tree[1]), params(restored_tree[1])
-    record["initialReadback"] = initial_values.get(FIELD)
-    record["restoredReadback"] = restored_values.get(FIELD)
-    record["unrelatedReadback"] = {
-        field: [initial_values.get(field), restored_values.get(field)] for field in UNRELATED}
-    record["errors"] = state_errors(initial_tree, choice, record["uuid"], fixture)
-    record["errors"] += state_errors(restored_tree, choice, record["uuid"], fixture)
-    record["errors"] += roundtrip_errors(initial_tree, restored_tree)
+    record["errors"] = []
+    record["unrelatedReadback"] = {field: [] for field in UNRELATED}
+    trees = []
+    for index, command in enumerate(commands_for_case):
+        stage, output = (("initial", initial), ("restored", restored))[index]
+        log = work / f"{choice}-{index}.log"
+        try:
+            invoke(command, output, log)
+            tree = preset_tree(output)
+            values = params(tree[1])
+        except (subprocess.SubprocessError, OSError, RuntimeError, ValueError, LookupError, struct.error) as error:
+            record["errors"].append(f"{stage} state: {error} See {log.name}.")
+            return record
+        trees.append(tree)
+        record[f"{stage}Readback"] = values.get(FIELD)
+        for field in UNRELATED:
+            record["unrelatedReadback"][field].append(values.get(field))
+        record["errors"].extend(state_errors(tree, choice, record["uuid"], fixture))
+    record["errors"].extend(roundtrip_errors(*trees))
     return record
 
 
@@ -158,7 +170,7 @@ def main():
     for choice in dict.fromkeys(arguments.choices):
         summary[str(choice)] = run_case(arguments.probe, work, choice, source, not arguments.plan_only)
         print(choice, summary[str(choice)]["label"], summary[str(choice)].get("errors", "planned"))
-    (work / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+        (work / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
     return int(any(record.get("errors") for record in summary.values()))
 
 

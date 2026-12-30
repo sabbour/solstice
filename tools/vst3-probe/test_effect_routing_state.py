@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Portable tests for the four-choice VST3 routing state probe."""
 
+import json
 import re
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -97,6 +99,23 @@ class EffectRoutingStateTests(unittest.TestCase):
         with patch.object(probe.subprocess, "run"):
             with self.assertRaisesRegex(RuntimeError, "no state"):
                 probe.invoke(["probe"], output, log)
+
+    def test_failed_restore_keeps_load_and_runs_next_choice(self):
+        failed = probe.subprocess.CalledProcessError(1, ["probe", "--set-state-file"])
+        with tempfile.TemporaryDirectory(dir=".") as folder:
+            work = Path(folder)
+            with patch.object(sys, "argv", ["probe", "--work", folder, "--choices", "2", "3"]), \
+                    patch.object(probe, "check_work", return_value=work), \
+                    patch.object(probe, "invoke", side_effect=[None, failed, None, None]), \
+                    patch.object(probe, "preset_tree", side_effect=[tree(2), tree(3), tree(3)]), \
+                    patch.object(probe, "state_errors", return_value=[]):
+                self.assertEqual(probe.main(), 1)
+            summary = json.loads((work / "summary.json").read_text(encoding="utf-8"))
+            self.assertEqual(summary["2"]["initialReadback"], 2)
+            self.assertNotIn("restoredReadback", summary["2"])
+            self.assertIn("2-1.log", summary["2"]["errors"][0])
+            self.assertEqual(summary["3"]["restoredReadback"], 3)
+            self.assertEqual(summary["3"]["errors"], [])
 
     def test_rejects_empty_restored_preset_after_a_successful_exit(self):
         fixture = dict(probe.fixture_params(probe.INIT.read_bytes()))
