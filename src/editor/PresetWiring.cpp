@@ -1,4 +1,5 @@
 #include "PresetWiring.h"
+#include "CurveFile.h"
 #include "PresetDocumentModel.h"
 #include "RuntimePreset.h"
 
@@ -186,7 +187,7 @@ void PresetWiring::sync()
     editorState_.values =
         ui::documentControlValues(*session_.document());
     choices_ = projectStructure(*session_.document(), wavetables_, instruments_, session_.editable(),
-                                editorState_.synth, editorState_.values);
+                                editorState_.synth, editorState_.values, session_.revision(), session_.documentGeneration());
     editorState_.synth.userWavetableFolder = juce::String(userWavetables_.wstring().c_str());
     editorState_.synth.userInstrumentFolder = juce::String(userInstruments_.wstring().c_str());
     // A locked preset gives its own reason. Its fields keep their real dependency state.
@@ -880,6 +881,47 @@ std::optional<std::string> PresetWiring::connectionCurveText(const std::size_t i
         text += line.substr(start, end + 2 - start) + "\n";
     }
     return text;
+}
+
+bool PresetWiring::selectedRouteCurve(const ui::RouteCurveFileAction& action) const
+{
+    const auto& routes = session_.document()->connections();
+    return action.revision == session_.revision() && action.generation == session_.documentGeneration()
+        && action.index < routes.size() && routes[action.index].source == action.source
+        && routes[action.index].destination == action.destination;
+}
+
+std::optional<std::string> PresetWiring::exportRouteCurve(const ui::RouteCurveFileAction& action) const
+{
+    if (!selectedRouteCurve(action))
+        return std::nullopt;
+    const auto nodes = connectionCurveText(action.index, action.revision);
+    if (!nodes || nodes->empty())
+        return std::nullopt;
+    std::string text = "<EQUATOR_CURVE_PRESET category=\"Transfer Curve\" uuid=\"" + preset::newPresetUuid()
+        + "\" version=\"2.0.11\">\n" + *nodes + "</EQUATOR_CURVE_PRESET>\n";
+    return preset::emitCurveFile(preset::parseCurveFile(std::move(text)));
+}
+
+PresetWiringResult PresetWiring::importRouteCurve(const ui::RouteCurveFileAction& action, const std::string& bytes)
+{
+    if (!selectedRouteCurve(action))
+        return { false, "The selected route changed. Select it again." };
+    if (!session_.editable())
+        return { false, "This preset is read-only." };
+    const auto file = preset::parseCurveFile(bytes);
+    if (!file.valid())
+        return { false, file.diagnostics.empty() ? "The curve file is invalid." : file.diagnostics.front().message };
+    if (file.category && file.category->value != "Transfer Curve")
+        return { false, "The curve file is not a Transfer Curve." };
+    std::vector<preset::ModMatrixCurvePoint> points;
+    for (const auto& node : file.nodes)
+        points.push_back({ node.x.value, node.y.value,
+            node.coef ? std::optional<std::string>(node.coef->value) : std::nullopt });
+    const auto plan = preset::planModMatrixCurveReplace(*session_.document(), action.index, points);
+    if (!plan.valid())
+        return { false, planError(plan) };
+    return connectionPlan(action.revision, plan);
 }
 
 PresetWiringResult PresetWiring::cancelPreview(const std::string& field)

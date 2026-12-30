@@ -1876,6 +1876,7 @@ struct LowerWorkspace::Parts
     int matrixDraftDestination { -1 };
     juce::String matrixFilter;
     std::set<int> matrixCollapsed;
+    std::optional<std::pair<std::string, std::string>> matrixRoute;
     Box transferRegion { Box::Fill::Tile };
     CurveGraph transferGraph;
     IconButton transferReset;
@@ -2121,8 +2122,8 @@ LowerWorkspace::Parts::Parts(LowerWorkspace& workspace)
     matrix.addChildComponent(transferRegion);
     transferReset.setModel(iconModel("workspace.matrix.curve.reset", "Reset curve", Icon::Reset));
     transferCopy.setModel(iconModel("workspace.matrix.curve.copy", "Copy curve", Icon::Duplicate));
-    transferExport.setModel(iconModel("workspace.matrix.curve.export", "Export curve", Icon::File, false));
-    transferImport.setModel(iconModel("workspace.matrix.curve.import", "Import curve", Icon::Import, false));
+    transferExport.setModel(iconModel("workspace.matrix.curve.export", "Export curve", Icon::File));
+    transferImport.setModel(iconModel("workspace.matrix.curve.import", "Import curve", Icon::Import));
     transferCollapse.setModel(iconModel("workspace.matrix.curve.collapse", "Collapse", Icon::Collapse));
     transferClose.setModel(iconModel("workspace.matrix.curve.close", "Close", Icon::Close));
     const auto closeTransfer = [&workspace](const ItemEvent&)
@@ -2155,6 +2156,16 @@ LowerWorkspace::Parts::Parts(LowerWorkspace& workspace)
                     6));
         juce::SystemClipboard::copyTextToClipboard(points.joinIntoString("\n"));
     });
+    const auto fileAction = [this, &workspace](ui::RouteCurveFileOperation operation)
+    {
+        const auto index = workspace.view().matrixCurve;
+        const auto* route = workspaceTransferRoute();
+        if (index && route)
+            workspace.sendPanel(ui::RouteCurveFileAction { operation, static_cast<std::size_t>(*index),
+                route->revision, route->generation, route->storedSource, route->storedDestination });
+    };
+    transferExport.setEventCallback([fileAction](const ItemEvent&) { fileAction(ui::RouteCurveFileOperation::Export); });
+    transferImport.setEventCallback([fileAction](const ItemEvent&) { fileAction(ui::RouteCurveFileOperation::Import); });
     transferGraph.setEventCallback([&workspace](const NodeEvent& event) { workspace.send(event); });
     setChildren(transferRegion, { &transferGraph, &transferReset, &transferCopy, &transferExport,
                                   &transferImport, &transferCollapse, &transferClose });
@@ -2617,9 +2628,13 @@ const ModulationConnectionModel* LowerWorkspace::Parts::workspaceTransferRoute()
 {
     const auto route = owner.view().matrixCurve;
     const auto& connections = owner.model().structure.modulation.connections;
-    return route && *route >= 0 && static_cast<std::size_t>(*route) < connections.size()
-        ? &connections[static_cast<std::size_t>(*route)]
-        : nullptr;
+    if (!route || *route < 0 || static_cast<std::size_t>(*route) >= connections.size())
+        return nullptr;
+    const auto& selected = connections[static_cast<std::size_t>(*route)];
+    if (matrixRoute && (!selected.storedSource.empty() || !selected.storedDestination.empty())
+        && (selected.storedSource != matrixRoute->first || selected.storedDestination != matrixRoute->second))
+        return nullptr;
+    return &selected;
 }
 
 void LowerWorkspace::Parts::updateMatrix(const LowerWorkspaceModel& model)
@@ -2635,6 +2650,11 @@ void LowerWorkspace::Parts::updateMatrix(const LowerWorkspaceModel& model)
                 [this](int route)
                 {
                     auto view = owner.view();
+                    if (route >= 0 && static_cast<std::size_t>(route) < owner.model().structure.modulation.connections.size())
+                    {
+                        const auto& selected = owner.model().structure.modulation.connections[static_cast<std::size_t>(route)];
+                        matrixRoute = std::pair { selected.storedSource, selected.storedDestination };
+                    }
                     view.matrixCurve = route;
                     owner.changeView(view);
                 },
@@ -2781,13 +2801,14 @@ void LowerWorkspace::Parts::updateMatrix(const LowerWorkspaceModel& model)
     transferRegion.setVisible(route != nullptr);
     if (route == nullptr)
         return;
+    const auto locked = structural || route->curveLocked.isNotEmpty();
 
     CurveModel curve;
     curve.id = route->id + ".curve";
     curve.label = "Transfer function";
     curve.enabled = model.enabled;
-    curve.readOnly = structural;
-    curve.editsNodes = !structural;
+    curve.readOnly = locked;
+    curve.editsNodes = !locked;
     curve.bends = !route->bends.empty();
     for (std::size_t index = 0; index < route->curve.size(); ++index)
     {
@@ -2807,10 +2828,14 @@ void LowerWorkspace::Parts::updateMatrix(const LowerWorkspaceModel& model)
     transferGraph.setModel(std::move(curve));
     transferGraph.getProperties().set(controlKey, "Editable graph");
 
-    transferReset.setEnabled(model.enabled && !structural);
+    transferReset.setEnabled(model.enabled && !locked && route->curve.size() >= 2);
     transferCopy.setEnabled(model.enabled);
-    transferExport.setEnabled(false);
-    transferImport.setEnabled(false);
+    auto exportModel = transferExport.model();
+    exportModel.enabled = model.enabled && route->curve.size() >= 2;
+    transferExport.setModel(std::move(exportModel));
+    auto importModel = transferImport.model();
+    importModel.enabled = model.enabled && !locked;
+    transferImport.setModel(std::move(importModel));
     transferCollapse.setEnabled(true);
     transferClose.setEnabled(true);
     attachGraphHelp(
@@ -2819,22 +2844,19 @@ void LowerWorkspace::Parts::updateMatrix(const LowerWorkspaceModel& model)
     attachHelp(
         transferReset, workspaceHelp(
             "workspace.matrix.curve",
-            structural ? std::vector<HelpNotice> {
+            locked ? std::vector<HelpNotice> {
                 connectionNotice(
-                    "This preset keeps the stored transfer curve.")
+                    route->curveLocked.isNotEmpty() ? route->curveLocked : "This preset keeps the stored transfer curve.")
             } : std::vector<HelpNotice> {}));
     attachHelp(transferCopy, workspaceHelp("workspace.matrix.curve"));
-    const auto unavailable = std::vector<HelpNotice> {
-        { HelpNoticeKind::Unsupported,
-          "Solstice does not support separate curve files.",
-          "Copy the curve points to the clipboard." }
-    };
     attachHelp(
         transferExport,
-        workspaceHelp("workspace.matrix.curve", unavailable));
+        workspaceHelp("workspace.matrix.curve"));
     attachHelp(
         transferImport,
-        workspaceHelp("workspace.matrix.curve", unavailable));
+        workspaceHelp("workspace.matrix.curve", structural || route->curveLocked.isNotEmpty()
+            ? std::vector<HelpNotice> { connectionNotice(route->curveLocked.isNotEmpty()
+                ? route->curveLocked : "This preset keeps the stored transfer curve.") } : std::vector<HelpNotice> {}));
     attachHelp(
         transferCollapse,
         workspaceHelp("workspace.matrix.curve"));

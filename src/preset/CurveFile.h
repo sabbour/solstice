@@ -19,6 +19,8 @@ struct CurveFileDocument
     std::string bytes;
     std::vector<CurvePoint> nodes;
     std::vector<Diagnostic> diagnostics;
+    /// The raw root category when present. It is opaque to the codec and owned by the document.
+    std::optional<AttributeValue> category;
 
     /// Returns true for a parsed file with no diagnostics. Any thread can call it; it cannot fail.
     bool valid() const { return parsed_ && diagnostics.empty(); }

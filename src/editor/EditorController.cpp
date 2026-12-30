@@ -15,6 +15,8 @@
 #include "theme/Tokens.h"
 
 #include <algorithm>
+#include <fstream>
+#include <iterator>
 #include <utility>
 
 namespace solstice::editor
@@ -473,6 +475,7 @@ void EditorController::attach(EditorView& view)
     parts.log = log_;
     parts.confirm = [this](std::string message, std::function<void()> accept) { confirm(message, std::move(accept)); };
     parts.saveDocument = [this](std::function<void()> after) { saveDocument(std::move(after)); };
+    parts.routeCurveFile = [this](const ui::RouteCurveFileAction& action) { routeCurveFile(action); };
     parts.candidate = &candidate_;
     parts.browser = &view.browser();
     parts.seaboard = &view.seaboard();
@@ -1188,6 +1191,93 @@ void EditorController::choosePreset(std::function<void(const std::filesystem::pa
                        ? std::optional<std::filesystem::path>(file.getFullPathName().toWideCharPointer())
                        : std::nullopt);
         });
+}
+
+void EditorController::routeCurveFile(const ui::RouteCurveFileAction& action)
+{
+    const auto report = [this](const std::string& message)
+    {
+        if (attachment_ && attachment_->parts.showMessage)
+            attachment_->parts.showMessage(message);
+        else
+            showMessage(message);
+    };
+    if (!wiring_.selectedRouteCurve(action))
+    {
+        report("The selected route changed. Select it again.");
+        refresh();
+        return;
+    }
+    const auto exporting = action.operation == ui::RouteCurveFileOperation::Export;
+    if (!exporting && !session_.editable())
+    {
+        report("This preset is read-only.");
+        return;
+    }
+    const auto output = exporting ? wiring_.exportRouteCurve(action) : std::nullopt;
+    if (exporting && !output)
+    {
+        report("The selected route has no curve to export.");
+        return;
+    }
+    const std::weak_ptr<bool> alive = alive_;
+    auto finish = [this, alive, action, output, report](const std::optional<std::filesystem::path>& path)
+    {
+        if (!alive.lock() || !path)
+            return;
+        if (!wiring_.selectedRouteCurve(action))
+        {
+            report("The selected route changed. Select it again.");
+            refresh();
+            return;
+        }
+        if (output)
+        {
+            auto destination = *path;
+            if (!juce::String(destination.extension().wstring().c_str()).equalsIgnoreCase(".equatorcurve"))
+                destination += ".equatorcurve";
+            const std::vector<std::byte> bytes(reinterpret_cast<const std::byte*>(output->data()),
+                                               reinterpret_cast<const std::byte*>(output->data() + output->size()));
+            const auto result = win::writeFileDurable(destination, bytes);
+            if (!result.ok)
+                report(result.message);
+            return;
+        }
+        std::ifstream input(*path, std::ios::binary);
+        if (!input)
+        {
+            report("The curve file could not be read.");
+            return;
+        }
+        const std::string bytes { std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>() };
+        if (input.bad())
+        {
+            report("The curve file could not be read.");
+            return;
+        }
+        const auto result = wiring_.importRouteCurve(action, bytes);
+        if (attachment_)
+            finishEdit(attachment_->parts, result);
+        else if (!result.ok())
+            report(result.error);
+    };
+    const auto request = exporting ? FileRequest::ExportRouteCurve : FileRequest::ImportRouteCurve;
+    if (platform_.chooseFile)
+    {
+        platform_.chooseFile(request, std::move(finish));
+        return;
+    }
+    const auto start = juce::File(juce::String(platform_.paths.myPresets.wstring().c_str()));
+    chooser_ = std::make_unique<juce::FileChooser>(exporting ? "Export curve" : "Import curve", start,
+                                                   "*.equatorcurve", true);
+    const auto mode = exporting ? juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles
+                                : juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles;
+    chooser_->launchAsync(mode, [finish = std::move(finish)](const juce::FileChooser& chooser)
+    {
+        const auto file = chooser.getResult();
+        finish(file != juce::File() ? std::optional<std::filesystem::path>(file.getFullPathName().toWideCharPointer())
+                                    : std::nullopt);
+    });
 }
 
 void EditorController::openPath(const std::filesystem::path& path)

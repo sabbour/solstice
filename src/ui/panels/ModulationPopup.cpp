@@ -53,7 +53,8 @@ bool sameRows(const std::vector<ModulationPopupRow>& a, const std::vector<Modula
     {
         return left.source == right.source && left.amount == right.amount && left.id.has_value() == right.id.has_value()
             && (!left.id || same(*left.id, *right.id)) && left.destination == right.destination
-            && left.destinationText == right.destinationText && left.curve == right.curve;
+            && left.destinationText == right.destinationText && left.curve == right.curve
+            && left.bends == right.bends && left.curveLocked == right.curveLocked;
     });
 }
 
@@ -240,11 +241,11 @@ HelpModel copyCurveHelp()
                      "the destination, or the amount.");
 }
 
-HelpModel curveFileHelp(const juce::String& id, const juce::String& title, const juce::String& detail)
+HelpModel curveFileHelp(const juce::String& id, const juce::String& title, const juce::String& detail,
+                        std::vector<HelpNotice> notices = {})
 {
-    return popupHelp(id, title, detail,
-                     "This button is disabled. Copy curve copies the points and bends to the clipboard.",
-                     { { HelpNoticeKind::Unsupported, "Solstice does not support separate curve files yet.", {} } });
+    return popupHelp(id, title, detail, "The file keeps the points and bends, not the route or its amount.",
+                     std::move(notices));
 }
 
 HelpModel closeHelp()
@@ -312,29 +313,40 @@ public:
 };
 
 /**
- * A frame around an icon button that is always disabled. Like ButtonFrame, the
- * frame takes the focus and the pointer, so the help tells why the button
- * cannot be used.
+ * A frame around an icon button. It takes the focus and the pointer when the button cannot be used.
  */
-class DisabledIconFrame final : public juce::Component, public SettableHelpTarget, public juce::SettableTooltipClient
+class CurveIconFrame final : public juce::Component, public SettableHelpTarget, public juce::SettableTooltipClient
 {
 public:
-    DisabledIconFrame(const juce::String& id, const juce::String& label, Icon icon, HelpModel help)
+    CurveIconFrame(const juce::String& id, const juce::String& label, Icon icon, HelpModel help)
     {
         IconButtonModel model;
         model.id = id;
         model.label = label;
         model.icon = icon;
-        model.enabled = false;
         model.compact = true;
         button.setModel(model);
-        button.setInterceptsMouseClicks(false, false);
         addAndMakeVisible(button);
         setTitle(label);
+        show(true, std::move(help));
+    }
+
+    void show(bool available, HelpModel help)
+    {
+        auto model = button.model();
+        model.enabled = available;
+        button.setModel(std::move(model));
+        attachHelp(button, help);
         setDescription(descriptionText(help));
         setTooltip(tooltipText(help));
         setHelpModel(std::move(help));
-        setWantsKeyboardFocus(true);
+        setInterceptsMouseClicks(!available, available);
+        button.setInterceptsMouseClicks(available, false);
+        if (available == getWantsKeyboardFocus())
+        {
+            setWantsKeyboardFocus(!available);
+            invalidateAccessibilityHandler();
+        }
     }
 
     void resized() override { button.setBounds(getLocalBounds()); }
@@ -350,6 +362,8 @@ public:
 
     std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override
     {
+        if (!getWantsKeyboardFocus())
+            return createIgnoredAccessibilityHandler(*this);
         return std::make_unique<juce::AccessibilityHandler>(*this, juce::AccessibilityRole::group);
     }
 
@@ -495,8 +509,10 @@ public:
     void resized() override
     {
         source.setBounds(rect(layout::source));
-        destination.setBounds(rect(layout::destination));
-        edit.setBounds(rect(layout::transferEdit));
+        destination.setBounds(transfer || !curveEdit ? rect(layout::destination)
+            : rect(layout::destination).withWidth(layout::destination.width - layout::transferPreview.width));
+        edit.setBounds(transfer ? rect(layout::transferEdit) : rect(layout::destination).withLeft(
+            layout::destination.x + layout::destination.width - layout::transferPreview.width));
         target.setBounds(rect(layout::destination));
         amount.setBounds(rect(layout::amount));
         remove.setBounds(rect(layout::remove));
@@ -534,6 +550,7 @@ public:
     Bare<HorizontalSlider> amount;
     ButtonFrame remove { "DELETE" };
     bool transfer { false };
+    bool curveEdit { false };
     std::vector<GraphPoint> preview;
 };
 
@@ -572,14 +589,13 @@ public:
 };
 
 // The curve buttons right of the transfer function caption. They follow the graph in the Tab order.
-// Export curve and Import curve stay disabled until Solstice supports separate curve files.
 class ModulationPopup::CurveTools
 {
 public:
-    DisabledIconFrame exportCurve { "modulation.curve.export", "Export curve", Icon::Save,
+    CurveIconFrame exportCurve { "modulation.curve.export", "Export curve", Icon::Save,
                                     curveFileHelp("modulation.curve.export", "Export curve",
                                                   "Saves the transfer function to a separate curve file.") };
-    DisabledIconFrame importCurve { "modulation.curve.import", "Import curve", Icon::Import,
+    CurveIconFrame importCurve { "modulation.curve.import", "Import curve", Icon::Import,
                                     curveFileHelp("modulation.curve.import", "Import curve",
                                                   "Loads a transfer function from a separate curve file.") };
     ButtonFrame reset { "Reset curve" };
@@ -685,6 +701,16 @@ ModulationPopup::ModulationPopup()
         if (editing_)
             send({ ModulationPopupRequest::CopyCurve, *editing_ });
     };
+    curveTools_->exportCurve.button.setEventCallback([this](const ItemEvent&)
+    {
+        if (editing_)
+            send({ ModulationPopupRequest::ExportCurve, *editing_ });
+    });
+    curveTools_->importCurve.button.setEventCallback([this](const ItemEvent&)
+    {
+        if (editing_)
+            send({ ModulationPopupRequest::ImportCurve, *editing_ });
+    });
     setRegion(curveTools_->exportCurve, "Transfer function", "Right", dash());
     setRegion(curveTools_->importCurve, "Transfer function", "Right", dash());
     setRegion(curveTools_->reset, "Transfer function", "Right", dash());
@@ -1021,9 +1047,14 @@ void ModulationPopup::sync()
             row.target.control.setModel(menuModel("modulation.destination." + juce::String(number + 1), "Destination",
                                                   data.destinationText, groups.size(), structural,
                                                   destinationSelectorHelp(number, blocked)));
-            // A read-only curve still opens for inspection and copy.
-            row.edit.show(data.curve.size() >= 2, editHelp(number, model_.notices));
         }
+        // The destination pop-up uses the existing destination cell for its route editor.
+        const auto hasCurve = data.curve.size() >= 2;
+        const auto canEdit = hasCurve || (data.destination.isNotEmpty() && data.curveLocked.isEmpty());
+        row.curveEdit = canEdit;
+        row.edit.setVisible(sourceMode() || canEdit);
+        row.edit.show(canEdit, editHelp(number, model_.notices));
+        row.resized();
         const auto id = "modulation.source." + juce::String(number + 1);
         row.source.control.setModel(sourceModel(id, data.source, structural, sourceHelp(number, blocked)));
         row.destination.setText(destination);
@@ -1097,8 +1128,13 @@ void ModulationPopup::sync()
         if (data.curveLocked.isNotEmpty())
             locked.push_back({ HelpNoticeKind::Unsupported, data.curveLocked, {} });
         const auto changes = model_.enabled && !model_.readOnly && data.curveLocked.isEmpty();
-        curveTools_->reset.show(changes, resetCurveHelp(changes ? std::vector<HelpNotice> {} : locked));
+        curveTools_->reset.show(changes && data.curve.size() >= 2,
+            resetCurveHelp(changes ? std::vector<HelpNotice> {} : locked));
         curveTools_->copy.show(data.curve.size() >= 2, copyCurveHelp());
+        curveTools_->exportCurve.show(model_.enabled && data.curve.size() >= 2,
+            curveFileHelp("modulation.curve.export", "Export curve", "Saves the transfer function to a separate curve file."));
+        curveTools_->importCurve.show(changes, curveFileHelp("modulation.curve.import", "Import curve",
+            "Loads a transfer function from a separate curve file.", changes ? std::vector<HelpNotice> {} : locked));
         CurveModel curve;
         curve.id = "modulation.curve";
         curve.label = "Transfer function, " + data.destinationText;
@@ -1185,7 +1221,8 @@ void ModulationPopup::paint(juce::Graphics& graphics)
                                                    layout::cardWidth, layout::curveEditorHeight };
         graphics.setColour(colour(tokens::colour::hairline));
         graphics.fillRect(editor.withHeight(static_cast<int>(tokens::size::hairline)));
-        drawText(graphics, "TRANSFER FUNCTION - " + model_.rows[static_cast<std::size_t>(*editing_)].destinationText,
+        const auto& row = model_.rows[static_cast<std::size_t>(*editing_)];
+        drawText(graphics, "TRANSFER FUNCTION - " + (sourceMode() ? row.destinationText : titleText()),
                  rect(layout::curveCaption) + editor.getPosition(), tokens::type::caption);
     }
 }

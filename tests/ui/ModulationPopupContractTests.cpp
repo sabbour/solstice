@@ -800,7 +800,7 @@ TEST_CASE("C-mod-popup: Reset curve and Copy curve send their requests for the e
     CHECK(popup.copyCurveButton().isEnabled());
 }
 
-TEST_CASE("C-mod-popup: Export curve and Import curve stay disabled and tell why")
+TEST_CASE("C-mod-popup: Export curve and Import curve send requests for the edited row")
 {
     juce::ScopedJuceInitialiser_GUI initialiser;
     Fixture fixture(1.0);
@@ -818,17 +818,26 @@ TEST_CASE("C-mod-popup: Export curve and Import curve stay disabled and tell why
         const auto label = button->model().label.toStdString();
         CAPTURE(label);
         REQUIRE(shownIn(popup, *button));
-        CHECK_FALSE(button->isEnabled());
+        CHECK(button->isEnabled());
         CHECK(reachable(popup, *button));
         const auto topic = pointerTopic(fixture.shell, *button);
         REQUIRE(topic.has_value());
         CHECK(topic->title == button->model().label);
-        const auto* notice = findNotice(*topic, ui::HelpNoticeKind::Unsupported);
-        REQUIRE(notice != nullptr);
-        CHECK(notice->reason == juce::String("Solstice does not support separate curve files yet."));
         button->press();
     }
-    CHECK(actions.empty());
+    REQUIRE(actions.size() == 2);
+    CHECK(actions[0].request == ui::ModulationPopupRequest::ExportCurve);
+    CHECK(actions[1].request == ui::ModulationPopupRequest::ImportCurve);
+    CHECK(actions[0].row == 0);
+    CHECK(actions[1].row == 0);
+    auto locked = ampEnvelopeConnections();
+    locked.rows[0].curveLocked = "The route curve contains unknown bytes.";
+    popup.setModel(locked);
+    CHECK(popup.exportCurveButton().isEnabled());
+    CHECK_FALSE(popup.importCurveButton().isEnabled());
+    const auto lockedHelp = pointerTopic(fixture.shell, popup.importCurveButton());
+    REQUIRE(lockedHelp.has_value());
+    CHECK(findNotice(*lockedHelp, ui::HelpNoticeKind::Unsupported) != nullptr);
 }
 
 namespace

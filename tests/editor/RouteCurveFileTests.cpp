@@ -1,0 +1,276 @@
+#include "EditorController.h"
+#include "EditorView.h"
+#include "CurveFile.h"
+#include "registrations/EditorRegistration.h"
+#include "panels/ModulationPopup.h"
+
+#include <doctest/doctest.h>
+
+#include <chrono>
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace
+{
+namespace editor = solstice::editor;
+namespace preset = solstice::preset;
+namespace ui = solstice::ui;
+
+class Engine final : public editor::EditorEngine
+{
+public:
+    editor::EngineStatus status() const override { return {}; }
+    void setStatusCallback(std::function<void(const editor::EngineStatus&)>) override {}
+    editor::CommitResult applyPreset(editor::DocumentCommit, std::vector<std::string>, bool) override { return {}; }
+    void retry() override {}
+    ui::LiveMacros liveMacros() const override { return {}; }
+    editor::CommitResult setPerformance(editor::PerformanceControl, double, editor::GestureEdge) override { return {}; }
+    editor::CommitResult pianoGesture(const ui::PianoGestureAction&) override { return {}; }
+    void resetNotes() override {}
+    editor::EngineFeedback feedback() const override { return {}; }
+    solstice::synth::LiveOutputSnapshot output() const override { return {}; }
+    editor::MpeLayout mpe() const override { return {}; }
+    editor::CommitResult setMpe(const editor::MpeLayout&) override { return {}; }
+    std::uint64_t generation() const noexcept override { return 1; }
+};
+
+std::string read(const std::filesystem::path& path)
+{
+    std::ifstream stream(path, std::ios::binary);
+    return { std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>() };
+}
+
+void write(const std::filesystem::path& path, const std::string& text)
+{
+    std::ofstream stream(path, std::ios::binary);
+    stream.write(text.data(), static_cast<std::streamsize>(text.size()));
+    REQUIRE(stream.good());
+}
+
+juce::Component* find(juce::Component& root, const juce::String& id)
+{
+    if (root.getComponentID() == id)
+        return &root;
+    for (auto* child : root.getChildren())
+        if (auto* found = find(*child, id))
+            return found;
+    return nullptr;
+}
+
+void press(juce::Component& root, const juce::String& id)
+{
+    auto* button = dynamic_cast<juce::Button*>(find(root, id));
+    REQUIRE(button != nullptr);
+    button->triggerClick();
+}
+
+std::size_t route(const editor::EditorController& controller, const std::string& source, const std::string& destination)
+{
+    const auto& routes = controller.session().document()->connections();
+    for (std::size_t index = 0; index < routes.size(); ++index)
+        if (routes[index].source == source && routes[index].destination == destination)
+            return index;
+    FAIL("The route is missing.");
+    return 0;
+}
+
+void selectMatrix(editor::EditorController& controller, editor::EditorView& view, std::size_t index)
+{
+    controller.parts()->panelAction(ui::CloseOverlay {});
+    auto selection = view.workspace().view();
+    selection.modulation = ui::ModulationView::Matrix;
+    view.workspace().setView(selection);
+    press(view.workspace(), "route." + juce::String(static_cast<int>(index)) + ".edit");
+}
+
+ui::ModulationPopup& selectPopup(editor::EditorController& controller, editor::EditorView& view,
+                                 const std::string& source, const std::string& destination, bool fromSource)
+{
+    controller.parts()->panelAction(ui::CloseOverlay {});
+    if (fromSource)
+        controller.parts()->panelAction(ui::OpenModulation { { ui::FocusArea::Workspace, "workspace.expression.dot.0" },
+            ui::ModulationSourceId { ui::ModulatorKind::Expression, 0, 0 } });
+    else
+        controller.parts()->panelAction(ui::OpenModulation { { ui::FocusArea::Page, "Amp Envelope Level" } });
+    auto* popup = dynamic_cast<ui::ModulationPopup*>(view.shell().modal());
+    REQUIRE(popup != nullptr);
+    const auto index = route(controller, source, destination);
+    const auto& stored = controller.session().document()->connections();
+    int shown = 0;
+    for (std::size_t item = 0; item < index; ++item)
+        if (fromSource ? stored[item].source == source : stored[item].destination == destination)
+            ++shown;
+    REQUIRE(shown < static_cast<int>(popup->model().rows.size()));
+    popup->editButton(shown).onClick();
+    return *popup;
+}
+
+std::string routeBytes(const editor::EditorController& controller, std::size_t index)
+{
+    const auto& document = *controller.session().document();
+    const auto span = document.connections()[index].span;
+    return document.bytes()->substr(span.start, span.end - span.start);
+}
+
+std::string outsideRoute(const editor::EditorController& controller, std::size_t index)
+{
+    const auto& document = *controller.session().document();
+    const auto span = document.connections()[index].span;
+    return document.bytes()->substr(0, span.start) + "<selected-route/>" + document.bytes()->substr(span.end);
+}
+} // namespace
+
+TEST_CASE("Transfer curve file: selected routes in the matrix and both pop-ups")
+{
+    juce::ScopedJuceInitialiser_GUI initialiser;
+    for (const auto profile : { ui::ShellProfile::Desktop, ui::ShellProfile::Plugin })
+    {
+        CAPTURE(static_cast<int>(profile));
+        Engine engine;
+        editor::EditorPlatform platform;
+        platform.profile = profile;
+        editor::FileRequest request {};
+        std::function<void(std::optional<std::filesystem::path>)> chooser;
+        platform.chooseFile = [&](editor::FileRequest value, std::function<void(std::optional<std::filesystem::path>)> done)
+        {
+            request = value;
+            chooser = std::move(done);
+        };
+        editor::EditorController controller(engine, platform);
+        editor::EditorView view;
+        const auto root = std::filesystem::current_path();
+        const auto id = std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
+        const auto presetPath = root / ("transfer-route-" + id + ".equatorpreset");
+        auto presetBytes = *controller.session().document()->bytes();
+        presetBytes.insert(presetBytes.find("</EQUATOR_PRESET>"), "<UNKNOWN_ROUTE_TEST keep='yes'/>\n");
+        write(presetPath, presetBytes);
+        REQUIRE(controller.session().open(presetPath).ok);
+        controller.wiring().documentReplaced();
+        controller.attach(view);
+        view.shell().setSize(1461, 972);
+        controller.showPage(ui::EditorTab::Synth);
+        auto& parts = *controller.parts();
+        std::vector<std::string> messages;
+        parts.showMessage = [&](const std::string& message) { messages.push_back(message); };
+        const auto source = "Strike 1:0";
+        const auto destination = "Amp Envelope:4";
+        const auto target = route(controller, source, destination);
+        const auto other = route(controller, "Glidetracking:0", "Source 1:1");
+        const auto original = *controller.session().document()->bytes();
+        const auto originalWeight = controller.session().document()->connections()[target].weight.value;
+        const auto otherWeight = controller.session().document()->connections()[other].weight.value;
+        const auto originalOutside = outsideRoute(controller, target);
+        const auto path = root / ("transfer-curve-" + id + ".equatorcurve");
+        std::filesystem::remove(path);
+        const std::string input = "<EQUATOR_CURVE_PRESET category=\"Transfer Curve\" uuid=\"synthetic\" version=\"2.0.11\">"
+            "<NODE x=\"0\" y=\"0.25\" coef=\"0.5\"/><NODE x=\"0.5\" y=\"0.75\" coef=\"-0.5\"/>"
+            "<NODE x=\"1\" y=\"1\" coef=\"0.25\"/></EQUATOR_CURVE_PRESET>";
+        write(path, input);
+        const auto import = [&](ui::IconButton& button)
+        {
+            button.press();
+            REQUIRE(chooser);
+            CHECK(request == editor::FileRequest::ImportRouteCurve);
+            std::exchange(chooser, {})(path);
+        };
+        auto& workspace = view.workspace();
+        selectMatrix(controller, view, target);
+        auto* matrixImport = dynamic_cast<ui::IconButton*>(find(workspace, "workspace.matrix.curve.import"));
+        REQUIRE(matrixImport != nullptr);
+        REQUIRE(matrixImport->isEnabled());
+        import(*matrixImport);
+        REQUIRE(controller.session().document()->connections()[target].nodes.size() == 3);
+        CHECK(controller.session().document()->connections()[target].source == source);
+        CHECK(controller.session().document()->connections()[target].destination == destination);
+        CHECK(controller.session().document()->connections()[target].weight.value == originalWeight);
+        const auto changed = *controller.session().document()->bytes();
+        CHECK(changed != original);
+        CHECK(outsideRoute(controller, target) == originalOutside);
+        CHECK(changed.find("<UNKNOWN_ROUTE_TEST keep='yes'/>") != std::string::npos);
+        REQUIRE(controller.session().document()->connections()[target].nodes[1].coef);
+        REQUIRE(controller.session().document()->connections()[target].nodes[2].coef);
+        CHECK(controller.session().document()->connections()[target].nodes[1].coef->value == "-0.5");
+        CHECK(controller.session().document()->connections()[target].nodes[2].coef->value == "0.25");
+
+        auto& sourcePopup = selectPopup(controller, view, source, destination, true);
+        sourcePopup.exportCurveButton().press();
+        REQUIRE(chooser);
+        CHECK(request == editor::FileRequest::ExportRouteCurve);
+        std::exchange(chooser, {})(path);
+        const auto exported = read(path);
+        const auto file = preset::parseCurveFile(exported);
+        REQUIRE(file.valid());
+        REQUIRE(file.category);
+        CHECK(file.category->value == "Transfer Curve");
+        CHECK(exported.find("version=\"2.0.11\"") != std::string::npos);
+        CHECK(exported.find("uuid=\"") != std::string::npos);
+        REQUIRE(file.nodes.size() == 3);
+        REQUIRE(file.nodes[0].coef);
+        REQUIRE(file.nodes[1].coef);
+        CHECK(file.nodes[0].coef->value == "0.5");
+        CHECK(file.nodes[1].coef->value == "-0.5");
+        CHECK(exported.find("source=") == std::string::npos);
+        CHECK(exported.find("dest=") == std::string::npos);
+        CHECK(exported.find("weight=") == std::string::npos);
+        CHECK(*controller.session().document()->bytes() == changed);
+
+        selectMatrix(controller, view, other);
+        const auto otherOutside = outsideRoute(controller, other);
+        const auto sourceRoute = routeBytes(controller, target);
+        auto* matrixExport = dynamic_cast<ui::IconButton*>(find(workspace, "workspace.matrix.curve.export"));
+        REQUIRE(matrixExport != nullptr);
+        matrixExport->press();
+        REQUIRE(chooser);
+        CHECK(request == editor::FileRequest::ExportRouteCurve);
+        std::exchange(chooser, {})(std::nullopt);
+        import(*matrixImport);
+        CHECK(routeBytes(controller, target) == sourceRoute);
+        CHECK(outsideRoute(controller, other) == otherOutside);
+        CHECK(controller.session().document()->connections()[other].weight.value == otherWeight);
+        REQUIRE(controller.session().document()->connections()[other].nodes.size() == 3);
+        CHECK(controller.session().document()->connections()[other].nodes[1].y.value == "0.75");
+
+        selectPopup(controller, view, source, destination, true);
+        import(sourcePopup.importCurveButton());
+        const auto crossRoute = *controller.session().document()->bytes();
+        sourcePopup.importCurveButton().press();
+        REQUIRE(chooser);
+        std::exchange(chooser, {})(std::nullopt);
+        CHECK(*controller.session().document()->bytes() == crossRoute);
+        sourcePopup.exportCurveButton().press();
+        REQUIRE(chooser);
+        std::exchange(chooser, {})(std::nullopt);
+        CHECK(read(path) == exported);
+        write(path, "<WRONG/>");
+        sourcePopup.importCurveButton().press();
+        REQUIRE(chooser);
+        std::exchange(chooser, {})(path);
+        CHECK(*controller.session().document()->bytes() == crossRoute);
+        CHECK_FALSE(messages.empty());
+
+        auto& destinationPopup = selectPopup(controller, view, source, destination, false);
+        destinationPopup.importCurveButton().press();
+        REQUIRE(chooser);
+        write(path, input);
+        controller.wiring().connectionWeight(target, controller.session().revision(), 0.6);
+        const auto stale = *controller.session().document()->bytes();
+        std::exchange(chooser, {})(path);
+        CHECK(*controller.session().document()->bytes() == stale);
+        selectPopup(controller, view, source, destination, false);
+        import(destinationPopup.importCurveButton());
+        CHECK(controller.session().document()->connections()[target].weight.value != originalWeight);
+        const auto targetBytes = routeBytes(controller, target);
+        const auto all = *controller.session().document()->bytes();
+        CHECK(all.find(targetBytes) != std::string::npos);
+        CHECK(all.find("<UNKNOWN_ROUTE_TEST keep='yes'/>") != std::string::npos);
+        controller.detach();
+        std::filesystem::remove(path);
+        std::filesystem::remove(presetPath);
+    }
+}

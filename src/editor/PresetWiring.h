@@ -236,6 +236,12 @@ public:
      * Call it on the message thread. Allocation can throw an exception.
      */
     [[nodiscard]] std::optional<std::string> connectionCurveText(std::size_t index, std::uint64_t revision) const;
+    /** Rechecks the selected route, revision and generation. False means stale or missing. Call on the message thread. */
+    [[nodiscard]] bool selectedRouteCurve(const ui::RouteCurveFileAction& action) const;
+    /** Exports the selected route as a standalone curve. A stale route or invalid curve gives no value. */
+    [[nodiscard]] std::optional<std::string> exportRouteCurve(const ui::RouteCurveFileAction& action) const;
+    /** Imports one standalone curve to the selected route in one undo step. Invalid or stale input writes nothing. */
+    [[nodiscard]] PresetWiringResult importRouteCurve(const ui::RouteCurveFileAction& action, const std::string& bytes);
     /**
      * Returns the current document generation of the session.
      * Structural edit calls pass this value so stale actions after undo,

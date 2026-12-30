@@ -143,5 +143,6 @@ struct StructureChoices
 StructureChoices projectStructure(const preset::PresetDocument& document,
                                   const std::vector<WavetableEntry>& wavetables,
                                   const std::vector<InstrumentEntry>& instruments, bool editable,
-                                  ui::SynthStructure& structure, ui::ControlValues& values);
+                                  ui::SynthStructure& structure, ui::ControlValues& values,
+                                  std::uint64_t revision = 0, std::uint64_t generation = 0);
 } // namespace solstice::editor

@@ -127,6 +127,8 @@ enum class ModulationPopupRequest
     Curve,       // source mode: change the transfer function of the connection in row, as change tells
     ResetCurve,  // source mode: set the transfer function of the connection in row to the straight line
     CopyCurve,   // source mode: copy the transfer function points and bends of the connection in row
+    ExportCurve, // save the transfer function of the selected row
+    ImportCurve, // load a transfer function into the selected row
     Delete,      // remove the connection in row
     Close        // X, Escape, or a click outside the card
 };
@@ -211,7 +213,7 @@ inline constexpr double newConnectionAmount { 50.0 };
  * segment. A bend, a new inner node, or the removal of an inner node sends
  * a Curve request with that change. Reset curve sends a ResetCurve request,
  * and Copy curve sends a CopyCurve request for the edited row. Export curve
- * and Import curve are always disabled, and their help tells why. In a
+ * and Import curve send file requests for that row. In a
  * read-only or disabled model, Edit still opens the editor for inspection,
  * and Copy curve stays available. The add row has the "No Destination"
  * selector and ADD NEW CONNECTION.
@@ -272,9 +274,9 @@ public:
     ActionButton& resetCurveButton();
     /** Source mode: returns Copy curve of the transfer function editor. */
     ActionButton& copyCurveButton();
-    /** Source mode: returns Export curve of the transfer function editor. It is always disabled. */
+    /** Returns Export curve of the transfer function editor. */
     IconButton& exportCurveButton();
-    /** Source mode: returns Import curve of the transfer function editor. It is always disabled. */
+    /** Returns Import curve of the transfer function editor. */
     IconButton& importCurveButton();
     /** Returns the SOURCE selector of the add row. */
     ComboBox& addSourceSelector();
