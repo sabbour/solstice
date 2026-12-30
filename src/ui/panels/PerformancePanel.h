@@ -112,6 +112,9 @@ struct PerformancePadNames
 };
 const std::array<PerformancePadNames, performancePadCount>& performancePadNames();
 
+/** The source of the Sync tempo. The desktop reference engine has no editable clock. */
+enum class PerformanceClock { Standalone, Daw, Unavailable };
+
 /** Everything that the PERFORM view shows. The owner builds it on the message thread. */
 struct PerformancePanelModel
 {
@@ -128,6 +131,14 @@ struct PerformancePanelModel
     juce::String pianoStatus;
     bool quarterTones { false }; // the piano shows its +50 cent row
     std::array<int, 12> keyCents {}; // the signed tuning label of each pitch class. All zero shows no label.
+    PerformanceClock clock { PerformanceClock::Standalone };
+    double tempoBpm { 120.0 };
+};
+
+/** A desktop clock edit. The owner returns the accepted tempo in the next model. */
+struct PerformanceTempoChange
+{
+    double bpm;
 };
 
 /** A complete new setting. The owner sends it to the engine and then sends the accepted model back. */
@@ -155,14 +166,14 @@ struct PerformancePlayback
 
 bool operator==(const PerformancePlayback& a, const PerformancePlayback& b) noexcept;
 
-using PerformancePanelAction = std::variant<PerformanceSettingsChange, MacroAction, ShowSeaboard>;
+using PerformancePanelAction = std::variant<PerformanceSettingsChange, PerformanceTempoChange, MacroAction, ShowSeaboard>;
 using PerformancePanelCallback = std::function<void(const PerformancePanelAction&)>;
 
 /** Returns the text that a screen reader reads for one layer, for example "Layer 2 Hits, 0, silent". */
 juce::String performanceLayerAnnouncement(const PerformanceSettings& settings, int layer);
 
 /**
- * The PERFORM view: MACROS, Key, Scale, Clock, Free beat, Arp start, SMART CHORDS, the Multi-Layer ARPEGGIATOR with its three-layer ring,
+ * The PERFORM view: MACROS, Key, Scale, Clock, BPM, Free beat, Arp start, SMART CHORDS, the Multi-Layer ARPEGGIATOR with its three-layer ring,
  * AUDIO EFFECTS in Single or Multi, and the piano.
  *
  * The panel is service-free. It shows a PerformancePanelModel and sends a PerformancePanelAction for each user edit.
@@ -213,6 +224,8 @@ public:
     IconButton& collapseButton() noexcept;
     SegmentedSelector& effectsView() noexcept;
     SegmentedSelector& arpStart() noexcept;
+    Stepper& tempo() noexcept;
+    Stepper& freeBeat() noexcept;
     XyPad& effectPad(int row) noexcept;
     XyPad& singlePad() noexcept;
     XyPad& macroPad() noexcept;

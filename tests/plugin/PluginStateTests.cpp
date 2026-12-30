@@ -249,6 +249,22 @@ std::vector<std::uint8_t> versionFiveFrame (std::vector<std::uint8_t> bytes)
     return bytes;
 }
 
+TEST_CASE("a saved Free beat keeps its exact milliseconds across project versions")
+{
+    solstice::plugin::PluginState state;
+    state.requestedPreset = "requested";
+    state.acceptedPreset = "accepted";
+    state.performanceConfig.sync = false;
+    state.performanceConfig.freeBeatMs = 731;
+    const auto bytes = solstice::plugin::encodePluginState (state);
+    const auto legacy = versionFiveFrame (bytes);
+    const auto decoded = solstice::plugin::decodePluginState (legacy.data(), legacy.size());
+    REQUIRE(decoded.valid());
+    CHECK_FALSE(decoded.state.performanceConfig.sync);
+    CHECK(decoded.state.performanceConfig.freeBeatMs == 731);
+    CHECK(solstice::plugin::encodePluginState (decoded.state) == bytes);
+}
+
 TEST_CASE("plugin version 2 restores default performance settings")
 {
     solstice::plugin::PluginState state;
