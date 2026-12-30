@@ -97,8 +97,8 @@ void selectMatrix(editor::EditorController& controller, editor::EditorView& view
     selection.modulation = ui::ModulationView::Matrix;
     view.workspace().setView(selection);
     press(view.workspace(), "route." + juce::String(static_cast<int>(index)) + ".edit");
-    REQUIRE_MESSAGE(view.workspace().view().matrixCurve == static_cast<int>(index),
-                    "Matrix Edit did not select route " + std::to_string(index));
+    const auto selectionDiagnostic = "Matrix Edit did not select route " + std::to_string(index);
+    REQUIRE_MESSAGE(view.workspace().view().matrixCurve == static_cast<int>(index), selectionDiagnostic);
 }
 
 ui::ModulationPopup& selectPopup(editor::EditorController& controller, editor::EditorView& view,
@@ -192,8 +192,9 @@ TEST_CASE("Transfer curve file: selected routes in the matrix and both pop-ups")
         const auto import = [&](ui::IconButton& button)
         {
             button.press();
-            REQUIRE_MESSAGE(chooser, "No import chooser for " + button.model().id.toStdString() + ": "
-                + (messages.empty() ? "no editor message" : messages.back()));
+            const auto chooserDiagnostic = "No import chooser for " + button.model().id.toStdString() + ": "
+                + (messages.empty() ? "no editor message" : messages.back());
+            REQUIRE_MESSAGE(chooser, chooserDiagnostic);
             CHECK(request == editor::FileRequest::ImportRouteCurve);
             std::exchange(chooser, {})(path);
         };
