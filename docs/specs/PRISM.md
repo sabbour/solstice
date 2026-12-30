@@ -56,6 +56,8 @@ Separation waits until your clips are final. Each marked clip without stems wait
 
 The page shows detected notes and their frequencies in Hz. Matching starts as soon as PRISM has notes for the selection. If a clip has no detected notes, change the clip or stem. The **Separate**, **Notes**, and **Match** stages appear below the waveform with a progress bar and **Cancel**.
 
+PRISM checks the sound at each pitch before it splits a held note. This keeps chord notes together across analysis windows. A new attack at the same pitch or a rest separates the notes. Quiet notes stay in the result.
+
 You can edit the preset or change editor pages while Solstice works. Live preview stays available between candidate auditions. Leaving the PRISM page leaves the job active.
 
 ### Choose the separator

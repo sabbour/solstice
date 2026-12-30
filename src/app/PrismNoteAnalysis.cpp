@@ -44,7 +44,7 @@ constexpr float kOnsetThreshold = 0.5F;
 constexpr float kFrameThreshold = 0.3F;
 constexpr double kMaximumClipSeconds = 4.0;
 constexpr std::uintmax_t kMaximumManifestBytes = 64 * 1024;
-constexpr std::string_view kAnalysisVersion = "v1";
+constexpr std::string_view kAnalysisVersion = "v2";
 constexpr int kReadBlockFrames = 4096;
 
 struct ModelPin
@@ -640,8 +640,40 @@ double frequency(std::size_t midiNote)
         2.0, (static_cast<double>(midiNote) - 69.0) / 12.0);
 }
 
+bool hasPitchAttack(const juce::AudioBuffer<float>& audio, std::size_t frame, double hz)
+{
+    // Measure one pitch with a Hann window so another chord voice does not trigger it.
+    constexpr int halfWindow = 3 * kFftHop;
+    constexpr int radius = 4 * kFftHop;
+    constexpr double twoPi = juce::MathConstants<double>::twoPi;
+    const auto center = static_cast<int>(std::lround(frameSeconds(frame) * kModelSampleRate));
+    if (center < radius + halfWindow || center + radius + halfWindow > audio.getNumSamples())
+        return true;
+
+    const auto coefficient = 2.0 * std::cos(twoPi * hz / kModelSampleRate);
+    auto minimum = std::numeric_limits<double>::infinity();
+    for (int shift = -radius; shift <= radius; shift += kFftHop) {
+        const auto* samples = audio.getReadPointer(0, center + shift - halfWindow);
+        double previous = 0.0;
+        double older = 0.0;
+        for (int i = 0; i < 2 * halfWindow; ++i) {
+            const auto window = 0.5 - 0.5 * std::cos(twoPi * i / (2 * halfWindow - 1));
+            const auto next = window * samples[i] + coefficient * previous - older;
+            older = previous;
+            previous = next;
+        }
+        const auto power = previous * previous + older * older - coefficient * previous * older;
+        // Keep a rise of at least 1 dB, even if the next attack is quieter than the last.
+        if (power > minimum * 1.258925)
+            return true;
+        minimum = std::min(minimum, power);
+    }
+    return false;
+}
+
 std::vector<PrismNote> decodeNotes(
     const Prediction& prediction,
+    const juce::AudioBuffer<float>& audio,
     const std::function<bool()>& cancellation)
 {
     const auto frames = prediction.frames;
@@ -654,19 +686,8 @@ std::vector<PrismNote> decodeNotes(
         std::size_t start = 0;
         std::size_t end = 0;
         std::size_t bin = 0;
-        float confidence = 0.0F;
     };
     std::vector<FrameNote> events;
-    auto takeNote = [&](std::size_t start, std::size_t end, std::size_t bin) {
-        if (end <= start)
-            return;
-        float sum = 0.0F;
-        for (std::size_t frame = start; frame < end; ++frame)
-            sum += values[offset(frame, bin, kNoteBins)];
-        events.push_back({
-            start, end, bin, sum / static_cast<float>(end - start)
-        });
-    };
     auto clearBand = [&](std::size_t frame, std::size_t bin) {
         remaining[offset(frame, bin, kNoteBins)] = 0.0F;
         if (bin > 0)
@@ -699,7 +720,7 @@ std::vector<PrismNote> decodeNotes(
                 continue;
             for (std::size_t active = frameIndex; active < end; ++active)
                 clearBand(active, binIndex);
-            takeNote(frameIndex, end, binIndex);
+            events.push_back({ frameIndex, end, binIndex });
         }
     }
 
@@ -742,19 +763,36 @@ std::vector<PrismNote> decodeNotes(
             start + 1 + static_cast<std::size_t>(quiet);
         if (noteEnd <= noteStart + kMinimumNoteFrames)
             continue;
-        takeNote(noteStart, noteEnd, bin);
+        events.push_back({ noteStart, noteEnd, bin });
     }
 
+    std::sort(events.begin(), events.end(), [](const auto& a, const auto& b) {
+        return a.bin == b.bin ? a.start < b.start : a.bin < b.bin;
+    });
     std::vector<PrismNote> notes;
     notes.reserve(events.size());
-    for (const auto& event : events) {
+    for (std::size_t i = 0; i < events.size();) {
+        auto event = events[i++];
         const auto midi = static_cast<std::size_t>(21) + event.bin;
+        const auto hz = frequency(midi);
+        // The residual pass leaves one frame at the edge of a claimed band.
+        while (i < events.size() && events[i].bin == event.bin
+               && events[i].start >= event.end && events[i].start <= event.end + 1) {
+            if (cancelled(cancellation))
+                return {};
+            if (hasPitchAttack(audio, events[i].start, hz))
+                break;
+            event.end = events[i++].end;
+        }
+        float sum = 0.0F;
+        for (auto frame = event.start; frame < event.end; ++frame)
+            sum += values[offset(frame, event.bin, kNoteBins)];
         notes.push_back({
             frameSeconds(event.start),
             frameSeconds(event.end),
             static_cast<int>(midi),
-            frequency(midi),
-            std::clamp(event.confidence, 0.0F, 1.0F)
+            hz,
+            std::clamp(sum / static_cast<float>(event.end - event.start), 0.0F, 1.0F)
         });
     }
     std::sort(notes.begin(), notes.end(), [](const auto& a, const auto& b) {
@@ -872,7 +910,7 @@ PrismNoteAnalysisResult analyzePrismStem(
         return failure(
             PrismNoteAnalysisStatus::RuntimeError, runtimeError);
     }
-    auto notes = decodeNotes(*prediction, cancellation);
+    auto notes = decodeNotes(*prediction, *audio, cancellation);
     if (cancelled(cancellation))
         return failure(PrismNoteAnalysisStatus::Cancelled);
     if (stemDigest(input.stemPath) != stemHash)

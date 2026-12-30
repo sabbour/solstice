@@ -53,29 +53,31 @@ private:
     std::filesystem::path path_;
 };
 
-void writeTone(
-    const std::filesystem::path& path,
-    const std::vector<double>& frequencies,
-    double seconds)
+struct Tone
+{
+    double start;
+    double end;
+    double frequency;
+    double level;
+};
+
+void writePhrase(const std::filesystem::path& path, const std::vector<Tone>& tones, double seconds)
 {
     std::filesystem::create_directories(path.parent_path());
     constexpr int kSampleRate = 22050;
     const auto frames = static_cast<int>(seconds * kSampleRate);
     std::vector<float> samples(static_cast<std::size_t>(frames));
     constexpr double kPi = 3.14159265358979323846;
-    for (int frame = 0; frame < frames; ++frame) {
-        const auto time = static_cast<double>(frame) / kSampleRate;
-        const auto attack = std::min(1.0, time / 0.02);
-        const auto release = std::min(1.0, (seconds - time) / 0.08);
-        double sample = 0.0;
-        for (const auto frequency : frequencies)
-            sample += std::sin(2.0 * kPi * frequency * time);
-        // No frequencies writes silence.
-        samples[static_cast<std::size_t>(frame)] = frequencies.empty()
-            ? 0.0F
-            : static_cast<float>(
-                0.6 * attack * release * sample
-                / static_cast<double>(frequencies.size()));
+    for (const auto& tone : tones) {
+        for (int frame = 0; frame < frames; ++frame) {
+            const auto time = static_cast<double>(frame) / kSampleRate;
+            if (time < tone.start || time >= tone.end)
+                continue;
+            const auto attack = std::min(1.0, (time - tone.start) / 0.02);
+            const auto release = std::min(1.0, (tone.end - time) / 0.08);
+            samples[static_cast<std::size_t>(frame)] += static_cast<float>(
+                tone.level * attack * release * std::sin(2.0 * kPi * tone.frequency * (time - tone.start)));
+        }
     }
 
     std::unique_ptr<juce::OutputStream> stream(
@@ -90,6 +92,17 @@ void writeTone(
     REQUIRE(writer != nullptr);
     const float* channels[] { samples.data() };
     REQUIRE(writer->writeFromFloatArrays(channels, 1, frames));
+}
+
+void writeTone(
+    const std::filesystem::path& path,
+    const std::vector<double>& frequencies,
+    double seconds)
+{
+    std::vector<Tone> tones;
+    for (const auto hz : frequencies)
+        tones.push_back({ 0.0, seconds, hz, 0.6 / static_cast<double>(frequencies.size()) });
+    writePhrase(path, tones, seconds);
 }
 
 std::filesystem::path writeCachedStem(
@@ -161,6 +174,16 @@ TEST_CASE("PRISM runs bounded Basic Pitch CPU analysis on one selected cached st
     CHECK(a4->frequencyHz == doctest::Approx(440.0));
     CHECK(std::filesystem::is_regular_file(result.cachePath));
 
+    auto oldName = result.cachePath.filename().string();
+    oldName.replace(oldName.rfind("-v"), std::string::npos, "-v1.json");
+    const auto legacy = result.cachePath.parent_path() / oldName;
+    REQUIRE(legacy != result.cachePath);
+    std::filesystem::rename(result.cachePath, legacy);
+    const auto refreshed = app::analyzePrismStem(cache, manifest, "synthetic", input);
+    REQUIRE(refreshed.status == app::PrismNoteAnalysisStatus::Ready);
+    CHECK_FALSE(refreshed.fromCache);
+    CHECK(std::filesystem::is_regular_file(legacy));
+
     const auto reused = app::analyzePrismStem(
         cache, manifest, "synthetic", input);
     INFO(reused.error);
@@ -191,6 +214,58 @@ TEST_CASE("PRISM runs bounded Basic Pitch CPU analysis on one selected cached st
     CHECK(changed.stemSha256 != result.stemSha256);
     REQUIRE(noteNear(changed.notes, 69) != nullptr);
     REQUIRE(noteNear(changed.notes, 72) != nullptr);
+}
+
+TEST_CASE("PRISM keeps a held chord across Basic Pitch windows and preserves quiet attacks and rests")
+{
+    SmokeDirectory directory;
+    app::PrismCache cache(directory.path() / "cache");
+    const auto manifest = std::filesystem::path(SOLSTICE_SOURCE_DIR)
+        / "tools" / "prism" / "note-model.json";
+    const auto root = cache.root() / "sources" / "synthetic" / "clips";
+    const auto chord = root / "chord.wav";
+    writePhrase(chord, { { 0.1, 2.9, 130.812783, 0.2 },
+                         { 0.1, 2.9, 164.813778, 0.2 },
+                         { 0.1, 2.9, 195.997718, 0.2 } }, 3.0);
+    const auto held = app::analyzePrismStem(cache, manifest, "synthetic", { chord, "other", 0, 66150 });
+    INFO(held.error);
+    REQUIRE(held.status == app::PrismNoteAnalysisStatus::Ready);
+    REQUIRE(held.notes.size() == 3);
+    for (const int pitch : { 48, 52, 55 }) {
+        const auto* note = noteNear(held.notes, pitch);
+        REQUIRE(note != nullptr);
+        CHECK(note->midiNote == pitch);
+        CHECK(note->startSeconds < 0.2);
+        CHECK(note->endSeconds > 2.7);
+    }
+
+    const auto octave = root / "octave.wav";
+    writePhrase(octave, { { 0.1, 2.9, 130.812783, 0.3 },
+                          { 0.1, 2.9, 261.625565, 0.3 } }, 3.0);
+    const auto pair = app::analyzePrismStem(cache, manifest, "synthetic", { octave, "other", 0, 66150 });
+    INFO(pair.error);
+    REQUIRE(pair.status == app::PrismNoteAnalysisStatus::Ready);
+    REQUIRE(pair.notes.size() == 2);
+    for (const int pitch : { 48, 60 }) {
+        const auto* note = noteNear(pair.notes, pitch);
+        REQUIRE(note != nullptr);
+        CHECK(note->midiNote == pitch);
+        CHECK(note->endSeconds > 2.7);
+    }
+
+    const auto repeats = root / "repeats.wav";
+    writePhrase(repeats, { { 0.1, 0.8, 440.0, 0.4 },
+                           { 0.8, 1.7, 440.0, 0.2 },
+                           { 2.0, 2.9, 440.0, 0.1 } }, 3.0);
+    const auto played = app::analyzePrismStem(cache, manifest, "synthetic", { repeats, "other", 0, 66150 });
+    INFO(played.error);
+    REQUIRE(played.status == app::PrismNoteAnalysisStatus::Ready);
+    REQUIRE(played.notes.size() == 3);
+    for (const auto& note : played.notes)
+        CHECK(note.midiNote == 69);
+    CHECK(std::abs(played.notes[1].startSeconds - 0.8) < 0.06);
+    CHECK(std::abs(played.notes[1].endSeconds - 1.7) < 0.08);
+    CHECK(std::abs(played.notes[2].startSeconds - 2.0) < 0.06);
 }
 
 TEST_CASE("PRISM terminates an active Basic Pitch call on Cancel")
