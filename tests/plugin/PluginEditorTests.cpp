@@ -972,6 +972,88 @@ TEST_CASE ("Expression curve file: host restore before the chooser result cannot
     std::filesystem::remove(path);
 }
 
+TEST_CASE ("Curve and chain saves: host restore before the chooser result cannot publish the old preset")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    Processor processor;
+    auto engine = std::make_unique<solstice::plugin::PluginEditorEngine>(processor);
+    solstice::editor::EditorPlatform platform;
+    platform.profile = solstice::editor::ShellProfile::Plugin;
+    std::function<void(std::optional<std::filesystem::path>)> chooser;
+    platform.chooseFile = [&](solstice::editor::FileRequest, std::function<void(std::optional<std::filesystem::path>)> done)
+    { chooser = std::move(done); };
+    auto controller = std::make_unique<solstice::editor::EditorController>(*engine, std::move(platform));
+    engine->showProcessorPreset(*controller);
+    auto view = std::make_unique<solstice::editor::EditorView>();
+    std::vector<std::string> messages;
+    struct DetachOnExit
+    {
+        solstice::editor::EditorController& controller;
+        ~DetachOnExit() { controller.detach(); }
+    } detach { *controller };
+    controller->attach(*view);
+    controller->parts()->showMessage = [&](const std::string& message) { messages.push_back(message); };
+    const auto before = *controller->session().document()->bytes();
+    const auto revision = processor.documentRevision();
+    REQUIRE(engine->documentRevision().has_value());
+    CHECK(*engine->documentRevision() == revision);
+
+    bool transfer = false;
+    std::function<void()> start;
+    SUBCASE("transfer curve export")
+    {
+        transfer = true;
+        const auto& routes = controller->session().document()->connections();
+        const auto route = std::find_if(routes.begin(), routes.end(), [](const auto& item) {
+            return item.source == "Strike 1:0" && item.destination == "Amp Envelope:4";
+        });
+        REQUIRE(route != routes.end());
+        REQUIRE_FALSE(route->nodes.empty());
+        const auto action = solstice::ui::RouteCurveFileAction { solstice::ui::RouteCurveFileOperation::Export,
+            static_cast<std::size_t>(std::distance(routes.begin(), route)),
+            controller->session().revision(), controller->session().documentGeneration(), route->source, route->destination };
+        start = [&controller, action] { controller->parts()->panelAction(action); };
+    }
+    SUBCASE("effect chain save")
+    {
+        start = [&controller] { controller->parts()->effectChainFile(solstice::ui::EffectChainFileAction::Save); };
+    }
+    REQUIRE(static_cast<bool>(start));
+    start();
+    REQUIRE(static_cast<bool>(chooser));
+    const auto pending = std::exchange(chooser, {});
+
+    const auto next = solstice::preset::emitInitMpe("00000000000000000000000000000043");
+    REQUIRE(next != before);
+    solstice::plugin::PluginState state;
+    state.requestedPreset = next;
+    state.acceptedPreset = next;
+    const auto encoded = solstice::plugin::encodePluginState(state);
+    processor.setStateInformation(encoded.data(), static_cast<int>(encoded.size()));
+    CHECK(processor.documentRevision() != revision);
+    CHECK(processor.requestedPresetBytes() == next);
+    CHECK_FALSE(engine->documentRevision().has_value());
+    CHECK(*controller->session().document()->bytes() == before);
+
+    const auto id = std::to_string(juce::Time::currentTimeMillis());
+    const auto path = std::filesystem::current_path() / (transfer
+        ? "transfer-host-restore-" + id + ".equatorcurve" : "chain-host-restore-" + id + ".equatoreffectchain");
+    CHECK_FALSE(std::filesystem::exists(path));
+    pending(path);
+    CHECK_FALSE(std::filesystem::exists(path));
+    CHECK(*controller->session().document()->bytes() == before);
+    if (transfer)
+    {
+        CHECK_FALSE(messages.empty());
+        if (!messages.empty())
+            CHECK(messages.back() == "The selected route changed. Select it again.");
+    }
+
+    start();
+    CHECK_FALSE(chooser);
+    std::filesystem::remove(path);
+}
+
 TEST_CASE ("The plug-in window opens and closes 50 times and keeps the document and the history")
 {
     const juce::ScopedJuceInitialiser_GUI juce;

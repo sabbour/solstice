@@ -1247,13 +1247,14 @@ void EditorController::routeCurveFile(const ui::RouteCurveFileAction& action)
         else
             showMessage(message);
     };
-    if (!wiring_.selectedRouteCurve(action))
+    const auto exporting = action.operation == ui::RouteCurveFileOperation::Export;
+    const auto engineRevision = exporting ? engine_.documentRevision() : std::nullopt;
+    if (!wiring_.selectedRouteCurve(action) || (exporting && !engineRevision))
     {
         report("The selected route changed. Select it again.");
         refresh();
         return;
     }
-    const auto exporting = action.operation == ui::RouteCurveFileOperation::Export;
     if (!exporting && !session_.editable())
     {
         report("This preset is read-only.");
@@ -1266,11 +1267,11 @@ void EditorController::routeCurveFile(const ui::RouteCurveFileAction& action)
         return;
     }
     const std::weak_ptr<bool> alive = alive_;
-    auto finish = [this, alive, action, output, report](const std::optional<std::filesystem::path>& path)
+    auto finish = [this, alive, action, output, report, exporting, engineRevision](const std::optional<std::filesystem::path>& path)
     {
         if (!alive.lock() || !path)
             return;
-        if (!wiring_.selectedRouteCurve(action))
+        if (!wiring_.selectedRouteCurve(action) || (exporting && engineRevision != engine_.documentRevision()))
         {
             report("The selected route changed. Select it again.");
             refresh();
@@ -1392,9 +1393,15 @@ void EditorController::effectChainFile(ui::EffectChainFileAction action)
 {
     const auto generation = session_.documentGeneration();
     const auto save = action == ui::EffectChainFileAction::Save;
+    const auto engineRevision = save ? engine_.documentRevision() : std::nullopt;
+    if (save && !engineRevision)
+    {
+        showMessage("The preset changed. Try the chain action again.");
+        return;
+    }
     chooseFile(save ? FileRequest::SaveEffectChain : FileRequest::OpenEffectChain,
-        [this, generation, save](const std::filesystem::path& selected) {
-            if (generation != session_.documentGeneration())
+        [this, generation, save, engineRevision](const std::filesystem::path& selected) {
+            if (generation != session_.documentGeneration() || (save && engineRevision != engine_.documentRevision()))
             {
                 showMessage("The preset changed. Try the chain action again.");
                 return;
