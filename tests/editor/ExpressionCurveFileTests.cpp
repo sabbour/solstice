@@ -12,6 +12,7 @@
 #include <iterator>
 #include <optional>
 #include <string>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -105,11 +106,28 @@ std::string markerPreset(const std::string& bytes)
     return result;
 }
 
-std::filesystem::path testPath(const std::string& name)
+struct TestCleanup
 {
-    const auto id = std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
-    return std::filesystem::current_path() / ("expression-editor-" + id + "-" + name);
-}
+    editor::EditorController& controller;
+    std::vector<std::filesystem::path> paths;
+
+    std::filesystem::path path(const std::string& name)
+    {
+        const auto id = std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
+        paths.push_back(std::filesystem::current_path() / ("expression-editor-" + id + "-" + name));
+        return paths.back();
+    }
+
+    ~TestCleanup()
+    {
+        controller.detach();
+        for (const auto& path : paths)
+        {
+            std::error_code error;
+            std::filesystem::remove(path, error);
+        }
+    }
+};
 } // namespace
 
 TEST_CASE("Expression curve file: selected slots, atomic save and stale chooser in both profiles")
@@ -128,16 +146,17 @@ TEST_CASE("Expression curve file: selected slots, atomic save and stale chooser 
             request = value;
             chooser = std::move(done);
         };
+        std::vector<std::string> messages;
         editor::EditorController controller(engine, platform);
         editor::EditorView view;
-        const auto presetPath = testPath("preset.equatorpreset");
+        TestCleanup cleanup { controller, {} };
+        const auto presetPath = cleanup.path("preset.equatorpreset");
         write(presetPath, markerPreset(*controller.session().document()->bytes()));
         REQUIRE(controller.session().open(presetPath).ok);
         controller.wiring().documentReplaced();
         controller.attach(view);
         view.shell().setSize(1461, 972);
         controller.showPage(ui::EditorTab::Synth);
-        std::vector<std::string> messages;
         controller.parts()->showMessage = [&](const std::string& message) { messages.push_back(message); };
         auto& load = icon(view, "workspace.expression.load.0");
         auto& save = icon(view, "workspace.expression.save.0");
@@ -149,7 +168,7 @@ TEST_CASE("Expression curve file: selected slots, atomic save and stale chooser 
         CHECK(save.isEnabled());
         controller.refresh();
 
-        const auto path = testPath("curve.equatorcurve");
+        const auto path = cleanup.path("curve.equatorcurve");
         const auto base = path.parent_path() / path.stem();
         const auto initial = *controller.session().document()->bytes();
         save.press();
@@ -196,13 +215,13 @@ TEST_CASE("Expression curve file: selected slots, atomic save and stale chooser 
         std::exchange(chooser, {})(path);
         CHECK(read(path) == input);
         CHECK_FALSE(messages.empty());
-        const auto destination = testPath("race.equatorcurve");
+        const auto destination = cleanup.path("race.equatorcurve");
         save.press();
         REQUIRE(chooser);
         write(destination, "created during chooser");
         std::exchange(chooser, {})(destination);
         CHECK(read(destination) == "created during chooser");
-        const auto canceled = testPath("canceled.equatorcurve");
+        const auto canceled = cleanup.path("canceled.equatorcurve");
         save.press();
         REQUIRE(chooser);
         std::exchange(chooser, {})(std::nullopt);
@@ -226,7 +245,7 @@ TEST_CASE("Expression curve file: selected slots, atomic save and stale chooser 
         CHECK(curve(*controller.session().document(), "STRIKE0").points[0].coef->value == "-0.375");
 
         const auto beforeInvalid = *controller.session().document()->bytes();
-        const auto invalid = testPath("invalid.equatorcurve");
+        const auto invalid = cleanup.path("invalid.equatorcurve");
         for (const auto& text : { std::string("<WRONG/>"),
              fileText("<NODE x='0' y='0'/><NODE x='1' y='1'/>", "Transfer Curve"),
              fileText("<NODE x='0' y='0.25' coef='0.5'/><NODE x='1' y='1'/>") })
@@ -253,18 +272,23 @@ TEST_CASE("Expression curve file: selected slots, atomic save and stale chooser 
         REQUIRE_FALSE(messages.empty());
         CHECK(messages.back() == "The selected curve changed. Select it again.");
 
-        auto& strikeSave = icon(view, "workspace.expression.save.0");
-        strikeSave.press();
+        icon(view, "workspace.expression.save.0").press();
         REQUIRE(chooser);
-        const auto staleSave = testPath("stale.equatorcurve");
+        const auto staleSave = cleanup.path("stale.equatorcurve");
         REQUIRE(controller.wiring().control({ "Source 1 Level", ui::ControlGesture::Commit, 0.4 }).changed);
+        controller.refresh();
+        const auto staleSession = *controller.session().document()->bytes();
+        messages.clear();
         std::exchange(chooser, {})(staleSave);
         CHECK_FALSE(std::filesystem::exists(staleSave));
+        CHECK(*controller.session().document()->bytes() == staleSession);
+        REQUIRE_FALSE(messages.empty());
+        CHECK(messages.back() == "The selected curve changed. Select it again.");
         CHECK_FALSE(engine.edits.empty());
 
-        strikeSave.press();
+        icon(view, "workspace.expression.save.0").press();
         REQUIRE(chooser);
-        const auto liveStale = testPath("live-stale.equatorcurve");
+        const auto liveStale = cleanup.path("live-stale.equatorcurve");
         ++*engine.liveRevision;
         const auto beforeLive = *controller.session().document()->bytes();
         messages.clear();
@@ -273,14 +297,6 @@ TEST_CASE("Expression curve file: selected slots, atomic save and stale chooser 
         CHECK(*controller.session().document()->bytes() == beforeLive);
         REQUIRE_FALSE(messages.empty());
         CHECK(messages.back() == "The selected curve changed. Select it again.");
-
-        controller.detach();
-        std::filesystem::remove(path);
-        std::filesystem::remove(destination);
-        std::filesystem::remove(invalid);
-        std::filesystem::remove(staleSave);
-        std::filesystem::remove(liveStale);
-        std::filesystem::remove(presetPath);
     }
 }
 
@@ -296,14 +312,15 @@ TEST_CASE("Expression curve file: captured lane and locked import stay separate"
         std::function<void(std::optional<std::filesystem::path>)> chooser;
         platform.chooseFile = [&](editor::FileRequest, std::function<void(std::optional<std::filesystem::path>)> done)
         { chooser = std::move(done); };
+        std::vector<std::string> messages;
         editor::EditorController controller(engine, platform);
         editor::EditorView view;
+        TestCleanup cleanup { controller, {} };
         controller.attach(view);
         view.shell().setSize(1461, 972);
         controller.showPage(ui::EditorTab::Synth);
-        std::vector<std::string> messages;
         controller.parts()->showMessage = [&](const std::string& message) { messages.push_back(message); };
-        const auto path = testPath("lane.equatorcurve");
+        const auto path = cleanup.path("lane.equatorcurve");
         write(path, fileText("<NODE x='0' y='0.25'/><NODE x='1' y='0.75'/>"));
         square(view, 0, 1);
         icon(view, "workspace.expression.load.0").press();
@@ -344,7 +361,5 @@ TEST_CASE("Expression curve file: captured lane and locked import stay separate"
         const auto result = controller.wiring().importExpressionCurve(lockedAction, read(path));
         CHECK_FALSE(result.ok());
         CHECK(*controller.session().document()->bytes() == before);
-        controller.detach();
-        std::filesystem::remove(path);
     }
 }
