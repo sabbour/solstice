@@ -110,6 +110,8 @@ struct EditorParts
     std::vector<std::function<void()>> modelUpdates;
     std::function<void()> refresh;
     std::function<void(const std::string&)> showMessage;
+    // Runs the one selected-route file action from the matrix and both pop-ups. Empty: no file action.
+    std::function<void(const ui::RouteCurveFileAction&)> routeCurveFile;
     ui::EditorPanelState panel;
     ui::EditorPanelCallback panelAction;
     std::function<void(std::function<void()>)> saveDocument;

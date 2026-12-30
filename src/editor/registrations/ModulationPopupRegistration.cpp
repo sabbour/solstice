@@ -51,6 +51,8 @@ struct Connection
 {
     std::size_t index { 0 };
     double amountScale { 1.0 }; // the shown percent is weight * 100 * amountScale
+    std::string source;
+    std::string destination;
     // The stored range of the transfer function. Graph space 0 to 1 maps to low to high on both axes.
     double low { 0.0 };
     double high { 1.0 };
@@ -164,13 +166,13 @@ ui::ModulationPopupModel projectSource(const EditorParts& parts, PopupState& sta
             continue;
         const auto field = preset::routeDestinationField(connection.destination);
         const auto scale = field ? field->amountScale : 1.0;
-        Connection shown { index, scale };
+        Connection shown { index, scale, connection.source, connection.destination };
         if (connection.nodes.size() >= 2)
         {
             shown.low = number(connection.nodes.front().x);
             shown.high = number(connection.nodes.back().x);
             if (shown.high <= shown.low)
-                shown = { index, scale };
+                shown = { index, scale, connection.source, connection.destination };
         }
         ui::ModulationPopupRow row;
         row.source = ui::modulationSourceName(id);
@@ -188,9 +190,9 @@ ui::ModulationPopupModel projectSource(const EditorParts& parts, PopupState& sta
         }
         row.trace = curveTrace(row.curve, row.bends);
         if (!model.readOnly)
-            if (const auto reset = preset::planModMatrixCurveReset(document, index);
-                !reset.valid() && !reset.diagnostics.empty())
-                row.curveLocked = juce::String(reset.diagnostics.front().message);
+            if (const auto replacement = preset::planModMatrixCurveReplace(document, index,
+                    { { "0", "0" }, { "1", "1" } }); !replacement.valid() && !replacement.diagnostics.empty())
+                row.curveLocked = juce::String(replacement.diagnostics.front().message);
         model.rows.push_back(std::move(row));
         state.connections.push_back(shown);
     }
@@ -230,8 +232,34 @@ ui::ModulationPopupModel project(const EditorParts& parts, PopupState& state)
             source = source.upToLastOccurrenceOf(":", false, false);
         const auto weight = juce::String(connection.weight.value).getDoubleValue();
         const auto id = sourceId(source);
-        model.rows.push_back({ id ? ui::modulationSourceName(*id) : source, id, weight * 100.0 * field->amountScale });
-        state.connections.push_back({ index, field->amountScale });
+        ui::ModulationPopupRow row;
+        row.source = id ? ui::modulationSourceName(*id) : source;
+        row.id = id;
+        row.amount = weight * 100.0 * field->amountScale;
+        row.destination = model.target;
+        row.destinationText = ui::modulationPopupTitle(model.target);
+        Connection shown { index, field->amountScale, connection.source, connection.destination };
+        if (connection.nodes.size() >= 2)
+        {
+            shown.low = number(connection.nodes.front().x);
+            shown.high = number(connection.nodes.back().x);
+            if (shown.high <= shown.low)
+                shown = { index, field->amountScale, connection.source, connection.destination };
+        }
+        const auto span = shown.high - shown.low;
+        for (const auto& node : connection.nodes)
+        {
+            row.curve.push_back({ juce::jlimit(0.0, 1.0, (number(node.x) - shown.low) / span),
+                                  juce::jlimit(0.0, 1.0, (number(node.y) - shown.low) / span) });
+            row.bends.push_back(node.coef ? juce::jlimit(-1.0, 1.0, number(*node.coef)) : 0.0);
+        }
+        row.trace = curveTrace(row.curve, row.bends);
+        if (!model.readOnly)
+            if (const auto replacement = preset::planModMatrixCurveReplace(document, index,
+                    { { "0", "0" }, { "1", "1" } }); !replacement.valid() && !replacement.diagnostics.empty())
+                row.curveLocked = juce::String(replacement.diagnostics.front().message);
+        model.rows.push_back(std::move(row));
+        state.connections.push_back(shown);
     }
     return model;
 }
@@ -383,6 +411,16 @@ void registerModulationPopup(EditorParts& parts)
         if (action.row < 0 || action.row >= static_cast<int>(state->connections.size()))
             return;
         const auto& connection = state->connections[static_cast<std::size_t>(action.row)];
+        if (action.request == ui::ModulationPopupRequest::ExportCurve
+            || action.request == ui::ModulationPopupRequest::ImportCurve)
+        {
+            if (parts.panelAction)
+                parts.panelAction(ui::RouteCurveFileAction {
+                    action.request == ui::ModulationPopupRequest::ExportCurve
+                        ? ui::RouteCurveFileOperation::Export : ui::RouteCurveFileOperation::Import,
+                    connection.index, state->revision, state->generation, connection.source, connection.destination });
+            return;
+        }
         if (action.request == ui::ModulationPopupRequest::Delete)
         {
             // The row index belongs to the generation of the shown rows. A stale DELETE removes nothing.

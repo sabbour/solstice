@@ -247,6 +247,10 @@ EditorPanelResult applyPanelAction(EditorPanelState& state, const EditorPanelAct
             {
                 return { false, value.edit };
             }
+            else if constexpr (std::is_same_v<Action, RouteCurveFileAction>)
+            {
+                return { false, value };
+            }
             else if constexpr (std::is_same_v<Action, MoveMacro>)
             {
                 return { false, value.macro };

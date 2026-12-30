@@ -3,7 +3,9 @@
 #include "panels/SynthStructure.h"
 #include "shell/AppShell.h"
 
+#include <cstdint>
 #include <optional>
+#include <string>
 #include <variant>
 #include <vector>
 
@@ -273,6 +275,23 @@ struct EditConnection
     ConnectionEdit edit;
 };
 
+/** The file operation of a selected stored route. Any thread can copy it. It cannot fail. */
+enum class RouteCurveFileOperation { Import, Export };
+
+/**
+ * One route selected at a document revision. The action owns its endpoint text.
+ * The editor rechecks both stored endpoints before file work. Any thread can copy it. Allocation can throw.
+ */
+struct RouteCurveFileAction
+{
+    RouteCurveFileOperation operation { RouteCurveFileOperation::Import };
+    std::size_t index { 0 };
+    std::uint64_t revision { 0 };
+    std::uint64_t generation { 0 };
+    std::string source;
+    std::string destination;
+};
+
 /** A live macro move from a fader, a dial, or the X/Y pad. */
 struct MoveMacro
 {
@@ -292,7 +311,7 @@ struct PlayNote
 using EditorPanelAction = std::variant<SelectSource, ShowAnalyzer, SelectModulator, SelectKeytrackingCurve, SelectCurve,
                                        SelectMathTab, ToggleExpansion, SelectEffectSlot, SelectPage, ToggleGlobal,
                                        OpenModulation, CloseOverlay, PointControl, FocusControl, RingDrag, EditPreset,
-                                       EditConnection, MoveMacro, PlayNote>;
+                                       EditConnection, RouteCurveFileAction, MoveMacro, PlayNote>;
 /** Receives each typed action of an editor view. The callback must not delete the view. */
 using EditorPanelCallback = std::function<void(const EditorPanelAction&)>;
 
@@ -302,7 +321,8 @@ using EditorPanelCallback = std::function<void(const EditorPanelAction&)>;
  * session. A macro move and a note go to the host. A connection edit needs a
  * structural plan.
  */
-using EditorRequest = std::variant<std::monostate, SynthPageAction, ConnectionEdit, MacroAction, PianoGestureAction>;
+using EditorRequest = std::variant<std::monostate, SynthPageAction, ConnectionEdit, RouteCurveFileAction,
+                                   MacroAction, PianoGestureAction>;
 
 /** Result of one action. */
 struct EditorPanelResult

@@ -247,7 +247,8 @@ void projectSpans(const preset::PresetDocument& document, const ui::SynthStructu
 }
 
 void projectRoutes(const preset::PresetDocument& document, const ui::ControlValues& values, bool editable,
-                   ui::SynthStructure& structure, StructureChoices& choices)
+                   ui::SynthStructure& structure, StructureChoices& choices,
+                   std::uint64_t revision, std::uint64_t generation)
 {
     auto& modulation = structure.modulation;
     modulation.sources.clear();
@@ -290,6 +291,13 @@ void projectRoutes(const preset::PresetDocument& document, const ui::ControlValu
 
         ui::ModulationConnectionModel row;
         row.id = "route." + juce::String(static_cast<int>(index));
+        row.revision = revision;
+        row.generation = generation;
+        row.storedSource = connection.source;
+        row.storedDestination = connection.destination;
+        if (const auto replacement = preset::planModMatrixCurveReplace(document, index,
+                { { "0", "0" }, { "1", "1" } }); !replacement.valid() && !replacement.diagnostics.empty())
+            row.curveLocked = juce::String(replacement.diagnostics.front().message);
         row.source = static_cast<int>(std::find(choices.sources.begin(), choices.sources.end(), connection.source)
                                       - choices.sources.begin());
         row.destination = destinationIndex(connection.destination);
@@ -817,7 +825,8 @@ std::optional<std::string> routeDestinationText(std::string_view field)
 StructureChoices projectStructure(const preset::PresetDocument& document,
                                   const std::vector<WavetableEntry>& wavetables,
                                   const std::vector<InstrumentEntry>& instruments, bool editable,
-                                  ui::SynthStructure& structure, ui::ControlValues& values)
+                                  ui::SynthStructure& structure, ui::ControlValues& values,
+                                  std::uint64_t revision, std::uint64_t generation)
 {
     StructureChoices choices;
     // The editor state starts from the layout fixture. The document has no source previews that Solstice reads,
@@ -825,7 +834,7 @@ StructureChoices projectStructure(const preset::PresetDocument& document,
     structure.sourcePreviews.clear();
     projectMacroDescriptions(document, structure);
     projectEffectSettings(document, values);
-    projectRoutes(document, values, editable, structure, choices);
+    projectRoutes(document, values, editable, structure, choices, revision, generation);
     projectSpans(document, structure, values);
     projectExpression(document, structure, choices);
     projectKeytracking(document, structure);

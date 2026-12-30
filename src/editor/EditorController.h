@@ -194,6 +194,7 @@ private:
     void saveDocument(std::function<void()> after);
     void reportSessionResult(const PresetSessionResult& result);
     void choosePreset(std::function<void(const std::filesystem::path&)> complete);
+    void routeCurveFile(const ui::RouteCurveFileAction& action);
     void openPath(const std::filesystem::path& path);
     void confirm(const std::string& message, std::function<void()> accept, const char* acceptLabel = "Change");
     void restoreEarlierPreset();

@@ -4,7 +4,9 @@
 #include "components/SectionTile.h"
 #include "panels/EditorModel.h"
 
+#include <cstdint>
 #include <memory>
+#include <string>
 #include <vector>
 
 namespace solstice::ui
@@ -44,6 +46,11 @@ struct ModulationConnectionModel
     double weight { 0.0 };
     std::vector<GraphPoint> curve;
     std::vector<double> bends; // outgoing segment bends, -1 to 1
+    std::uint64_t revision { 0 };
+    std::uint64_t generation { 0 };
+    std::string storedSource;
+    std::string storedDestination;
+    juce::String curveLocked;
 };
 
 /**

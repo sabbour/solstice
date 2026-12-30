@@ -389,6 +389,8 @@ public:
                 if (item.name != "EQUATOR_CURVE_PRESET")
                     return fail("invalid-root", "The root must be EQUATOR_CURVE_PRESET.", start);
                 sawRoot = true;
+                if (const auto* category = attribute(item, "category"))
+                    result.category = *category;
             }
             else if (!inOpaque && item.name == "EQUATOR_CURVE_PRESET")
                 return fail("invalid-structure", "EQUATOR_CURVE_PRESET cannot nest inside the root.", start);

@@ -77,6 +77,12 @@ bool runRequest(EditorParts& parts, const ui::EditorRequest& request)
                 // runSynthEdit refreshes after a change or an error. A wait for confirm refreshes too.
                 return parts.session.revision() != before;
             }
+            else if constexpr (std::is_same_v<Request, ui::RouteCurveFileAction>)
+            {
+                if (parts.routeCurveFile)
+                    parts.routeCurveFile(value);
+                return false;
+            }
             else if constexpr (std::is_same_v<Request, ui::MacroAction>)
             {
                 // A live macro changes no preset byte. The workspace shows the new live value.

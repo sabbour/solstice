@@ -1,5 +1,5 @@
 solstice_add_test(plugin
-    SOURCES PluginEditorTests.cpp PluginStateTests.cpp ProcessorTests.cpp)
+    SOURCES PluginEditorTests.cpp PluginStateTests.cpp ProcessorTests.cpp ../editor/RouteCurveFileTests.cpp)
 target_link_libraries(
     solstice_tests_plugin
     PRIVATE solstice_juce solstice_editor solstice_preset)

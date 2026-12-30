@@ -518,7 +518,7 @@ Switching to `MOD PANELS` restores the selected source tabs, active source, MPE 
 
 `Edit` opens one card over the matrix rows. Its title reads `TRANSFER FUNCTION` followed by the destination name. Keep the source, destination and signed amount visible with the [two-dimensional graph](#edit-a-transfer-curve). Show the endpoint handles, interior points and segment handles. The source and destination pop-ups use the same card inside their own frame. Only the owning view changes.
 
-`Reset curve` restores the straight identity line for this route in one undo step. A handle reset changes just one bend. `Copy curve` copies the ordered points and bends without the endpoints of the connection or its amount. Read-only routes allow inspection and copying. Disable changes that would discard unknown data. The `Export curve` and `Import curve` icons are disabled. [#712](https://github.com/sabbour/solstice/issues/712) tracks separate curve files. An exported curve must restore its points and bends in another editable route. Import must keep the route source, destination, and amount. Cancellation or an invalid file must leave the preset unchanged. The file format and reference behavior need evidence before implementation.
+`Reset curve` restores the straight identity line for this route in one undo step. A handle reset changes just one bend. `Copy curve` copies the ordered points and bends without the endpoints of the connection or its amount. Read-only routes allow inspection, copying and export. Disable changes that would discard unknown data. `Export curve` saves the selected route as a separate `.equatorcurve` file. `Import curve` replaces only that route's points and bends in one undo step. It keeps the route source, destination and amount. Cancellation, a malformed file or a route that changes while the chooser is open leaves the preset unchanged. The [reference result](https://github.com/sabbour/solstice/issues/712) confirms that the target route keeps its source, destination and amount.
 
 Collapse, close `X` or a second `Edit` returns to the same route and restores focus to `Edit`. Escape first dismisses a menu or cancels a drag. Otherwise it closes the card. Closing the card or switching views cancels an unfinished gesture. If you switch views with the card open, restore it on return for the same visible route. If the route disappeared, close the card and focus the next visible route or the add row.
 
@@ -580,7 +580,7 @@ Double-click an empty position inside the graph to add one point there. Insert d
 
 Points at the same input form a vertical step. At that input, the first point gives the output. The curve leaves the step from the last point at that input. Outside the point range, the nearest endpoint holds its value. Vertical segments and the last point have no bend handle.
 
-During a drag, the graph and native sound follow the preview. Release commits one undo step. Escape restores the original curve without an edit. A save and reopen preserves the point order and bends. Read-only graphs show the same shape without edit actions. Separate `.equatorcurve` files remain outside this workflow.
+During a drag, the graph and native sound follow the preview. Release commits one undo step. Escape restores the original curve without an edit. A save and reopen preserves the point order and bends. Read-only graphs show the same shape without edit actions. The route file actions in the [transfer card](#open-the-transfer-function-card) use `.equatorcurve`.
 
 #### Gesture and curve acceptance
 
