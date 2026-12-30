@@ -14,6 +14,8 @@ The desktop starts a match as soon as it finds notes. A musician must therefore 
 
 The stop callback checks Cancel before the clock. It records a timeout when the matcher observes the deadline. The worker keeps the best valid score from progress and the final result. A final audition render uses the user cancellation signal, so the expired clock does not silence the candidate.
 
+The worker and message thread share the active limit. The first request to stop or expire closes the limit to later extensions. The controller accepts an extension or **Stop and keep** only for the current run. Neither action changes the saved limit.
+
 An editor change, a mode change or source removal still rejects obsolete results. The panel and job tray distinguish a timeout with a candidate from one without a candidate. The command line keeps its own deadline and exit rules.
 
 ## Build order

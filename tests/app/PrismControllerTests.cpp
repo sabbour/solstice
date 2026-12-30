@@ -1955,6 +1955,8 @@ TEST_CASE("PRISM match time limit keeps the best Factory snapshot and distinguis
     CHECK(model.match.scores.front().renders == 1);
     CHECK(model.match.scores.back().current == 60);
     CHECK(model.match.scores.back().best == 90);
+    const auto firstRun = model.activeMatchRun;
+    REQUIRE(firstRun != 0);
     limit.finishEdit("300");
     waitForMatch(prism);
     REQUIRE_FALSE(model.match.scores.empty());
@@ -1977,6 +1979,8 @@ TEST_CASE("PRISM match time limit keeps the best Factory snapshot and distinguis
     limit.finishEdit("300");
     prism.act({ ui::PrismActionKind::SelectMatchMode, "factory" });
     waitFor(prism, [&] { return calls.load() == 2; });
+    prism.act({ ui::PrismActionKind::StopAndKeep, {}, 0, firstRun });
+    CHECK(model.activeMatchSeconds == 300);
     prism.act({ ui::PrismActionKind::Cancel, {} });
     waitFor(prism, [&] { return model.state != ui::PrismImportState::Importing; });
     CHECK(model.match.timeLimitNotice.isEmpty());
@@ -3741,6 +3745,22 @@ TEST_CASE("PRISM match time limit keeps a From scratch pair result and restores 
     CHECK(match.scores.front().renders == 2);
     CHECK(prism.pairMatchResult().candidateDocument == candidate);
     CHECK(prism.pairMatchResult().refinementIncomplete);
+    prism.act({ ui::PrismActionKind::MatchBothClips, {} });
+    waitFor(prism, [&] { return match.scores.size() == 1 && prism.panel().model().activeMatchRun != 0; });
+    const auto run = prism.panel().model().activeMatchRun;
+    prism.act({ ui::PrismActionKind::ExtendMatch, {}, 0, run });
+    CHECK(prism.panel().model().activeMatchSeconds == 61);
+    CHECK(settings.getIntValue("prism.matchSeconds") == 1);
+    std::this_thread::sleep_for(std::chrono::milliseconds(1100));
+    prism.drain();
+    REQUIRE(prism.panel().model().activeMatchRun == run);
+    prism.act({ ui::PrismActionKind::StopAndKeep, {}, 0, run });
+    waitForMatch(prism, std::chrono::seconds(5));
+    CHECK(prism.panel().model().activeMatchRun == 0);
+    CHECK(match.timeLimitNotice.contains("Match stopped"));
+    CHECK_FALSE(match.timeLimitNotice.contains("Time limit"));
+    CHECK(prism.pairMatchResult().candidateDocument == candidate);
+    CHECK(match.scores.size() == 1);
     CHECK(*flow.live->bytes() == flow.liveBytes);
 }
 
