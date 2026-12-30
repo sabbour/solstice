@@ -747,7 +747,6 @@ PrismRefinementResult runPrismRefinement(
         [&] { return pairInterruption.has_value() || interrupted(); }, pairObjective);
     result.generations = searchResult.generations;
     result.population = searchResult.population;
-    result.evaluations = searchResult.evaluations;
     result.renders = actualRenders.load(std::memory_order_relaxed);
     if (pairInterruption == PrismRefinementStatus::Cancelled || stopped(cancelled))
         return fail(PrismRefinementStatus::Cancelled, "The PRISM refinement was cancelled.");

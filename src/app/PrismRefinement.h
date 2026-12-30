@@ -71,7 +71,9 @@ struct PrismRefinementResult
     std::vector<PrismFieldChange> changes;
     std::size_t generations = 0;
     std::size_t population = 0;
+    /** Complete evaluations accepted in draw order. A supplied baseline is not counted. */
     std::size_t evaluations = 0;
+    /** Renders started, including interrupted renders. Progress counts in draw order. */
     std::size_t renders = 0;
     bool improved = false;
     /** True when no clip provides a usable release tail. The selected release stays unchanged. */
