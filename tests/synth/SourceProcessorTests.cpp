@@ -11948,6 +11948,37 @@ TEST_CASE("Macro and Strike match the stored FM amount without a direct modulato
     }
 }
 
+TEST_CASE("a zero-depth FM link does not block the active modulator")
+{
+    const GeneratedAssets assets;
+    const auto initial = graphDocument (0x03U, "1", "0", "0", {
+        {"Source 2 Type", "0"}, {"Source 2 to Filter 2 Mixer Gain", "0"},
+        {"Source 1 FM Modulator 1", "2"}, {"Source 1 FM Source Amount 1", "0"},
+        {"Source 2 FM Modulator 2", "0"}, {"Source 2 FM Source Amount 2", "0"}});
+    const auto plan = preset::planWavetableChoice (*initial, 2, "graph-wt", "Generated");
+    REQUIRE(plan.valid());
+    const auto base = preset::apply (*initial, plan.plan);
+    REQUIRE(base.valid());
+    const auto render = [&] (const preset::PresetDocument& document)
+    {
+        const auto compiled = compileRuntimePreset (document, assets);
+        REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (document));
+        return renderGraph (*compiled.preset, PerformanceSnapshot {1});
+    };
+    for (const bool routed : {false, true})
+    {
+        CAPTURE(routed);
+        const auto active = routed ? withRoute (*base.document, "Macro:0", "Source 1:10", "0.2")
+                                   : graphEdit (*base.document, "Source 1 FM Source Amount 1", "0.2");
+        const auto expected = render (*active);
+        const auto silent = render (*graphEdit (*active, "Source 2 Level", "0"));
+        REQUIRE(expected.left != silent.left);
+        const auto reciprocal = render (*graphEdit (*active, "Source 2 FM Modulator 2", "1"));
+        CHECK(reciprocal.left == expected.left);
+        CHECK(reciprocal.right == expected.right);
+    }
+}
+
 TEST_CASE("only reachable FM inputs require a missing sample")
 {
     const auto base = graphDocument (0x09U, "1", "0", "0", {

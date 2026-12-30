@@ -861,6 +861,16 @@ bool routeCanRaiseZero (const RuntimePreset& preset, const std::size_t target,
     return false;
 }
 
+int activeFmModulator (const RuntimePreset& preset, std::size_t source, std::size_t input) noexcept
+{
+    const auto& config = preset.sources[source].config;
+    const auto modulator = config.fmModulators[input];
+    const auto destination = input == 0 ? RuntimeModulationDestination::SourceFmAmount1
+                                        : RuntimeModulationDestination::SourceFmAmount2;
+    return modulator != 0 && (config.fmAmounts[input] > 0.0F
+                             || routeCanRaiseZero (preset, source, destination)) ? modulator : 0;
+}
+
 std::array<bool, 6> activeSourceSlots (
     const RuntimePreset& preset, const bool soloActive) noexcept
 {
@@ -918,15 +928,8 @@ std::array<bool, 6> activeSourceSlots (
             const auto& config = preset.sources[target].config;
             for (std::size_t modulation = 0;
                  modulation < config.fmModulators.size(); ++modulation)
-            {
-                const auto destination = modulation == 0
-                    ? RuntimeModulationDestination::SourceFmAmount1
-                    : RuntimeModulationDestination::SourceFmAmount2;
-                if (config.fmModulators[modulation] != 0
-                    && (config.fmAmounts[modulation] > 0.0F
-                        || routeCanRaiseZero (preset, target, destination)))
-                    add (static_cast<std::size_t> (config.fmModulators[modulation] - 1), true);
-            }
+                if (const auto modulator = activeFmModulator (preset, target, modulation); modulator != 0)
+                    add (static_cast<std::size_t> (modulator - 1), true);
             const auto ringAmountRouted = std::any_of (
                 preset.modulationRoutes.begin(),
                 preset.modulationRoutes.begin() + preset.modulationRouteCount,
@@ -5746,7 +5749,8 @@ PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate
             sourceFilterCutoffEnabled[i] = config.filter.enabled;
             sourceSends[i] = source.sends;
             sourceSendValues[i] = source.sendValues;
-            sourceFmModulators[i] = config.fmModulators;
+            for (std::size_t input = 0; input < sourceFmModulators[i].size(); ++input)
+                sourceFmModulators[i][input] = activeFmModulator (preset, i, input);
             ringModSources[i] = config.ringModSource;
         }
     }
