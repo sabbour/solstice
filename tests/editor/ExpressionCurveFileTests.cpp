@@ -323,7 +323,8 @@ TEST_CASE("Expression curve file: captured lane and locked import stay separate"
         locked.replace(version, std::string("version=\"2.0.11\"").size(), "version=\"1.9.0\"");
         const auto parsed = preset::parse(std::move(locked));
         REQUIRE(parsed.document);
-        REQUIRE(controller.session().restoreDocument(parsed.document).ok);
+        REQUIRE(controller.session().restoreDocument(
+            parsed.document, std::nullopt, editor::PresetSource::Draft, {}).ok);
         controller.documentReplaced();
         REQUIRE_FALSE(controller.session().editable());
         CHECK_FALSE(icon(view, "workspace.expression.load.0").isEnabled());
