@@ -3,6 +3,9 @@ import math
 
 
 DATASET_VERSION = "scratch-patch-v3"
+HOLDOUT_VERSION = "waveform-holdout-v1"
+HOLDOUT_PILOT = (600000, 600060)
+HOLDOUT_ACCEPTANCE = (601000, 607000)
 ENERGY_POLICY = {
     "version": 1,
     "peak_exclusive": 1e-6,

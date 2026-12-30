@@ -15,7 +15,8 @@ import numpy as np
 
 import factory_dataset as features
 import lab
-from scratch_energy import DATASET_VERSION, ENERGY_POLICY, validate_energy, validate_policy
+from scratch_energy import (DATASET_VERSION, ENERGY_POLICY, HOLDOUT_ACCEPTANCE, HOLDOUT_PILOT,
+                            HOLDOUT_VERSION, validate_energy, validate_policy)
 
 
 VERSION = DATASET_VERSION
@@ -35,9 +36,8 @@ SUPPLEMENTS = {"pulse-v1": dict(family="pulse", split="train", start=500000, end
                "pulse-v2": dict(family="pulse", split="train", start=510000, end=520000,
                                 fingerprint_version=1, require_replay=True)}
 WAVES = lab.WAVES + ["scratch-morph"]
-HOLDOUT_VERSION = "waveform-holdout-v1"
-HOLDOUT = dict(name=HOLDOUT_VERSION, split="evaluation", pilot=[600000, 600060],
-               acceptance=[601000, 607000], families=WAVES,
+HOLDOUT = dict(name=HOLDOUT_VERSION, split="evaluation", pilot=list(HOLDOUT_PILOT),
+               acceptance=list(HOLDOUT_ACCEPTANCE), families=WAVES,
                seed_domain="waveform-holdout-v1:patch", render_seed_domain="waveform-holdout-v1:render",
                fingerprint="canonical requested operations; wavetable excluded",
                notes=[[[50, .12, 1.02]], [[62, .20, .50], [65, .78, 1.18]],
