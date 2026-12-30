@@ -247,7 +247,7 @@ def check_ramp(case, track, record):
         return
     if case["writes"].get("Portamento Sync") == "1.0":
         beats = {0.25: 1 / 8, 0.5: 2 / 3}[duration]
-        expected = beats * 60 / (case["tempo"] or 120)
+        expected = beats * 60 / case.get("expectedTempo", case["tempo"] or 120)
     else:
         expected = 10 * duration ** 3
     record["expectedRampSeconds"] = expected
@@ -303,20 +303,30 @@ def check_work(work, root=ROOT):
     return work
 
 
-def run_case(probe, work, name, case, source, run=True):
+def clock_sequence():
+    """Use one Studio Player instance. A missing playhead follows the last valid tempo."""
+    base = plan()["sync-legato-0.5-120"]
+    expected = 120.0
+    cases = {}
+    for index, tempo in enumerate((0.0, 93.5, 0.0, 145.25, 0.0, 93.5)):
+        expected = tempo or expected
+        cases[f"clock-{index}"] = dict(base, tempo=tempo, expectedTempo=expected)
+    return cases
+
+
+def prepare_case(probe, work, name, case, source):
     preset, state, render = (work / f"{name}{suffix}" for suffix in (".equatorpreset", ".state", ".wav"))
     preset.write_bytes(make_variant(source, case["writes"], connections=case.get("connections", ())))
-    command = probe_arguments(probe, preset, state, render, case)
-    record = {"writes": case["writes"], "tempo": case["tempo"], "measure": case["measure"], "command": command}
-    if not run:
-        return record
-    with (work / f"{name}.log").open("w") as log:
-        subprocess.run(command, stdout=log, stderr=subprocess.STDOUT, cwd=ROOT, timeout=600, check=True)
+    return probe_arguments(probe, preset, state, render, case)
+
+
+def measure_case(work, name, case, record):
+    preset, state, render = (work / f"{name}{suffix}" for suffix in (".equatorpreset", ".state", ".wav"))
     root, children = preset_tree(state)
     expected = re.search(r'uuid="([0-9a-f]+)"', preset.read_text(encoding="utf-8")).group(1)
     record["errors"] = readback_errors(case, root, children, expected)
     if record["errors"]:
-        return record
+        return
     samples = read_mono(render)
     if case["measure"] == "glide":
         track = pitch_track(samples, GLIDE_START - 4800, GLIDE_MEASURE_END)
@@ -332,14 +342,29 @@ def run_case(probe, work, name, case, source, run=True):
         record["voices"] = voice_check(samples, case["measure"])
         if not record["voices"]["pass"]:
             record["errors"].append(f"The render does not show the {case['measure']} voice behavior.")
-    return record
+
+
+def run_cases(probe, work, cases, source, run=True):
+    command = [str(probe)]
+    for name, case in cases.items():
+        command.extend(prepare_case(probe, work, name, case, source)[1:])
+    if run:
+        with (work / f"{next(iter(cases))}.log").open("w") as log:
+            subprocess.run(command, stdout=log, stderr=subprocess.STDOUT, cwd=ROOT, timeout=600, check=True)
+    for name, case in cases.items():
+        record = {"writes": case["writes"], "tempo": case["tempo"], "measure": case["measure"], "command": command}
+        if run:
+            measure_case(work, name, case, record)
+        yield name, record
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--work", type=Path, required=True, help="New or empty local folder outside the repository.")
     parser.add_argument("--probe", type=Path, default=PROBE)
-    parser.add_argument("--cases", default="", help="Regular expression that selects case names.")
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument("--cases", default="", help="Regular expression that selects case names.")
+    selection.add_argument("--clock-sequence", action="store_true", help="Remove and restore tempo in one instance.")
     parser.add_argument("--plan-only", action="store_true", help="Write the presets and commands, and do not run the probe.")
     arguments = parser.parse_args()
     work = check_work(arguments.work)
@@ -347,11 +372,16 @@ def main():
     source = INIT.read_bytes()
 
     summary = {}
-    for name, case in selected_cases(plan(), arguments.cases).items():
-        summary[name] = run_case(arguments.probe, work, name, case, source, not arguments.plan_only)
-        if case["measure"] == "glide" and not arguments.plan_only:
-            summary[name]["errors"] += preflight_errors(summary)
-        print(name, {key: value for key, value in summary[name].items() if key != "command"})
+    cases = selected_cases(plan(), "^voices-" if arguments.clock_sequence else arguments.cases)
+    groups = [{name: case} for name, case in cases.items()]
+    if arguments.clock_sequence:
+        groups.append(clock_sequence())
+    for group in groups:
+        for name, record in run_cases(arguments.probe, work, group, source, not arguments.plan_only):
+            summary[name] = record
+            if record["measure"] == "glide" and not arguments.plan_only:
+                record["errors"] += preflight_errors(summary)
+            print(name, {key: value for key, value in record.items() if key != "command"})
     (work / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
     failed = [name for name, record in summary.items() if record.get("errors")]
     if failed:
