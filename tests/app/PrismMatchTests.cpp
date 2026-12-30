@@ -1857,6 +1857,40 @@ TEST_CASE("PRISM factory proposals use fixed seeds for both clip orders")
     }
 }
 
+TEST_CASE("PRISM factory keeps the quieter matching proposal when refinement stops")
+{
+    const auto original = proofDocument(0.25);
+    const auto edited = proofDocument(0.65);
+    const auto reference = spectralAudio(12000, [](const auto frame, const auto channel) {
+        return spectralTone(frame, channel == 0 ? 375.0 : 562.5);
+    });
+    app::PrismProposalMatchRequest request;
+    request.clips[0] = {reference, {{0.0, 0.2, 66, 370.0, 1.0F}}};
+    request.proposals = {
+        {original, {}, {}, {}, 1, true},
+        {edited, {}, {{"Filter 1 Cutoff", 0.25, 0.65, "proposal", false}}, {}, 1, false}
+    };
+    request.refinementGenerations = 150;
+    std::optional<app::PrismPairMatchResult> update;
+    const auto result = app::runPrismProposalMatch(request,
+        [&](const auto& document, const auto&, const auto&) {
+            return spectralAudio(reference.frames, [&](const auto frame, const auto channel) {
+                const auto sample = reference.samples[frame * 2 + channel];
+                if (&document == edited.get())
+                    return -0.5F * sample;
+                return sample + 0.35F * spectralTone(frame, channel == 0 ? 750.0 : 1125.0);
+            });
+        },
+        [] { return true; }, [&] { return update.has_value(); },
+        [&](const auto& progress) { update = progress; });
+    REQUIRE(update.has_value());
+    CHECK(update->before.loss > update->after.loss);
+    CHECK(update->candidateDocument == edited);
+    REQUIRE(result.status == app::PrismFieldMatchStatus::Cancelled);
+    CHECK(result.candidateDocument == edited);
+    CHECK(result.after.loss == update->after.loss);
+}
+
 TEST_CASE("PRISM factory integration uses native full scoring and keeps a completed candidate on cancellation")
 {
     const auto factory = proofDocument(0.25, 0.01);
