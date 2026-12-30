@@ -196,6 +196,7 @@ private:
     void reportSessionResult(const PresetSessionResult& result);
     void choosePreset(std::function<void(const std::filesystem::path&)> complete);
     void routeCurveFile(const ui::RouteCurveFileAction& action);
+    void expressionCurveFile(const ui::ExpressionCurveFileAction& action);
     void chooseFile(FileRequest request, std::function<void(const std::filesystem::path&)> complete);
     void effectChainFile(ui::EffectChainFileAction action);
     void openPath(const std::filesystem::path& path);

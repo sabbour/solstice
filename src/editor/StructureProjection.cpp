@@ -579,7 +579,7 @@ std::pair<double, double> expressionRange(const preset::PresetDocument& document
 }
 
 void projectExpression(const preset::PresetDocument& document, ui::SynthStructure& structure,
-                       StructureChoices& choices)
+                       StructureChoices& choices, std::uint64_t revision, std::uint64_t generation)
 {
     static constexpr std::array<std::pair<std::string_view, ui::MpeDimension>, 5> dimensions { {
         { "STRIKE", ui::MpeDimension::Strike },
@@ -605,6 +605,8 @@ void projectExpression(const preset::PresetDocument& document, ui::SynthStructur
             model.id = "expression." + juce::String(name);
             model.dimension = dimension;
             model.instance = instance;
+            model.revision = revision;
+            model.generation = generation;
             for (const auto& point : found->points)
             {
                 model.points.push_back({ expressionGraphValue(choice, point.x.value),
@@ -848,7 +850,7 @@ StructureChoices projectStructure(const preset::PresetDocument& document,
     projectEffectSettings(document, values);
     projectRoutes(document, values, editable, structure, choices, revision, generation);
     projectSpans(document, structure, values);
-    projectExpression(document, structure, choices);
+    projectExpression(document, structure, choices, revision, generation);
     projectKeytracking(document, structure);
     structure.multiModShapes = { multiModShape(document, 1), multiModShape(document, 2) };
     projectWavetables(document, wavetables, structure, choices);

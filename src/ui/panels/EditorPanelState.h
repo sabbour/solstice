@@ -292,6 +292,18 @@ struct RouteCurveFileAction
     std::string destination;
 };
 
+/** The file operation of a selected MPE Expression curve. */
+enum class ExpressionCurveFileOperation { Load, Save };
+
+/** Captures one stored Expression slot and document revision. Any thread can copy it. Allocation can throw. */
+struct ExpressionCurveFileAction
+{
+    ExpressionCurveFileOperation operation { ExpressionCurveFileOperation::Load };
+    std::string curve;
+    std::uint64_t revision { 0 };
+    std::uint64_t generation { 0 };
+};
+
 /** A live macro move from a fader, a dial, or the X/Y pad. */
 struct MoveMacro
 {
@@ -311,7 +323,7 @@ struct PlayNote
 using EditorPanelAction = std::variant<SelectSource, ShowAnalyzer, SelectModulator, SelectKeytrackingCurve, SelectCurve,
                                        SelectMathTab, ToggleExpansion, SelectEffectSlot, SelectPage, ToggleGlobal,
                                        OpenModulation, CloseOverlay, PointControl, FocusControl, RingDrag, EditPreset,
-                                       EditConnection, RouteCurveFileAction, MoveMacro, PlayNote>;
+                                       EditConnection, RouteCurveFileAction, ExpressionCurveFileAction, MoveMacro, PlayNote>;
 /** Receives each typed action of an editor view. The callback must not delete the view. */
 using EditorPanelCallback = std::function<void(const EditorPanelAction&)>;
 
@@ -322,7 +334,7 @@ using EditorPanelCallback = std::function<void(const EditorPanelAction&)>;
  * structural plan.
  */
 using EditorRequest = std::variant<std::monostate, SynthPageAction, ConnectionEdit, RouteCurveFileAction,
-                                   MacroAction, PianoGestureAction>;
+                                   ExpressionCurveFileAction, MacroAction, PianoGestureAction>;
 
 /** Result of one action. */
 struct EditorPanelResult

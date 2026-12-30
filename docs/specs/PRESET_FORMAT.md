@@ -274,7 +274,7 @@ For Slide, the first stored X selects the stored domain: `0` means absolute and 
 
 The file has no source slot. For a unipolar target, a file with negative coordinates has no proven mapping. For Glide, a file with negative coordinates stays in the bipolar domain. A nonnegative file needs a known Glide source to distinguish a same-domain shape from a cross-domain import. The caller can provide that source separately from the file. The only proven cross-domain mapping is Strike to Glide: exactly `(0,0)` and `(1,1)`, with a nonzero first coefficient and no final coefficient. It adds `(-1,-1)` with that same coefficient and puts `(0,0)` in the middle with coefficient zero. The second segment is straight. An absent coefficient means zero. The file cannot identify Strike, so an unlabelled file with exactly this shape also takes this mapping to Glide. Other cross-domain shapes and directions stay blocked.
 
-The [curve file design](../design/phase-711-curve-file.md) separates this preset core from editor save and load. The editor buttons and choosers stay unchanged.
+The [curve file design](../design/phase-711-curve-file.md) connects this preset core to the existing editor buttons and choosers. The editor keeps the selected slot and document revision while a chooser is open. It never overwrites an existing file.
 
 ## Non-Parameter Sections
 

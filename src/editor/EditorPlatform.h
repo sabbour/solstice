@@ -47,6 +47,8 @@ enum class FileRequest
     SavePreset,
     ImportRouteCurve,
     ExportRouteCurve,
+    LoadExpressionCurve,
+    SaveExpressionCurve,
     OpenEffectChain,
     SaveEffectChain
 };

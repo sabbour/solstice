@@ -29,6 +29,8 @@ struct DimensionCurveModel
     int instance { 0 };
     std::vector<double> bends;      // the bend of the segment after each point, -1 to 1, or empty for none
     std::vector<GraphPoint> trace;  // the line that the engine plays, or empty for straight segments
+    std::uint64_t revision { 0 };
+    std::uint64_t generation { 0 };
 };
 
 /**
