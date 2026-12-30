@@ -130,6 +130,28 @@ bool processHasLongPathManifest()
 
 } // namespace
 
+TEST_CASE("PRISM imports a WAV when only its staging name exceeds MAX_PATH")
+{
+    TestDirectory directory;
+    const auto input = directory.path() / "tone.wav";
+    writeWav(input);
+    const auto key = std::filesystem::path("sources") / std::string(64, 'A') / "audio" / "source.wav";
+    const auto baseLength = (directory.path() / key).native().size();
+    std::size_t targetLength = 0;
+    SUBCASE("the staging path needs the extended prefix") { targetLength = 247; }
+    SUBCASE("the audio directory also needs the extended prefix") { targetLength = MAX_PATH - 1; }
+    REQUIRE(baseLength + 1 < targetLength);
+    const auto root = directory.path() / std::wstring(targetLength - baseLength - 1, L'r');
+    REQUIRE((root / key).native().size() == targetLength);
+    app::PrismCache cache(root);
+    const auto imported = app::importPrismWavFile(cache, input, "tone.wav");
+    REQUIRE_MESSAGE(imported.status == app::PrismLocalImportStatus::Ready, imported.error);
+    REQUIRE(imported.source != nullptr);
+    CHECK(std::filesystem::is_regular_file(imported.source->audioPath));
+    CHECK(std::filesystem::is_regular_file(input));
+    std::filesystem::remove_all(solstice::win::extendedPath(root, true));
+}
+
 TEST_CASE("PRISM imports and separates a clip when cache descendants exceed MAX_PATH")
 {
     CHECK_FALSE(processHasLongPathManifest());
