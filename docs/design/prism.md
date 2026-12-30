@@ -235,6 +235,11 @@ An optional `--family-mixed` local pilot reorders the same selected training row
 It keeps the default selection, batch sizes and validator budget; it does not add rows or use validation for training.
 It rejects streaming and resume. The default shard order and the live 200k baseline stay unchanged.
 
+The bounded `--cap-pulse` trial keeps the same frozen validation split and the same shard sampler.
+It limits the eligible Pulse rows to one for every five other training rows.
+The seed selects whole Pulse patches so all note plans for a selected patch stay together.
+The checkpoint binds to the full input, and the metrics report how many rows each family supplied to the optimizer.
+
 ### Waveform holdout
 
 `waveform-holdout-v1` adds an evaluation-only corpus for #829. The 60-patch pilot uses `[600000,600060)`.

@@ -585,6 +585,39 @@ class ScratchModelTests(unittest.TestCase):
                 self.assertEqual(Counter(mixed_rows), Counter(plain_rows))
             self.assertEqual(mixed["train"], run("again", True)["train"])
 
+    @unittest.skipUnless(importlib.util.find_spec("torch"), "requires PyTorch")
+    def test_pulse_cap_keeps_whole_patches_and_frozen_validation(self):
+        import torch
+        previous = torch.get_num_threads()
+        torch.set_num_threads(1)
+        self.addCleanup(torch.set_num_threads, previous)
+        features = np.zeros((200, 2, 128), dtype=np.float32)
+        families = ("sine", "triangle", "square", "sawtooth", "scratch-morph", "pulse", "pulse", "pulse")
+        examples = [(dict(wave_row(ident, family), plan=plan), features, 100)
+                    for ident, family in enumerate(families) for plan in range(3)]
+        examples.append((wave_row(99, "pulse", "validation"), features, 100))
+        seen = {"train": [], "validation": []}
+        original = scratch.batch
+
+        def capture(rows, contract):
+            for sample, _, _ in rows:
+                seen[sample["split"]].append((sample["patch"], sample["plan"]))
+            return original(rows, contract)
+
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as folder:
+            output = Path(folder) / "trial"
+            with patch.object(scratch, "batch", side_effect=capture):
+                scratch.train(examples, contract(), output, batch_size=4, max_steps=5, cap_pulse=True)
+            stats = json.loads((output / "metrics.jsonl").read_text())
+        self.assertEqual(seen["validation"], [(99, 0)])
+        self.assertEqual(sorted((ident, plan) for ident, plan in seen["train"] if ident < 5),
+                         [(ident, plan) for ident in range(5) for plan in range(3)])
+        kept_pulse = [(ident, plan) for ident, plan in seen["train"] if ident >= 5]
+        self.assertEqual(len({ident for ident, _ in kept_pulse}), 1)
+        self.assertEqual(sorted(plan for _, plan in kept_pulse), [0, 1, 2])
+        self.assertEqual(stats["optimizer_steps"], 5)
+        self.assertEqual(stats["train_family_examples"], {"wavetable:" + family: 3 for family in set(families)})
+
     def test_feature_cache_keeps_only_bounded_shards(self):
         scratch.Feature.cache.clear()
         self.addCleanup(scratch.Feature.cache.clear)

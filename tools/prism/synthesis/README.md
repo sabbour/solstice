@@ -251,6 +251,13 @@ The default and active 200k run stay unchanged. For local disk I/O, the
 existing `--shard-cache` can hold more than the default two shards.
 Use `--shard-cache 8` when a local run reads many distinct shards per batch.
 
+For a bounded Pulse trial, pass `--cap-pulse --max-steps 2500` to
+`scratch_model.py` with a verified combined transfer. The seed selects whole
+Pulse patches so Pulse fills at most one-sixth of the training pool. All other
+training rows and the frozen validation rows stay eligible. The checkpoint
+keeps the full transfer binding, and `metrics.jsonl` records the rows each
+family contributed to the actual optimizer updates.
+
 Use a unique output folder for each corpus. The default count is 50,000 and the
 maximum patch index is 199,999. Start with `--count 4 --verify` before a large run.
 Set `--probe` to an existing native `solstice_prism_synth_probe.exe` when it is
