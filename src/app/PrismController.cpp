@@ -219,20 +219,29 @@ PrismFieldMatchResult singleClip(const PrismPairMatchResult& snapshot)
              snapshot.render.front(), snapshot.startingDocument, snapshot.refinementIncomplete };
 }
 
+// Positive values are seconds from the start of this match. A stop or expiry closes the limit to extensions.
+constexpr int kExpired = 0;
+constexpr int kKeep = -1;
+constexpr int kFinished = -2;
+
 // The matcher can poll from parallel renders. Progress reports complete candidates on the calling worker.
 template<class Matcher, class Request>
 auto timedMatch(const Matcher& matcher, const Request& request, const std::vector<std::filesystem::path>& factory,
                 const PrismCandidateRenderer& renderer, const std::function<bool()>& current,
-                const std::function<bool()>& cancelled, int seconds, bool& timedOut, const PrismMatchProgress& report)
+                const std::function<bool()>& cancelled, std::atomic<int>& limit, bool& timedOut, bool& kept,
+                const PrismMatchProgress& report)
 {
-    const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(seconds);
-    std::atomic<bool> expired { false };
+    const auto start = std::chrono::steady_clock::now();
     const auto stop = [&] {
         if (cancelled())
             return true;
-        if (std::chrono::steady_clock::now() < end)
-            return false;
-        expired = true;
+        auto seconds = limit.load();
+        while (seconds > 0) {
+            if (std::chrono::steady_clock::now() - start < std::chrono::seconds(seconds))
+                return false;
+            if (limit.compare_exchange_strong(seconds, kExpired))
+                return true;
+        }
         return true;
     };
     const auto scored = [](const auto& result) {
@@ -245,8 +254,12 @@ auto timedMatch(const Matcher& matcher, const Request& request, const std::vecto
             best = candidate;
         report(candidate);
     });
-    timedOut = expired && !cancelled() && current();
-    if (!timedOut)
+    const auto reason = limit.exchange(kFinished);
+    if (cancelled() || !current())
+        return result;
+    timedOut = reason == kExpired;
+    kept = reason == kKeep;
+    if (!timedOut && !kept)
         return result;
     if (!result || !scored(*result) || (best && best->after.loss < result->after.loss)) {
         if (!best)
@@ -267,9 +280,10 @@ auto timedMatch(const Matcher& matcher, const Request& request, const std::vecto
 
 struct PrismController::MatchRun
 {
-    explicit MatchRun(std::uint64_t id) : token(id) {}
+    MatchRun(std::uint64_t id, int seconds) : token(id), limit(seconds) {}
 
     const std::uint64_t token;
+    std::atomic<int> limit;
     std::mutex mutex;
     std::vector<ui::PrismMatchModel::ScorePoint> scores;
     bool changed = false;
@@ -321,6 +335,7 @@ struct PrismController::Outcome
     bool ready = false;
     bool cancelled = false;
     bool timedOut = false;
+    bool kept = false;
     bool toolsMissing = false;
     // A retry that renamed its record to this process, or that lost the record to another process.
     bool claimed = false;
@@ -604,6 +619,20 @@ void PrismController::act(const ui::PrismAction& action)
             if (matchSettings_)
                 matchSettings_->setValue(kMatchSecondsKey, action.seconds);
             publish();
+        }
+        return;
+    case ui::PrismActionKind::ExtendMatch:
+    case ui::PrismActionKind::StopAndKeep:
+        if (matchRun_ && action.run == activeToken_ && action.run == matchRun_->token && !jobCancelling_
+            && !rejectMatch_ && (activeKind_ == JobKind::Pair ? pairCurrent(runningPairStart_) : matchCurrent(matchStart_))) {
+            auto seconds = matchRun_->limit.load();
+            const bool keep = action.kind == ui::PrismActionKind::StopAndKeep;
+            const auto next = keep ? kKeep : std::min(seconds + 60, ui::PrismPanelModel::maximumMatchSeconds);
+            if (seconds > 0 && matchRun_->limit.compare_exchange_strong(seconds, next)) {
+                if (keep)
+                    model_.activity = "Keeping the best completed candidate";
+                publish();
+            }
         }
         return;
     case ui::PrismActionKind::SelectStem:
@@ -1969,11 +1998,11 @@ void PrismController::startMatch()
     const auto unavailable = scratch ? kScratchModelUnavailable : kMatchModelUnavailable;
     const auto inbox = inbox_;
     const auto token = nextToken_ + 1;
-    matchRun_ = std::make_shared<MatchRun>(token);
+    matchRun_ = std::make_shared<MatchRun>(token, model_.matchSeconds);
     submit(
         JobKind::Match,
         [stemPath, renderer, audition, request = std::move(request), shared, revision, run = matchRun_,
-         factoryPresets = std::move(factoryPresets), joint, unavailable, inbox, token, seconds = model_.matchSeconds]
+         factoryPresets = std::move(factoryPresets), joint, unavailable, inbox, token]
         (const std::function<bool()>& cancelled) mutable {
             Outcome outcome;
             const auto current = [shared, revision] { return shared->load() == revision; };
@@ -1989,7 +2018,8 @@ void PrismController::startMatch()
             std::optional<PrismFieldMatchResult> proposed;
             request.scored = MatchRun::recorder(run);
             if (joint)
-                proposed = timedMatch(joint, request, factoryPresets, renderer, current, cancelled, seconds, outcome.timedOut,
+                proposed = timedMatch(joint, request, factoryPresets, renderer, current, cancelled, run->limit,
+                    outcome.timedOut, outcome.kept,
                     [inbox, token](const PrismPairMatchResult& snapshot) {
                         Outcome update;
                         update.token = token;
@@ -2000,7 +2030,7 @@ void PrismController::startMatch()
                             inbox->outcomes.end());
                         inbox->outcomes.push_back(std::move(update));
                     });
-            if ((cancelled() || outcome.timedOut) && (!proposed || !proposed->candidateDocument)) {
+            if ((cancelled() || outcome.timedOut || outcome.kept) && (!proposed || !proposed->candidateDocument)) {
                 outcome.cancelled = true;
                 return outcome;
             }
@@ -2175,11 +2205,11 @@ void PrismController::startPairMatch()
     const auto unavailable = scratch ? kScratchModelUnavailable : kMatchModelUnavailable;
     const auto inbox = inbox_;
     const auto token = nextToken_ + 1;
-    matchRun_ = std::make_shared<MatchRun>(token);
+    matchRun_ = std::make_shared<MatchRun>(token, model_.matchSeconds);
     submit(
         JobKind::Pair,
         [stems, renderer, audition, launch, request = std::move(request), shared, revision, run = matchRun_,
-         factoryPresets = std::move(factoryPresets), joint, unavailable, inbox, token, seconds = model_.matchSeconds](
+         factoryPresets = std::move(factoryPresets), joint, unavailable, inbox, token](
             const std::function<bool()>& cancelled) mutable {
             Outcome outcome;
             const auto current = [shared, revision] { return shared->load() == revision; };
@@ -2198,7 +2228,8 @@ void PrismController::startPairMatch()
             std::optional<PrismPairMatchResult> proposed;
             request.scored = MatchRun::recorder(run);
             if (joint)
-                proposed = timedMatch(joint, request, factoryPresets, renderer, current, cancelled, seconds, outcome.timedOut,
+                proposed = timedMatch(joint, request, factoryPresets, renderer, current, cancelled, run->limit,
+                    outcome.timedOut, outcome.kept,
                     [inbox, token](const PrismPairMatchResult& snapshot) {
                         Outcome update;
                         update.token = token;
@@ -2209,7 +2240,7 @@ void PrismController::startPairMatch()
                             inbox->outcomes.end());
                         inbox->outcomes.push_back(std::move(update));
                     });
-            if ((cancelled() || outcome.timedOut) && (!proposed || !proposed->candidateDocument)) {
+            if ((cancelled() || outcome.timedOut || outcome.kept) && (!proposed || !proposed->candidateDocument)) {
                 outcome.cancelled = true;
                 return outcome;
             }
@@ -2828,6 +2859,8 @@ void PrismController::applyOutcome(Outcome outcome)
     }
     // The user removed the source of this job. Its result never reaches the page, and the removal can go on.
     if (removed) {
+        if (matchJob)
+            matchRun_.reset();
         activeJob_ = 0;
         activeKind_ = JobKind::None;
         activeToken_ = 0;
@@ -3009,6 +3042,12 @@ void PrismController::applyOutcome(Outcome outcome)
         finishJob(ui::PrismJobState::Failed, failure);
     else if (outcome.stale)
         finishJob(ui::PrismJobState::Stopped, kJobStale);
+    else if (outcome.kept && !jobCancelling_ && !rejected) {
+        model_.match.timeLimitNotice = outcome.ready
+            ? "Match stopped. PRISM kept the best completed candidate."
+            : "Match stopped before a candidate was ready.";
+        finishJob(ui::PrismJobState::Stopped, model_.match.timeLimitNotice);
+    }
     else if (outcome.timedOut && !jobCancelling_ && !rejected) {
         model_.match.timeLimitNotice = outcome.ready
             ? "Time limit reached. PRISM kept the best completed candidate."
@@ -3327,6 +3366,9 @@ void PrismController::showNotes(ui::PrismNotesState state)
 
 void PrismController::publish()
 {
+    model_.activeMatchSeconds = matchRun_ && matchRun_->token == activeToken_ && !jobCancelling_ && !rejectMatch_
+        ? std::max(0, matchRun_->limit.load()) : 0;
+    model_.activeMatchRun = model_.activeMatchSeconds > 0 ? activeToken_ : 0;
     model_.clips.clear();
     for (const auto& clip : clips_)
         model_.clips.push_back({ clip.start, clip.end });

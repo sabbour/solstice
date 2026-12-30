@@ -752,6 +752,14 @@ PrismPanel::PrismPanel() : waveform_(std::make_unique<Waveform>())
             send({ PrismActionKind::SetMatchSeconds, {}, static_cast<int>(event.value) });
     });
     addChildComponent(matchTimeLimit_);
+    extendMatch_.setTitle("Add 60 seconds to this match");
+    extendMatch_.onClick = [this] { send({ PrismActionKind::ExtendMatch, {}, 0, model_.activeMatchRun }); };
+    stopAndKeep_.onClick = [this] { send({ PrismActionKind::StopAndKeep, {}, 0, model_.activeMatchRun }); };
+    for (auto* button : { &extendMatch_, &stopAndKeep_ })
+    {
+        button->setCompact(true);
+        addChildComponent(*button);
+    }
     matchModeCaption_.setMaximumLines(2);
     addChildComponent(matchModeCaption_);
     for (int index = 0; index < maximumStems; ++index)
@@ -1039,6 +1047,9 @@ void PrismPanel::update()
     limit.compact = true;
     matchTimeLimit_.setModel(limit);
     matchTimeLimit_.setVisible(matchMode_.isVisible());
+    extendMatch_.setVisible(hasSource && model_.activeMatchRun != 0);
+    extendMatch_.setEnabled(model_.activeMatchSeconds < PrismPanelModel::maximumMatchSeconds);
+    stopAndKeep_.setVisible(extendMatch_.isVisible());
     matchModeCaption_.setText(model_.match.timeLimitNotice.isNotEmpty()
         ? model_.match.timeLimitNotice : juce::String(matchModeText));
     matchModeCaption_.setVisible(matchMode_.isVisible());
@@ -1487,10 +1498,20 @@ void PrismPanel::layoutWaveform(juce::Rectangle<int>& area)
     }
     sourceLines_ = area.removeFromTop(tokens::type::itemTitle.lineHeight + tokens::type::detail.lineHeight);
     area.removeFromTop(tokens::space::sm);
-    const auto graphHeight = model_.match.scores.empty() ? 0 : tokens::canvas::prism::scoreGraphHeight;
+    const auto graphHeight = model_.match.scores.empty() && !extendMatch_.isVisible()
+        ? 0 : tokens::canvas::prism::scoreGraphHeight;
     waveform_->setBounds(area.removeFromTop(waveformHeight - graphHeight));
     axis_ = area.removeFromTop(tokens::type::caption.lineHeight);
     scoreGraph_ = area.removeFromTop(graphHeight);
+    if (extendMatch_.isVisible())
+    {
+        auto row = scoreGraph_.withHeight(extendMatch_.preferredHeight());
+        const auto extend = extendMatch_.preferredWidth(tokens::space::md);
+        const auto keep = stopAndKeep_.preferredWidth(tokens::space::md);
+        row = row.withSizeKeepingCentre(extend + keep + tokens::space::xs, row.getHeight());
+        extendMatch_.setBounds(row.removeFromLeft(extend));
+        stopAndKeep_.setBounds(row.removeFromRight(keep));
+    }
     transportTime_ = {};
     transportHint_ = {};
     if (playSource_.isVisible())
@@ -1807,15 +1828,24 @@ void PrismPanel::paint(juce::Graphics& graphics)
     }
 
     drawText(graphics, "SOURCE WAVEFORM", waveformTitle_, tokens::type::sectionTitle);
-    if (!scoreGraph_.isEmpty() && !model_.match.scores.empty())
+    if (!scoreGraph_.isEmpty() && model_.match.scores.empty())
+    {
+        auto header = scoreGraph_.withHeight(extendMatch_.preferredHeight());
+        drawText(graphics, "Waiting for the first score", header, tokens::type::caption);
+        drawText(graphics, "Limit " + juce::String(model_.activeMatchSeconds) + " s", header,
+                 tokens::type::caption, juce::Justification::centredRight);
+    }
+    else if (!scoreGraph_.isEmpty())
     {
         auto graph = scoreGraph_;
-        auto header = graph.removeFromTop(tokens::type::caption.lineHeight);
+        const auto active = extendMatch_.isVisible();
+        auto header = graph.removeFromTop(active ? extendMatch_.preferredHeight() : tokens::type::caption.lineHeight);
         const auto& scores = model_.match.scores;
         const auto& last = scores.back();
         drawText(graphics, "Best " + juce::String(last.best) + "/100     Current " + juce::String(last.current)
                  + "/100", header, tokens::type::compactButton);
-        drawText(graphics, juce::String(last.seconds, 1) + " s", header, tokens::type::caption,
+        const auto limit = active ? " / " + juce::String(model_.activeMatchSeconds) : juce::String();
+        drawText(graphics, juce::String(last.seconds, 1) + limit + " s", header, tokens::type::caption,
                  juce::Justification::centredRight);
         auto axis = graph.removeFromBottom(tokens::type::caption.lineHeight);
         drawText(graphics, "0 renders", axis, tokens::type::caption);

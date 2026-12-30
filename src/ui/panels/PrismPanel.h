@@ -369,6 +369,8 @@ struct PrismPanelModel
     static constexpr int defaultMatchSeconds = 300;
     static constexpr int maximumMatchSeconds = 86400;
     int matchSeconds { defaultMatchSeconds };
+    int activeMatchSeconds { 0 };
+    std::uint64_t activeMatchRun { 0 };
     PrismListenModel listen;
     int pendingClips { 0 };
     std::vector<PrismSourceRow> recent;
@@ -394,6 +396,8 @@ enum class PrismActionKind
     SelectSeparator,  // a SEPARATOR choice. value is "htdemucs" or "deformer".
     SelectMatchMode,  // a MATCH MODE choice. value is "factory" or "scratch".
     SetMatchSeconds,  // seconds sets the time limit of the next match.
+    ExtendMatch,      // Add one minute to run without restarting it.
+    StopAndKeep,      // Finish run with the best completed candidate.
     SaveCandidate,    // Save As in MATCH
     OpenCandidate,    // Open Candidate in MATCH
     DiscardCandidate, // Discard in MATCH while the candidate is open in the editor
@@ -424,6 +428,7 @@ struct PrismAction
     PrismActionKind kind { PrismActionKind::OpenFile };
     juce::String value;
     int seconds { 0 };
+    std::uint64_t run { 0 };
 };
 
 /**
@@ -733,6 +738,8 @@ private:
     TextLine separatorCaption_ { tokens::type::caption };
     SegmentedSelector matchMode_;
     NumberEditor matchTimeLimit_;
+    ActionButton extendMatch_ { "+60 s", ActionButton::Variant::Secondary };
+    ActionButton stopAndKeep_ { "Stop and keep", ActionButton::Variant::Secondary };
     TextLine matchModeCaption_ { tokens::type::caption };
     std::vector<std::unique_ptr<TextLine>> notes_;
     TextLine notesCaption_ { tokens::type::caption };
