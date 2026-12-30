@@ -276,17 +276,17 @@ The top panel puts chain settings along the top, lane inputs on the left, slots 
 
 | Section | Controls in order | Types and actions |
 | --- | --- | --- |
-| Chain header | `EFFECTS BYPASS`, `CONFIGURATION`, `Load...`, save icon | Toggle bypass for all effects. The routing choice is read-only. The chain preset file actions are disabled. |
+| Chain header | `EFFECTS BYPASS`, `CONFIGURATION`, `Load...`, save icon | Toggle bypass for all effects. The routing choice is read-only. Load and save chain preset files. |
 | Lane inputs | `FX 1`, `FX 2`, `DRY` | Three gain knobs. Use the [routing value format](FIELD_VALUES.md#routing). |
 | Slots | `1` to `6` in the `FX 1` row, `7` to `12` in the `FX 2` and dry row | Select a slot to show its effect in the inspector. Each slot shows its effect name or `EMPTY` and a chevron. Its small power toggle enables or bypasses that slot. |
 | Selected slot | Power, effect type, `Load...`, save icon, effect controls | The power toggle controls the selected slot. Choose a type to load its settings or `Empty` to remove the effect. The effect preset file actions are disabled. |
 | `Bitcrusher` controls | `Drive`, `Reduce`, `Crush`, `Tone`, `Level`, `Dry / Wet` | Knobs for saturation, sample-rate reduction, bit depth, low-pass tone, output level, and blend. |
 
-The chain file actions stay disabled. The [owned-slot preset plan](PRESET_FORMAT.md#standalone-effect-chain-format) is separate from those actions. The reference Mixed load clears an explicit empty slot and preserves Effects Bypass and FX 1 gain. The behavior of feedback amount, target modulation routes, and loading a different routing configuration remains unproven.
+The chain file actions use the [owned-slot preset plan](PRESET_FORMAT.md#standalone-effect-chain-format). The reference Mixed load clears an explicit empty slot and preserves Effects Bypass and FX 1 gain. The editor preserves routing and refuses a different routing configuration. The behavior of feedback amount and target modulation routes remains unproven.
 
 The Bitcrusher knobs form three staggered rows on the right. Other types show their own controls in the same slot panel. [Field values](FIELD_VALUES.md#effects) gives the effect type order. The [routing table](FIELD_VALUES.md#routing) gives the chain choices, including the two feedback modes.
 
-The chain `Load...` selector and save icon stay disabled. [#708](https://github.com/sabbour/solstice/issues/708) tracks chain preset files. A saved chain must restore the slot types and settings in another editable preset. Cancellation or an invalid file must leave the preset unchanged. The [standalone chain format](PRESET_FORMAT.md#standalone-effect-chain-format) records the structure and lossless codec. It does not enable these controls. The reference still needs to show which target-only settings Load preserves.
+The chain `Load...` selector and save icon work in the desktop and plug-in editors. [#708](https://github.com/sabbour/solstice/issues/708) tracks chain preset files. Load applies all twelve slots in one edit and keeps the current routing. It refuses a different routing choice. Save writes a new `.equatoreffectchain` file and does not replace an existing file. Cancellation, invalid input, or a changed preset leaves the target unchanged. The [standalone chain format](PRESET_FORMAT.md#standalone-effect-chain-format) records the structure and lossless codec.
 
 The selected effect has separate disabled load and save controls. [#710](https://github.com/sabbour/solstice/issues/710) tracks effect preset files. A saved effect must restore its type and settings in another editable slot. Cancellation or an invalid file must leave the preset unchanged. The [single-effect format](PRESET_FORMAT.md#single-effect-preset) records the reference file structure and the [codec design](../design/phase-710-effect-codec.md) owns its implementation. The controls stay disabled until an isolated round trip proves ownership. Cross-type menu visibility and power after a type change remain open.
 

@@ -194,6 +194,8 @@ private:
     void saveDocument(std::function<void()> after);
     void reportSessionResult(const PresetSessionResult& result);
     void choosePreset(std::function<void(const std::filesystem::path&)> complete);
+    void chooseFile(FileRequest request, std::function<void(const std::filesystem::path&)> complete);
+    void effectChainFile(ui::EffectChainFileAction action);
     void openPath(const std::filesystem::path& path);
     void confirm(const std::string& message, std::function<void()> accept, const char* acceptLabel = "Change");
     void restoreEarlierPreset();

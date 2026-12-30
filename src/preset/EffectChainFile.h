@@ -55,6 +55,11 @@ EffectChainFile parseEffectChainFile(std::string bytes);
 /// Any thread can call it. Invalid input returns no value. Allocation exceptions propagate.
 std::optional<std::string> emitEffectChainFile(const EffectChainFile& chain);
 
+/// Exports the known slots and settings of a valid 2.0.11 full preset as standalone UTF-8 XML.
+/// The caller owns the bytes and supplies a 32-character lowercase hexadecimal chain UUID.
+/// Any non-audio thread can call it. Unsupported data returns no value. Allocation exceptions propagate.
+std::optional<std::string> emitEffectChain(const PresetDocument& document, const std::string& uuid);
+
 /// Plans all twelve owned slots for a current-format full preset in one revision.
 /// The caller owns the plan. Any non-audio thread can call it; allocation exceptions propagate.
 /// It rejects unsupported fields, a different routing choice, and routes invalidated by a type change.

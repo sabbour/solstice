@@ -4,7 +4,7 @@ Issue: [#708](https://github.com/sabbour/solstice/issues/708). Spec: [Editor eff
 
 ## What this phase delivers
 
-Solstice can read and validate an `.equatoreffectchain` file without rewriting it. The codec keeps the original bytes and exposes the routing token, twelve ordered slots, and unnumbered parameters. The preset core can apply the twelve owned slots in one revision-checked edit. The editor chain Load and Save actions stay disabled. The remaining reference proof and public editor actions belong to later slices.
+Solstice can read and validate an `.equatoreffectchain` file without rewriting it. The codec keeps the original bytes and exposes the routing token, twelve ordered slots, and unnumbered parameters. The preset core can apply the twelve owned slots in one revision-checked edit. The desktop and plug-in editors use the same chain header actions and chooser. The remaining reference proof belongs to later slices.
 
 ## Starting point
 
@@ -30,12 +30,14 @@ Equator2 2.5.1 Load applies present slots by number and accepts category `0` wit
 
 Standalone values use the finite stored-number grammar. The planner expands exponent values to equivalent decimal tokens for full-preset edits. It preserves the target spelling when the values are equal.
 
+`emitEffectChain` writes the current standalone version and twelve slots from the full preset. It uses the known parameter identities and native defaults for absent settings. The editor generates a fresh root UUID. It uses the existing chooser and the atomic new-file publication path. Save refuses an existing destination. Load and Save each keep the document generation at chooser open and refuse a stale result.
+
 The remaining reference test needs a target modulation route to slot 2 and distinct feedback amounts in the source and target. It must record route and feedback changes after the Mixed reload. A separate capture must compare loading a chain with a routing choice different from the target. No evidence establishes those behaviors yet. The installed files and current export contain no chain-level bypass, feedback amount, lane gains, or modulation routes.
 
 ## Build order
 
-The codec and its focused tests form the first slice. The owned-slot planner and its synthetic tests form the second slice. The tests cover explicit empty replacement, disabled parameters, unsupported identities, routing mismatch, and route invalidation. They assert preservation of bypass, gain, feedback, routes, and opaque bytes. The editor can use the planner after separate reference proof and UI round trips; it stays disabled in this slice.
+The codec and its focused tests form the first slice. The owned-slot planner and its synthetic tests form the second slice. The editor file actions form the third slice. The tests cover explicit empty replacement, disabled parameters, unsupported identities, routing mismatch, route invalidation, export, cancellation, and stale chooser results. They assert preservation of bypass, gain, feedback, routes, and opaque bytes. The editor actions stay separate from single-effect and curve file actions.
 
 ## Not in this phase
 
-This slice does not implement editor actions, file choosers, chain save to disk, routing changes, feedback or bypass behavior, lane gains, or modulation-route edits. It does not copy or publish factory assets or use reference binaries.
+This slice does not implement routing changes, feedback or bypass behavior, lane gains, or modulation-route edits. It does not copy or publish factory assets or use reference binaries.

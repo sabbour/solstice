@@ -44,7 +44,9 @@ struct ContentRoots
 enum class FileRequest
 {
     OpenPreset,
-    SavePreset
+    SavePreset,
+    OpenEffectChain,
+    SaveEffectChain
 };
 
 /** An update command of the desktop app menu. Any thread can read it. It cannot fail. */

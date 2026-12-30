@@ -409,14 +409,19 @@ std::optional<EffectType> chainType(const std::string& token)
     return static_cast<EffectType>(value);
 }
 
-bool chainCategory(EffectType type, const std::string& category)
+std::string_view chainCategoryName(EffectType type)
 {
     static constexpr std::string_view names[] = {
         "Empty", "Bitcrusher", "Simple Dist", "EQ", "Chorus", "Simple Delay", "Model Delay",
         "Grain Delay", "Room Reverb", "Big Reverb", "Filter", "Compressor", "Model Dist",
         "Flanger", "Phaser", "Noise Gate", "Utility Gain",
     };
-    return category == names[static_cast<std::size_t>(type)];
+    return names[static_cast<std::size_t>(type)];
+}
+
+bool chainCategory(EffectType type, const std::string& category)
+{
+    return category == chainCategoryName(type);
 }
 
 std::string_view chainSettingName(std::string_view name)
@@ -1304,6 +1309,68 @@ PlanResult planEffectChainLoad(const PresetDocument& document, const EffectChain
                 return fail("blocked-plan", "Two effect edits overlap.");
     }
     return plan(document, std::move(edits));
+}
+
+std::optional<std::string> emitEffectChain(const PresetDocument& document, const std::string& uuid)
+{
+    if (!document.valid() || document.version().value != "2.0.11" || uuid.size() != 32
+        || std::any_of(uuid.begin(), uuid.end(), [](char c) {
+            return !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'));
+        }) || !document.effectChain() || document.effectSlots().size() != 12)
+        return std::nullopt;
+    const auto* routing = parameter(document, "Effect Routing Type");
+    const auto routingValue = routing ? storedNumber(routing->value.value) : std::nullopt;
+    if (!routingValue || *routingValue < 0 || *routingValue > 3 || std::floor(*routingValue) != *routingValue)
+        return std::nullopt;
+    std::string text = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\r\n"
+        "<EQUATOR_EFFECT_CHAIN_PRESET routingKind=\"" + std::to_string(static_cast<int>(*routingValue))
+        + "\" uuid=\"" + uuid + "\" version=\"2.0.11\">\r\n";
+    for (std::size_t index = 0; index < 12; ++index)
+    {
+        const auto slot = index + 1;
+        const auto type = parsedEffectType(document, slot);
+        const auto* power = parameter(document, effectPrefix(slot) + "Enabled");
+        const auto enabled = power ? storedNumber(power->value.value) : std::nullopt;
+        const auto category = chainType(document.effectSlots()[index].categoryId.value);
+        if (!type || !enabled || (*enabled != 0 && *enabled != 1) || !category || *category != *type
+            || document.effectSlots()[index].index != index
+            || (*type == EffectType::Empty && *enabled != 0))
+            return std::nullopt;
+        const auto name = chainCategoryName(*type);
+        const auto tag = "EFFECT_SLOT" + std::to_string(index);
+        text += "  <" + tag + " category=\"" + std::string(name) + "\" categoryId=\""
+            + std::to_string(static_cast<int>(*type)) + "\" enabled=\""
+            + (*enabled == 1 ? "1" : "0") + "\"";
+        if (*type == EffectType::Empty)
+        {
+            text += "/>\r\n";
+            continue;
+        }
+        text += ">\r\n";
+        for (const auto& setting : effectSettings(*type))
+        {
+            const auto identity = chainSettingIdentity(*type, setting.name);
+            if (!identity)
+                return std::nullopt;
+            const auto* field = parameter(document, effectPrefix(slot) + setting.name);
+            const auto value = field ? field->value.value : setting.defaultValue;
+            if (!storedNumber(value))
+                return std::nullopt;
+            std::string exported = setting.name;
+            if (*type == EffectType::SimpleDelay)
+            {
+                if (setting.name == "Simple Delay Left Feedback") exported = "Delay Left Feedback";
+                else if (setting.name == "Simple Delay Left Wet") exported = "Delay Left Wet";
+                else if (setting.name == "Simple Delay Right Feedback") exported = "Delay Right Feedback";
+                else if (setting.name == "Simple Delay Right Wet") exported = "Delay Right Wet";
+            }
+            text += "    <PARAM id=\"" + exported + "\" pKind=\"" + std::to_string(identity->first)
+                + "\" pSubIndex=\"" + std::to_string(identity->second) + "\" value=\"" + value + "\"/>\r\n";
+        }
+        text += "  </" + tag + ">\r\n";
+    }
+    text += "</EQUATOR_EFFECT_CHAIN_PRESET>\r\n";
+    return text;
 }
 
 PlanResult planEffectMove(const PresetDocument& document, std::size_t fromSlot, std::size_t toSlot)

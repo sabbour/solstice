@@ -155,7 +155,7 @@ HelpModel pageHelp(const juce::String& id, const juce::String& title, const juce
     return help;
 }
 
-// The reason why the chain and effect preset actions are off. Equator2 has these files, and Solstice cannot read them.
+// The reason why the single-effect preset actions are off.
 HelpNotice presetFileNotice(const juce::String& kind)
 {
     return { HelpNoticeKind::Unsupported,
@@ -193,6 +193,12 @@ HelpModel chainSaveHelp()
 {
     return pageHelp("effects.chain.save", "Save chain preset", "Saves the effects of the 12 slots as a chain preset.",
                     "Use a chain preset to put the same effect chain in other presets.");
+}
+
+HelpNotice chainFileNotice()
+{
+    return { HelpNoticeKind::Unsupported, "Chain file actions need an editor owner. The file format is known.",
+             "Open the preset in the editor to load or save a chain." };
 }
 
 HelpModel effectLoadHelp()
@@ -324,14 +330,14 @@ ControlModel unavailableModel(const juce::String& id, HelpModel help, const juce
     return model;
 }
 
-IconButtonModel saveModel(const juce::String& id, const juce::String& label)
+IconButtonModel saveModel(const juce::String& id, const juce::String& label, bool enabled = false)
 {
     IconButtonModel model;
     model.id = id;
     model.label = label;
     model.icon = Icon::Save;
     model.framed = false;
-    model.enabled = false;
+    model.enabled = enabled;
     model.compact = true;
     return model;
 }
@@ -837,9 +843,17 @@ EffectsPage::EffectsPage() : parts_(std::make_unique<Parts>())
     parts.chainLoad.control.setOptions({ "Load..." });
     parts.chainLoad.control.setComponentID("effects.chain.load");
     parts.chainLoad.control.setModel(unavailableModel("effects.chain.load", chainLoadHelp(), "chain"));
-    auto chainSave = chainSaveHelp();
-    chainSave.notices.push_back(presetFileNotice("chain"));
-    parts.chainSave.show(saveModel("effects.chain.save", "Save chain preset"), std::move(chainSave));
+    parts.chainLoad.control.setOpenCallback([this] {
+        if (chainFileCallback_)
+            chainFileCallback_(EffectChainFileAction::Load);
+    });
+    parts.chainSave.button.setEventCallback([this](const ItemEvent& event) {
+        if (event.gesture == ItemGesture::Press && chainFileCallback_)
+            chainFileCallback_(EffectChainFileAction::Save);
+    });
+    auto chainSaveHelpModel = chainSaveHelp();
+    chainSaveHelpModel.notices.push_back(chainFileNotice());
+    parts.chainSave.show(saveModel("effects.chain.save", "Save chain preset"), std::move(chainSaveHelpModel));
     parts.header.caption("CONFIGURATION", rect(geometry::configurationCaption), juce::Justification::centredRight);
     for (auto* child : std::initializer_list<juce::Component*> { &parts.bypass, &parts.configuration, &parts.chainLoad,
                                                                 &parts.chainSave })
@@ -978,6 +992,12 @@ void EffectsPage::setStructureCallback(EffectStructureCallback callback)
     structureCallback_ = std::move(callback);
 }
 
+void EffectsPage::setChainFileCallback(EffectChainFileCallback callback)
+{
+    chainFileCallback_ = std::move(callback);
+    update();
+}
+
 void EffectsPage::moveSlot(int from, int to)
 {
     if (!structureCallback_ || !model_.enabled || !model_.structural || from == to || from < 0 || to < 0
@@ -1114,6 +1134,28 @@ void EffectsPage::update()
     const auto routing = juce::roundToInt(configuration.value);
     parts.flow.show(routing == 1 || routing == 3);
     parts.configuration.control.setModel(std::move(configuration));
+
+    auto chainLoad = unavailableModel("effects.chain.load", chainLoadHelp(), "chain");
+    chainLoad.enabled = enabled && model_.structural && static_cast<bool>(chainFileCallback_);
+    chainLoad.help->notices.clear();
+    if (!chainLoad.enabled)
+    {
+        chainLoad.help->value = "not available";
+        if (chainFileCallback_)
+            chainLoad.help->notices.push_back({ HelpNoticeKind::Unsupported, "This preset is read-only.",
+                                                "Open an editable preset to load a chain." });
+        else
+            chainLoad.help->notices.push_back(chainFileNotice());
+    }
+    else
+        chainLoad.help->value = "Load...";
+    parts.chainLoad.control.setModel(std::move(chainLoad));
+    auto chainSave = saveModel("effects.chain.save", "Save chain preset",
+        enabled && static_cast<bool>(chainFileCallback_));
+    auto chainSaveHelpModel = chainSaveHelp();
+    if (!chainSave.enabled)
+        chainSaveHelpModel.notices.push_back(chainFileNotice());
+    parts.chainSave.show(std::move(chainSave), std::move(chainSaveHelpModel));
 
     for (int index = 0; index < gainCount; ++index)
     {

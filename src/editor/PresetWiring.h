@@ -2,6 +2,7 @@
 
 #include "EditorEngine.h"
 #include "EditorViewState.h"
+#include "EffectChainFile.h"
 #include "PresetSession.h"
 
 #include "InstrumentCatalog.h"
@@ -250,6 +251,13 @@ public:
      */
     [[nodiscard]] PresetWiringResult effectType(
         std::size_t slot, preset::EffectType type, std::uint64_t documentGeneration);
+    /**
+     * Applies one parsed standalone chain through the atomic owned-slot plan. A stale generation,
+     * read-only preset, incompatible routing, or invalid field leaves the document unchanged.
+     * Call it on the message thread. Allocation can throw an exception.
+     */
+    [[nodiscard]] PresetWiringResult effectChainLoad(
+        const preset::EffectChainFile& chain, std::uint64_t documentGeneration);
     /**
      * Moves an effect to an empty slot or swaps it with an occupied slot.
      * Slot numbers are one-based. A stale documentGeneration returns an error.

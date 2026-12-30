@@ -139,6 +139,8 @@ struct EditorParts
     // Runs one action of the source content browser: refresh, import, reveal, or a content choice. Empty: the
     // browser actions do nothing.
     std::function<void(const ui::ContentBrowserAction&)> contentBrowser;
+    // Opens the chain file action of the EFFECTS header. Empty: the chain file controls stay disabled.
+    std::function<void(ui::EffectChainFileAction)> effectChainFile;
     std::function<void(int)> stepPreset;
     std::function<bool()> canStepPreset;
     // Shows the live curve markers of the feedback timer in Strike, Glide, Slide, Press, Lift order. Empty: no pop-up marker.
