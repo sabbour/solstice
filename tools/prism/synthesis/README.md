@@ -258,6 +258,12 @@ training rows and the frozen validation rows stay eligible. The checkpoint
 keeps the full transfer binding, and `metrics.jsonl` records the rows each
 family contributed to the actual optimizer updates.
 
+For the matched v1 control, add `--pulse-v1-control` with the complete
+1,200-patch v1 supplement and the same frozen baseline. This mode uses the
+v2 shard layout to order the batches. It fills each Pulse slot with a v1
+patch and the same note plan. It reads no v2 features and leaves the
+non-Pulse slots unchanged.
+
 Use a unique output folder for each corpus. The default count is 50,000 and the
 maximum patch index is 199,999. Start with `--count 4 --verify` before a large run.
 Set `--probe` to an existing native `solstice_prism_synth_probe.exe` when it is

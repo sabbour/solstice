@@ -576,6 +576,33 @@ def pulse_capped_rows(examples, seed):
             or training_family(example[0]) != "wavetable:pulse"]
 
 
+def pulse_v1_control_rows(examples, seed):
+    def row_id(example):
+        row = example[0]
+        return row["patch"], row["plan"]
+
+    pulse = [item for item in examples if training_family(item[0]) == "wavetable:pulse"]
+    if len(pulse) != 3600 or {row_id(item) for item in pulse} != {
+            (patch, plan) for patch in range(500000, 501200) for plan in range(3)}:
+        raise ValueError("Pulse v1 control requires all 1,200 train-only Pulse v1 patches")
+    reference = [item for item in examples if training_family(item[0]) != "wavetable:pulse"]
+    # These slots reconstruct the frozen v2 shard order. They never load features.
+    for first in range(510000, 520000, 100):
+        shard = Feature(Path(f"{first // 100:06d}.npz"), 0)
+        reference.extend((dict(patch=patch, plan=plan, family="wavetable:pulse"), shard, 0)
+                         for patch in range(first, first + 100) for plan in range(3))
+    schedule = pulse_capped_rows(reference, seed)
+    v2_ids = sorted({item[0]["patch"] for item in schedule if training_family(item[0]) == "wavetable:pulse"})
+    v1 = {row_id(item): item for item in pulse_capped_rows(examples, seed)
+          if training_family(item[0]) == "wavetable:pulse"}
+    source = dict(zip(v2_ids, sorted({patch for patch, _ in v1}), strict=True))
+    control = []
+    for item in schedule:
+        patch, plan = row_id(item)
+        control.append(v1[source[patch], plan] if patch in source else item)
+    return schedule, control
+
+
 def mixed_stream_capacity(examples, contract):
     stores = {id(feature.store): feature.store for _, feature, _ in examples
               if isinstance(feature, Feature) and feature.store is not None}
@@ -1015,7 +1042,8 @@ def decode(continuous, categorical, topology, active_logits, contract):
 
 
 def train(examples, contract, output, epochs=1, batch_size=8, learning_rate=.001, seed=68, device="cpu",
-          resume=False, dataset_hash=None, max_steps=None, family_mixed=False, cap_pulse=False):
+          resume=False, dataset_hash=None, max_steps=None, family_mixed=False, cap_pulse=False,
+          pulse_v1_control=False):
     for row, _, _ in examples:
         evaluation_only(row)
         if row.get("split") not in ("train", "validation"):
@@ -1032,7 +1060,7 @@ def train(examples, contract, output, epochs=1, batch_size=8, learning_rate=.001
                     store_capacities.append((store, old))
                     store.capacity = max(old, capacity)
         return _train(examples, contract, output, epochs, batch_size, learning_rate, seed, device,
-                      resume, dataset_hash, max_steps, family_mixed, cap_pulse)
+                      resume, dataset_hash, max_steps, family_mixed, cap_pulse, pulse_v1_control)
     finally:
         for store, old in store_capacities:
             store.capacity = old
@@ -1042,7 +1070,7 @@ def train(examples, contract, output, epochs=1, batch_size=8, learning_rate=.001
 
 
 def _train(examples, contract, output, epochs, batch_size, learning_rate, seed, device,
-           resume, dataset_hash, max_steps, family_mixed, cap_pulse):
+           resume, dataset_hash, max_steps, family_mixed, cap_pulse, pulse_v1_control):
     import torch
     if max_steps is not None and (type(max_steps) is not int or max_steps <= 0):
         raise ValueError("max steps must be a positive integer")
@@ -1052,16 +1080,22 @@ def _train(examples, contract, output, epochs, batch_size, learning_rate, seed, 
         raise ValueError("family-mixed does not support resume")
     if cap_pulse and max_steps is None:
         raise ValueError("cap-pulse requires max-steps")
+    if pulse_v1_control and (not cap_pulse or family_mixed):
+        raise ValueError("pulse-v1-control requires cap-pulse and the default shard sampler")
     if any(row.get("validated") is not True for row, _, _ in examples):
         raise ValueError("training requires native-validated rows")
     train_rows = [row for row in examples if row[0]["split"] == "train"]
     valid_rows = [row for row in examples if row[0]["split"] == "validation"]
-    if cap_pulse:
-        train_rows = pulse_capped_rows(train_rows, seed)
+    if pulse_v1_control:
+        schedule, train_rows = pulse_v1_control_rows(train_rows, seed)
+    else:
+        if cap_pulse:
+            train_rows = pulse_capped_rows(train_rows, seed)
+        schedule = train_rows
     if not train_rows or not valid_rows:
         raise ValueError("training and validation rows required")
     if max_steps is not None:
-        per_epoch = sum((len(shard) + batch_size - 1) // batch_size for shard in training_shards(train_rows))
+        per_epoch = sum((len(shard) + batch_size - 1) // batch_size for shard in training_shards(schedule))
         capacity = epochs * per_epoch
         if max_steps > capacity:
             raise ValueError(f"max-steps {max_steps} exceeds {epochs} epoch{'s' if epochs != 1 else ''}: "
@@ -1083,6 +1117,8 @@ def _train(examples, contract, output, epochs, batch_size, learning_rate, seed, 
         settings["family_mixed"] = True
     if cap_pulse:
         settings["cap_pulse"] = True
+    if pulse_v1_control:
+        settings["pulse_v1_control"] = True
     first, metrics = 0, []
     if resume:
         state = resume_output(output, contract, settings, examples)
@@ -1101,7 +1137,7 @@ def _train(examples, contract, output, epochs, batch_size, learning_rate, seed, 
         model.train()
         total, seen, epoch_steps = 0, 0, 0
         seen_families = Counter()
-        order = training_order(train_rows, generator)
+        order = training_order(schedule, generator)
         if family_mixed:
             order = family_mixed_batches(train_rows, order, generator, batch_size,
                                          max_steps - steps if max_steps is not None else None)
@@ -1278,6 +1314,8 @@ def main():
     parser.add_argument("--family-mixed", action="store_true", help="mix training families in local or streamed batches; does not support resume")
     parser.add_argument("--cap-pulse", action="store_true",
                         help="limit the training pool to at most one-sixth Pulse; requires --max-steps")
+    parser.add_argument("--pulse-v1-control", action="store_true",
+                        help="fill the frozen capped Pulse v2 shard schedule with Pulse v1 examples")
     parser.add_argument("--learning-rate", type=float, default=.001)
     parser.add_argument("--seed", type=int, default=68)
     parser.add_argument("--device", default="cpu")
@@ -1298,6 +1336,8 @@ def main():
         parser.error("family-mixed does not support resume or export-only")
     if args.cap_pulse and args.max_steps is None:
         parser.error("--cap-pulse requires --max-steps")
+    if args.pulse_v1_control and (not args.cap_pulse or args.family_mixed):
+        parser.error("--pulse-v1-control requires --cap-pulse and the default shard sampler")
     if args.shard_cache <= 0:
         parser.error("shard cache must be positive")
     Feature.capacity = args.shard_cache
@@ -1344,7 +1384,8 @@ def main():
                   args.learning_rate, args.seed, args.device, args.resume, examples.binding,
                   **({"max_steps": args.max_steps} if args.max_steps is not None else {}),
                   **({"family_mixed": True} if args.family_mixed else {}),
-                  **({"cap_pulse": True} if args.cap_pulse else {}))
+                  **({"cap_pulse": True} if args.cap_pulse else {}),
+                  **({"pulse_v1_control": True} if args.pulse_v1_control else {}))
     export(model, contract, destination, checkpoint_path=args.output / "checkpoint.pt",
            replace_hash=prior_hash if destination == args.output else None,
            coverage_path=args.output / "coverage.json",
