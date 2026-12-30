@@ -1022,7 +1022,7 @@ TEST_CASE("The PRISM panel shows the notes of the selected stem as readable stat
     CHECK_FALSE(panel.noteLine(0).isVisible());
 }
 
-TEST_CASE("The PRISM transport sends Play, Seek, and Space marks, and Separate shows for waiting clips")
+TEST_CASE("The PRISM transport sends Play, Seek, and Space marks, and Start analysis shows for waiting clips")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
     PrismPanel panel;
@@ -1114,7 +1114,7 @@ TEST_CASE("The PRISM transport sends Play, Seek, and Space marks, and Separate s
     REQUIRE(panel.playClipButton().isVisible());
     REQUIRE(panel.playStemButton().isVisible());
     REQUIRE(panel.separateButton().isVisible());
-    CHECK(panel.separateButton().getButtonText() == "Separate");
+    CHECK(panel.separateButton().getButtonText() == "Start analysis");
     click(panel.playClipButton());
     click(panel.playStemButton());
     click(panel.separateButton());
@@ -1128,7 +1128,7 @@ TEST_CASE("The PRISM transport sends Play, Seek, and Space marks, and Separate s
     model.pendingClips = 2;
     panel.setModel(model);
     CHECK(panel.playClipButton().getButtonText() == "Stop clip");
-    CHECK(panel.separateButton().getButtonText() == "Separate 2 clips");
+    CHECK(panel.separateButton().getButtonText() == "Start analysis");
 }
 
 TEST_CASE("The PRISM clip chips select a clip slot, Add clip adds one, and both wait while a job runs")
@@ -1458,15 +1458,15 @@ TEST_CASE("The PRISM header names the stage, the selected clip and stem, and the
     model.clipEnd = model.clipStart + 44100;
     model.pendingClips = 1;
     panel.setModel(model);
-    CHECK(panel.stageLine().getText() == "STEP 3 OF 4: CHOOSE THE STEM");
-    CHECK(panel.nextStepLine().getText() == "Next: Select Separate to split the clip into stems.");
+    CHECK(panel.stageLine().getText() == "STEP 3 OF 4: ANALYZE CLIPS");
+    CHECK(panel.nextStepLine().getText() == "Next: Select Start analysis to separate the clip, find notes and match the sound.");
 
     // A running job names its activity and asks the user to wait.
     model.pendingClips = 0;
     model.state = PrismImportState::Importing;
     model.activity = "Separating 0:12.0 to 0:13.0";
     panel.setModel(model);
-    CHECK(panel.stageLine().getText() == "STEP 3 OF 4: CHOOSE THE STEM, SEPARATING 0:12.0 TO 0:13.0");
+    CHECK(panel.stageLine().getText() == "STEP 3 OF 4: ANALYZE CLIPS, SEPARATING 0:12.0 TO 0:13.0");
     CHECK(panel.nextStepLine().getText().startsWith("Next: Wait for this step"));
 
     model.state = PrismImportState::Idle;

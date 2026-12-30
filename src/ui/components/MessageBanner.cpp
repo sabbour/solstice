@@ -41,6 +41,25 @@ int MessageBanner::preferredHeight()
     return tokens::size::controlHeight + tokens::space::sm;
 }
 
+juce::TextLayout MessageBanner::wrappedText(int width) const
+{
+    juce::AttributedString text;
+    text.setJustification(juce::Justification::centredLeft);
+    text.append(text_, font(tokens::type::detail), colour(tokens::colour::primaryInk));
+    juce::TextLayout layout;
+    layout.createLayout(text, static_cast<float>(juce::jmax(1, width)));
+    return layout;
+}
+
+int MessageBanner::wrappedHeight(int width) const
+{
+    width -= tokens::space::rowPaddingX * 2 + StatusBadge::textOffset();
+    if (trailingWidth_ > 0)
+        width -= trailingWidth_ + tokens::space::md;
+    return juce::jmax(preferredHeight(), wrappedText(width).getNumLines() * tokens::type::detail.lineHeight
+                                           + tokens::space::sm * 2);
+}
+
 void MessageBanner::paint(juce::Graphics& graphics)
 {
     drawInsetFrame(graphics, getLocalBounds().toFloat());
@@ -54,7 +73,10 @@ void MessageBanner::paint(juce::Graphics& graphics)
     if (trailingWidth_ > 0)
         content.removeFromRight(trailingWidth_ + tokens::space::md);
 
-    drawText(graphics, text_, content, tokens::type::detail, colour(tokens::colour::primaryInk));
+    if (getHeight() > preferredHeight())
+        wrappedText(content.getWidth()).draw(graphics, content.toFloat());
+    else
+        drawText(graphics, text_, content, tokens::type::detail, colour(tokens::colour::primaryInk));
 }
 
 void MessageBanner::resized()

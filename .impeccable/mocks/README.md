@@ -685,11 +685,11 @@ The page shows in AppShell in place of PRISM. The browser view fills the page be
 - **Regions:** SOURCE WAVEFORM with the marked clip, clip chip, SEPARATOR with HTDemucs and DeFormer, DeFormer caption, MATCH MODE with Factory and From scratch, TIME LIMIT in seconds, match mode caption, STEMS with 12 chips in wrapped rows, activity row with progress bar
 - **States:** DeFormer selected with its stems, From scratch matching while render 16 plays, first DeFormer download with progress
 
-The image shows DeFormer and From scratch selected. The **SEPARATOR** row shows below the clip chips. The selected segment is the model of the selected clip. A change makes a separated clip wait for **Separate** again. The caption tells that DeFormer takes about one minute for each second of audio and that the first use downloads about 330 MB. The row is disabled while a job runs.
+The image shows DeFormer and From scratch selected. The **SEPARATOR** row shows below the clip chips. The selected segment is the model of the selected clip. A change makes a separated clip wait for **Start analysis** again. The caption tells that DeFormer takes about one minute for each second of audio and that the first use downloads about 330 MB. The row is disabled while a job runs.
 
 The **MATCH MODE** row below it shows **Factory** and **From scratch**. A mode change stops a running match and starts it again in the new mode. **TIME LIMIT** starts at 300 seconds. A change to the limit applies to the next match. When time runs out, the caption tells you if PRISM kept a candidate.
 
-During a match, the waveform shares its well with the score graph. The line tracks the best score by render count. The header shows the best score, current score, elapsed seconds and active limit. Select **+60 s** or **Stop and keep** to control the search. Select a dot or its **Play** button to hear one of the three latest improvements. **Stop audio** ends playback.
+The waveform keeps its full height. The graph and its buttons sit directly above MATCH, beside the clip settings. On narrow pages they follow the settings. The line tracks the best score by render count. The header shows the best score, current score, elapsed seconds and active limit. Select **+60 s** or **Stop and keep** to control the search. Select a dot or its **Play** button to hear one of the three latest improvements. **Stop audio** ends playback.
 
 **STEMS** shows one chip for each stem, and the chips wrap into more rows. During the first DeFormer download, a progress bar shows below the activity row. The **JOBS** tray shows the same bar below the current job.
 
@@ -701,10 +701,10 @@ During a match, the waveform shares its well with the score graph. The line trac
 - **Goal:** Play and scrub the whole source, mark clips with Space while it plays, hear each clip and stem, and separate only when the clips are final.
 - **Issue:** #638
 - **Spec:** [PRISM.md](../../docs/specs/PRISM.md#mark-clips-and-start-a-match)
-- **Regions:** SOURCE WAVEFORM with the time strip and the playhead, clip start of Space with the tint to the playhead, transport row with Play or Pause, the time, Play clip, Play stem, and the key caption, clip chips, Separate with the number of waiting clips
-- **States:** source plays with a clip start from Space, two clips wait for Separate, selected stem plays
+- **Regions:** SOURCE WAVEFORM with the time strip and the playhead, clip start of Space with the tint to the playhead, transport row with Play or Pause, the time, Play clip, Play stem, and the key caption, clip chips, settings and Start analysis
+- **States:** source plays with a clip start from Space, two clips wait for Start analysis, selected stem plays
 
-The image is the gallery render while the source plays. The time strip at the top of the waveform holds the playhead handle, and a thin line runs down from it. Space set a clip start at 0:37.0, so a focus line marks it and the tint runs to the playhead. **Pause** has the primary style while the source plays, and the time shows the playhead and the length. The caption at the end of the row tells that the next Space sets the end and that Escape drops the start. Both clips wait, so **Separate 2 clips** shows beside the clip chips. After separation, **Play stem** shows beside **Play clip**, and the audio that plays shows **Stop clip** or **Stop stem**.
+The image is the gallery render while the source plays. The time strip at the top of the waveform holds the playhead handle, and a thin line runs down from it. Space set a clip start at 0:37.0, so a focus line marks it and the tint runs to the playhead. **Pause** has the primary style while the source plays, and the time shows the playhead and the length. The caption at the end of the row tells that the next Space sets the end and that Escape drops the start. One **Start analysis** button below the separator, mode and time limit starts both clips. A separation error wraps above the button. After separation, **Play stem** shows beside **Play clip**, and the audio that plays shows **Stop clip** or **Stop stem**.
 
 <a id="prism-changes"></a>
 ## PRISM: the Changes list and the marked controls

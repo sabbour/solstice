@@ -7,7 +7,7 @@
 namespace solstice::ui
 {
 /**
- * Message frame with a tone dot, one line of text, and one trailing control.
+ * Message frame with a tone dot, text, and one trailing control.
  * Its parent owns it and the trailing control. Construct and use it on the
  * JUCE message thread. It cannot fail and writes no disk state.
  */
@@ -26,6 +26,8 @@ public:
     void setTrailing(juce::Component* trailing, int width);
     /** Returns the banner height. */
     static int preferredHeight();
+    /** Returns the height for all lines at this width. Use on the message thread. */
+    int wrappedHeight(int width) const;
 
     /** JUCE calls this method on the message thread for painting. It cannot fail. */
     void paint(juce::Graphics&) override;
@@ -35,6 +37,7 @@ public:
     std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
 
 private:
+    juce::TextLayout wrappedText(int width) const;
     juce::String text_;
     StatusTone tone_ { StatusTone::Caption };
     juce::Component::SafePointer<juce::Component> trailing_;

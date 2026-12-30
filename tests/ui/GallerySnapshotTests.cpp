@@ -947,6 +947,26 @@ TEST_CASE("The PRISM match mode row matches the committed snapshots on the full 
         CHECK(limit.getX() >= prism.matchModeSelector().getRight());
         CHECK(limit.getBottom() <= prism.matchModeCaption().getY());
         checkSnapshot(shell, "prism-match-mode-" + (width == 0 ? juce::String("canvas") : juce::String(width)), update);
+        auto pending = model;
+        pending.stems.clear();
+        pending.selectedStem.clear();
+        pending.pendingClips = 1;
+        pending.listen.canPlay = true;
+        pending.state = ui::PrismImportState::Failed;
+        pending.error = "Stem separation failed. DeFormer needs 18 GB of free memory, and this computer has "
+                        "7 GB free. Close other apps or use HTDemucs.";
+        prism.setModel(pending);
+        const auto& banner = prism.errorBanner();
+        const auto& start = prism.separateButton();
+        REQUIRE(start.isVisible());
+        CHECK(start.getButtonText() == "Start analysis");
+        CHECK(banner.getTitle() == pending.error);
+        CHECK(banner.getY() >= prism.matchModeCaption().getBottom());
+        CHECK(banner.getHeight() == banner.wrappedHeight(banner.getWidth()));
+        CHECK(start.getY() >= banner.getBottom());
+        CHECK(start.getHeight() == start.preferredHeight());
+        CHECK(prism.getLocalBounds().contains(start.getBounds()));
+        checkSnapshot(shell, "prism-memory-" + (width == 0 ? juce::String("canvas") : juce::String(width)), update);
         auto running = model;
         running.state = ui::PrismImportState::Importing;
         running.activity = "Matching active controls";
@@ -964,6 +984,12 @@ TEST_CASE("The PRISM match mode row matches the committed snapshots on the full 
         REQUIRE(last != nullptr);
         REQUIRE(stop != nullptr);
         CHECK(first->isVisible());
+        CHECK(prism.waveformView().getHeight() == ui::tokens::canvas::prism::waveformHeight);
+        CHECK(first->getHeight() == ui::tokens::size::compactControlHeight);
+        if (width == 0)
+            CHECK(first->getX() > prism.matchTimeLimit().getRight());
+        else
+            CHECK(first->getY() >= prism.matchModeCaption().getBottom());
         CHECK(last->getRight() <= stop->getX());
         CHECK(prism.getLocalBounds().contains(stop->getBounds()));
         CHECK(first->getX() < last->getX());
@@ -1147,12 +1173,14 @@ TEST_CASE("The PRISM two-clip states match the committed snapshots on the full c
     matchBoth.match.clipBefore = { 46, 48 };
     matchBoth.match.clipAfter = { 100, 100 };
 
-    // Both clips wait for Separate. The source plays at 0:38.2, and Space set a new clip start at 0:37.0.
+    // Both clips wait for analysis. The source plays at 0:38.2, and Space set a new clip start at 0:37.0.
     auto transport = addClip;
     transport.clips[1] = { 33 * 44100, 36 * 44100 };
     transport.clipStart = transport.clips[1].start;
     transport.clipEnd = transport.clips[1].end;
     transport.pendingClips = 2;
+    transport.canChooseSeparator = true;
+    transport.canChooseMatchMode = true;
     transport.listen.canPlay = true;
     transport.listen.playing = ui::PrismListenState::Source;
     transport.listen.playhead = 38 * 44100 + 8820;

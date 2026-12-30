@@ -154,7 +154,7 @@ juce::String separationError(const PrismSeparationResult& result)
         return "PRISM cannot read its separation model list. Install Solstice again.";
     case PrismSeparationStatus::ModelUnavailable:
         return ("The separation model did not download. " + fromUtf8(result.error)).trimEnd()
-            + " Select Separate to try again.";
+            + " Select Start analysis to try again.";
     case PrismSeparationStatus::ModelHashMismatch:
         return "The downloaded separation model is not the expected file. Mark the clip again to download it again.";
     case PrismSeparationStatus::RuntimeError:
