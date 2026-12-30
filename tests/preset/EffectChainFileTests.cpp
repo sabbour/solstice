@@ -427,6 +427,52 @@ TEST_CASE("standalone effect chain load preserves routes inactive for both effec
     CHECK(*document->bytes() == before);
 }
 
+TEST_CASE("standalone effect chain export writes current slots, power and parameter identities")
+{
+    auto document = parse(fullPreset()).document;
+    REQUIRE(static_cast<bool>(document));
+    document = applyTo(document, planEffectType(*document, 1, EffectType::Compressor));
+    document = applyTo(document, planEffectType(*document, 12, EffectType::Eq));
+    document = applyTo(document, planParamValue(*document, "Effect 12 Enabled", "0.0"));
+    document = applyTo(document, planParamValue(*document, "Effect 1 Compressor Attack", "0.625"));
+    document = applyTo(document, planParamValue(*document, "Effect 12 EQ Gain 2", "-0.5"));
+    document = applyTo(document, planParamValue(*document, "Effect Routing Type", "2.0"));
+    const auto text = emitEffectChain(*document, "abcdef0123456789abcdef0123456789");
+    REQUIRE(text.has_value());
+    const auto chain = parseEffectChainFile(*text);
+    INFO(diagnosticText(chain.diagnostics));
+    REQUIRE(chain.valid());
+    CHECK(chain.version.value == "2.0.11");
+    CHECK(chain.uuid.value == "abcdef0123456789abcdef0123456789");
+    CHECK(chain.routingKind.value == "2");
+    REQUIRE(chain.slots.size() == 12);
+    CHECK(chain.slots[0].category.value == "Compressor");
+    CHECK(chain.slots[0].enabled.value == "1");
+    REQUIRE(chain.slots[0].parameters.size() == 7);
+    CHECK(chain.slots[0].parameters[0].id.value == "Compressor Attack");
+    CHECK(chain.slots[0].parameters[0].kind.value == "93");
+    CHECK(chain.slots[0].parameters[0].value.value == "0.625");
+    CHECK(chain.slots[1].category.value == "Empty");
+    CHECK(chain.slots[1].parameters.empty());
+    CHECK(chain.slots[11].enabled.value == "0");
+    REQUIRE(chain.slots[11].parameters.size() == 15);
+    CHECK(chain.slots[11].parameters[4].id.value == "EQ Gain 2");
+    CHECK(chain.slots[11].parameters[4].kind.value == "78");
+    CHECK(chain.slots[11].parameters[4].subIndex.value == "1");
+    CHECK(chain.slots[11].parameters[4].value.value == "-0.5");
+    CHECK(emitEffectChainFile(chain).value() == *text);
+    CHECK_FALSE(emitEffectChain(*document, "invalid").has_value());
+
+    auto target = parse(fullPreset()).document;
+    REQUIRE(static_cast<bool>(target));
+    target = applyTo(target, planParamValue(*target, "Effect Routing Type", "2.0"));
+    target = applyTo(target, planEffectChainLoad(*target, chain));
+    CHECK(field(*target, "Effect 1 Compressor Attack").value.value == "0.625");
+    CHECK(field(*target, "Effect 12 Enabled").value.value == "0.0");
+    CHECK(field(*target, "Effect 12 EQ Gain 2").value.value == "-0.5");
+    CHECK(field(*target, "Effect Routing Type").value.value == "2.0");
+}
+
 TEST_CASE("standalone effect chain rejects malformed structure and field values")
 {
     const auto source = chain();

@@ -30,6 +30,10 @@ void registerEffects(EditorParts& parts)
             action);
         finishEdit(parts, result);
     });
+    parts.effects.setChainFileCallback([&parts](ui::EffectChainFileAction action) {
+        if (parts.effectChainFile)
+            parts.effectChainFile(action);
+    });
     parts.modelUpdates.push_back([&parts] { parts.effects.setPanelState(parts.panel); });
     parts.effects.setPanelState(parts.panel);
 }

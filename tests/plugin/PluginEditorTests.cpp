@@ -3,6 +3,7 @@
 #include "AssetFreeSine.h"
 #include "EditorController.h"
 #include "EditorScale.h"
+#include "EffectChainFile.h"
 #include "registrations/EditorRegistration.h"
 #include "PluginPaths.h"
 #include "PluginState.h"
@@ -872,6 +873,46 @@ TEST_CASE ("A state with a path that is not valid UTF-8 keeps the previous docum
     CHECK (controller.session().path() == std::filesystem::u8path (before.document.path));
     CHECK (*controller.session().document()->bytes() == before.bytes);
     window.reset();
+}
+
+TEST_CASE ("Effect chain file: plug-in wiring round trip and stale rejection")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    Processor processor;
+    auto window = openWindow(processor);
+    auto& controller = processor.editorController();
+    REQUIRE(controller.parts() != nullptr);
+    REQUIRE(static_cast<bool>(controller.parts()->effectChainFile));
+    auto& wiring = controller.wiring();
+    REQUIRE(wiring.effectType(1, solstice::preset::EffectType::Compressor, wiring.documentGeneration()).changed);
+    const auto document = controller.session().document();
+    const auto text = solstice::preset::emitEffectChain(*document, "abcdef0123456789abcdef0123456789");
+    REQUIRE(text.has_value());
+    const auto chain = solstice::preset::parseEffectChainFile(*text);
+    REQUIRE(chain.valid());
+    const auto generation = wiring.documentGeneration();
+    REQUIRE(wiring.effectType(1, solstice::preset::EffectType::Empty, generation).changed);
+    const auto restored = wiring.effectChainLoad(chain, wiring.documentGeneration());
+    REQUIRE(restored.changed);
+    const auto restoredText = solstice::preset::emitEffectChain(*controller.session().document(), chain.uuid.value);
+    REQUIRE(restoredText.has_value());
+    CHECK(*restoredText == *text);
+    const auto before = *controller.session().document()->bytes();
+    const auto invalid = wiring.effectChainLoad(solstice::preset::parseEffectChainFile("<WRONG/>"), wiring.documentGeneration());
+    CHECK_FALSE(invalid.ok());
+    CHECK(*controller.session().document()->bytes() == before);
+    auto different = *text;
+    const auto routing = different.find("routingKind=\"0\"");
+    REQUIRE(routing != std::string::npos);
+    different.replace(routing, std::string("routingKind=\"0\"").size(), "routingKind=\"2\"");
+    const auto mismatch = wiring.effectChainLoad(solstice::preset::parseEffectChainFile(different), wiring.documentGeneration());
+    CHECK_FALSE(mismatch.ok());
+    CHECK(mismatch.error == "Loading a different routing configuration is not supported.");
+    CHECK(*controller.session().document()->bytes() == before);
+    const auto stale = wiring.effectChainLoad(chain, generation);
+    CHECK_FALSE(stale.ok());
+    CHECK(stale.error == "The preset changed. Try the chain action again.");
+    CHECK(*controller.session().document()->bytes() == before);
 }
 
 TEST_CASE ("The plug-in window opens and closes 50 times and keeps the document and the history")

@@ -1,5 +1,6 @@
 #include "EditorController.h"
 #include "EditorView.h"
+#include "EffectChainFile.h"
 #include "LiveCurveMarkers.h"
 #include "PerformanceSettings.h"
 #include "Preset.h"
@@ -7,6 +8,7 @@
 #include "StandaloneClock.h"
 #include "Win.h"
 #include "components/IconButton.h"
+#include "components/ComboBox.h"
 #include "components/Knob.h"
 #include "components/VerticalSlider.h"
 #include "panels/ControlFactory.h"
@@ -123,6 +125,16 @@ juce::Button* clockButton(juce::Component& root)
     for (auto* child : root.getChildren())
         if (auto* button = clockButton(*child))
             return button;
+    return nullptr;
+}
+
+juce::Component* component(juce::Component& root, const juce::String& id)
+{
+    if (root.getComponentID() == id)
+        return &root;
+    for (auto* child : root.getChildren())
+        if (auto* found = component(*child, id))
+            return found;
     return nullptr;
 }
 
@@ -472,6 +484,117 @@ std::filesystem::path writePreset(const char* name, const std::string& bytes)
     return path;
 }
 } // namespace
+
+TEST_CASE("Effect chain file: desktop and plug-in round trip, cancel, invalid and stale chooser")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    for (const auto profile : {editor::ShellProfile::Desktop, editor::ShellProfile::Plugin})
+    {
+        RecordingEngine engine;
+        editor::EditorPlatform platform;
+        platform.profile = profile;
+        editor::FileRequest request {};
+        std::function<void(std::optional<std::filesystem::path>)> pending;
+        platform.chooseFile = [&](editor::FileRequest value,
+            std::function<void(std::optional<std::filesystem::path>)> done) {
+            request = value;
+            pending = std::move(done);
+        };
+        editor::EditorController controller(engine, std::move(platform));
+        editor::EditorView view;
+        controller.attach(view);
+        auto* load = dynamic_cast<ui::ComboBox*>(component(view.effects(), "effects.chain.load"));
+        auto* save = dynamic_cast<ui::IconButton*>(component(view.effects(), "effects.chain.save"));
+        REQUIRE(load != nullptr);
+        REQUIRE(save != nullptr);
+        CHECK(load->model().enabled);
+        CHECK(save->model().enabled);
+        auto& wiring = controller.wiring();
+        REQUIRE(wiring.effectType(1, solstice::preset::EffectType::Compressor, wiring.documentGeneration()).changed);
+        REQUIRE(wiring.effectType(12, solstice::preset::EffectType::Eq, wiring.documentGeneration()).changed);
+        REQUIRE(wiring.control({ "Effect 12 Enabled", ui::ControlGesture::Commit, 0.0 }).changed);
+        const auto original = *controller.session().document()->bytes();
+        const auto path = tempRoot() / ("solstice-chain-" + std::to_string(juce::Time::currentTimeMillis())
+            + (profile == editor::ShellProfile::Desktop ? "-desktop.equatoreffectchain" : "-plugin.equatoreffectchain"));
+        save->press();
+        CHECK(request == editor::FileRequest::SaveEffectChain);
+        REQUIRE(static_cast<bool>(pending));
+        std::exchange(pending, {})(path);
+        std::ifstream input(path, std::ios::binary);
+        const std::string bytes((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
+        const auto exported = solstice::preset::parseEffectChainFile(bytes);
+        REQUIRE(exported.valid());
+        CHECK(exported.slots[0].category.value == "Compressor");
+        CHECK(exported.slots[11].enabled.value == "0");
+
+        REQUIRE(wiring.effectType(1, solstice::preset::EffectType::Empty, wiring.documentGeneration()).changed);
+        REQUIRE(wiring.effectType(12, solstice::preset::EffectType::Empty, wiring.documentGeneration()).changed);
+        const auto empty = *controller.session().document()->bytes();
+        load->showMenu();
+        CHECK(request == editor::FileRequest::OpenEffectChain);
+        REQUIRE(static_cast<bool>(pending));
+        std::exchange(pending, {})(std::nullopt);
+        CHECK(*controller.session().document()->bytes() == empty);
+        load->showMenu();
+        REQUIRE(static_cast<bool>(pending));
+        std::exchange(pending, {})(path);
+        const auto& document = *controller.session().document();
+        const auto type = std::find_if(document.parameters().begin(), document.parameters().end(),
+            [](const auto& field) { return field.id == "Effect 1 Type"; });
+        REQUIRE(type != document.parameters().end());
+        CHECK(type->value.value == "11.0");
+        const auto restored = solstice::preset::emitEffectChain(document, exported.uuid.value);
+        REQUIRE(restored.has_value());
+        CHECK(*restored == bytes);
+
+        const auto beforeInvalid = *controller.session().document()->bytes();
+        const auto invalid = writePreset("invalid.equatoreffectchain", "<WRONG/>");
+        load->showMenu();
+        REQUIRE(static_cast<bool>(pending));
+        std::exchange(pending, {})(invalid);
+        CHECK(*controller.session().document()->bytes() == beforeInvalid);
+        const auto mismatchText = solstice::preset::emitEffectChain(document, exported.uuid.value);
+        REQUIRE(mismatchText.has_value());
+        auto mismatchBytes = *mismatchText;
+        const auto routing = mismatchBytes.find("routingKind=\"0\"");
+        REQUIRE(routing != std::string::npos);
+        mismatchBytes.replace(routing, std::string("routingKind=\"0\"").size(), "routingKind=\"2\"");
+        const auto mismatch = writePreset("routing.equatoreffectchain", mismatchBytes);
+        load->showMenu();
+        REQUIRE(static_cast<bool>(pending));
+        std::exchange(pending, {})(mismatch);
+        CHECK(*controller.session().document()->bytes() == beforeInvalid);
+        const auto beforeStale = *controller.session().document()->bytes();
+        load->showMenu();
+        REQUIRE(static_cast<bool>(pending));
+        REQUIRE(wiring.effectType(2, solstice::preset::EffectType::Bitcrusher, wiring.documentGeneration()).changed);
+        const auto afterEdit = *controller.session().document()->bytes();
+        std::exchange(pending, {})(path);
+        CHECK(*controller.session().document()->bytes() == afterEdit);
+        CHECK(afterEdit != beforeStale);
+        save->press();
+        REQUIRE(static_cast<bool>(pending));
+        std::exchange(pending, {})(path);
+        std::ifstream unchanged(path, std::ios::binary);
+        CHECK(std::string(std::istreambuf_iterator<char>(unchanged), std::istreambuf_iterator<char>()) == bytes);
+        const auto cancelPath = path.parent_path() / (path.stem().string() + "-cancel.equatoreffectchain");
+        save->press();
+        REQUIRE(static_cast<bool>(pending));
+        std::exchange(pending, {})(std::nullopt);
+        CHECK_FALSE(std::filesystem::exists(cancelPath));
+        CHECK(std::filesystem::exists(path));
+        save->press();
+        REQUIRE(static_cast<bool>(pending));
+        REQUIRE(wiring.effectType(3, solstice::preset::EffectType::Chorus, wiring.documentGeneration()).changed);
+        std::exchange(pending, {})(cancelPath);
+        CHECK_FALSE(std::filesystem::exists(cancelPath));
+        CHECK(original != empty);
+        controller.detach();
+        std::filesystem::remove(path);
+        std::filesystem::remove(invalid);
+        std::filesystem::remove(mismatch);
+    }
+}
 
 TEST_CASE("An Open result after the window closes applies, and after the controller is destroyed does nothing")
 {
