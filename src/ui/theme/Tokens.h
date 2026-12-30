@@ -324,6 +324,7 @@ inline constexpr int dropTitleTop { 56 };
 inline constexpr int dropButtonCentre { 96 };
 inline constexpr int waveformHeight { 120 };
 inline constexpr int timeLimitWidth { 112 };
+inline constexpr int scoreGraphHeight { 64 };
 /** The 16:9 still at the left of a YouTube result row. */
 inline constexpr int thumbnailWidth { 64 };
 inline constexpr int thumbnailHeight { 36 };

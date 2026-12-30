@@ -856,6 +856,15 @@ PrismPanel::PrismPanel() : waveform_(std::make_unique<Waveform>())
 
 PrismPanel::~PrismPanel() = default;
 
+void PrismPanel::setScores(const std::vector<PrismMatchModel::ScorePoint>& scores)
+{
+    const bool resize = scores.empty() != model_.match.scores.empty();
+    model_.match.scores = scores;
+    if (resize)
+        resized();
+    repaint(scoreGraph_);
+}
+
 void PrismPanel::setModel(PrismPanelModel model)
 {
     model_ = std::move(model);
@@ -1465,6 +1474,7 @@ void PrismPanel::layoutSource(juce::Rectangle<int>& area)
 
 void PrismPanel::layoutWaveform(juce::Rectangle<int>& area)
 {
+    scoreGraph_ = {};
     waveformTitle_ = takeSection(area);
     sourceLines_ = {};
     axis_ = {};
@@ -1477,8 +1487,10 @@ void PrismPanel::layoutWaveform(juce::Rectangle<int>& area)
     }
     sourceLines_ = area.removeFromTop(tokens::type::itemTitle.lineHeight + tokens::type::detail.lineHeight);
     area.removeFromTop(tokens::space::sm);
-    waveform_->setBounds(area.removeFromTop(waveformHeight));
+    const auto graphHeight = model_.match.scores.empty() ? 0 : tokens::canvas::prism::scoreGraphHeight;
+    waveform_->setBounds(area.removeFromTop(waveformHeight - graphHeight));
     axis_ = area.removeFromTop(tokens::type::caption.lineHeight);
+    scoreGraph_ = area.removeFromTop(graphHeight);
     transportTime_ = {};
     transportHint_ = {};
     if (playSource_.isVisible())
@@ -1795,6 +1807,43 @@ void PrismPanel::paint(juce::Graphics& graphics)
     }
 
     drawText(graphics, "SOURCE WAVEFORM", waveformTitle_, tokens::type::sectionTitle);
+    if (!scoreGraph_.isEmpty() && !model_.match.scores.empty())
+    {
+        auto graph = scoreGraph_;
+        auto header = graph.removeFromTop(tokens::type::caption.lineHeight);
+        const auto& scores = model_.match.scores;
+        const auto& last = scores.back();
+        drawText(graphics, "Best " + juce::String(last.best) + "/100     Current " + juce::String(last.current)
+                 + "/100", header, tokens::type::compactButton);
+        drawText(graphics, juce::String(last.seconds, 1) + " s", header, tokens::type::caption,
+                 juce::Justification::centredRight);
+        auto axis = graph.removeFromBottom(tokens::type::caption.lineHeight);
+        drawText(graphics, "0 renders", axis, tokens::type::caption);
+        drawText(graphics, juce::String(static_cast<juce::int64>(last.renders)) + " renders", axis,
+                 tokens::type::caption, juce::Justification::centredRight);
+        graphics.setColour(colour(tokens::colour::display));
+        graphics.fillRoundedRectangle(graph.toFloat(), tokens::size::insetRadius);
+        const auto plot = graph.reduced(tokens::space::xs).toFloat();
+        juce::Path trace;
+        juce::Point<float> end;
+        for (const auto& score : scores)
+        {
+            const auto x = plot.getX() + plot.getWidth() * static_cast<float>(score.renders) / static_cast<float>(last.renders);
+            const auto y = plot.getBottom() - plot.getHeight() * static_cast<float>(score.best) / 100.0f;
+            if (&score == &scores.front())
+                trace.startNewSubPath(x, y);
+            else
+            {
+                trace.lineTo(x, end.y);
+                trace.lineTo(x, y);
+            }
+            end = { x, y };
+        }
+        graphics.setColour(colour(tokens::colour::press));
+        graphics.strokePath(trace, juce::PathStrokeType(tokens::size::graphTraceWidth));
+        constexpr auto diameter = tokens::size::graphNodeDiameter;
+        graphics.fillEllipse(juce::Rectangle<float>(diameter, diameter).withCentre(end));
+    }
     if (!emptyWaveform_.isEmpty())
         drawText(graphics, emptyWaveformText, emptyWaveform_, tokens::type::caption, juce::Justification::topLeft);
     if (!sourceLines_.isEmpty())

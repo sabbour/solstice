@@ -655,6 +655,7 @@ PrismRefinementResult runPrismRefinement(
             return {};
         }
         auto& snapshot = trial.snapshot;
+        const auto currentScore = snapshot.combined.score;
         std::vector<double> losses;
         for (const auto& score : snapshot.scores)
             losses.push_back(score.loss);
@@ -680,6 +681,8 @@ PrismRefinementResult runPrismRefinement(
                                               clear(request, item.coordinate.id)});
             }
         }
+        if (request.scored)
+            request.scored(result.renders, currentScore, result.best.combined.score);
         if (improved && progress)
             progress(result);
         return losses;

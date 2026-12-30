@@ -1930,6 +1930,8 @@ TEST_CASE("PRISM factory integration uses native full scoring and keeps a comple
     request.refinementGenerations = 150;
     std::size_t calls = 0;
     std::vector<app::PrismPairMatchResult> updates;
+    std::vector<std::size_t> scored;
+    request.scored = [&](std::size_t renders, double, double) { scored.push_back(renders); };
     const auto result = app::runPrismProposalMatch(request,
         [&](const preset::PresetDocument&, const app::PrismRenderRequest& render,
             const std::function<bool()>& cancelled) {
@@ -1954,6 +1956,9 @@ TEST_CASE("PRISM factory integration uses native full scoring and keeps a comple
     CHECK(updates.front().after.valid);
     CHECK(updates.front().after.loss > 0.0);
     CHECK(result.renders == updates.front().renders + 2);
+    REQUIRE(scored.size() == 2);
+    CHECK(scored.front() == 1);
+    CHECK(scored.back() == 2);
     CHECK(result.renders < updates.front().renders + 150 * 8);
 }
 

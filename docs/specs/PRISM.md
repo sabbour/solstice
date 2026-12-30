@@ -60,6 +60,8 @@ PRISM checks the sound at each pitch before it splits a held note. This keeps ch
 
 Before you start, set **TIME LIMIT** beside **MATCH MODE**. Enter 1 to 86,400 whole seconds or use the arrows. The default is 300 seconds. Solstice remembers the value on this computer. A change applies to the next match, not the one in progress.
 
+The graph below the waveform plots the best accepted score out of 100 against the number of renders. **Current** shows the last completed score. The time in seconds is the elapsed match time at that evaluation. A flat line means the search continued without a higher score. For two clips, the graph uses their combined score after both renders finish. The graph stays with the result when time runs out. Each new match starts with an empty graph.
+
 Each **Factory** or **From scratch** match gets its own time limit. **Match both clips** shares one limit between the two clips. Separation, note analysis and playback preparation do not use match time. At the limit, the search stops at the next safe point. PRISM and the job tray report the time limit separately from **Cancel**. You can play or save the best completed candidate. If no candidate is ready, increase the limit and select the stem or **Match both clips** again.
 
 You can edit the preset or change editor pages while Solstice works. Live preview stays available between candidate auditions. Leaving the PRISM page leaves the job active.
