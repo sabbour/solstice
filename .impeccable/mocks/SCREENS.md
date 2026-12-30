@@ -40,7 +40,14 @@ The captures also keep these exact mock differences outside the two changed regi
 | `preset-unsaved` | Mock 08 still shows a discard-only `CHANGES WILL BE UNSAVED` warning, `IGNORE WARNINGS`, `CANCEL`, and `OK` over the preset browser. The gallery shows `Unsaved preset`, `Save the current preset before this action?`, and `Save`, `Discard`, `Cancel` over SYNTH. The mock needs the current dialog and background from the spec. Mock 08 needs a fresh capture of the current dialog at the mock scale. |
 | `content-browser` | Mock 25 is a 1.5x image of the Source 1 browser. The gallery uses the fixed canvas and 75% scale. The fixture keeps `FACTORY`, `Digital`, and the drop target from mock 25. The 1.5x outline of the dot is a different raster from the 1x capture, so a 1x reduction of the dot differs from the capture by 10 levels on average. Before the change, it differed by 20 levels. |
 
-The eight section goldens `graphs-1024`, `graphs-600`, `routing-1024`, `routing-600`, `source-1024`, `source-600`, `modulation-1024`, and `modulation-600` still need fresh native captures. They are not part of this slice.
+The eight section goldens come from older renders. The Windows ARM64 `x64-debug` run at `8ea0a87` gives the same pixel counts as #739 lists. Each changed region below was compared with the same control in the mocks.
+
+| Gallery snapshots | Different pixels at 1024 / 600 | Cause | Mock comparison | Golden |
+| --- | --- | --- | --- | --- |
+| `routing` | 325 / 325 | The schema now makes `Filter Routing Type`, `Effect Modulation Mode`, and `Flip Flop 1` editable. An editable selector shows its chevron. | Each selector in mock [06](06-structural-controls.png) is editable and shows the chevron. The read-only `Effect Routing Type` keeps no chevron. | Updated from the native capture. |
+| `source` | 19842 / 13091 | A filter with its power off dims its strip, as for `page-synth` above. Both gallery filters are off. | Mock [01](01-synth.png) shows the off `FILTER 2` with the same dimmed strip. | Updated from the native capture. |
+| `modulation` | 18575 / 19516 | The LFO preview shows two cycles. `Multi-mod 1 Loop Start Position` is editable. A Math Quantise Resolution of `0` shows `2 steps` in a stepper. The modified envelope puts its Release bend handle at the middle of the curve length. | Mock 01 shows the two-cycle LFO preview. Mock 06 shows the filled body of an editable knob. Mock [05](05-control-library.png) shows the stepper. No mock shows a bent envelope stage. | Unchanged. The bent Release stage needs a mock. |
+| `graphs` | 1114 / 1081 | Each envelope bend handle is at the middle of the curve length, as [EDITOR_UI.md](../../docs/specs/EDITOR_UI.md#second-row) requires. The old golden puts it at the middle of the stage time. | Mock 06 shows no bend handle. Mocks 01 and 56 show handles only on straight stages. No mock shows a bent envelope stage. | Unchanged. The bent stages need a mock. |
 
 **Obsolete** marks a retained image that no longer defines the editor. These rows record where the fixed canvas replaces the old layouts:
 
