@@ -872,7 +872,10 @@ TEST_CASE("C-mod-popup: the open transfer card follows one route identity and cl
     model.rows.push_back(model.rows[0]);
     popup.setModel(model);
     CHECK_FALSE(popup.editedCurve());
+    popup.editButton(0).onClick();
+    CHECK_FALSE(popup.editedCurve());
     model.rows.erase(model.rows.begin());
+    popup.setModel(model);
     popup.editButton(0).onClick();
     REQUIRE(popup.editedCurve() == 0);
     model.rows.erase(model.rows.begin());
