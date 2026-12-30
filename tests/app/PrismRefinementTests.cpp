@@ -414,6 +414,42 @@ TEST_CASE("PRISM refinement fits bounded gain and onset without changing replay 
     CHECK(equal(result.initial.audio[0], fake()(*result.initial.document, result.initial.requests[0], {})));
 }
 
+TEST_CASE("PRISM refinement applies existing controls and missing effect fields in one revision")
+{
+    auto input = request();
+    const auto effect = preset::planEffectType(*input.document, 1, preset::EffectType::Bitcrusher);
+    REQUIRE(effect.valid());
+    const auto applied = preset::apply(*input.document, effect.plan);
+    REQUIRE(applied.valid());
+    auto bytes = *applied.document->bytes();
+    for (const auto* id : {"Effect 1 Bitcrusher Drive", "Effect 1 Bitcrusher Dry / Wet"}) {
+        const auto start = bytes.find(std::string("<PARAM id=\"") + id + "\"");
+        REQUIRE(start != std::string::npos);
+        const auto end = bytes.find("/>", start);
+        REQUIRE(end != std::string::npos);
+        bytes.erase(start, end + 2 - start);
+        input.controls.push_back(id);
+    }
+    const auto parsed = preset::parse(bytes);
+    REQUIRE(parsed.valid());
+    input.document = parsed.document;
+    int calls = 0;
+    const auto result = app::runPrismRefinement(input,
+        [&](const preset::PresetDocument& doc, const app::PrismRenderRequest& render,
+            const std::function<bool()>&) {
+            if (++calls == 2) {
+                CHECK(doc.revision() == input.document->revision() + 1);
+                CHECK(field(doc, "Filter 1 Cutoff") != 0.5);
+                CHECK(field(doc, "Effect 1 Bitcrusher Drive") > 0.0);
+                CHECK(field(doc, "Effect 1 Bitcrusher Dry / Wet") > 0.0);
+            }
+            return tone(render.frames, 0.5, 0);
+        }, {}, [&] { return calls == 2; });
+    REQUIRE(result.status == app::PrismRefinementStatus::Cancelled);
+    CHECK(result.renders == 2);
+    CHECK(*input.document->bytes() == bytes);
+}
+
 TEST_CASE("PRISM refinement writes small effect values as plain decimals and keeps the original")
 {
     auto input = request();

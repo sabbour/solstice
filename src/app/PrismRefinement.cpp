@@ -309,26 +309,37 @@ std::shared_ptr<const preset::PresetDocument> edit(
     const preset::PresetDocument& document, const std::vector<Control>& controls,
     const std::vector<double>& values)
 {
-    std::shared_ptr<const preset::PresetDocument> current {&document, [](const preset::PresetDocument*) {}};
+    preset::EditPlan batch {document.revision(), {}};
+    std::optional<preset::Edit> additions;
     for (std::size_t index = 0; index < controls.size(); ++index) {
         const auto& item = controls[index];
-        const auto stored = field(*current, item.coordinate.id);
+        const auto stored = field(document, item.coordinate.id);
         if (stored && *stored == values[index])
             continue;
         auto plan = item.effect
-            ? stored ? preset::planParamValue(*current, item.coordinate.id, raw(values[index]))
-                     : preset::planParamAdd(*current, item.coordinate.id, raw(values[index]))
+            ? stored ? preset::planParamValue(document, item.coordinate.id, raw(values[index]))
+                     : preset::planParamAdd(document, item.coordinate.id, raw(values[index]))
             : ui::storedSourceControl(*item.spec)
-                ? ui::planStoredControlRawValue(*current, *item.spec, values[index])
-                : ui::planControlRawValue(*current, *item.spec, values[index]);
+                ? ui::planStoredControlRawValue(document, *item.spec, values[index])
+                : ui::planControlRawValue(document, *item.spec, values[index]);
         if (! plan.valid())
             return {};
-        const auto applied = preset::apply(*current, plan.plan);
-        if (! applied.valid())
-            return {};
-        current = applied.document;
+        for (auto& change : plan.plan.edits) {
+            // Missing effect fields share the insertion point before the root close tag.
+            if (change.start != change.end)
+                batch.edits.push_back(std::move(change));
+            else if (! additions)
+                additions = std::move(change);
+            else if (additions->start == change.start)
+                additions->replacement += change.replacement;
+            else
+                return {};
+        }
     }
-    return current;
+    if (additions)
+        batch.edits.push_back(std::move(*additions));
+    const auto applied = preset::apply(document, std::move(batch));
+    return applied.valid() ? applied.document : nullptr;
 }
 
 bool prepare(const PrismRefinementClip& input, PrismRenderRequest& output)
