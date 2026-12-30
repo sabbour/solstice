@@ -101,6 +101,10 @@ public:
         return {};
     }
     bool nativeAudio() const override { return native; }
+    editor::EngineChoice engineChoice() const override
+    {
+        return native ? editor::EngineChoice::Solstice : editor::EngineChoice::Vst3;
+    }
 
     std::vector<editor::DocumentCommit> commits;
     std::vector<std::vector<std::string>> fields;
@@ -1053,7 +1057,7 @@ TEST_CASE("The SEABOARD switch shows PERFORM, which sends native settings and pl
     controller.detach();
 }
 
-TEST_CASE("The Tuning button on both SEABOARD views opens the tuning settings with the focus on Tuning mode")
+TEST_CASE("Live tuning updates both playing views without a modal and rejects hosted edits")
 {
     const juce::ScopedJuceInitialiser_GUI juce;
     RecordingEngine engine;
@@ -1077,33 +1081,53 @@ TEST_CASE("The Tuning button on both SEABOARD views opens the tuning settings wi
     REQUIRE(performTuning.isVisible());
     CHECK(performTuning.button().getButtonText() == "Maqam");
 
-    // Return opens the settings of the editor without an audio device: the MIDI settings, at Tuning mode.
+    using Kind = ui::AudioMidiAction::Kind;
     CHECK(static_cast<juce::Component&>(seaboardTuning.button()).keyPressed(juce::KeyPress(juce::KeyPress::returnKey)));
-    auto* settings = dynamic_cast<ui::MidiSettingsPanel*>(view.shell().modal());
-    REQUIRE(settings != nullptr);
-    CHECK(&settings->tuningFocusTarget() == &settings->tuningModeSelector());
-
-    // A change in the settings shows on the button.
-    CHECK(settings->tuningModeSelector().keyPressed(juce::KeyPress(juce::KeyPress::upKey)));
+    REQUIRE(seaboardTuning.panelOpen());
+    REQUIRE(view.shell().modal() == nullptr);
+    CHECK(&seaboardTuning.panelFocusTarget() == &seaboardTuning.selector(Kind::TuningMode));
+    CHECK(seaboardTuning.selector(Kind::TuningMode).keyPressed(juce::KeyPress(juce::KeyPress::upKey)));
     CHECK(engine.tuningValue.mode == solstice::synth::TuningMode::QuarterToneKeys);
-    controller.refresh();
+    CHECK(view.seaboard().model().quarterTones);
+    CHECK(view.perform().model().quarterTones);
     CHECK(seaboardTuning.button().getButtonText() == "Quarter tones");
     CHECK(performTuning.button().getButtonText() == "Quarter tones");
-    settings->doneButton().onClick();
-    CHECK(view.shell().modal() == nullptr);
+    controller.showPerform();
+    CHECK_FALSE(seaboardTuning.panelOpen());
+    auto& page = view.perform();
+    std::vector<std::pair<juce::Component*, juce::Rectangle<int>>> controls;
+    for (auto* child : page.getChildren())
+        if (child != &performTuning && child->isVisible())
+            controls.emplace_back(child, child->getBounds());
+    CHECK(static_cast<juce::Component&>(performTuning.button()).keyPressed(juce::KeyPress(juce::KeyPress::spaceKey)));
+    REQUIRE(performTuning.panelOpen());
+    const auto bounds = page.getLocalArea(&performTuning.panel(), performTuning.panel().getLocalBounds());
+    CHECK(page.getLocalBounds().contains(bounds));
+    for (const auto& [child, before] : controls)
+    {
+        CHECK(child->getBounds() == before);
+        CHECK_FALSE(bounds.intersects(before));
+        if (performTuning.getBounds().contains(before.getCentre()))
+            CHECK_FALSE(performTuning.hitTest(before.getCentreX() - performTuning.getX(),
+                                               before.getCentreY() - performTuning.getY()));
+    }
+    CHECK(performTuning.selector(Kind::TuningMode).keyPressed(juce::KeyPress(juce::KeyPress::downKey)));
+    CHECK(view.seaboard().model().keyCents[4] == -50);
+    CHECK(view.perform().model().keyCents == view.seaboard().model().keyCents);
 
-    // While hosted Studio Player plays, the button shows Unavailable and the card takes the focus.
     engine.native = false;
     controller.refresh();
     CHECK(seaboardTuning.button().getButtonText() == "Unavailable");
     CHECK(seaboardTuning.button().isEnabled());
-    controller.showPerform();
-    CHECK(static_cast<juce::Component&>(performTuning.button()).keyPressed(juce::KeyPress(juce::KeyPress::spaceKey)));
-    settings = dynamic_cast<ui::MidiSettingsPanel*>(view.shell().modal());
-    REQUIRE(settings != nullptr);
-    CHECK(settings->getWantsKeyboardFocus());
-    CHECK(settings->getDescription().startsWith("Tuning modes require the Solstice engine"));
-    view.shell().closeModal();
+    REQUIRE(performTuning.panelOpen());
+    CHECK(&performTuning.panelFocusTarget() == &performTuning.panel());
+    CHECK(performTuning.panel().getWantsKeyboardFocus());
+    CHECK(performTuning.panel().getDescription().startsWith("Tuning modes require the Solstice engine"));
+    CHECK_FALSE(performTuning.selector(Kind::TuningMode).model().enabled);
+    CHECK(performTuning.selector(Kind::TuningMode).keyPressed(juce::KeyPress(juce::KeyPress::upKey)));
+    CHECK(engine.tuningValue.mode == solstice::synth::TuningMode::Maqam);
+    controller.showPage(ui::EditorTab::Synth);
+    CHECK_FALSE(performTuning.panelOpen());
     controller.detach();
 }
 

@@ -1,6 +1,8 @@
 #include "editor/EditorRegistration.h"
 #include "DesktopAudioSettings.h"
 #include "DesktopEditorEngine.h"
+#include "EditorController.h"
+#include "EditorView.h"
 
 #include "PresetHistory.h"
 #include "panels/AboutPanel.h"
@@ -63,7 +65,6 @@ struct Fixture
         shell.setDocumentCallback([this](ui::DocumentCommand command) { documents.push_back(command); });
         app::editor::registerPanelState(parts);
         parts.openDeviceSettings = [this] { audioSettings.show(); };
-        parts.openTuningSettings = [this](juce::Component& opener) { audioSettings.showTuning(opener); };
         parts.openRoliSetup = [this] { ++roliSetupOpens; };
         if (touchScreen)
             parts.openTouchSettings = [this] { ++touchSettingsOpens; };
@@ -406,68 +407,79 @@ TEST_CASE("Audio and MIDI Settings sets one MPE layout for all inputs")
     CHECK(layout.memberChannels == 14);
 }
 
-TEST_CASE("The Tuning button opens Audio and MIDI Settings, and Done gives the focus back to the button")
+TEST_CASE("Desktop live tuning and Audio and MIDI Settings share the saved mode, profile and tonic")
 {
-    Fixture fixture;
-    REQUIRE(fixture.parts.showTuning != nullptr);
-    juce::TextButton opener("Tuning");
-    fixture.shell.canvas().addAndMakeVisible(opener);
-    fixture.parts.showTuning(opener);
-    auto* settings = dynamic_cast<ui::AudioMidiSettings*>(fixture.shell.modal());
-    REQUIRE(settings != nullptr);
-    // The desktop plays the Solstice engine, so Tuning mode is the focus target.
-    CHECK(settings->model().tuning.available);
-    CHECK(&settings->tuningFocusTarget() == &settings->tuningModeSelector());
-    CHECK_FALSE(settings->getWantsKeyboardFocus());
-    settings->doneButton().onClick();
-    CHECK(fixture.shell.modal() == nullptr);
+    using Kind = ui::AudioMidiAction::Kind;
+    const juce::ScopedJuceInitialiser_GUI initialiser;
+    TestSettings storage;
+    app::HostService service(storage.get());
+    app::DesktopEditorEngine engine(service);
+    solstice::editor::EditorView view;
+    auto& shell = view.shell();
+    shell.setSize(juce::roundToInt(ui::tokens::canvas::width * ui::tokens::canvas::minimumScale),
+                  juce::roundToInt(ui::tokens::canvas::height * ui::tokens::canvas::minimumScale));
+    std::unique_ptr<solstice::test::PointerHost> peer;
+    if (solstice::test::desktopTestsEnabled())
+        peer = std::make_unique<solstice::test::PointerHost>(shell, true);
+    const auto open = [&](auto& page)
+    {
+        auto& tuning = page.tuningButton();
+        if (peer)
+        {
+            solstice::test::focus(page.viewSwitch());
+            REQUIRE(peer->pressKey(juce::KeyPress(juce::KeyPress::tabKey)));
+            REQUIRE(tuning.button().hasKeyboardFocus(false));
+            REQUIRE(peer->pressKey(juce::KeyPress(juce::KeyPress::returnKey)));
+            CHECK(tuning.selector(Kind::TuningMode).hasKeyboardFocus(true));
+        }
+        else
+            tuning.button().onClick();
+        REQUIRE(tuning.panelOpen());
+        CHECK(shell.getLocalBounds().contains(shell.getLocalArea(&tuning.panel(), tuning.panel().getLocalBounds())));
+        REQUIRE(shell.modal() == nullptr);
+    };
+    app::DesktopAudioSettings audio(shell, service, {});
+    solstice::editor::EditorPlatform platform;
+    platform.openDeviceSettings = [&audio] { audio.show(); };
+    solstice::editor::EditorController controller(engine, std::move(platform));
+    controller.attach(view);
+    controller.showPage(ui::EditorTab::Seaboard);
+    auto& seaboard = view.seaboard().tuningButton();
+    open(view.seaboard());
+    const juce::KeyPress down(juce::KeyPress::downKey);
+    REQUIRE(seaboard.selector(Kind::TuningMode).keyPressed(down));
+    REQUIRE(seaboard.selector(Kind::TuningMode).keyPressed(down));
+    REQUIRE(seaboard.selector(Kind::MaqamProfile).keyPressed(down));
+    controller.showPerform();
+    auto& perform = view.perform().tuningButton();
+    open(view.perform());
+    REQUIRE(perform.selector(Kind::MaqamTonic).keyPressed(down));
+    REQUIRE(perform.selector(Kind::MaqamTonic).keyPressed(down));
+    CHECK(seaboard.model().setting == "Maqam, Bayati (Nahawand), D");
+    CHECK(perform.model().setting == seaboard.model().setting);
+    auto* file = storage.get().getUserSettings();
+    REQUIRE(file != nullptr);
+    CHECK(file->getIntValue("midi.tuningMode") == 2);
+    CHECK(file->getIntValue("midi.maqamProfile") == 1);
+    CHECK(file->getIntValue("midi.maqamTonic") == 2);
+    app::HostService reopened(storage.get());
+    CHECK(reopened.tuning().mode == solstice::synth::TuningMode::Maqam);
+    CHECK(reopened.tuning().profile == solstice::synth::MaqamProfile::BayatiNahawand);
+    CHECK(reopened.tuning().tonic == 2);
 
-    // The app menu opens the same card as before.
-    fixture.shell.menuButton().press();
-    auto* menu = dynamic_cast<ui::AppMenu*>(fixture.shell.modal());
+    shell.menuButton().press();
+    auto* menu = dynamic_cast<ui::AppMenu*>(shell.modal());
     REQUIRE(menu != nullptr);
     menu->row(ui::AppMenuCommand::AudioMidiSettings).onClick();
-    CHECK(fixture.shell.modal() == settings);
-    CHECK_FALSE(settings->getWantsKeyboardFocus());
-    fixture.shell.closeModal();
-    fixture.shell.canvas().removeChildComponent(&opener);
-}
-
-TEST_CASE("The Tuning button gives the keyboard focus to Tuning mode in Audio and MIDI Settings")
-{
-    if (!solstice::test::desktopTestsEnabled())
-        return;
-    Fixture fixture;
-    // The focused test peer lets JUCE give the focus without a native window.
-    solstice::test::PointerHost host(fixture.shell, true);
-    juce::TextButton opener("Tuning");
-    fixture.shell.canvas().addAndMakeVisible(opener);
-    opener.setBounds(216, 72, 100, 24);
-    solstice::test::focus(opener);
-    REQUIRE(opener.hasKeyboardFocus(false));
-
-    fixture.parts.showTuning(opener);
-    auto* settings = dynamic_cast<ui::AudioMidiSettings*>(fixture.shell.modal());
-    REQUIRE(settings != nullptr);
-    REQUIRE(settings->tuningModeSelector().model().enabled);
-    CHECK(settings->tuningModeSelector().hasKeyboardFocus(true));
-    CHECK_FALSE(settings->hasKeyboardFocus(false));
-
-    // Done closes the card and gives the focus back to the Tuning button.
-    settings->doneButton().onClick();
-    CHECK(fixture.shell.modal() == nullptr);
-    CHECK(opener.hasKeyboardFocus(false));
-
-    // The app menu keeps its focus on the first control, not on Tuning mode.
-    fixture.shell.menuButton().press();
-    auto* menu = dynamic_cast<ui::AppMenu*>(fixture.shell.modal());
-    REQUIRE(menu != nullptr);
-    menu->row(ui::AppMenuCommand::AudioMidiSettings).onClick();
-    REQUIRE(fixture.shell.modal() == settings);
-    CHECK(settings->selector(0).hasKeyboardFocus(true));
-    CHECK_FALSE(settings->tuningModeSelector().hasKeyboardFocus(true));
-    fixture.shell.closeModal();
-    fixture.shell.canvas().removeChildComponent(&opener);
+    REQUIRE(shell.modal() == &audio.panel());
+    CHECK(audio.panel().model().tuning.mode == ui::TuningModeChoice::Maqam);
+    CHECK(audio.panel().model().tuning.profile == 1);
+    CHECK(audio.panel().model().tuning.tonic == 2);
+    REQUIRE(audio.panel().tuningModeSelector().keyPressed(juce::KeyPress(juce::KeyPress::upKey)));
+    audio.panel().doneButton().onClick();
+    controller.refresh();
+    CHECK(perform.model().text == "Quarter tones");
+    CHECK(seaboard.model().text == "Quarter tones");
 }
 
 TEST_CASE("Audio and MIDI Settings stores the tuning in the app settings, and Reset to Defaults restores Standard")

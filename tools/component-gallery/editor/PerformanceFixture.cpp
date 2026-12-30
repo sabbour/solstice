@@ -143,17 +143,16 @@ PerformanceFixture::PerformanceFixture(PerformanceView view) : strip_(std::make_
     seaboard_.surface().setDisplayClock([] { return 0.0; });
     seaboard_.setPresets({ { { "Factory/Glass Keys", "Glass Keys" } }, {}, "init MPE" });
 
-    // The Tuning states show the button in C Rast, as the editor does with a Tuning callback.
+    // Both playing views show the same open panel in C Rast.
     const auto tuning = view == PerformanceView::SeaboardTuning || view == PerformanceView::PerformTuning;
     if (tuning)
     {
         ui::TuningModel maqam;
         maqam.mode = ui::TuningModeChoice::Maqam;
-        const auto button = ui::tuningButtonModel(maqam, "Audio and MIDI Settings");
-        seaboard_.setTuningCallback([] {});
-        seaboard_.setTuningButton(button);
-        perform_.setTuningCallback([] {});
-        perform_.setTuningButton(button);
+        auto& button = view == PerformanceView::SeaboardTuning ? seaboard_.tuningButton() : perform_.tuningButton();
+        button.setVisible(true);
+        button.setTuning(maqam);
+        button.togglePanel();
     }
 
     const auto instrument = view == PerformanceView::Seaboard || view == PerformanceView::Compact

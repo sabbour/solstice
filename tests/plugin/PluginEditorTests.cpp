@@ -1195,7 +1195,7 @@ double seaboardNoteRms (Processor& processor, solstice::editor::EditorParts& par
 }
 } // namespace
 
-TEST_CASE ("The VST3 Tuning button gives the keyboard focus to Tuning mode in MIDI Settings on both views")
+TEST_CASE ("VST3 live tuning works by keyboard on both views at minimum size and shares MIDI Settings")
 {
     if (! solstice::test::desktopTestsEnabled())
         return;
@@ -1212,27 +1212,56 @@ TEST_CASE ("The VST3 Tuning button gives the keyboard focus to Tuning mode in MI
     REQUIRE (parts->perform != nullptr);
     auto& shell = window->view().shell();
 
-    const auto openFrom = [&] (juce::Button& button)
+    window->setBoundsConstrained ({ 0, 0, 200, 100 });
+    using Kind = solstice::ui::AudioMidiAction::Kind;
+    const auto press = [&] (int code) { REQUIRE (host->pressKey (juce::KeyPress (code))); };
+    const auto openFrom = [&] (auto& page)
     {
-        REQUIRE (button.isShowing());
-        solstice::test::focus (button);
-        REQUIRE (button.hasKeyboardFocus (false));
-        REQUIRE (static_cast<juce::Component&> (button).keyPressed (juce::KeyPress (juce::KeyPress::returnKey)));
-        auto* settings = dynamic_cast<solstice::ui::MidiSettingsPanel*> (shell.modal());
-        REQUIRE (settings != nullptr);
-        // The plug-in plays its own engine, so Tuning mode is enabled and has the focus.
-        REQUIRE (settings->tuningModeSelector().model().enabled);
-        CHECK (settings->tuningModeSelector().hasKeyboardFocus (true));
-        CHECK_FALSE (settings->hasKeyboardFocus (false));
-        settings->doneButton().onClick();
-        CHECK (shell.modal() == nullptr);
-        CHECK (button.hasKeyboardFocus (false));
+        auto& tuning = page.tuningButton();
+        solstice::test::focus (page.viewSwitch());
+        press (juce::KeyPress::tabKey);
+        REQUIRE (tuning.button().hasKeyboardFocus (false));
+        press (juce::KeyPress::returnKey);
+        REQUIRE (shell.modal() == nullptr);
+        REQUIRE (tuning.selector (Kind::TuningMode).hasKeyboardFocus (true));
+        CHECK (window->getLocalBounds().contains (
+            window->getLocalArea (&tuning.panel(), tuning.panel().getLocalBounds())));
     };
 
     controller.showPage (solstice::ui::EditorTab::Seaboard);
-    openFrom (parts->seaboard->tuningButton().button());
+    openFrom (*parts->seaboard);
+    press (juce::KeyPress::downKey);
+    press (juce::KeyPress::downKey);
+    press (juce::KeyPress::tabKey);
+    auto& seaboard = parts->seaboard->tuningButton();
+    REQUIRE (seaboard.selector (Kind::MaqamProfile).hasKeyboardFocus (true));
+    press (juce::KeyPress::downKey);
+    CHECK (seaboardNoteRms (processor, *parts) > 0.0);
+    CHECK (seaboard.panelOpen());
+    press (juce::KeyPress::escapeKey);
+    CHECK_FALSE (seaboard.panelOpen());
+    CHECK (seaboard.button().hasKeyboardFocus (false));
     controller.showPerform();
-    openFrom (parts->perform->tuningButton().button());
+    openFrom (*parts->perform);
+    press (juce::KeyPress::tabKey);
+    press (juce::KeyPress::tabKey);
+    auto& perform = parts->perform->tuningButton();
+    REQUIRE (perform.selector (Kind::MaqamTonic).hasKeyboardFocus (true));
+    press (juce::KeyPress::downKey);
+    press (juce::KeyPress::downKey);
+    CHECK (seaboard.model().setting == "Maqam, Bayati (Nahawand), D");
+    CHECK (perform.model().setting == seaboard.model().setting);
+    press (juce::KeyPress::escapeKey);
+    CHECK_FALSE (perform.panelOpen());
+    CHECK (perform.button().hasKeyboardFocus (false));
+
+    juce::MemoryBlock state;
+    processor.getStateInformation (state);
+    Processor restored;
+    restored.setStateInformation (state.getData(), static_cast<int> (state.getSize()));
+    CHECK (restored.tuning().mode == solstice::synth::TuningMode::Maqam);
+    CHECK (restored.tuning().profile == solstice::synth::MaqamProfile::BayatiNahawand);
+    CHECK (restored.tuning().tonic == 2);
 
     // The app menu keeps its focus on the first control, the MPE switch.
     shell.menuButton().press();
@@ -1243,7 +1272,14 @@ TEST_CASE ("The VST3 Tuning button gives the keyboard focus to Tuning mode in MI
     REQUIRE (settings != nullptr);
     CHECK (settings->mpeToggle().hasKeyboardFocus (true));
     CHECK_FALSE (settings->tuningModeSelector().hasKeyboardFocus (true));
+    CHECK (settings->model().tuning.mode == solstice::ui::TuningModeChoice::Maqam);
+    CHECK (settings->model().tuning.profile == 1);
+    CHECK (settings->model().tuning.tonic == 2);
+    REQUIRE (settings->maqamTonicSelector().keyPressed (juce::KeyPress (juce::KeyPress::upKey)));
     shell.closeModal();
+    controller.refresh();
+    CHECK (perform.model().setting == "Maqam, Bayati (Nahawand), C#");
+    CHECK (seaboard.model().setting == perform.model().setting);
     host.reset();
     window.reset();
     processor.releaseResources();

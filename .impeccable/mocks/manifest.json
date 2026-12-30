@@ -3856,35 +3856,37 @@
     },
     {
       "id": "seaboard-tuning-button",
-      "title": "Seaboard view with the Tuning button",
+      "title": "Seaboard with live tuning",
       "file": "87-seaboard-tuning-button.png",
-      "issue": 704,
+      "issue": 877,
       "mode": "operate",
-      "goal": "Find the tuning settings from the Seaboard view with the keyboard.",
+      "goal": "Change the tuning while the Seaboard stays playable.",
       "regions": [
         "top bar",
         "View switch",
         "Tuning button",
+        "Tuning mode, Maqam profile and tonic",
         "preset selector",
         "Seaboard Block"
       ],
       "states": [
         "Maqam",
-        "Tuning button in keyboard focus"
+        "C Rast labels"
       ],
-      "spec": "../../docs/specs/MAQAM_TUNING.md#find-tuning-from-the-playing-view"
+      "spec": "../../docs/specs/MAQAM_TUNING.md#change-tuning-from-the-playing-view"
     },
     {
       "id": "perform-tuning-button",
-      "title": "PERFORM view with the Tuning button",
+      "title": "Perform with live tuning",
       "file": "88-perform-tuning-button.png",
-      "issue": 704,
+      "issue": 877,
       "mode": "operate",
-      "goal": "Find the tuning settings from the PERFORM view.",
+      "goal": "Change the tuning without moving the performance controls.",
       "regions": [
         "top bar",
         "View switch",
         "Tuning button",
+        "Tuning mode, Maqam profile and tonic",
         "Key",
         "Scale",
         "MACROS",
@@ -3897,29 +3899,7 @@
         "Maqam",
         "C Rast labels"
       ],
-      "spec": "../../docs/specs/MAQAM_TUNING.md#find-tuning-from-the-playing-view"
-    },
-    {
-      "id": "audio-midi-from-tuning",
-      "title": "Audio and MIDI settings opened from the Tuning button",
-      "file": "89-audio-midi-from-tuning.png",
-      "issue": 704,
-      "mode": "operate",
-      "goal": "Change the tuning mode at once after the Tuning button opens the settings.",
-      "regions": [
-        "scrim",
-        "AUDIO OUTPUT",
-        "MIDI INPUTS",
-        "Tuning mode",
-        "Maqam profile",
-        "Tonic",
-        "Done"
-      ],
-      "states": [
-        "Maqam",
-        "focus on Tuning mode"
-      ],
-      "spec": "../../docs/specs/MAQAM_TUNING.md#find-tuning-from-the-playing-view"
+      "spec": "../../docs/specs/MAQAM_TUNING.md#change-tuning-from-the-playing-view"
     }
   ]
 }

@@ -47,7 +47,11 @@ Read [Modulation and expression](/guide/modulation) to see how MPE gestures, exp
 
 ## Play with Maqam tuning
 
-In **Audio and MIDI Settings**, set **Tuning mode** to **Maqam**. Select a **Maqam profile** and **Tonic**. Solstice offers Rast (Upper Rast), Bayati (Nahawand), Hijaz (Rast), Suznak, Bayati (Rast), and Nairuz in a 50-cent approximation. The piano labels show the tuned keys.
+On the **SEABOARD** tab, click **Tuning** beside the **Seaboard** and **Perform** switch. Set **Tuning mode** to **Maqam**. Select a **Maqam profile** and **Tonic**. Press Escape to close the controls.
+
+You can keep playing in either view. New notes use the new tuning. Held notes keep their pitch. The desktop app saves your choices in **Audio and MIDI Settings**. Solstice VST3 shows them in **MIDI Settings** and saves them in the project.
+
+Solstice offers Rast (Upper Rast), Bayati (Nahawand), Hijaz (Rast), Suznak, Bayati (Rast), and Nairuz in a 50-cent approximation. The piano labels show the tuned keys.
 
 Select **Quarter-tone keys** to play the quarter-tone layout on screen. Select **Standard** to return to standard keyboard tuning.
 

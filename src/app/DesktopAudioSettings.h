@@ -34,12 +34,6 @@ public:
 
     /** Shows the settings as the shell modal. Its close gives the focus back to the menu button. */
     void show();
-    /**
-     * Shows the settings as the shell modal for the Tuning button. Tuning mode gets the focus, or the card while
-     * Studio Player plays. The opener gets the focus back when the settings close. The opener must stay alive while
-     * the modal shows.
-     */
-    void showTuning(juce::Component& opener);
     /** Returns the panel. The instance owns it. */
     [[nodiscard]] ui::AudioMidiSettings& panel() noexcept { return audio_; }
 
