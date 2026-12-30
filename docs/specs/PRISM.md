@@ -12,6 +12,8 @@ PRISM plays the detected notes through the [hosted plugin](VST3_HOST.md) and com
 
 ### Run without the desktop UI
 
+Scripts can quote each argument separately. For example, `"--prism" "match"` selects the same command as `--prism match`. Quotes preserve spaces in file paths.
+
 The shipped `Solstice.exe` accepts `--prism separate` and `--prism match` without opening a window or starting the editor. The command imports a WAV or reopens a cached source, separates one marked clip, and reuses a complete entry when its inputs match. `match` uses the same automatic stem choice and note analysis as the desktop page. `--mode factory|scratch` selects the matcher. `factory` is the default. The command reports a model error without switching modes.
 
 Use `--input <wav>` or `--source-id <id>` and `--clip <start>:<end>` in source frames. The range is half-open and can cover at most four seconds. `--separator htdemucs|deformer` selects the model. `--stem <id>` overrides the automatic choice for `match`. `--preset <file>` supplies pinned values, not a starting sound. Repeat `--pin <field>` to keep fields from that preset. `--factory-root <folder>` overrides the Factory Library root for Factory mode. `--scratch-model <folder>` selects a local bundled From scratch model folder for evaluation. The installed model is the default. `--output <file>` writes JSON, and `--candidate <file>` writes a match as a separate preset without replacing an input. `--offline` prevents model downloads. The cache defaults to the Windows LocalAppData folder for Solstice. `--cache-root <folder>` selects another PRISM cache root for this command, so a redirected LocalAppData path can be used without changing the desktop settings.

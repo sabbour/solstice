@@ -38,8 +38,8 @@ struct PrismLaunchArguments
 /**
  * The meaning of the Solstice command line.
  *
- * utility is true for --version-file and --build-stamp-file. These runs write
- * one file and stop, so they can run next to an open Solstice window. preset
+ * utility is true for PRISM commands, --version-file and --build-stamp-file.
+ * These commands run independently of an open Solstice window. preset
  * is the first argument that is not an option, as an absolute path. Explorer
  * sends it when the user opens an .equatorpreset file. The value does not
  * check that the file exists; the editor reports that when it opens the file.
@@ -50,6 +50,10 @@ struct LaunchArguments
     std::optional<std::filesystem::path> preset;
     std::optional<PrismLaunchArguments> prism;
 };
+
+/** Returns owned tokens without outer quotes. Any thread can call this.
+    Malformed commands return tokens for the parser to validate. */
+[[nodiscard]] juce::StringArray launchTokens(const juce::String& commandLine);
 
 /**
  * Reads the command line without the executable name. Quoted arguments can

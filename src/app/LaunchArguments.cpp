@@ -47,7 +47,7 @@ void parsePrism(const juce::StringArray& arguments, int index, PrismLaunchArgume
     const auto take = [&arguments](int& position, std::string& value) {
         if (position + 1 >= arguments.size())
             return false;
-        const auto next = arguments[position + 1].unquoted();
+        const auto& next = arguments[position + 1];
         if (next.startsWith("--"))
             return false;
         value = next.toStdString();
@@ -55,7 +55,7 @@ void parsePrism(const juce::StringArray& arguments, int index, PrismLaunchArgume
         return !value.empty();
     };
     for (++index; index < arguments.size(); ++index) {
-        const auto option = arguments[index].unquoted().toStdString();
+        const auto option = arguments[index].toStdString();
         if (option == "separate" || option == "match" || option == "help") {
             if (action)
                 fail("Supply one PRISM action.");
@@ -160,10 +160,18 @@ void allowForegroundHandoff() noexcept
     AllowSetForegroundWindow(ASFW_ANY);
 }
 
+juce::StringArray launchTokens(const juce::String& commandLine)
+{
+    auto arguments = juce::StringArray::fromTokens(commandLine, " \t", "\"");
+    for (auto& argument : arguments)
+        argument = argument.unquoted();
+    return arguments;
+}
+
 LaunchArguments parseLaunchArguments(const juce::String& commandLine)
 {
     LaunchArguments result;
-    const auto arguments = juce::StringArray::fromTokens(commandLine, " \t", "\"");
+    const auto arguments = launchTokens(commandLine);
     const auto prism = arguments.indexOf("--prism");
     const auto alias = arguments.indexOf("--prism-headless");
     const auto headless = arguments.indexOf("--headless");
@@ -184,7 +192,7 @@ LaunchArguments parseLaunchArguments(const juce::String& commandLine)
     }
     for (const auto& raw : arguments)
     {
-        const auto argument = raw.unquoted().trim();
+        const auto argument = raw.trim();
         if (argument.isEmpty())
             continue;
         if (argument == "--version-file" || argument == "--build-stamp-file")
