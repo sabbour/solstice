@@ -91,6 +91,7 @@ juce_add_binary_data(solstice_ui_icons
         ${PROJECT_SOURCE_DIR}/assets/about/solstice-about-banner.svg
         # The SEABOARD page draws the instrument body from this art.
         ${PROJECT_SOURCE_DIR}/assets/seaboard/seaboard-block.svg
+        ${PROJECT_SOURCE_DIR}/assets/seaboard/seaboard-block-contrast.svg
 )
 
 add_library(solstice_ui STATIC

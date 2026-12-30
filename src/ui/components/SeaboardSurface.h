@@ -12,6 +12,9 @@
 
 namespace solstice::ui
 {
+/** The page-owned key appearance. Plain value, safe to copy on any thread. It cannot fail. */
+enum class SeaboardAppearance { Dark, Contrast };
+
 /**
  * The Seaboard Block playing surface: 25 keywave cells between two glide
  * ribbons. The surface plays no audio and opens no MIDI device. It consumes
@@ -82,6 +85,10 @@ public:
      * that refuses input ends each gesture first.
      */
     void setModel(const MpePianoModel& model);
+    /** Changes the drawing on the message thread without ending gestures. It cannot fail. */
+    void setAppearance(SeaboardAppearance appearance);
+    /** Returns the current appearance on the message thread. It cannot fail. */
+    SeaboardAppearance appearance() const noexcept { return appearance_; }
     /** Returns the last model. The reference is valid until the next setModel. */
     const MpePianoModel& model() const noexcept { return model_; }
     /** Sets the one callback for all gesture actions. An empty callback drops each action. */
@@ -205,6 +212,7 @@ private:
     void drawFade(juce::Graphics& graphics, const Fade& fade, double now) const;
 
     MpePianoModel model_;
+    SeaboardAppearance appearance_ { SeaboardAppearance::Dark };
     PianoGestureCallback callback_;
     std::function<std::optional<float>(int)> contactArea_;
     std::function<bool()> isSpaceDown_;

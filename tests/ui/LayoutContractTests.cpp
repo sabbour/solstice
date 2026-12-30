@@ -654,6 +654,8 @@ std::string controlType(juce::Component& control)
         return "Piano";
     if (dynamic_cast<ui::ComboBox*>(&control) != nullptr)
         return "Selector";
+    if (dynamic_cast<ui::SegmentedSelector*>(&control) != nullptr)
+        return "Segmented selector";
     if (dynamic_cast<ui::Checkbox*>(&control) != nullptr)
         return "Checkbox";
     if (dynamic_cast<ui::Toggle*>(&control) != nullptr)
@@ -1041,7 +1043,7 @@ TEST_CASE("About, the app menu, Audio and MIDI Settings, and New preset match th
     }
 }
 
-TEST_CASE("The SEABOARD page has only its four controls at the target bounds on both canvas scales")
+TEST_CASE("The SEABOARD page has five controls at the target bounds on both canvas scales")
 {
     juce::ScopedJuceInitialiser_GUI initialiser;
     for (const auto scale : { 1.0, 0.75 })
@@ -1068,11 +1070,12 @@ TEST_CASE("The SEABOARD page has only its four controls at the target bounds on 
         const auto traverser = page.createKeyboardFocusTraverser();
         REQUIRE(traverser != nullptr);
         const auto focusable = traverser->getAllComponents(&page);
-        REQUIRE(focusable.size() == 4);
-        CHECK(page.presetSelector().isParentOf(focusable[0]));
-        const std::vector<juce::Component*> controls { &page.presetSelector(), &page.octaveDown(), &page.surface(),
+        REQUIRE(focusable.size() == 5);
+        CHECK(page.keysSelector().isParentOf(focusable[0]));
+        CHECK(page.presetSelector().isParentOf(focusable[1]));
+        const std::vector<juce::Component*> controls { &page.keysSelector(), &page.presetSelector(), &page.octaveDown(), &page.surface(),
                                                        &page.octaveUp() };
-        CHECK(std::equal(focusable.begin() + 1, focusable.end(), controls.begin() + 1));
+        CHECK(std::equal(focusable.begin() + 2, focusable.end(), controls.begin() + 2));
         checkOverlay("Seaboard Block", { "All" }, controls);
 
         // The stage layer draws the body, so the body rectangle comes from the stage layer.
@@ -1083,6 +1086,7 @@ TEST_CASE("The SEABOARD page has only its four controls at the target bounds on 
         checkRegions(shell, {
             { "Seaboard", "Stage", "1", &page.stage() },
             { "Seaboard", "Preset selector", "1", page.presetSelector().getParentComponent() },
+            { "Seaboard", "Keys selector", "1", &page.keysSelector() },
             { "Seaboard", "Playing surface", "1", &page.surface() },
             { "Seaboard", "Octave chevrons", "1", &page.octaveDown() },
             { "Seaboard", "Octave chevrons", "2", &page.octaveUp() },

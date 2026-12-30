@@ -221,8 +221,13 @@ const juce::Drawable* aboutBanner()
     return banner.get();
 }
 
-const juce::Drawable* seaboardArt()
+const juce::Drawable* seaboardArt(bool contrast)
 {
+    if (contrast)
+    {
+        static const auto lighter = parse(SolsticeIcons::seaboardblockcontrast_svg, SolsticeIcons::seaboardblockcontrast_svgSize);
+        return lighter.get();
+    }
     static const auto art = parse(SolsticeIcons::seaboardblock_svg, SolsticeIcons::seaboardblock_svgSize);
     return art.get();
 }
