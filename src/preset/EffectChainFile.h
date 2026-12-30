@@ -55,4 +55,10 @@ EffectChainFile parseEffectChainFile(std::string bytes);
 /// Any thread can call it. Invalid input returns no value. Allocation exceptions propagate.
 std::optional<std::string> emitEffectChainFile(const EffectChainFile& chain);
 
+/// Plans all twelve owned slots for a current-format full preset in one revision.
+/// The caller owns the plan. Any non-audio thread can call it; allocation exceptions propagate.
+/// It rejects unsupported fields, a different routing choice, and routes invalidated by a type change.
+/// It preserves routing, bypass, feedback amount, lane gains, routes, slot UUIDs, and unrelated bytes.
+PlanResult planEffectChainLoad(const PresetDocument& document, const EffectChainFile& chain);
+
 } // namespace solstice::preset

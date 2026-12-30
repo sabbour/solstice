@@ -2,7 +2,10 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
+#include <memory>
 #include <string>
+#include <utility>
 
 namespace
 {
@@ -53,6 +56,72 @@ void rejects(const std::string& bytes, const std::string& code)
     CHECK_FALSE(solstice::preset::emitEffectChainFile(parsed).has_value());
 }
 
+using namespace solstice::preset;
+
+std::string fullPreset()
+{
+    return emitInitMpe("0123456789abcdef0123456789abcdef");
+}
+
+std::shared_ptr<const PresetDocument> applyTo(const std::shared_ptr<const PresetDocument>& document,
+    const PlanResult& plan)
+{
+    REQUIRE(plan.valid());
+    const auto result = apply(*document, plan.plan);
+    REQUIRE(result.valid());
+    return result.document;
+}
+
+std::shared_ptr<const PresetDocument> target()
+{
+    auto document = parse(fullPreset()).document;
+    REQUIRE(document);
+    document = applyTo(document, planEffectType(*document, 1, EffectType::Compressor));
+    document = applyTo(document, planEffectType(*document, 2, EffectType::Bitcrusher));
+    document = applyTo(document, planEffectType(*document, 12, EffectType::Eq));
+    document = applyTo(document, planParamValue(*document, "Effects Bypass", "1.0"));
+    document = applyTo(document, planParamValue(*document, "Output to FX 1 Mixer Gain", "0.75"));
+    document = applyTo(document, planParamValue(*document, "Effect Routing Feedback", "0.37"));
+    document = applyTo(document, planModMatrixAdd(*document, "LFO 1:0", "Effect 1:68", "0.25"));
+    const auto withUnknown = replace(*document->bytes(), "</EQUATOR_PRESET>",
+        "  <Future flag='keep &amp; exact'/>\r\n</EQUATOR_PRESET>");
+    return parse(withUnknown).document;
+}
+
+const ParameterRecord& field(const PresetDocument& document, const std::string& id)
+{
+    const auto found = std::find_if(document.parameters().begin(), document.parameters().end(),
+        [&](const ParameterRecord& record) { return record.id == id; });
+    REQUIRE(found != document.parameters().end());
+    return *found;
+}
+
+std::string typedSlot(std::size_t index, const std::string& category, int type, bool enabled,
+    const std::string& parameters)
+{
+    return "  <EFFECT_SLOT" + std::to_string(index) + " category=\"" + category
+        + "\" categoryId=\"" + std::to_string(type) + "\" enabled=\"" + (enabled ? "1" : "0")
+        + "\" uuid=\"abcdef0123456789abcdef0123456789\">\r\n" + parameters
+        + "  </EFFECT_SLOT" + std::to_string(index) + ">\r\n";
+}
+
+std::string setting(const std::string& name, int kind, int subIndex, const std::string& value)
+{
+    return "    <PARAM id=\"" + name + "\" pKind=\"" + std::to_string(kind)
+        + "\" pSubIndex=\"" + std::to_string(subIndex) + "\" value=\"" + value + "\"/>\r\n";
+}
+
+std::string currentChain(const std::string& extra = "")
+{
+    std::string text = chain(typedSlot(0, "Compressor", 11, true,
+        setting("Compressor Attack", 93, 0, "0.625") + setting("Compressor Dry / Wet", 99, 0, "0.375")),
+        typedSlot(11, "EQ", 3, false, setting("EQ Gain 2", 78, 1, "-0.5")
+            + setting("EQ Frequency 1", 77, 0, "0.25")));
+    text = replace(text, "2.0.7", "2.0.11");
+    text = replace(text, "routingKind=\"1\"", "routingKind=\"0\"");
+    return replace(text, "</EQUATOR_EFFECT_CHAIN_PRESET>", extra + "</EQUATOR_EFFECT_CHAIN_PRESET>");
+}
+
 } // namespace
 
 TEST_CASE("standalone effect chain emits all source bytes and exposes exact spans")
@@ -97,6 +166,149 @@ TEST_CASE("standalone effect chain keeps explicit empty slots and independent ve
         CHECK(parsed.slots[i].categoryId.value == "0");
         CHECK(parsed.slots[i].enabled.value == "0");
         CHECK(parsed.slots[i].parameters.empty());
+    }
+
+    TEST_CASE("standalone effect chain load applies owned slots and preserves other bytes")
+    {
+        const auto document = target();
+        REQUIRE(document);
+        const auto original = *document->bytes();
+        const auto chain = parseEffectChainFile(currentChain());
+        REQUIRE(chain.valid());
+        const auto plan = planEffectChainLoad(*document, chain);
+        REQUIRE(plan.valid());
+        const auto changed = applyTo(document, plan);
+        const auto& bytes = *changed->bytes();
+        CHECK(field(*changed, "Effect 1 Type").value.value == "11.0");
+        CHECK(field(*changed, "Effect 1 Enabled").value.value == "1.0");
+        CHECK(field(*changed, "Effect 1 Compressor Attack").value.value == "0.625");
+        CHECK(field(*changed, "Effect 1 Compressor Dry / Wet").value.value == "0.375");
+        CHECK(field(*changed, "Effect 2 Type").value.value == "0.0");
+        CHECK(field(*changed, "Effect 2 Enabled").value.value == "0.0");
+        CHECK(std::none_of(changed->parameters().begin(), changed->parameters().end(),
+            [](const ParameterRecord& item) { return item.id == "Effect 2 Bitcrusher Drive"; }));
+        CHECK(field(*changed, "Effect 12 Enabled").value.value == "0.0");
+        CHECK(field(*changed, "Effect 12 EQ Gain 2").value.value == "-0.5");
+        CHECK(field(*changed, "Effect 12 EQ Frequency 1").value.value == "0.25");
+        CHECK(field(*changed, "Effect 12 EQ Gain 1").value.value == "0.0");
+        for (const auto& id : {"Effects Bypass", "Output to FX 1 Mixer Gain", "Effect Routing Feedback",
+            "Effect Routing Type", "Effect 3 Enabled"})
+        {
+            const auto& before = field(*document, id);
+            CHECK(bytes.substr(before.span.start, before.span.end - before.span.start)
+                == original.substr(before.span.start, before.span.end - before.span.start));
+        }
+        REQUIRE(changed->connections().size() == 1);
+        const auto& route = changed->connections().front();
+        CHECK(bytes.substr(route.span.start, route.span.end - route.span.start)
+            == original.substr(document->connections().front().span.start,
+                document->connections().front().span.end - document->connections().front().span.start));
+        CHECK(bytes.find("  <Future flag='keep &amp; exact'/>\r\n") != std::string::npos);
+        CHECK(changed->effectSlots()[1].categoryId.value == "0");
+        CHECK(bytes.find("<EFFECT_SLOT1 uuid=\"\" categoryId=\"0\"") != std::string::npos);
+        CHECK(bytes.find("abcdef0123456789abcdef0123456789") == std::string::npos);
+        CHECK(original == *document->bytes());
+        for (const auto& edit : plan.plan.edits)
+            CHECK(edit.fieldId.find("Routing") == std::string::npos);
+    }
+
+    TEST_CASE("standalone effect chain load preserves disabled new-type settings and known aliases")
+    {
+        auto document = parse(fullPreset()).document;
+        REQUIRE(document);
+        const auto chain = parseEffectChainFile(currentChain());
+        const auto plan = planEffectChainLoad(*document, chain);
+        REQUIRE(plan.valid());
+        document = applyTo(document, plan);
+        CHECK(field(*document, "Effect 1 Enabled").value.value == "1.0");
+        CHECK(field(*document, "Effect 1 Compressor Attack").value.value == "0.625");
+        CHECK(field(*document, "Effect 12 Enabled").value.value == "0.0");
+        CHECK(field(*document, "Effect 12 EQ Gain 2").value.value == "-0.5");
+        CHECK(field(*document, "Effect 12 EQ Gain 1").value.value == "0.0");
+
+        const auto alias = parseEffectChainFile(replace(currentChain(),
+            "Compressor Dry / Wet", "Compressor Mix"));
+        const auto aliasPlan = planEffectChainLoad(*document, alias);
+        REQUIRE(aliasPlan.valid());
+        CHECK(aliasPlan.plan.edits.empty());
+    }
+
+    TEST_CASE("standalone effect chain load accepts the complete captured Compressor and EQ fields")
+    {
+        const auto original = replace(fullPreset(), "</EQUATOR_PRESET>",
+            "  <Future flag='keep &amp; exact'/>\r\n</EQUATOR_PRESET>");
+        const auto document = parse(original).document;
+        REQUIRE(document);
+        std::string compressor;
+        for (const auto& entry : {
+            std::pair<const char*, int>{"Attack", 93}, {"Release", 94}, {"Threshold", 95},
+            {"Ratio", 96}, {"In Gain", 97}, {"Out Gain", 98}, {"Dry / Wet", 99},
+        })
+            compressor += setting("Compressor " + std::string(entry.first), entry.second, 0, "0.5");
+        std::string eq;
+        for (const auto& entry : {
+            std::pair<const char*, int>{"Frequency", 77}, {"Gain", 78}, {"Q", 79},
+        })
+            for (int index = 0; index < 5; ++index)
+                eq += setting("EQ " + std::string(entry.first) + " " + std::to_string(index + 1),
+                    entry.second, index, "0.5");
+        auto source = chain(typedSlot(0, "Compressor", 11, true, compressor),
+            typedSlot(11, "EQ", 3, false, eq));
+        source = replace(source, "2.0.7", "2.0.11");
+        source = replace(source, "routingKind=\"1\"", "routingKind=\"0\"");
+        const auto plan = planEffectChainLoad(*document, parseEffectChainFile(source));
+        REQUIRE(plan.valid());
+        const auto changed = applyTo(document, plan);
+        CHECK(field(*changed, "Effect 1 Compressor Out Gain").value.value == "0.5");
+        CHECK(field(*changed, "Effect 12 EQ Q 5").value.value == "0.5");
+        CHECK(field(*changed, "Effect 12 Enabled").value.value == "0.0");
+        CHECK(changed->bytes()->find("  <Future flag='keep &amp; exact'/>\r\n") != std::string::npos);
+    }
+
+    TEST_CASE("standalone effect chain load rejects unsupported fields and invalid routes atomically")
+    {
+        auto document = target();
+        REQUIRE(document);
+        document = applyTo(document, planModMatrixAdd(*document, "LFO 2:0", "Effect 2:0", "0.5"));
+        const auto original = *document->bytes();
+        const auto badRoute = planEffectChainLoad(*document, parseEffectChainFile(currentChain()));
+        CHECK_FALSE(badRoute.valid());
+        REQUIRE_FALSE(badRoute.diagnostics.empty());
+        CHECK(badRoute.diagnostics.front().code == "blocked-plan");
+        CHECK(badRoute.plan.edits.empty());
+        CHECK(*document->bytes() == original);
+
+        document = applyTo(document, planModMatrixRemove(*document, 1));
+        const auto before = *document->bytes();
+        for (const auto& source : {
+            replace(currentChain(), "pKind=\"78\"", "pKind=\"79\""),
+            replace(currentChain(), "pSubIndex=\"1\"", "pSubIndex=\"2\""),
+            replace(currentChain(), "EQ Gain 2", "Unknown"),
+            replace(currentChain(), "value=\"-0.5\"", "value=\"-1.5\""),
+            replace(currentChain(), "routingKind=\"0\"", "routingKind=\"2\""),
+            replace(currentChain(), "category=\"EQ\"", "category=\"Bogus\""),
+            replace(currentChain(), "2.0.11", "2.0.7"),
+        })
+        {
+            const auto plan = planEffectChainLoad(*document, parseEffectChainFile(source));
+            CHECK_FALSE(plan.valid());
+            CHECK(plan.plan.edits.empty());
+            CHECK(*document->bytes() == before);
+        }
+    }
+
+    TEST_CASE("standalone effect chain load rejects a residual target field collision atomically")
+    {
+        auto document = parse(fullPreset()).document;
+        REQUIRE(document);
+        document = applyTo(document, planParamAdd(*document, "Effect 1 Compressor Attack", "0.25"));
+        const auto original = *document->bytes();
+        const auto plan = planEffectChainLoad(*document, parseEffectChainFile(currentChain()));
+        CHECK_FALSE(plan.valid());
+        REQUIRE_FALSE(plan.diagnostics.empty());
+        CHECK(plan.diagnostics.front().code == "blocked-plan");
+        CHECK(plan.plan.edits.empty());
+        CHECK(*document->bytes() == original);
     }
     CHECK(parsed.version.value == "9.8.7");
     CHECK(parsed.routingKind.value == "37");
