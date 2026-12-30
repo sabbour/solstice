@@ -941,6 +941,11 @@ TEST_CASE("The PRISM match mode row matches the committed snapshots on the full 
         shell.setSelectedTab(ui::EditorTab::Prism);
         shell.setPage(&prism, ui::editorTabName(ui::EditorTab::Prism));
         shell.setSize(width == 0 ? ui::tokens::canvas::width : width, ui::tokens::canvas::height);
+        const auto limit = prism.matchTimeLimit().getBounds();
+        CHECK(prism.matchTimeLimit().isVisible());
+        CHECK(limit.getWidth() == ui::tokens::canvas::prism::timeLimitWidth);
+        CHECK(limit.getX() >= prism.matchModeSelector().getRight());
+        CHECK(limit.getBottom() <= prism.matchModeCaption().getY());
         checkSnapshot(shell, "prism-match-mode-" + (width == 0 ? juce::String("canvas") : juce::String(width)), update);
         shell.setPage(nullptr, {});
     }

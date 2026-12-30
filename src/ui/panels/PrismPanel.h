@@ -7,6 +7,7 @@
 #include "components/LinkButton.h"
 #include "components/ListRow.h"
 #include "components/MessageBanner.h"
+#include "components/NumberEditor.h"
 #include "components/ProgressBar.h"
 #include "components/SearchField.h"
 #include "components/SegmentedSelector.h"
@@ -256,6 +257,7 @@ struct PrismMatchModel
     int worseClip { -1 };
     bool hasCandidate { false };
     bool scratch { false };
+    juce::String timeLimitNotice;
 };
 
 /**
@@ -356,6 +358,9 @@ struct PrismPanelModel
     juce::String separator { "htdemucs" };
     bool canChooseMatchMode { false };
     juce::String matchMode { "factory" };
+    static constexpr int defaultMatchSeconds = 300;
+    static constexpr int maximumMatchSeconds = 86400;
+    int matchSeconds { defaultMatchSeconds };
     PrismListenModel listen;
     int pendingClips { 0 };
     std::vector<PrismSourceRow> recent;
@@ -380,6 +385,7 @@ enum class PrismActionKind
     SelectStem,       // a stem chip. value has the stem ID.
     SelectSeparator,  // a SEPARATOR choice. value is "htdemucs" or "deformer".
     SelectMatchMode,  // a MATCH MODE choice. value is "factory" or "scratch".
+    SetMatchSeconds,  // seconds sets the time limit of the next match.
     SaveCandidate,    // Save As in MATCH
     OpenCandidate,    // Open Candidate in MATCH
     DiscardCandidate, // Discard in MATCH while the candidate is open in the editor
@@ -409,6 +415,7 @@ struct PrismAction
 {
     PrismActionKind kind { PrismActionKind::OpenFile };
     juce::String value;
+    int seconds { 0 };
 };
 
 /**
@@ -584,6 +591,8 @@ public:
     TextLine& separatorCaption() noexcept { return separatorCaption_; }
     /** Returns the MATCH MODE selector. It shows with canChooseMatchMode and a source. The panel owns it. */
     SegmentedSelector& matchModeSelector() noexcept { return matchMode_; }
+    /** The panel owns the time limit editor. Call on the message thread. It cannot fail. */
+    NumberEditor& matchTimeLimit() noexcept { return matchTimeLimit_; }
     /** Returns the caption below the MATCH MODE selector. It shows with the selector. The panel owns it. */
     TextLine& matchModeCaption() noexcept { return matchModeCaption_; }
     /** Returns the progress bar of the activity row. It shows with the row when activityProgress is 0 or more. The panel owns it. */
@@ -713,6 +722,7 @@ private:
     SegmentedSelector separator_;
     TextLine separatorCaption_ { tokens::type::caption };
     SegmentedSelector matchMode_;
+    NumberEditor matchTimeLimit_;
     TextLine matchModeCaption_ { tokens::type::caption };
     std::vector<std::unique_ptr<TextLine>> notes_;
     TextLine notesCaption_ { tokens::type::caption };

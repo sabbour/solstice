@@ -746,7 +746,12 @@ PrismPanel::PrismPanel() : waveform_(std::make_unique<Waveform>())
             send({ PrismActionKind::SelectMatchMode, id });
     });
     addChildComponent(matchMode_);
-    matchModeCaption_.setText(matchModeText);
+    matchTimeLimit_.setEventCallback([this](const ControlEvent& event)
+    {
+        if (event.gesture == ControlGesture::Commit || event.gesture == ControlGesture::Reset)
+            send({ PrismActionKind::SetMatchSeconds, {}, static_cast<int>(event.value) });
+    });
+    addChildComponent(matchTimeLimit_);
     matchModeCaption_.setMaximumLines(2);
     addChildComponent(matchModeCaption_);
     for (int index = 0; index < maximumStems; ++index)
@@ -1013,6 +1018,20 @@ void PrismPanel::update()
     matchMode.compact = true;
     matchMode_.setModel(matchMode);
     matchMode_.setVisible(hasSource && model_.canChooseMatchMode);
+    ControlModel limit;
+    limit.id = "prism.matchSeconds";
+    limit.label = "TIME LIMIT";
+    limit.unit = "s";
+    limit.minimum = 1;
+    limit.maximum = PrismPanelModel::maximumMatchSeconds;
+    limit.defaultValue = PrismPanelModel::defaultMatchSeconds;
+    limit.step = 1;
+    limit.value = model_.matchSeconds;
+    limit.compact = true;
+    matchTimeLimit_.setModel(limit);
+    matchTimeLimit_.setVisible(matchMode_.isVisible());
+    matchModeCaption_.setText(model_.match.timeLimitNotice.isNotEmpty()
+        ? model_.match.timeLimitNotice : juce::String(matchModeText));
     matchModeCaption_.setVisible(matchMode_.isVisible());
 
     for (std::size_t index = 0; index < stems_.size(); ++index)
@@ -1535,8 +1554,11 @@ void PrismPanel::layoutWaveform(juce::Rectangle<int>& area)
         const auto option = static_cast<int>(std::ceil(juce::jmax(textWidth("Factory", tokens::type::compactButton),
                                                                   textWidth("From scratch", tokens::type::compactButton))));
         const auto width = juce::jmin(area.getWidth(), (option + tokens::space::lg * 2) * 2);
-        matchMode_.setBounds(area.removeFromTop(matchMode_.preferredHeight()).withWidth(width));
-        const auto lines = textWidth(matchModeText, tokens::type::caption) > static_cast<float>(area.getWidth()) ? 2 : 1;
+        auto row = area.removeFromTop(juce::jmax(matchMode_.preferredHeight(), matchTimeLimit_.preferredHeight()));
+        matchMode_.setBounds(row.removeFromLeft(width));
+        row.removeFromLeft(tokens::space::lg);
+        matchTimeLimit_.setBounds(row.removeFromLeft(tokens::canvas::prism::timeLimitWidth));
+        const auto lines = textWidth(matchModeCaption_.getText(), tokens::type::caption) > static_cast<float>(area.getWidth()) ? 2 : 1;
         matchModeCaption_.setBounds(area.removeFromTop(tokens::type::caption.lineHeight * lines));
     }
 }
