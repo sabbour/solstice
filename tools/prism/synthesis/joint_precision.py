@@ -5,7 +5,6 @@ import json
 from pathlib import Path
 
 import numpy as np
-import onnxruntime as ort
 
 import factory_dataset as factory
 import lab
@@ -49,6 +48,8 @@ def distances(reference, candidate):
 
 
 def session(path):
+    import onnxruntime as ort
+
     options = ort.SessionOptions()
     options.intra_op_num_threads = 2
     return ort.InferenceSession(str(path), options, providers=["CPUExecutionProvider"])
@@ -56,8 +57,12 @@ def session(path):
 
 def benchmark(args):
     models = Path(__file__).resolve().parents[1]
-    labels = dataset.read_json(models / "factory-match-labels.json")["presets"]
-    previous = dataset.read_json(args.previous / "factory-match-labels.json")["presets"]
+    dataset.check_holdout(args.pilot, part="pilot")
+    probe = dataset.digest(Path(lab.PROBE).read_bytes())
+    if dataset.read_json(args.pilot / "render-contract.json")["probe_sha256"] != probe:
+        raise ValueError("pilot probe differs")
+    labels = factory_labels(models)
+    previous = factory_labels(args.previous)
     if len(labels) != 1042 or any(previous.get(k) != v for k, v in labels.items()):
         raise ValueError("Factory class identities differ")
     paths = {dataset.digest(p.read_bytes()): p for p in factory.preset_paths(args.presets)}
@@ -72,15 +77,11 @@ def benchmark(args):
     if [row["patch"] for row in rows] != list(range(600000, 600060)):
         raise ValueError("expected the complete waveform development pilot")
     report = {"models": {k: dataset.digest(p.read_bytes()) for k, p in files.items()},
-              "probe": dataset.digest(Path(lab.PROBE).read_bytes()), "rows": []}
+              "probe": probe, "rows": []}
     with closing(lab.Renderer(1)) as renderer:
         dataset.require_seed_capability(renderer)
         for row in rows[:args.patches]:
-            if row["split"] != "evaluation" or [p["plan"] for p in row["plans"]] != [0, 1, 2]:
-                raise ValueError("expected three evaluation plans")
             for plan in row["plans"]:
-                if plan["frames"] != 96000 or plan["audio_sha256"] != plan["replay_sha256"]:
-                    raise ValueError("expected verified two-second reference")
                 def render(ops, preset=None):
                     return renderer.render(ops, plan["notes"], plan["frames"], preset=preset,
                                            velocity=plan["velocity"], seed=plan["seed"])
@@ -96,6 +97,8 @@ def benchmark(args):
                         logits = model.run(["class_logits"], {
                             "features": features, "notes": np.zeros((1, 200, 128), np.float32),
                             "proposed_class": np.array([0], np.int64)})[0][0, ids]
+                        if not np.isfinite(logits).all():
+                            raise ValueError("nonfinite Factory prediction")
                         ranked = np.argsort(-logits, kind="stable")[:4]
                         for i in ranked:
                             if i not in factory_scores:
@@ -115,6 +118,13 @@ def benchmark(args):
                       for key in report["rows"][0]["scores"]}
     args.output.write_text(json.dumps(report, indent=2, allow_nan=False))
     print(report["mean"])
+
+
+def factory_labels(folder):
+    labels = dataset.read_json(folder / "factory-match-labels.json")
+    if labels["model_sha256"] != dataset.digest((folder / "model.onnx").read_bytes()):
+        raise ValueError("Factory labels do not match model")
+    return labels["presets"]
 
 
 if __name__ == "__main__":

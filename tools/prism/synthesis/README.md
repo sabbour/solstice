@@ -80,13 +80,31 @@ Set `$epoch1` and `$epoch8` to the Scratch ONNX files. Install NumPy, SciPy and 
 
 ```powershell
 $presets = 'C:\Users\Public\Documents\ROLI\Equator2\Factory Library\Presets'
-python tools\prism\synthesis\joint_precision.py --pilot $pilot --previous $previous --epoch1 $epoch1 --epoch8 $epoch8 --presets $presets --patches 6 --output "$pilot\joint.json"
+python tools\prism\synthesis\joint_precision.py --pilot $pilot --previous $previous --epoch1 $epoch1 --epoch8 $epoch8 --presets $presets --output "$pilot\joint.json"
 ```
 
-Six patches give one patch per family and 18 clips. Omit `--patches` for all 60 pilot patches.
+The default run uses all 60 pilot patches. For a short run with one patch per family, add `--patches 6`.
 The report gives two errors per clip and their means. Lower values indicate a closer match.
 The first is stereo spectral convergence with 512, 1024 and 2048 sample windows after gain and onset alignment.
 The second is the lab mid-side log-mel error after gain alignment. The Factory selection uses the first error alone.
+
+For the full pilot, compare both errors and the Scratch waveform choices with the bundled models:
+
+```powershell
+python tools\prism\synthesis\joint_report.py --pilot $pilot --scores "$pilot\joint.json" --base $env:PRISM_NATIVE_BASE --epoch1 $epoch1 --epoch8 $epoch8 --output "$pilot\report.json"
+```
+
+Use the default 100-patch shard size when you generate the pilot. Repeat `--base` for each available native corpus.
+The report checks the pilot hashes, plans and fingerprints. The `proof` field gives the scope of the native overlap check.
+The report scores Scratch choices from the pilot feature archive. Each `counts` row gives predictions in `families` order for one true family.
+Precision is `null` for a family with no predictions. That family contributes zero to macro precision.
+
+Each delta subtracts the bundled start from the candidate. The report uses 10,000 paired bootstrap draws with seed 68.
+Each draw samples ten patches per family with replacement and keeps all three plans together.
+The 95% interval uses the 2.5th and 97.5th percentiles of the defined draws. The report gives their count.
+The pilot measures uncertainty across these patches. Keep the pilot separate from model selection and the 6,000-patch acceptance run.
+
+### Pulse supplement
 
 Generate the versioned, train-only Pulse supplement in a separate folder:
 
