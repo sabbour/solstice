@@ -295,9 +295,7 @@ void projectRoutes(const preset::PresetDocument& document, const ui::ControlValu
         row.generation = generation;
         row.storedSource = connection.source;
         row.storedDestination = connection.destination;
-        if (const auto replacement = preset::planModMatrixCurveReplace(document, index,
-                { { "0", "0" }, { "1", "1" } }); !replacement.valid() && !replacement.diagnostics.empty())
-            row.curveLocked = juce::String(replacement.diagnostics.front().message);
+        row.curveLocked = routeCurveLock(document, index);
         row.source = static_cast<int>(std::find(choices.sources.begin(), choices.sources.end(), connection.source)
                                       - choices.sources.begin());
         row.destination = destinationIndex(connection.destination);
@@ -820,6 +818,20 @@ std::optional<std::string> routeDestinationText(std::string_view field)
         if (mapped == field)
             return destination;
     return std::nullopt;
+}
+
+juce::String routeCurveLock(const preset::PresetDocument& document, std::size_t index)
+{
+    if (index >= document.connections().size())
+        return "The selected modulation connection is not present.";
+    std::vector<preset::ModMatrixCurvePoint> points;
+    for (const auto& node : document.connections()[index].nodes)
+        points.push_back({ node.x.value, node.y.value,
+            node.coef ? std::optional<std::string>(node.coef->value) : std::nullopt });
+    if (points.empty())
+        points = { { "0", "0" }, { "1", "1" } };
+    const auto plan = preset::planModMatrixCurveReplace(document, index, points);
+    return plan.valid() || plan.diagnostics.empty() ? juce::String() : juce::String(plan.diagnostics.front().message);
 }
 
 StructureChoices projectStructure(const preset::PresetDocument& document,

@@ -868,17 +868,11 @@ std::optional<std::string> PresetWiring::connectionCurveText(const std::size_t i
 {
     if (revision != session_.revision() || index >= session_.document()->connections().size())
         return std::nullopt;
-    const auto& bytes = *session_.document()->bytes();
     std::string text;
     for (const auto& node : session_.document()->connections()[index].nodes)
     {
-        // The node span is its whole line. The copy keeps only the NODE tag.
-        const auto line = bytes.substr(node.span.start, node.span.end - node.span.start);
-        const auto start = line.find('<');
-        const auto end = line.find("/>", start);
-        if (start == std::string::npos || end == std::string::npos)
-            return std::nullopt;
-        text += line.substr(start, end + 2 - start) + "\n";
+        text += "<NODE x=\"" + node.x.value + "\" y=\"" + node.y.value + "\""
+            + (node.coef ? " coef=\"" + node.coef->value + "\"" : "") + "/>\n";
     }
     return text;
 }

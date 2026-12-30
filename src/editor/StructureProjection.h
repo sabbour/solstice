@@ -34,6 +34,12 @@ std::optional<std::string> routeSourceText(const ui::ModulationSourceId& source)
  */
 std::optional<std::string> routeDestinationText(std::string_view field);
 
+/**
+ * Returns the unconditional route curve lock, or empty text. The selected file is validated later by the planner.
+ * Any thread can call it. Allocation can throw an exception.
+ */
+juce::String routeCurveLock(const preset::PresetDocument& document, std::size_t index);
+
 /** One wavetable that the content selector lists: the WAVETABLE id and the name to store. */
 struct WavetableChoice
 {

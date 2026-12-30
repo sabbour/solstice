@@ -840,6 +840,46 @@ TEST_CASE("C-mod-popup: Export curve and Import curve send requests for the edit
     CHECK(findNotice(*lockedHelp, ui::HelpNoticeKind::Unsupported) != nullptr);
 }
 
+TEST_CASE("C-mod-popup: the open transfer card follows one route identity and closes on missing or ambiguous rows")
+{
+    juce::ScopedJuceInitialiser_GUI initialiser;
+    Fixture fixture(1.0);
+    auto& popup = fixture.popup;
+    fixture.shell.setVisible(true);
+    auto model = ampEnvelopeConnections();
+    model.rows[0].storedSource = "Envelope 1:0";
+    model.rows[0].storedDestination = "Filter 1:0";
+    auto second = model.rows[0];
+    second.destination = "Filter 1 Resonance";
+    second.storedDestination = "Filter 1:1";
+    auto third = model.rows[0];
+    third.destination = "Filter 2 Cutoff";
+    third.storedDestination = "Filter 2:0";
+    model.rows = { model.rows[0], second, third };
+    popup.setModel(model);
+    popup.editButton(1).onClick();
+    REQUIRE(popup.editedCurve() == 1);
+
+    model.rows.erase(model.rows.begin());
+    popup.setModel(model);
+    REQUIRE(popup.editedCurve() == 0);
+    std::vector<ui::ModulationPopupAction> actions;
+    popup.setActionCallback([&](const ui::ModulationPopupAction& action) { actions.push_back(action); });
+    popup.importCurveButton().press();
+    REQUIRE(actions.size() == 1);
+    CHECK(actions[0].row == 0);
+
+    model.rows.push_back(model.rows[0]);
+    popup.setModel(model);
+    CHECK_FALSE(popup.editedCurve());
+    model.rows.erase(model.rows.begin());
+    popup.editButton(0).onClick();
+    REQUIRE(popup.editedCurve() == 0);
+    model.rows.erase(model.rows.begin());
+    popup.setModel(model);
+    CHECK_FALSE(popup.editedCurve());
+}
+
 namespace
 {
 const juce::String blockedReason { "The app cannot add a connection to this setting." };

@@ -54,8 +54,21 @@ bool sameRows(const std::vector<ModulationPopupRow>& a, const std::vector<Modula
         return left.source == right.source && left.amount == right.amount && left.id.has_value() == right.id.has_value()
             && (!left.id || same(*left.id, *right.id)) && left.destination == right.destination
             && left.destinationText == right.destinationText && left.curve == right.curve
-            && left.bends == right.bends && left.curveLocked == right.curveLocked;
+            && left.bends == right.bends && left.curveLocked == right.curveLocked
+            && left.storedSource == right.storedSource && left.storedDestination == right.storedDestination;
     });
+}
+
+std::optional<std::pair<juce::String, juce::String>> routeIdentity(const ModulationPopupModel& model,
+                                                                    const ModulationPopupRow& row)
+{
+    const auto source = row.storedSource.isNotEmpty() ? row.storedSource
+        : row.source.isNotEmpty() ? row.source : model.source ? modulationSourceName(*model.source) : juce::String();
+    const auto destination = row.storedDestination.isNotEmpty() ? row.storedDestination
+        : row.destination.isNotEmpty() ? row.destination : model.target;
+    if (source.isEmpty() || destination.isEmpty())
+        return std::nullopt;
+    return std::pair { source, destination };
 }
 
 std::vector<ModulationSourceId> instances(ModulatorKind kind, int first, int count)
@@ -736,9 +749,29 @@ void ModulationPopup::setModel(ModulationPopupModel model)
         pending_.reset();
         pendingDestination_.clear();
     }
-    // The open transfer function editor stays on its row while the row exists.
-    if (!sameOwner || (editing_ && *editing_ >= static_cast<int>(model.rows.size())))
+    if (!sameOwner)
+    {
         editing_.reset();
+        editingIdentity_.reset();
+    }
+    else if (editing_)
+    {
+        std::optional<int> match;
+        if (editingIdentity_)
+            for (int index = 0; index < static_cast<int>(model.rows.size()); ++index)
+                if (routeIdentity(model, model.rows[static_cast<std::size_t>(index)]) == editingIdentity_)
+                {
+                    if (match)
+                    {
+                        match.reset();
+                        break;
+                    }
+                    match = index;
+                }
+        editing_ = match;
+        if (!editing_)
+            editingIdentity_.reset();
+    }
     model_ = std::move(model);
     sync();
     resized();
@@ -1011,7 +1044,16 @@ void ModulationPopup::sync()
         });
         row->edit.button.onClick = [this, index]
         {
-            editing_ = editing_ == index ? std::nullopt : std::optional<int> { index };
+            if (editing_ == index)
+            {
+                editing_.reset();
+                editingIdentity_.reset();
+            }
+            else
+            {
+                editing_ = index;
+                editingIdentity_ = routeIdentity(model_, model_.rows[static_cast<std::size_t>(index)]);
+            }
             sync();
             resized();
             repaint();
