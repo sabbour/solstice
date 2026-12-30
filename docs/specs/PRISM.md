@@ -165,6 +165,14 @@ In the [blind listening test](../design/prism.md#one-blind-listening-test), you 
 
 On the 12-thread ARM64 computer, measure the first result and each 150 to 300-generation match. Record the population, candidate evaluations, renders, wall time, and cancellation outcome. Live playback continues without audio underruns.
 
+#### CPU refinement performance
+
+Factory and From scratch each use at most two concurrent native candidate evaluations per match. Initialization, the score, and the search budget stay the same. A renderer without a concurrency contract stays serial. PRISM publishes complete results in draw order. Cancel and timeout keep the best complete result that PRISM published for the current match. A stale match cannot publish a result.
+
+For each mode, compare serial and parallel refinement with the same clips, notes, pins, model, seed, population, and generation limit. At the same completed evaluation count, both paths must keep the same candidate order, preset bytes, and per-clip losses. A partial generation cannot update the search distribution.
+
+At the same 300-second match deadline, each mode must complete more candidate evaluations with parallel refinement. Its best combined score must not decrease, and no clip loss can increase. Measure both modes on the same computer. Report time to the first scored result, completed evaluations and generations, render count, peak process memory, and the final per-clip losses and combined score. A model inference benchmark does not satisfy this test.
+
 ## Delivery
 
 PRISM uses editable fields and host state readback from [Phase 4](https://github.com/sabbour/solstice/issues/6). The [preset library](https://github.com/sabbour/solstice/issues/57) supplies optional factory candidates and **Save As**.
