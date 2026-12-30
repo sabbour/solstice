@@ -23,6 +23,22 @@ namespace solstice::editor
 {
 namespace
 {
+std::optional<std::string> readChainBytes(const std::filesystem::path& path)
+{
+    std::ifstream input(path, std::ios::binary);
+    if (!input)
+        return std::nullopt;
+    std::string bytes((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
+    return input.bad() ? std::nullopt : std::optional<std::string>(std::move(bytes));
+}
+
+std::string chainPathError(const std::filesystem::path& path)
+{
+    const auto extension = path.extension().string();
+    return extension.empty() || juce::String(extension).equalsIgnoreCase(".equatoreffectchain")
+        ? std::string{} : "Choose an .equatoreffectchain file.";
+}
+
 // Returns the first descendant of root with this component ID that shows when root shows, else the first one.
 juce::Component* findById(juce::Component& root, const juce::String& id)
 {
@@ -518,6 +534,7 @@ void EditorController::attach(EditorView& view)
     registerSaveAs(parts);
     registerHelp(parts);
     parts.contentBrowser = [this](const ui::ContentBrowserAction& action) { contentBrowserAction(action); };
+    parts.effectChainFile = [this](ui::EffectChainFileAction action) { effectChainFile(action); };
 
     refresh();
     if (!contentScanned_ && platform_.content)
@@ -1165,6 +1182,11 @@ void EditorController::reportSessionResult(const PresetSessionResult& result)
 
 void EditorController::choosePreset(std::function<void(const std::filesystem::path&)> complete)
 {
+    chooseFile(FileRequest::OpenPreset, std::move(complete));
+}
+
+void EditorController::chooseFile(FileRequest request, std::function<void(const std::filesystem::path&)> complete)
+{
     if (attachment_ == nullptr)
         return;
     // The chooser belongs to the controller, so a result after the window closed still applies.
@@ -1176,14 +1198,19 @@ void EditorController::choosePreset(std::function<void(const std::filesystem::pa
     };
     if (platform_.chooseFile)
     {
-        platform_.chooseFile(FileRequest::OpenPreset, std::move(finish));
+        platform_.chooseFile(request, std::move(finish));
         return;
     }
 
     const auto start = juce::File(juce::String(platform_.paths.myPresets.wstring().c_str()));
-    chooser_ = std::make_unique<juce::FileChooser>("Open preset", start, "*.equatorpreset", true);
+    const auto chain = request == FileRequest::OpenEffectChain || request == FileRequest::SaveEffectChain;
+    const auto save = request == FileRequest::SavePreset || request == FileRequest::SaveEffectChain;
+    chooser_ = std::make_unique<juce::FileChooser>(
+        chain ? (save ? "Save effect chain" : "Load effect chain") : (save ? "Save preset" : "Open preset"),
+        start, chain ? "*.equatoreffectchain" : "*.equatorpreset", true);
     chooser_->launchAsync(
-        juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+        (save ? juce::FileBrowserComponent::saveMode : juce::FileBrowserComponent::openMode)
+            | juce::FileBrowserComponent::canSelectFiles,
         [finish = std::move(finish)](const juce::FileChooser& chooser)
         {
             const auto file = chooser.getResult();
@@ -1288,6 +1315,83 @@ void EditorController::routeCurveFile(const ui::RouteCurveFileAction& action)
         finish(file != juce::File() ? std::optional<std::filesystem::path>(file.getFullPathName().toWideCharPointer())
                                     : std::nullopt);
     });
+}
+
+void EditorController::effectChainFile(ui::EffectChainFileAction action)
+{
+    const auto generation = session_.documentGeneration();
+    const auto save = action == ui::EffectChainFileAction::Save;
+    chooseFile(save ? FileRequest::SaveEffectChain : FileRequest::OpenEffectChain,
+        [this, generation, save](const std::filesystem::path& selected) {
+            if (generation != session_.documentGeneration())
+            {
+                showMessage("The preset changed. Try the chain action again.");
+                return;
+            }
+            if (const auto error = chainPathError(selected); !error.empty())
+            {
+                showMessage(error);
+                return;
+            }
+            auto path = selected;
+            if (path.extension().empty())
+                path += ".equatoreffectchain";
+            if (!save)
+            {
+                const auto bytes = readChainBytes(path);
+                if (!bytes)
+                {
+                    showMessage("The effect chain file could not be read.");
+                    return;
+                }
+                const auto chain = preset::parseEffectChainFile(*bytes);
+                if (!chain.valid())
+                {
+                    showMessage(chain.diagnostics.empty() ? "The effect chain file is invalid."
+                                                          : chain.diagnostics.front().message);
+                    return;
+                }
+                const auto result = wiring_.effectChainLoad(chain, generation);
+                if (!result.ok())
+                    showMessage(result.error);
+                else if (result.changed)
+                    refresh();
+                return;
+            }
+            const auto document = session_.document();
+            const auto text = document ? preset::emitEffectChain(*document, preset::newPresetUuid()) : std::nullopt;
+            if (!text)
+            {
+                showMessage("The effect chain cannot be saved from this preset.");
+                return;
+            }
+            std::error_code error;
+            if (std::filesystem::exists(path, error))
+            {
+                showMessage("The effect chain file already exists. Choose a new file.");
+                return;
+            }
+            if (error)
+            {
+                showMessage("The effect chain destination could not be checked.");
+                return;
+            }
+            const std::vector<std::byte> bytes(
+                reinterpret_cast<const std::byte*>(text->data()),
+                reinterpret_cast<const std::byte*>(text->data() + text->size()));
+            const auto temp = win::writeTempFile(path, bytes);
+            if (!temp.status.ok)
+            {
+                showMessage(temp.status.message);
+                return;
+            }
+            const auto published = win::publishNewFile(temp.path, path);
+            if (!published.ok)
+            {
+                win::removeCreatedTemp(temp.path);
+                showMessage(published.message);
+            }
+        });
 }
 
 void EditorController::openPath(const std::filesystem::path& path)
