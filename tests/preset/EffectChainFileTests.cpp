@@ -75,7 +75,7 @@ std::shared_ptr<const PresetDocument> applyTo(const std::shared_ptr<const Preset
 std::shared_ptr<const PresetDocument> target()
 {
     auto document = parse(fullPreset()).document;
-    REQUIRE(document);
+    REQUIRE(static_cast<bool>(document));
     document = applyTo(document, planEffectType(*document, 1, EffectType::Compressor));
     document = applyTo(document, planEffectType(*document, 2, EffectType::Bitcrusher));
     document = applyTo(document, planEffectType(*document, 12, EffectType::Eq));
@@ -189,7 +189,7 @@ TEST_CASE("standalone effect chain keeps explicit empty slots and independent ve
 TEST_CASE("standalone effect chain load applies owned slots and preserves other bytes")
 {
     const auto document = target();
-    REQUIRE(document);
+    REQUIRE(static_cast<bool>(document));
     const auto original = *document->bytes();
     const auto chain = parseEffectChainFile(currentChain());
     REQUIRE(chain.valid());
@@ -233,7 +233,7 @@ TEST_CASE("standalone effect chain load applies owned slots and preserves other 
 TEST_CASE("standalone effect chain load preserves disabled new-type settings and known aliases")
 {
     auto document = parse(fullPreset()).document;
-    REQUIRE(document);
+    REQUIRE(static_cast<bool>(document));
     const auto chain = parseEffectChainFile(currentChain());
     const auto plan = planEffectChainLoad(*document, chain);
     REQUIRE(plan.valid());
@@ -256,7 +256,7 @@ TEST_CASE("standalone effect chain load accepts the complete captured Compressor
     const auto original = replace(fullPreset(), "</EQUATOR_PRESET>",
         "  <Future flag='keep &amp; exact'/>\r\n</EQUATOR_PRESET>");
     const auto document = parse(original).document;
-    REQUIRE(document);
+    REQUIRE(static_cast<bool>(document));
     std::string compressor;
     for (const auto& entry : {
         std::pair<const char*, int>{"Attack", 93}, {"Release", 94}, {"Threshold", 95},
@@ -286,7 +286,7 @@ TEST_CASE("standalone effect chain load accepts the complete captured Compressor
 TEST_CASE("standalone effect chain load rejects unsupported fields and invalid routes atomically")
 {
     auto document = target();
-    REQUIRE(document);
+    REQUIRE(static_cast<bool>(document));
     document = applyTo(document, planModMatrixAdd(*document, "LFO 2:0", "Effect 2:0", "0.5"));
     const auto original = *document->bytes();
     const auto badRoute = planEffectChainLoad(*document, parseEffectChainFile(currentChain()));
@@ -318,7 +318,7 @@ TEST_CASE("standalone effect chain load rejects unsupported fields and invalid r
 TEST_CASE("standalone effect chain load rejects a residual target field collision atomically")
 {
     auto document = parse(fullPreset()).document;
-    REQUIRE(document);
+    REQUIRE(static_cast<bool>(document));
     document = applyTo(document, planParamAdd(*document, "Effect 1 Compressor Attack", "0.25"));
     const auto original = *document->bytes();
     const auto plan = planEffectChainLoad(*document, parseEffectChainFile(currentChain()));
@@ -336,7 +336,7 @@ TEST_CASE("standalone effect chain load normalizes equivalent stored exponents w
     const auto chain = parseEffectChainFile(source);
     REQUIRE(chain.valid());
     auto document = parse(fullPreset()).document;
-    REQUIRE(document);
+    REQUIRE(static_cast<bool>(document));
     const auto created = applyTo(document, planEffectChainLoad(*document, chain));
     CHECK(field(*created, "Effect 1 Compressor Attack").value.value == "0.5");
     CHECK(field(*created, "Effect 1 Compressor Dry / Wet").value.value == "0.5");
@@ -355,7 +355,7 @@ TEST_CASE("standalone effect chain load normalizes equivalent stored exponents w
     const auto missing = replace(*document->bytes(),
         "  <PARAM id=\"Effect 1 Compressor Attack\" value=\"0.5\"/>\r\n", "");
     document = parse(missing).document;
-    REQUIRE(document);
+    REQUIRE(static_cast<bool>(document));
     document = applyTo(document, planEffectChainLoad(*document, chain));
     CHECK(field(*document, "Effect 1 Compressor Attack").value.value == "0.5");
 }
@@ -363,7 +363,7 @@ TEST_CASE("standalone effect chain load normalizes equivalent stored exponents w
 TEST_CASE("standalone effect chain load preserves routes inactive for both effect types")
 {
     auto document = parse(fullPreset()).document;
-    REQUIRE(document);
+    REQUIRE(static_cast<bool>(document));
     document = applyTo(document, planEffectType(*document, 1, EffectType::Chorus));
     document = applyTo(document, planModMatrixAdd(*document, "LFO 1:0", "Effect 1:13", "0.25"));
     document = applyTo(document, planEffectType(*document, 1, EffectType::Bitcrusher));
