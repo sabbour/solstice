@@ -416,29 +416,25 @@ PrismRenderAudio align(const PrismRenderAudio& reference, const std::vector<doub
         }
     }
     const auto frames = offset * static_cast<int>(kAlignmentStep);
-    double dot = 0.0, power = 0.0;
+    // Independent oscillator phases can cancel in a sample dot product.
+    double referencePower = 0.0, candidatePower = 0.0;
+    auto aligned = candidate;
     for (std::size_t frame = 0; frame < reference.frames; ++frame) {
         const auto shifted = static_cast<std::int64_t>(frame) - frames;
-        if (shifted < 0 || shifted >= static_cast<std::int64_t>(candidate.frames))
-            continue;
         for (std::size_t channel = 0; channel < 2; ++channel) {
-            const auto a = reference.samples[frame * 2 + channel];
-            const auto b = candidate.samples[static_cast<std::size_t>(shifted) * 2 + channel];
-            dot += a * b;
-            power += b * b;
+            const double a = reference.samples[frame * 2 + channel];
+            const double b = shifted < 0 || shifted >= static_cast<std::int64_t>(candidate.frames)
+                ? 0.0 : candidate.samples[static_cast<std::size_t>(shifted) * 2 + channel];
+            referencePower += a * a;
+            candidatePower += b * b;
+            aligned.samples[frame * 2 + channel] = static_cast<float>(b);
         }
     }
-    const auto gain = power > 1.0e-20 ? std::clamp(dot / power, kMinimumGain, kMaximumGain) : 1.0;
-    auto aligned = candidate;
-    std::fill(aligned.samples.begin(), aligned.samples.end(), 0.0F);
-    for (std::size_t frame = 0; frame < candidate.frames; ++frame) {
-        const auto shifted = static_cast<std::int64_t>(frame) - frames;
-        if (shifted < 0 || shifted >= static_cast<std::int64_t>(candidate.frames))
-            continue;
-        for (std::size_t channel = 0; channel < 2; ++channel)
-            aligned.samples[frame * 2 + channel] = static_cast<float>(
-                candidate.samples[static_cast<std::size_t>(shifted) * 2 + channel] * gain);
-    }
+    const auto gain = candidatePower > 1.0e-20
+        ? std::clamp(std::sqrt(referencePower / candidatePower), kMinimumGain, kMaximumGain)
+        : 1.0;
+    for (auto& sample : aligned.samples)
+        sample = static_cast<float>(sample * gain);
     return aligned;
 }
 

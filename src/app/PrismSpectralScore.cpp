@@ -69,6 +69,7 @@ struct Magnitudes {
 struct SpectralLoss {
     double convergence = 0.0;
     double logMagnitude = 0.0;
+    double powerDifference = 0.0;
 };
 
 SpectralLoss spectralLoss(const PrismRenderAudio& reference,
@@ -79,7 +80,8 @@ SpectralLoss spectralLoss(const PrismRenderAudio& reference,
         const int size = 1 << order;
         const int hop = size / 4;
         Magnitudes expected(size), actual(size);
-        SpectralLoss resolution;
+        double convergence = 0.0, logDifference = 0.0, weight = 0.0;
+        double powerDifference = 0.0, power = 0.0;
         std::size_t frames = 0;
         // Center the first frame on sample zero and keep the last real frame.
         for (std::int64_t start = -size / 2;
@@ -89,7 +91,7 @@ SpectralLoss spectralLoss(const PrismRenderAudio& reference,
                 expected.read(reference, start, channel);
                 actual.read(candidate, start, channel);
                 double difference = 0.0, referencePower = 0.0;
-                double candidatePower = 0.0, logDifference = 0.0;
+                double candidatePower = 0.0;
                 for (int bin = 0; bin <= size / 2; ++bin) {
                     const auto index = static_cast<std::size_t>(bin);
                     const auto a = static_cast<double>(expected.buffer[index]);
@@ -98,24 +100,27 @@ SpectralLoss spectralLoss(const PrismRenderAudio& reference,
                     difference += delta * delta;
                     referencePower += a * a;
                     candidatePower += b * b;
-                    logDifference += std::abs(std::log(a + kSpectralEpsilon)
-                                              - std::log(b + kSpectralEpsilon));
+                    powerDifference += std::abs(a * a - b * b);
+                    const auto magnitude = std::max(a, b);
+                    weight += magnitude;
+                    logDifference += magnitude * std::abs(std::log(a + kSpectralEpsilon)
+                                                          - std::log(b + kSpectralEpsilon));
                 }
-                resolution.convergence += std::sqrt(difference)
+                power += referencePower + candidatePower;
+                convergence += std::sqrt(difference)
                     / std::max({std::sqrt(referencePower),
                                 std::sqrt(candidatePower), kSpectralEpsilon});
-                resolution.logMagnitude += logDifference
-                    / static_cast<double>(size / 2 + 1);
             }
             ++frames;
         }
-        total.convergence += resolution.convergence
-            / static_cast<double>(frames * 2);
-        total.logMagnitude += resolution.logMagnitude
-            / static_cast<double>(frames * 2);
+        total.convergence += convergence / static_cast<double>(frames * 2);
+        total.logMagnitude += logDifference / std::max(weight, kSpectralEpsilon);
+        // Keep the power of each attack relative to the whole clip, not just its frame.
+        total.powerDifference += powerDifference / std::max(power, kSpectralEpsilon * kSpectralEpsilon);
     }
     return {total.convergence / kOrders.size(),
-            total.logMagnitude / kOrders.size()};
+            total.logMagnitude / kOrders.size(),
+            total.powerDifference / kOrders.size()};
 }
 
 std::vector<std::vector<std::pair<std::size_t, double>>> melBank()
@@ -159,13 +164,12 @@ double melLoss(const PrismRenderAudio& reference, const PrismRenderAudio& candid
 {
     static const auto bank = melBank();
     Magnitudes expected(kMelWindow), actual(kMelWindow);
-    double difference = 0.0;
-    std::size_t frames = 0;
+    double difference = 0.0, totalWeight = 0.0;
     for (std::size_t frame = 0;
          frame < reference.frames && frame / kMelHop < kMelFrames;
          frame += kMelHop) {
         for (std::size_t channel = 0; channel < 2; ++channel) {
-            std::array<double, kMelBands> referenceLogs {}, candidateLogs {};
+            std::array<double, kMelBands> referenceLogs {}, candidateLogs {}, weights {};
             for (std::size_t step = 0; step < kMelHop / kMelSubHop; ++step) {
                 const auto start = static_cast<std::int64_t>(frame + step * kMelSubHop);
                 expected.read(reference, start, channel, true);
@@ -178,15 +182,17 @@ double melLoss(const PrismRenderAudio& reference, const PrismRenderAudio& candid
                     }
                     referenceLogs[index] += std::log(a + kMelEpsilon);
                     candidateLogs[index] += std::log(b + kMelEpsilon);
+                    weights[index] += std::max(a, b);
                 }
             }
-            for (std::size_t band = 0; band < kMelBands; ++band)
-                difference += std::abs(referenceLogs[band] - candidateLogs[band])
+            for (std::size_t band = 0; band < kMelBands; ++band) {
+                totalWeight += weights[band];
+                difference += weights[band] * std::abs(referenceLogs[band] - candidateLogs[band])
                     / static_cast<double>(kMelHop / kMelSubHop);
+            }
         }
-        ++frames;
     }
-    return difference / static_cast<double>(frames * 2 * kMelBands);
+    return difference / std::max(totalWeight, kMelEpsilon);
 }
 
 double envelopeLoss(const PrismRenderAudio& reference, const PrismRenderAudio& candidate)
@@ -239,7 +245,8 @@ PrismAudioScore scorePrismFullClip(const PrismRenderAudio& reference,
         return {};
     const auto spectral = spectralLoss(reference, candidate);
     const auto loss = kSpectralWeight
-            * (spectral.convergence + spectral.logMagnitude / kLogScale) / 2.0
+            * (spectral.powerDifference
+               + (spectral.convergence + spectral.logMagnitude / kLogScale) / 2.0)
         + kMelWeight * melLoss(reference, candidate) / kLogScale
         + kEnvelopeWeight * envelopeLoss(reference, candidate);
     return mapped(loss);

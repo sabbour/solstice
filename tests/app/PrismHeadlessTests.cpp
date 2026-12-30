@@ -446,6 +446,9 @@ TEST_CASE("Headless PRISM match deadline saves the best scored snapshot and keep
                                const std::function<bool()>& stop, const auto& progress) {
         CHECK_FALSE(stop());
         progress(snapshot(cutoff(request.document, "0.3"), 0.8));
+        auto tied = snapshot(cutoff(request.document, "0.5"), 0.401);
+        tied.after.score = 99.6;
+        progress(tied);
         progress(snapshot(cutoff(request.document, "0.6"), 0.4));
         progress(snapshot(cutoff(request.document, "0.8"), 0.6));
         progress(snapshot(nullptr, 0.1));
@@ -464,6 +467,9 @@ TEST_CASE("Headless PRISM match deadline saves the best scored snapshot and keep
     CHECK(report["status"].toString() == "deadline_exceeded");
     CHECK(report["error"].toString() == "The PRISM match deadline was reached.");
     CHECK(static_cast<bool>(report["refinementIncomplete"]));
+    CHECK(report["scoreVersion"] == 2);
+    CHECK(report["beforeLoss"] == 2.0);
+    CHECK(report["loss"] == 0.4);
     CHECK(report["score"] == 99.6);
     CHECK(report["candidate"].toString() == juce::String(command.candidate.wstring().c_str()));
     const auto saved = bytes(command.candidate);
