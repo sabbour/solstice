@@ -377,11 +377,15 @@ The writer emits UTF-8 XML with a declaration, CRLF line endings, and an `EQUATO
 
 The standalone file stores no slot power field. The reference loader uses `categoryId` to set the destination slot type before it applies settings. It then uses `pKind` and `pSubIndex` to apply each `value` to that slot. Cross-type menu visibility and the power state after a type change remain open. The [single-effect design](../design/phase-710-effect-codec.md) records the remaining capture.
 
-The codec preserves the original bytes on a no-op emit. It reads the known root fields and direct `PARAM` records. It keeps unknown attributes and balanced unknown elements without interpreting them. It accepts UTF-8 XML, rejects malformed structure and duplicate parameter IDs, and uses the existing finite stored-number grammar for setting values. The exact UUID grammar, category spelling for other types, and domains of `pKind` and `pSubIndex` remain open. The codec treats those values as opaque text. The reference gives no standalone setting identifier or value to publish, so the tests use synthetic identifiers and values.
+The [user-created Compressor export](https://github.com/sabbour/solstice/issues/710#issuecomment-8204680076) uses root `EQUATOR_EFFECT_PRESET`, version `2.0.11`, category `Compressor`, and seven parameter entries. It has no top-level `enabled` attribute. The file does not appear in a Chorus slot's Load menu. That proves visibility for this pair, not cross-type loading. The same-type load power remains unproven.
+
+The codec preserves the original bytes on a no-op emit. It reads the known root fields and direct `PARAM` records. It keeps unknown attributes and balanced unknown elements without interpreting them. It accepts UTF-8 XML, rejects malformed structure and duplicate parameter IDs, and uses the existing finite stored-number grammar for setting values. The exact standalone UUID grammar and domains of `pKind` and `pSubIndex` remain open. The codec treats those values as opaque text. The reference gives no standalone setting identifier or value to publish, so the tests use synthetic identifiers and values.
 
 The codec accepts self-closing and empty paired `PARAM` tags. The XML declaration uses literal values and the order version, encoding, standalone. XML text rejects U+FFFE and U+FFFF.
 
 The codec compares parameter IDs after XML attribute normalization. Literal tabs and line endings become spaces, while whitespace from character references stays distinct. No-op emission keeps the original spelling.
+
+`emitEffectPreset` writes one populated, one-based slot from a valid `2.0.11` full preset. It uses the chain writer's known effect categories, setting identities, ranges, steps, and native defaults for absent settings. It takes a supplied 32-character lowercase hexadecimal UUID. It writes the standalone root and direct setting records. It writes no power, slot UUID, routing, or other preset data. An empty slot or an unsupported or invalid selected setting returns no output. The editor does not expose this operation yet.
 
 ### Survey results
 

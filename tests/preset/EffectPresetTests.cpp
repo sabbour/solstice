@@ -2,6 +2,7 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <string>
 
 namespace
@@ -34,6 +35,24 @@ void rejects(const std::string& text, const std::string& code)
     REQUIRE(result.diagnostics.size() == 1);
     CHECK(result.diagnostics.front().code == code);
     CHECK(result.diagnostics.front().offset <= text.size());
+}
+
+using namespace solstice::preset;
+
+std::shared_ptr<const PresetDocument> edited(const std::shared_ptr<const PresetDocument>& document,
+    const PlanResult& plan)
+{
+    REQUIRE(plan.valid());
+    const auto result = apply(*document, plan.plan);
+    REQUIRE(result.valid());
+    return result.document;
+}
+
+std::shared_ptr<const PresetDocument> full()
+{
+    const auto parsed = parse(emitInitMpe("0123456789abcdef0123456789abcdef"));
+    REQUIRE(parsed.valid());
+    return parsed.document;
 }
 
 } // namespace
@@ -239,4 +258,122 @@ TEST_CASE("single-effect codec rejects malformed parameters and text")
     rejects(replace(fixture(), "<?xml version=\"1.0\"", "<?xml version=\"2.0\""), "invalid-declaration");
     rejects(replace(fixture(), "synthetic-drive", std::string("bad\0id", 6)), "invalid-utf8");
     rejects(replace(fixture(), "synthetic-drive", "\xc3\x28"), "invalid-utf8");
+}
+
+TEST_CASE("single-effect export writes only the selected Compressor settings and no power")
+{
+    auto document = full();
+    document = edited(document, planEffectType(*document, 1, EffectType::Bitcrusher));
+    document = edited(document, planEffectType(*document, 2, EffectType::Compressor));
+    document = edited(document, planParamValue(*document, "Effect 2 Enabled", "0.0"));
+    document = edited(document, planParamValue(*document, "Effect 2 Compressor Attack", "0.625"));
+    document = edited(document, planParamValue(*document, "Effect 2 Compressor Dry / Wet", "0.375"));
+    document = edited(document, planParamValue(*document, "Effect 1 Bitcrusher Drive", "0.75"));
+    const auto original = *document->bytes();
+    const auto uuid = "abcdef0123456789abcdef0123456789";
+    const auto text = emitEffectPreset(*document, 2, uuid);
+    REQUIRE(text.has_value());
+    const auto parsed = parseEffectPreset(*text);
+    REQUIRE(parsed.valid());
+    CHECK(parsed.effect->version == "2.0.11");
+    CHECK(parsed.effect->uuid == uuid);
+    CHECK(parsed.effect->category == "Compressor");
+    CHECK(parsed.effect->categoryId == 11);
+    REQUIRE(parsed.effect->parameters.size() == 7);
+    CHECK(parsed.effect->parameters[0].id == "Compressor Attack");
+    CHECK(parsed.effect->parameters[0].value == "0.625");
+    CHECK(parsed.effect->parameters[0].pKind == "93");
+    CHECK(parsed.effect->parameters[0].pSubIndex == "0");
+    CHECK(parsed.effect->parameters[6].id == "Compressor Dry / Wet");
+    CHECK(parsed.effect->parameters[6].value == "0.375");
+    CHECK(parsed.effect->parameters[6].pKind == "99");
+    CHECK(text->find("Bitcrusher") == std::string::npos);
+    CHECK(text->find("enabled") == std::string::npos);
+    CHECK(text->find("Effect 2") == std::string::npos);
+    CHECK(text->find("EFFECT_CHAIN") == std::string::npos);
+    CHECK(text->find("routingKind") == std::string::npos);
+    CHECK(text->find("\n") != std::string::npos);
+    CHECK(text->find('\n', 0) == text->find("\r\n") + 1);
+    CHECK(std::count(text->begin(), text->end(), '\n') == std::count(text->begin(), text->end(), '\r'));
+    CHECK(emitEffectPreset(*parsed.effect) == *text);
+    CHECK(*document->bytes() == original);
+    CHECK_FALSE(emitEffectPreset(*document, 2, "invalid").has_value());
+    CHECK_FALSE(emitEffectPreset(*document, 2, "ABCDEF0123456789ABCDEF0123456789").has_value());
+    CHECK_FALSE(emitEffectPreset(*document, 0, uuid).has_value());
+    CHECK_FALSE(emitEffectPreset(*document, 13, uuid).has_value());
+    CHECK_FALSE(emitEffectPreset(*document, 3, uuid).has_value());
+}
+
+TEST_CASE("single-effect export shares known type and parameter identities and exact defaults")
+{
+    const auto uuid = "abcdef0123456789abcdef0123456789";
+    for (int index = 1; index <= 16; ++index)
+    {
+        const auto type = static_cast<EffectType>(index);
+        auto document = full();
+        document = edited(document, planEffectType(*document, 12, type));
+        const auto text = emitEffectPreset(*document, 12, uuid);
+        REQUIRE(text.has_value());
+        const auto parsed = parseEffectPreset(*text);
+        REQUIRE(parsed.valid());
+        CHECK(parsed.effect->categoryId == static_cast<unsigned int>(index));
+        CHECK(parsed.effect->parameters.size() == effectSettings(type).size());
+        if (type == EffectType::Bitcrusher)
+        {
+            CHECK(parsed.effect->category == "Bitcrusher");
+            CHECK(parsed.effect->parameters[0].pKind == "15");
+        }
+        if (type == EffectType::Chorus)
+        {
+            CHECK(parsed.effect->category == "Chorus");
+            CHECK(parsed.effect->parameters[0].pKind == "28");
+        }
+        if (type == EffectType::SimpleDelay)
+        {
+            CHECK(parsed.effect->parameters[1].id == "Delay Left Feedback");
+            CHECK(parsed.effect->parameters[1].pKind == "47");
+            CHECK(parsed.effect->parameters[5].id == "Delay Right Wet");
+            CHECK(parsed.effect->parameters[5].pKind == "51");
+        }
+        if (type == EffectType::Eq)
+        {
+            CHECK(parsed.effect->parameters[4].id == "EQ Gain 2");
+            CHECK(parsed.effect->parameters[4].pKind == "78");
+            CHECK(parsed.effect->parameters[4].pSubIndex == "1");
+        }
+    }
+    auto document = full();
+    document = edited(document, planEffectType(*document, 1, EffectType::Compressor));
+    const auto missing = replace(*document->bytes(),
+        "  <PARAM id=\"Effect 1 Compressor Attack\" value=\"0.2000666856765747\"/>\r\n", "");
+    const auto parsed = parse(missing);
+    REQUIRE(parsed.valid());
+    const auto text = emitEffectPreset(*parsed.document, 1, uuid);
+    REQUIRE(text.has_value());
+    const auto effect = parseEffectPreset(*text);
+    REQUIRE(effect.valid());
+    REQUIRE_FALSE(effect.effect->parameters.empty());
+    CHECK(effect.effect->parameters[0].value == "0.2000666856765747");
+}
+
+TEST_CASE("single-effect export rejects selected invalid state and ignores invalid neighbor settings")
+{
+    const auto uuid = "abcdef0123456789abcdef0123456789";
+    auto document = full();
+    document = edited(document, planEffectType(*document, 1, EffectType::Compressor));
+    document = edited(document, planEffectType(*document, 2, EffectType::Filter));
+    document = edited(document, planParamValue(*document, "Effect 2 Filter Type", "7.5"));
+    CHECK(emitEffectPreset(*document, 1, uuid).has_value());
+    CHECK_FALSE(emitEffectPreset(*document, 2, uuid).has_value());
+    document = edited(document, planParamValue(*document, "Effect 1 Compressor Attack", "1.25"));
+    CHECK_FALSE(emitEffectPreset(*document, 1, uuid).has_value());
+    document = edited(document, planParamValue(*document, "Effect 1 Compressor Attack", "0.5"));
+    CHECK(emitEffectPreset(*document, 1, uuid).has_value());
+    document = edited(document, planParamValue(*document, "Effect 1 Enabled", "2.0"));
+    CHECK_FALSE(emitEffectPreset(*document, 1, uuid).has_value());
+    document = edited(document, planParamValue(*document, "Effect 1 Enabled", "1.0"));
+    const auto mismatch = replace(*document->bytes(), "categoryId=\"11\"", "categoryId=\"4\"");
+    const auto parsed = parse(mismatch);
+    REQUIRE(parsed.valid());
+    CHECK_FALSE(emitEffectPreset(*parsed.document, 1, uuid).has_value());
 }
