@@ -401,13 +401,13 @@ TEST_CASE("expression curve file separates stored Slide domain from selected mod
     REQUIRE(changed.valid());
     const auto& result = curve(*changed.document, "SLIDE0").points;
     REQUIRE(result.size() == 2);
-    CHECK(result[0].x.value == "0.0");
-    CHECK(result[0].y.value == "0.0");
+    CHECK(result[0].x.value == "0");
+    CHECK(result[0].y.value == "0");
     CHECK(result[1].x.value == "1.0");
     CHECK(result[1].y.value == "1.0");
     CHECK(*changed.document->bytes() == replaceCurve(*absolute.document->bytes(), "SLIDE0",
         "<CURVE_STATE>\r\n"
-        "      <NODE x=\"0.0\" y=\"0.0\" coef=\"0.0\"/>\r\n"
+        "      <NODE x=\"0\" y=\"0\" coef=\"0.0\"/>\r\n"
         "      <NODE x=\"1.0\" y=\"1.0\"/>\r\n"
         "    </CURVE_STATE>"));
     CHECK(planExpressionCurveFileApply(*changed.document, "SLIDE0", incoming).plan.edits.empty());
@@ -424,7 +424,7 @@ TEST_CASE("expression curve file separates stored Slide domain from selected mod
     const auto absoluteFile = parseCurveFile(*absoluteExport);
     REQUIRE(absoluteFile.valid());
     REQUIRE(absoluteFile.nodes.size() == 2);
-    CHECK(absoluteFile.nodes[0].x.value == "0.0");
+    CHECK(absoluteFile.nodes[0].x.value == "0");
     const auto relativeImport = planExpressionCurveFileApply(*relative.document, "SLIDE0", savedFile);
     REQUIRE(relativeImport.valid());
     const auto restored = apply(*relative.document, relativeImport.plan);
