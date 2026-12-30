@@ -658,8 +658,9 @@ TEST_CASE("PRISM refinement writes small effect values as plain decimals and kee
     REQUIRE(result.status == app::PrismRefinementStatus::Cancelled);
     REQUIRE(candidates.size() == 2);
     CHECK(result.renders == 2);
-    CHECK(result.evaluations == 2);
+    CHECK(result.evaluations == 1);
     CHECK(result.initial.document == input.document);
+    CHECK(result.best.document == input.document);
     CHECK(*input.document->bytes() == original);
     CHECK(*candidates[0]->bytes() == original);
     std::string token;
