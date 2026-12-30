@@ -243,6 +243,13 @@ public:
     [[nodiscard]] std::optional<std::string> exportRouteCurve(const ui::RouteCurveFileAction& action) const;
     /** Imports one standalone curve to the selected route in one undo step. Invalid or stale input writes nothing. */
     [[nodiscard]] PresetWiringResult importRouteCurve(const ui::RouteCurveFileAction& action, const std::string& bytes);
+    /** Rechecks a stored Expression slot, revision and generation. Call on the message thread. */
+    [[nodiscard]] bool selectedExpressionCurve(const ui::ExpressionCurveFileAction& action) const;
+    /** Saves the selected Expression slot, including in a read-only preset. Stale or invalid data gives no value. */
+    [[nodiscard]] std::optional<std::string> exportExpressionCurve(const ui::ExpressionCurveFileAction& action) const;
+    /** Loads a standalone curve in one undo step. Stale, locked or invalid input writes nothing. */
+    [[nodiscard]] PresetWiringResult importExpressionCurve(const ui::ExpressionCurveFileAction& action,
+        const std::string& bytes);
     /**
      * Returns the current document generation of the session.
      * Structural edit calls pass this value so stale actions after undo,

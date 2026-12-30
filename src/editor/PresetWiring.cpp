@@ -918,6 +918,37 @@ PresetWiringResult PresetWiring::importRouteCurve(const ui::RouteCurveFileAction
     return connectionPlan(action.revision, plan);
 }
 
+bool PresetWiring::selectedExpressionCurve(const ui::ExpressionCurveFileAction& action) const
+{
+    const auto& curves = session_.document()->expressionCurves();
+    return action.revision == session_.revision() && action.generation == session_.documentGeneration()
+        && std::any_of(curves.begin(), curves.end(),
+            [&action](const preset::ExpressionCurve& curve) { return curve.name == action.curve; });
+}
+
+std::optional<std::string> PresetWiring::exportExpressionCurve(const ui::ExpressionCurveFileAction& action) const
+{
+    if (!selectedExpressionCurve(action))
+        return std::nullopt;
+    return preset::emitExpressionCurveFile(*session_.document(), action.curve);
+}
+
+PresetWiringResult PresetWiring::importExpressionCurve(const ui::ExpressionCurveFileAction& action,
+    const std::string& bytes)
+{
+    if (!selectedExpressionCurve(action))
+        return { false, "The selected curve changed. Select it again." };
+    if (!session_.editable())
+        return { false, "This preset is read-only." };
+    const auto file = preset::parseCurveFile(bytes);
+    if (!file.valid())
+        return { false, file.diagnostics.empty() ? "The curve file is invalid." : file.diagnostics.front().message };
+    const auto plan = preset::planExpressionCurveFileApply(*session_.document(), action.curve, file);
+    if (!plan.valid())
+        return { false, planError(plan) };
+    return connectionPlan(action.revision, plan);
+}
+
 PresetWiringResult PresetWiring::cancelPreview(const std::string& field)
 {
     // A canceled drag sent Preview bytes, so the engine gets the stored bytes again.

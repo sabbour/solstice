@@ -83,6 +83,12 @@ bool runRequest(EditorParts& parts, const ui::EditorRequest& request)
                     parts.routeCurveFile(value);
                 return false;
             }
+            else if constexpr (std::is_same_v<Request, ui::ExpressionCurveFileAction>)
+            {
+                if (parts.expressionCurveFile)
+                    parts.expressionCurveFile(value);
+                return false;
+            }
             else if constexpr (std::is_same_v<Request, ui::MacroAction>)
             {
                 // A live macro changes no preset byte. The workspace shows the new live value.

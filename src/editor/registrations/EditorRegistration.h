@@ -112,6 +112,8 @@ struct EditorParts
     std::function<void(const std::string&)> showMessage;
     // Runs the one selected-route file action from the matrix and both pop-ups. Empty: no file action.
     std::function<void(const ui::RouteCurveFileAction&)> routeCurveFile;
+    // Runs the file action of the selected MPE Expression slot. Empty: no file action.
+    std::function<void(const ui::ExpressionCurveFileAction&)> expressionCurveFile;
     ui::EditorPanelState panel;
     ui::EditorPanelCallback panelAction;
     std::function<void(std::function<void()>)> saveDocument;

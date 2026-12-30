@@ -102,7 +102,9 @@ std::optional<std::string> fieldValue(
 std::optional<std::string> expressionPointCurve(
     const std::string_view field)
 {
-    const auto dot = field.find(".point.");
+    auto dot = field.find(".point.");
+    if (dot == std::string_view::npos)
+        dot = field.find(".curve.replace");
     if (dot == std::string_view::npos || dot < 2)
         return std::nullopt;
     const auto name = field.substr(0, dot);

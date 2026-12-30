@@ -1490,14 +1490,14 @@
     {
       "id": "workspace.expression.load",
       "title": "Load curve",
-      "summary": "Loads a curve shape from a curve preset file.",
-      "detail": "Equator2 uses this button for its curve preset files."
+      "summary": "Loads a curve file into the selected MPE slot.",
+      "detail": "The file uses .equatorcurve. The selected slot keeps its identity."
     },
     {
       "id": "workspace.expression.save",
       "title": "Save curve",
-      "summary": "Saves this curve shape to a curve preset file.",
-      "detail": "Equator2 uses this button for its curve preset files."
+      "summary": "Saves the selected MPE curve to a curve file.",
+      "detail": "The file uses .equatorcurve. An existing file stays unchanged."
     },
     {
       "id": "workspace.expression.graph",

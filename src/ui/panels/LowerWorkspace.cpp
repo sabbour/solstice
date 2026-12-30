@@ -1379,12 +1379,10 @@ public:
         mpeTitle_.setText(mpeNames()[static_cast<std::size_t>(index)]);
         standardTitle_.setText(standardNames()[static_cast<std::size_t>(index)]);
         dot_.onClick = [panel, index] { panel(SelectModulator { { ModulatorKind::Expression, index } }); };
-        // Solstice has no curve preset file. The buttons stay in place and take no input.
-        const auto noFile = unsupported("Solstice has no curve preset file.", "Edit the points on the curve graph.");
         load_.setModel(iconModel("workspace.expression.load." + juce::String(index), "Load curve", Icon::Import, false));
         save_.setModel(iconModel("workspace.expression.save." + juce::String(index), "Save curve", Icon::Save, false));
-        attachHelp(load_, workspaceHelp("workspace.expression.load", { noFile }));
-        attachHelp(save_, workspaceHelp("workspace.expression.save", { noFile }));
+        load_.setEventCallback([this, panel](const ItemEvent&) { file(panel, ExpressionCurveFileOperation::Load); });
+        save_.setEventCallback([this, panel](const ItemEvent&) { file(panel, ExpressionCurveFileOperation::Save); });
         attachHelp(dot_, workspaceHelp("workspace.expression.dot"));
         for (int square = 0; square < squareCount; ++square)
         {
@@ -1464,6 +1462,29 @@ public:
                 }
         }
         const auto* curve = instances[static_cast<std::size_t>(shown)];
+        fileSelection_.reset();
+        const auto stored = curve != nullptr && curve->id.startsWith("expression.");
+        if (stored)
+            fileSelection_ = ExpressionCurveFileAction { ExpressionCurveFileOperation::Load,
+                curve->id.fromFirstOccurrenceOf("expression.", false, false).toStdString(),
+                curve->revision, curve->generation };
+        const auto available = enabled && bank == ExpressionBank::Mpe && stored;
+        auto load = load_.model();
+        load.enabled = available && !readOnly;
+        load_.setModel(std::move(load));
+        auto save = save_.model();
+        save.enabled = available;
+        save_.setModel(std::move(save));
+        std::vector<HelpNotice> fileNotices;
+        if (enabled && bank == ExpressionBank::Standard)
+            fileNotices.push_back(unsupported("The preset stores no curve for the Standard MIDI inputs.",
+                                              "Select MPE to see the curves of the preset."));
+        else if (enabled && !stored)
+            fileNotices.push_back(unsupported("This curve has no preset file.", "Select a stored MPE curve."));
+        attachHelp(save_, workspaceHelp("workspace.expression.save", fileNotices));
+        if (enabled && stored && readOnly)
+            fileNotices.push_back(storedCurveNotice());
+        attachHelp(load_, workspaceHelp("workspace.expression.load", std::move(fileNotices)));
 
         showCurve(graph_,
                   expressionCurve(curve, bank == ExpressionBank::Mpe ? dimension : MpeDimension::None, enabled,
@@ -1509,9 +1530,20 @@ public:
     }
 
 private:
+    void file(const EditorPanelCallback& panel, ExpressionCurveFileOperation operation)
+    {
+        if (panel && fileSelection_)
+        {
+            auto action = *fileSelection_;
+            action.operation = operation;
+            panel(std::move(action));
+        }
+    }
+
     int index_;
     int shown_ { 0 };
     std::function<void()> openConnections_;
+    std::optional<ExpressionCurveFileAction> fileSelection_;
     Box region_;
     TextLine mpeTitle_;
     TextLine standardTitle_;

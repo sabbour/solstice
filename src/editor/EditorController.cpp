@@ -23,7 +23,7 @@ namespace solstice::editor
 {
 namespace
 {
-std::optional<std::string> readChainBytes(const std::filesystem::path& path)
+std::optional<std::string> readFileBytes(const std::filesystem::path& path)
 {
     std::ifstream input(path, std::ios::binary);
     if (!input)
@@ -37,6 +37,19 @@ std::string chainPathError(const std::filesystem::path& path)
     const auto extension = path.extension().string();
     return extension.empty() || juce::String(extension).equalsIgnoreCase(".equatoreffectchain")
         ? std::string{} : "Choose an .equatoreffectchain file.";
+}
+
+std::string publishCurveFile(const std::filesystem::path& path, const std::string& text)
+{
+    const std::vector<std::byte> bytes(reinterpret_cast<const std::byte*>(text.data()),
+                                       reinterpret_cast<const std::byte*>(text.data() + text.size()));
+    const auto temp = win::writeTempFile(path, bytes);
+    if (!temp.status.ok)
+        return temp.status.message;
+    const auto result = win::publishNewFile(temp.path, path);
+    if (!result.ok)
+        win::removeCreatedTemp(temp.path);
+    return result.message;
 }
 
 // Returns the first descendant of root with this component ID that shows when root shows, else the first one.
@@ -492,6 +505,7 @@ void EditorController::attach(EditorView& view)
     parts.confirm = [this](std::string message, std::function<void()> accept) { confirm(message, std::move(accept)); };
     parts.saveDocument = [this](std::function<void()> after) { saveDocument(std::move(after)); };
     parts.routeCurveFile = [this](const ui::RouteCurveFileAction& action) { routeCurveFile(action); };
+    parts.expressionCurveFile = [this](const ui::ExpressionCurveFileAction& action) { expressionCurveFile(action); };
     parts.candidate = &candidate_;
     parts.browser = &view.browser();
     parts.seaboard = &view.seaboard();
@@ -1204,12 +1218,16 @@ void EditorController::chooseFile(FileRequest request, std::function<void(const 
 
     const auto start = juce::File(juce::String(platform_.paths.myPresets.wstring().c_str()));
     const auto chain = request == FileRequest::OpenEffectChain || request == FileRequest::SaveEffectChain;
-    const auto save = request == FileRequest::SavePreset || request == FileRequest::SaveEffectChain;
+    const auto expression = request == FileRequest::LoadExpressionCurve || request == FileRequest::SaveExpressionCurve;
+    const auto save = request == FileRequest::SavePreset || request == FileRequest::SaveEffectChain
+        || request == FileRequest::SaveExpressionCurve;
     chooser_ = std::make_unique<juce::FileChooser>(
-        chain ? (save ? "Save effect chain" : "Load effect chain") : (save ? "Save preset" : "Open preset"),
-        start, chain ? "*.equatoreffectchain" : "*.equatorpreset", true);
+        expression ? (save ? "Save curve" : "Load curve")
+            : chain ? (save ? "Save effect chain" : "Load effect chain") : (save ? "Save preset" : "Open preset"),
+        start, expression ? "*.equatorcurve" : chain ? "*.equatoreffectchain" : "*.equatorpreset", true);
     chooser_->launchAsync(
         (save ? juce::FileBrowserComponent::saveMode : juce::FileBrowserComponent::openMode)
+            | (expression && save ? juce::FileBrowserComponent::warnAboutOverwriting : 0)
             | juce::FileBrowserComponent::canSelectFiles,
         [finish = std::move(finish)](const juce::FileChooser& chooser)
         {
@@ -1263,20 +1281,8 @@ void EditorController::routeCurveFile(const ui::RouteCurveFileAction& action)
             auto destination = *path;
             if (!juce::String(destination.extension().wstring().c_str()).equalsIgnoreCase(".equatorcurve"))
                 destination += ".equatorcurve";
-            const std::vector<std::byte> bytes(reinterpret_cast<const std::byte*>(output->data()),
-                                               reinterpret_cast<const std::byte*>(output->data() + output->size()));
-            const auto temp = win::writeTempFile(destination, bytes);
-            if (!temp.status.ok)
-            {
-                report(temp.status.message);
-                return;
-            }
-            const auto result = win::publishNewFile(temp.path, destination);
-            if (!result.ok)
-            {
-                win::removeCreatedTemp(temp.path);
-                report(result.message);
-            }
+            if (const auto error = publishCurveFile(destination, *output); !error.empty())
+                report(error);
             return;
         }
         std::ifstream input(*path, std::ios::binary);
@@ -1317,6 +1323,70 @@ void EditorController::routeCurveFile(const ui::RouteCurveFileAction& action)
     });
 }
 
+void EditorController::expressionCurveFile(const ui::ExpressionCurveFileAction& action)
+{
+    const auto report = [this](const std::string& message)
+    {
+        if (attachment_ && attachment_->parts.showMessage)
+            attachment_->parts.showMessage(message);
+        else
+            showMessage(message);
+    };
+    if (!wiring_.selectedExpressionCurve(action))
+    {
+        report("The selected curve changed. Select it again.");
+        return;
+    }
+    const auto save = action.operation == ui::ExpressionCurveFileOperation::Save;
+    if (!save && !session_.editable())
+    {
+        report("This preset is read-only.");
+        return;
+    }
+    const auto output = save ? wiring_.exportExpressionCurve(action) : std::nullopt;
+    if (save && !output)
+    {
+        report("The selected curve cannot be saved.");
+        return;
+    }
+    chooseFile(save ? FileRequest::SaveExpressionCurve : FileRequest::LoadExpressionCurve,
+        [this, action, output, report, save](const std::filesystem::path& selected)
+        {
+            if (!wiring_.selectedExpressionCurve(action))
+            {
+                report("The selected curve changed. Select it again.");
+                return;
+            }
+            auto path = selected;
+            if (const auto extension = path.extension().string(); !extension.empty()
+                && !juce::String(extension).equalsIgnoreCase(".equatorcurve"))
+            {
+                report("Choose an .equatorcurve file.");
+                return;
+            }
+            if (path.extension().empty())
+                path += ".equatorcurve";
+            if (save)
+            {
+                if (output)
+                    if (const auto error = publishCurveFile(path, *output); !error.empty())
+                        report(error);
+                return;
+            }
+            const auto bytes = readFileBytes(path);
+            if (!bytes)
+            {
+                report("The curve file could not be read.");
+                return;
+            }
+            const auto result = wiring_.importExpressionCurve(action, *bytes);
+            if (attachment_)
+                finishEdit(attachment_->parts, result);
+            else if (!result.ok())
+                report(result.error);
+        });
+}
+
 void EditorController::effectChainFile(ui::EffectChainFileAction action)
 {
     const auto generation = session_.documentGeneration();
@@ -1338,7 +1408,7 @@ void EditorController::effectChainFile(ui::EffectChainFileAction action)
                 path += ".equatoreffectchain";
             if (!save)
             {
-                const auto bytes = readChainBytes(path);
+                const auto bytes = readFileBytes(path);
                 if (!bytes)
                 {
                     showMessage("The effect chain file could not be read.");
