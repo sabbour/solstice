@@ -9712,6 +9712,10 @@ TEST_CASE("Granular grain starts follow the Equator2 scan range")
     CHECK(wrapped[3000 + 48] > 0.0F);
     for (const bool right : {false, true})
     {
+        const auto end = play ("1", "0.5", "0", right);
+        const auto randomEnd = play ("1", "0.5", "0.1", right);
+        REQUIRE(end[1] > 0.0F);
+        CHECK(randomEnd == end);
         const auto nearEnd = play ("0.99", "0.5", "0", right);
         REQUIRE(nearEnd[48] > 0.0F);
         for (const auto* scan : {"0", "0.03125", "0.375"})

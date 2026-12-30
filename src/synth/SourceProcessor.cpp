@@ -3262,7 +3262,7 @@ private:
         return voice.sample;
     }
 
-    void startGrain (Voice& voice, bool negativeScan) const noexcept
+    void startGrain (Voice& voice, double scanStep) const noexcept
     {
         std::array<Grain*, grainsPerLaunch> free {};
         std::size_t found = 0;
@@ -3277,13 +3277,13 @@ private:
         // The first grain reads the left sample channel and the second grain reads the right
         // channel. Stereo Width moves the first grain to the left and the second to the right.
         const auto width = voice.inPreset ? voice.granularStereoWidth : config.grainWidth;
-        launchGrain (voice, *free[0], -width, negativeScan);
-        launchGrain (voice, *free[1], width, negativeScan);
+        launchGrain (voice, *free[0], -width, scanStep);
+        launchGrain (voice, *free[1], width, scanStep);
         free[0]->rightChannel = false;
         free[1]->rightChannel = true;
     }
 
-    void launchGrain (Voice& voice, Grain& grain, float pan, bool negativeScan) const noexcept
+    void launchGrain (Voice& voice, Grain& grain, float pan, double scanStep) const noexcept
     {
         const auto pitchRandom = noiseSample (voice.noiseState) + noiseBinWidth * 0.5F;
         const auto reverseChance = 1.0F - voice.granularDirection;
@@ -3337,6 +3337,7 @@ private:
         auto start = voice.inPreset ? voice.granularPosition : config.grainPosition;
         const auto startRandom = voice.inPreset
             ? voice.granularStartRandom : config.grainStartRandomDepth;
+        const bool negativeScan = scanStep < 0.0;
         if (startRandom > 0.0F)
         {
             const auto unit = 0.5F * (noiseSample (voice.grainStartSeed) + 1.0F);
@@ -3353,6 +3354,9 @@ private:
         {
             voice.grainScanRange = range;
             auto base = start * range + voice.grainScanOffset;
+            // A stationary endpoint stays in range when start randomness is on.
+            if (scanStep == 0.0 && voice.grainScanOffset == 0.0 && voice.granularPosition == 1.0F)
+                base = range;
             // Wrap a negative scan before the grain reads. A positive overflow still skips the grain.
             if (negativeScan && base < 0.0 && range > 0.0)
                 base = std::min (base + range + 1.0, range);
@@ -3427,7 +3431,7 @@ private:
         // The first grain starts after the silent onset. Later grains sound on the clock tick.
         const bool onTick = sampleRate >= 40000.0 && ! voice.firstGrain;
         if (launch && onTick)
-            startGrain (voice, scanStep < 0.0);
+            startGrain (voice, scanStep);
         StereoFrame output;
         for (auto& grain : voice.grains)
         {
@@ -3465,7 +3469,7 @@ private:
             if (launch)
             {
                 if (! onTick)
-                    startGrain (voice, scanStep < 0.0);
+                    startGrain (voice, scanStep);
                 // The first grain sounds one frame after its launch, so the next launch waits one
                 // frame more.
                 voice.grainClock += wholeFrames
