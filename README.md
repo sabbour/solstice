@@ -133,18 +133,21 @@ The default Soundpack covers in [`assets/soundpack-covers/`](assets/soundpack-co
 
 ## Development model usage
 
-AI agents helped build Solstice over 125.54 agent compute hours.
+As of December 31, 2026, the developer sent **1,559 prompts** across **8 Solstice sessions**. The agents made **129,563 model calls** and used **295.19 hours** of compute time.
+
+The prompt count excludes scheduled tasks, automatic continuations, and messages from agents. Agent hours add up the duration of each model call, including calls that ran in parallel.
 
 | Family | Group | AIU share | Calls | Agent hours | Input | Output | Cache read | Cache write |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| <img src="assets/model-icons/claude.svg" width="16" height="16" alt=""> Claude | Claude Opus 5.5 | 48.36% | 16,862 | 33.59 h | 2.244 B | 11.025 M | 2.194 B | 49.639 M |
-| <img src="assets/model-icons/openai.svg" width="16" height="16" alt=""> GPT | GPT-6.3-Astra | 19.81% | 3,552 | 7.50 h | 0.463 B | 1.674 M | 0.450 B | 12.452 M |
-| <img src="assets/model-icons/microsoft.svg" width="16" height="16" alt=""> Microsoft | MAI Code 2 | 15.37% | 23,770 | 60.90 h | 7.099 B | 8.946 M | 6.912 B | 0 |
-| <img src="assets/model-icons/openai.svg" width="16" height="16" alt=""> GPT | GPT-6.2-Sol | 5.72% | 4,345 | 7.97 h | 0.540 B | 1.965 M | 0.527 B | 13.272 M |
-| <img src="assets/model-icons/gemini.svg" width="16" height="16" alt=""> Gemini | Gemini 4 Hydrogen | 3.93% | 2,026 | 3.84 h | 0.454 B | 1.256 M | 0.433 B | 0 |
-| <img src="assets/model-icons/gemini.svg" width="16" height="16" alt=""> Gemini | Gemini 4 Neon | 3.29% | 280 | 1.02 h | 0.160 B | 0.152 M | 0.148 B | 0 |
-| <img src="assets/model-icons/openai.svg" width="16" height="16" alt=""> GPT | GPT-6.2-Astra | 2.11% | 328 | 1.21 h | 0.037 B | 0.259 M | 0.035 B | 1.524 M |
-| <img src="assets/model-icons/openai.svg" width="16" height="16" alt=""> GPT | GPT-6.1-Terra | 0.60% | 1,142 | 2.13 h | 0.119 B | 0.336 M | 0.115 B | 3.796 M |
-| <img src="assets/model-icons/microsoft.svg" width="16" height="16" alt=""> Microsoft | MAI Code 2.1 | 0.42% | 1,243 | 4.79 h | 0.241 B | 0.819 M | 0.237 B | 4.301 M |
-| <img src="assets/model-icons/other.svg" width="16" height="16" alt=""> Other | Other models | 0.38% | 1,229 | 2.59 h | 0.116 B | 0.936 M | 0.108 B | 3.967 M |
-| **Total** | | **100%** | **54,777** | **125.54 h** | **11.472 B** | **27.367 M** | **11.160 B** | **88.952 M** |
+| <img src="assets/model-icons/claude.svg" width="16" height="16" alt=""> Claude | Claude Opus 5.5 | 59.16% | 48,362 | 94.65 h | 9.863 B | 30.892 M | 9.663 B | 200.291 M |
+| <img src="assets/model-icons/openai.svg" width="16" height="16" alt=""> GPT | GPT-6.3-Astra | 17.84% | 15,934 | 38.38 h | 2.053 B | 5.367 M | 2.015 B | 38.284 M |
+| <img src="assets/model-icons/openai.svg" width="16" height="16" alt=""> GPT | GPT-6.2-Sol | 9.92% | 12,914 | 28.09 h | 3.018 B | 5.126 M | 2.980 B | 38.064 M |
+| <img src="assets/model-icons/microsoft.svg" width="16" height="16" alt=""> Microsoft | MAI Code 2 | 6.45% | 36,343 | 89.15 h | 9.133 B | 13.821 M | 8.871 B | 0 |
+| <img src="assets/model-icons/gemini.svg" width="16" height="16" alt=""> Gemini | Gemini 4 Hydrogen | 1.32% | 2,116 | 4.17 h | 0.471 B | 1.376 M | 0.448 B | 0 |
+| <img src="assets/model-icons/openai.svg" width="16" height="16" alt=""> GPT | GPT-6.1-Terra | 1.08% | 2,508 | 5.14 h | 0.589 B | 0.876 M | 0.581 B | 7.688 M |
+| <img src="assets/model-icons/gemini.svg" width="16" height="16" alt=""> Gemini | Gemini 4 Neon | 1.08% | 297 | 1.12 h | 0.168 B | 0.170 M | 0.155 B | 0 |
+| <img src="assets/model-icons/openai.svg" width="16" height="16" alt=""> GPT | GPT-6.2-Astra | 0.88% | 464 | 1.49 h | 0.051 B | 0.309 M | 0.048 B | 2.132 M |
+| <img src="assets/model-icons/claude.svg" width="16" height="16" alt=""> Claude | Claude Sonnet 5.6 | 0.70% | 612 | 1.01 h | 0.272 B | 0.340 M | 0.269 B | 3.174 M |
+| <img src="assets/model-icons/microsoft.svg" width="16" height="16" alt=""> Microsoft | MAI Code 2.1 | 0.67% | 6,341 | 23.71 h | 1.292 B | 3.364 M | 1.268 B | 24.026 M |
+| <img src="assets/model-icons/other.svg" width="16" height="16" alt=""> Other | Other models | 0.89% | 3,672 | 8.27 h | 0.460 B | 2.170 M | 0.433 B | 9.628 M |
+| **Total** | | **100%** | **129,563** | **295.19 h** | **27.370 B** | **63.810 M** | **26.731 B** | **323.287 M** |
