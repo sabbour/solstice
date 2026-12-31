@@ -142,6 +142,12 @@ For a custom sequence, repeat `--transport FRAME running|stopped BPM|none` on on
 
 In `summary.json`, `rampSeconds` measures the octave time from the slope between MIDI pitches 63 and 69. `rampOffsetSeconds` gives the time where that line crosses pitch 60, relative to note-on. The actual pitch starts to change before that point. The probe compares the slope with the [free or synced duration](specs/SYNTH_ENGINE.md) to within one 10 ms measurement step. At zero Duration, the pitch must settle within half a pitch window.
 
+### Equator2 clock reference
+
+For #717, use the same six glides in Equator2 VST3 2.5.2. The component stores `MasterClock` beside `EQUATOR_PRESET` in `Eq2CoreState`. Set `Mode` to `0` and `UserBpm` to `101.0` once. Run the sequence. Change only `Mode` to `1`, repeat the sequence, then return to `0` and repeat it. Save each mode after the render. Open each state in a separate fresh instance and repeat the sequence without changing the clock.
+
+At 48 kHz with 512-frame blocks, mode `0` used 101 BPM throughout (396.110 ms per octave). Mode `1` followed the host. It kept 145.25 BPM during tempo loss (275.430 ms) and recovered to 93.5 BPM (427.852 ms). On the same instance it already had 93.5 BPM from the preceding run. In a fresh instance it started at 120 BPM (333.381 ms). Both saved states restored byte for byte, including `UserBpm` at 101. The saved user tempo does not report the current external rate. Check the displayed rate separately in the editor.
+
 ## Run host acceptance
 
 Host acceptance proves the complete host path on one computer before a host change merges. Run `./tools/host-acceptance.ps1` from a clean tracked checkout. The script examines the ROLI binaries and their backups, builds the CMake preset, and runs the two `realhost` CTest entries in one process. It then asks for the Equator2 result and the patched Studio Player result.

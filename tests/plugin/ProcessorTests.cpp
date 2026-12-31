@@ -1439,11 +1439,13 @@ struct GridPlayHead final : juce::AudioPlayHead
     std::int64_t frame = 0;
     double bpm = 120.0;
     bool playing = true;
+    bool hasTempo = true;
 
     juce::Optional<PositionInfo> getPosition() const override
     {
         PositionInfo info;
-        info.setBpm (bpm);
+        if (hasTempo)
+            info.setBpm (bpm);
         info.setIsPlaying (playing);
         info.setTimeInSamples (frame);
         info.setPpqPosition (
@@ -1520,4 +1522,56 @@ TEST_CASE("plugin DAW grid follows the host tempo")
         CHECK(at60 >= 48000);
         CHECK(at60 < 48016);
     }
+}
+
+TEST_CASE("plugin keeps the last valid DAW tempo for synced glides")
+{
+    GridPlayHead clock;
+    Processor processor;
+    processor.prepareToPlay (48000.0, 24576);
+    auto bytes = solstice::plugin::test::assetFreeSinePreset (processor.requestedPresetBytes());
+    for (const auto& [name, value] : std::array<std::pair<const char*, const char*>, 3> {{
+             {"Voice Mode", "2"}, {"Portamento Sync", "1"}, {"Portamento Duration", "0.5"}}})
+    {
+        const auto preset = solstice::preset::parse (bytes);
+        REQUIRE(preset.valid());
+        const auto plan = solstice::preset::planParamValue (*preset.document, name, value);
+        REQUIRE(plan.valid());
+        const auto changed = solstice::preset::apply (*preset.document, plan.plan);
+        REQUIRE(changed.valid());
+        bytes = *changed.document->bytes();
+    }
+    REQUIRE(processor.loadPresetBytes (bytes));
+    waitForReadyCandidate (processor);
+    const auto glide = [&]
+    {
+        processor.reset();
+        juce::AudioBuffer<float> output (2, 24576);
+        juce::MidiBuffer midi;
+        midi.addEvent (juce::MidiMessage::noteOn (2, 60, 1.0F), 0);
+        midi.addEvent (juce::MidiMessage::noteOn (3, 72, 1.0F), 4096);
+        processor.processBlock (output, midi);
+        // At 120 BPM the two-thirds-beat glide has ended. At 60 BPM it is still rising.
+        return frequency (output.getReadPointer (0, 22528), 2048);
+    };
+    processor.setPlayHead (&clock);
+    clock.hasTempo = false;
+    CHECK(glide() == doctest::Approx (523.25).epsilon (0.01));
+    clock.hasTempo = true;
+    clock.playing = false;
+    clock.bpm = 60.0;
+    const auto slow = glide();
+    REQUIRE(slow > 350.0);
+    REQUIRE(slow < 450.0);
+    clock.playing = true;
+    clock.hasTempo = false;
+    CHECK(glide() == doctest::Approx (slow).epsilon (0.01));
+    clock.hasTempo = true;
+    clock.bpm = 0.0;
+    CHECK(glide() == doctest::Approx (slow).epsilon (0.01));
+    processor.setPlayHead (nullptr);
+    CHECK(glide() == doctest::Approx (slow).epsilon (0.01));
+    processor.setPlayHead (&clock);
+    clock.bpm = 120.0;
+    CHECK(glide() == doctest::Approx (523.25).epsilon (0.01));
 }
