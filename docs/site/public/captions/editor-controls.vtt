@@ -1,0 +1,70 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:04.525
+Before you play, each source shows a
+preview. Hold a note to see its own
+
+00:00:04.525 --> 00:00:09.050
+signal. After the sound fades, the
+preview returns.
+
+00:00:09.333 --> 00:00:13.702
+If a chord cuts off the previous notes,
+open Global. Choose Poly and raise the
+
+00:00:13.702 --> 00:00:18.071
+voice count. The range is two to
+sixteen.
+
+00:00:18.333 --> 00:00:22.577
+In the plug-in, choose External to
+follow your project tempo. Internal lets
+
+00:00:22.577 --> 00:00:26.821
+you change the synth tempo without
+changing the project.
+
+00:00:27.083 --> 00:00:32.533
+In Note Configuration, choose M P E or
+Standard. Match the MIDI channels and
+
+00:00:32.533 --> 00:00:35.258
+pitch bend ranges to your controller.
+
+00:00:35.542 --> 00:00:39.698
+Play a low note and a high note. Select
+a stored Keytracking curve and change
+
+00:00:39.698 --> 00:00:43.854
+its mode to hear how it combines with
+other modulation.
+
+00:00:44.125 --> 00:00:48.594
+For movement over time, expand Multi-
+mod. Drag an existing point to change
+
+00:00:48.594 --> 00:00:53.063
+the shape. Turn on Sync to follow the
+beat.
+
+00:00:53.333 --> 00:00:57.796
+Select Save Multi-mod as. Choose the
+second lane and select Load Multi-mod.
+
+00:00:57.796 --> 00:01:02.258
+The file carries the shape and ten
+settings.
+
+00:01:02.542 --> 00:01:07.950
+On Effects, open Configuration. Compare
+Mixed with Parallel. Each has a second
+
+00:01:07.950 --> 00:01:10.654
+option that adds feedback.
+
+00:01:10.917 --> 00:01:16.392
+On Routing, hold a note and watch a
+modulated send. Release the note. The
+
+00:01:16.392 --> 00:01:19.129
+marker follows the sound as it fades.
