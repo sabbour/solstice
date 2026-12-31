@@ -136,7 +136,7 @@ Play several short notes. Listen for a clear start on each one above the echoes.
 
 ## Turn a recording into a playable part
 
-Record four seconds of one instrument. Leave a gap after the last note. In PRISM, [choose a note model](/guide/prism#choose-a-note-model) and check the pitches before you start the search.
+Record four seconds of one instrument. Leave a gap after the last note. In PRISM, [choose a note model](/guide/prism#choose-a-note-model). Mark the phrase and select **Separate stems**. Select the stem with your instrument to start note detection. Compare **Play stem** with **NOTES** before you start the search.
 
 For a layered arrangement, give each part its own pass. Start with a steady bass line. Save the candidate as `Bass`. Repeat with a chord part and a lead. Load the three presets on separate Solstice VST3 tracks. Play each part with the MIDI from the same passage you recorded.
 
@@ -144,6 +144,7 @@ If the lead covers the next note, [shorten its release](/guide/prism#separate-th
 
 ## More tutorials
 
-- [Pulse a chord at 128 BPM](/guide/perform#pulse-a-chord-at-128-bpm)
+- [Try five Smart Chord gestures with Dreamy](/guide/perform#play-a-melody-inside-a-dreamy-chord)
+- [Pulse a chord at 128 BPM with Chord Repeat](/guide/perform#pulse-a-chord-at-128-bpm)
 - [Compare three maqam profiles](/guide/perform#compare-three-maqam-profiles)
 - [Match a lead with PRISM and shorten its release](/guide/prism#match-a-lead-and-shorten-its-release)

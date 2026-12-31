@@ -19,7 +19,11 @@ Global settings apply to the whole preset. `VOICE MODE` determines how many note
 
 A voice is the signal path that plays one note, with its own source and envelope state. In `Poly`, each new note gets an available voice. A note in its release stage still uses a voice. When all voices are busy, a new note must reuse one and replace its sound. The stored voice count limits active voices. `Unison` instead changes the number of oscillator copies within one voice.
 
-Both mono modes use one voice. In `Mono Retrigger`, a new note restarts the envelope attack, even when the previous key stays down. In `Mono Legato`, an overlapping note changes the pitch but keeps the envelope in its current stage. After a gap, the next note starts a new attack. This distinction controls articulation even when portamento is at zero.
+In either editor, select `Poly` and set `Voice Count` from `2 Voices` to `16 Voices`. Save the preset to keep the limit. Mono keeps the count for your return to Poly.
+
+At the limit, the engine replaces the oldest note in release first. If all keys stay down, it replaces the oldest middle note and keeps the outer notes. With two held notes, it replaces the higher one.
+
+Both mono modes use one voice. In `Mono Retrigger`, the previous note fades for 1 ms before the next attack. In `Mono Legato`, an overlapping note changes the pitch but keeps the envelope in its current stage. After a gap, the next note starts a new attack.
 
 `FX MOD` shows which active notes drive modulation of the shared effects. A shared effect processes mixed audio, so it needs one control value for a modulated setting. `Most Recent Note`, `Lowest Note`, and `Highest Note` each use the value of one note. `Average` uses the mean of the values from all active notes.
 
@@ -29,7 +33,18 @@ In either mono mode, portamento moves the voice from the previous pitch to the n
 
 Portamento changes pitch between notes. Voice mode controls whether the envelope starts again. MPE `Glide` bends the pitch of a held note. MPE `Slide` supplies a separate expression value. A route from Slide to pitch lets that gesture change the pitch.
 
-`CLOCK` shows the choice between external and internal timing. `TEMPO` sets the internal rate, and `TAP` derives that rate from the interval between taps. The 0.1.0 preset format has no fields for clock or tempo.
+In both mono modes, the glide starts slowly and accelerates to the selected speed. At zero duration, pitch changes immediately.
+
+## Choose a clock
+
+In the desktop Solstice engine, set `TEMPO` from 30 to 240 BPM or press `TAP` in time with the music. The internal clock starts at 120 BPM.
+
+In Solstice VST3, open `GLOBAL` and choose a `CLOCK` source:
+
+- `EXTERNAL` follows the DAW by default. The tempo field shows `DAW`. Before the first valid tempo, playback uses 120 BPM. If the DAW stops sending tempo, playback keeps the last valid rate.
+- `INTERNAL` restores your previous tempo. Set `TEMPO` or use `TAP` to change it.
+
+With **Sync** on, **Perform** and **GLOBAL** share the same tempo. The DAW project saves the clock choice and internal tempo for each instance. The preset stores neither. [DAW grid](/guide/play-and-audition#play-smart-chords-and-arpeggios) still needs a running transport, a current DAW tempo and a beat position.
 
 ## Register, level, and vertical touch
 
@@ -43,8 +58,8 @@ In `Absolute` slide mode, the position of your finger sets the starting Slide va
 
 - **Editable:** `VOICE MODE`, whole-preset tuning and level, `FX MOD`, and `PRESET SLIDE MODE`.
 - **Mono modes:** `PORTAMENTO DURATION` and `TIME SYNC` are available.
-- **Read-only:** Polyphonic voice count.
-- **Standalone Solstice engine:** `TEMPO` and `TAP` set the internal clock. The VST3 uses host tempo.
+- **Poly:** `Voice Count` sets the limit for the preset.
+- **Internal clock:** `TEMPO` and `TAP` set the rate. The desktop Studio Player engine disables these controls.
 
 ## Examples
 

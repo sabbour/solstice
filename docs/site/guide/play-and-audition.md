@@ -56,6 +56,19 @@ MIDI sends notes and gestures from a controller to Solstice. It does not carry s
 
 The piano shows the note that Solstice receives. If the controller sends standard MIDI, turn **MPE** off. If the mouse plays the piano but the controller shows no note, check the input and MPE settings. If both inputs are silent, [test the audio output](/guide/get-started#if-you-hear-nothing).
 
+## Set MIDI channels and pitch bend
+
+In Solstice VST3, route the controller to the track in your DAW. Open **MIDI Settings…** to select the MPE layout for that instance.
+
+In either editor, select the gear in the expression section of the lower workspace. In **NOTE CONFIGURATION**, match the mode and bend ranges to your controller:
+
+- **STANDARD:** Set **MIDI CHANNEL** to **All** or one channel from 1 to 16. Set **PITCHBEND RANGE** in semitones. Each channel bends independently.
+- **MPE:** Set **GLOBAL CHANNEL** to **1** for the lower zone or **16** for the upper zone. Set **NUMBER OF CHANNELS** to 1 through 15 member channels. Set **PER NOTE PITCHBEND RANGE** for each finger and **GLOBAL PITCHBEND RANGE** for the zone.
+
+Both MPE zones accept notes on channels 1 and 16. For example, global channel 1 with two members accepts notes on 1, 2, 3 and 16. A bend on channel 1 affects 1, 2 and 3. A bend on channel 2 affects channel 2 alone.
+
+Each range offers 0 through 12 semitones and whole octaves from 24 through 96 semitones. The desktop app saves these settings with its MIDI layout. The DAW project saves them per instance. They stay in effect across preset changes. With Studio Player selected, the panel is read-only.
+
 ## Play with Maqam tuning
 
 On the **SEABOARD** tab, click **Tuning** beside the **Seaboard** and **Perform** switch. Set **Tuning mode** to **Maqam**. Select a **Maqam profile** and **Tonic**. Press Escape to close the controls.

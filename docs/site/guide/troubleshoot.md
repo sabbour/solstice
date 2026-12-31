@@ -9,10 +9,16 @@ Test the output first. Then test the built-in piano. Use the results to find the
 | The test tone is silent | Open **Audio and MIDI Settings…**. Select a different **Output device** or driver. Check the Windows output and speaker volume. |
 | The test tone plays but the built-in piano is silent | Select **SYNTH**. Raise **MASTER** a little. If the top bar shows `Solstice Loading`, wait for `Solstice Ready`. |
 | Another preset plays but your edit is silent | Check the source power, source level, and path to an output in [Routing](/guide/routing). |
-| The built-in piano plays but the controller is silent | Enable the controller under **Audio and MIDI Settings…**. Match the MPE layout to the controller. |
+| The built-in piano plays but the controller is silent | Enable the desktop input or route MIDI to the plug-in track. [Match the channel and mode](/guide/play-and-audition#set-midi-channels-and-pitch-bend) to the controller. |
+| Dreamy appears under **NEW** but fails to load | Install **Rhodes - Sustain** and **VP330 - Strings**. The template uses both instruments. |
+| A repeated chord loses a note | In **GLOBAL**, select **Poly**. Set [Voice Count](/guide/global-settings#voice-allocation-and-envelope-restart) high enough for all chord tones and release tails. |
 | A note continues after you release the key | Turn off Arpeggiator **Hold** in [Perform](/guide/perform). If a note is stuck, select **MIDI reset**. |
 
 If a preset gives an error, select **NEW** in the top bar. Select **Blank preset**, which shows `init MPE`. Select **Create**. If Solstice asks about unsaved edits, save a copy first. Then play the on-screen piano again.
+
+## PRISM shows stems but no notes
+
+Select the stem that contains the instrument. Wait for the model name and note count under **NOTES**. If the count stays at zero, listen with **Play stem**. Try another stem or a phrase with a clearer pitch.
 
 ## PRISM cannot download the note model
 
