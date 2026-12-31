@@ -64,7 +64,11 @@ PRISM checks the sound at each pitch before it joins parts of a held note. This 
 
 Before you start, set **TIME LIMIT**. Enter 1 to 86,400 whole seconds or use the arrows. The default is 300 seconds. Solstice remembers the value on this computer. A change applies to the next match, not the one in progress.
 
-The score history shows **Current** and **Best** out of 100 against the render count. For two clips, each point uses the combined score. The CMA-ES plot shows the current and previous search samples and marks the best point. The ellipse shows how far the current samples spread. It does not predict a target. Each new match starts with empty plots.
+The score history shows **Current** and **Best** out of 100 against the render count. For two clips, each point uses the combined score. When Factory chooses a starting preset, its original name stays visible as the search edits the copy.
+
+The search map combines all free controls into two fixed axes. It shows the control count and the share of variation visible in the map. Color shows the error of each trial. Previous trials fade, a star marks the best result, and a line traces the search center. The ellipse shows the sampling distribution. Select a trial to hear it and inspect its control values.
+
+Expand the heatmap to follow the best trial of each generation. Each row shows one control across time. The rows group related controls by synth section. Each mode keeps its own map and history. A new match clears both.
 
 Select **+60 s** to extend the current match by one minute, up to 86,400 seconds. The search continues from the same point. The next match uses the saved limit. Select **Stop and keep** to finish early with the best completed preset. If the first score is not ready, PRISM reports that it stopped without a candidate. **Cancel** still cancels the job.
 
