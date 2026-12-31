@@ -190,6 +190,8 @@ This exception follows the [inherited endpoint pair](PRESET_FORMAT.md#imported-p
 
 An empty Expression curve passes its input unchanged. With zero weight, including signed zero, an empty route curve produces no runtime route. A nonzero weight requires a populated route curve. Zero weight does not excuse an unsupported pair or an invalid populated curve.
 
+Some older factory presets connect `Amp Envelope:0` to itself with zero weight. This pair keeps the stored attack and adds no modulation. The same rule applies after **Save As** and reopen in `2.0.11`. The compiler still checks the curve and rejects duplicate pairs.
+
 Each stored connection counts toward the limit of 256, including empty slots. The compiler rejects a repeated source and destination pair. It checks the endpoints, weight, and curve even for a connection that makes no runtime write. The weight must be finite and fit in a runtime float. The coefficient limits do not limit the weight.
 
 #### Point ranges and order
