@@ -103,6 +103,8 @@ Store the numeric description of each render with the preset identity and conten
 
 Retrieve a short list, apply pins to copies and render the actual notes. Compare the first four choices with the existing four at equal cost. Test a wider list separately. Measure correct-preset recall and the sound of the best reopened result. An unfamiliar Soundpack must work without another training run.
 
+For the development baseline, compare four classifier choices with four distinct presets from the feature index. Expand the index search to 16 presets separately. Record the classifier rank of the best wider candidate. Use a different performance for the index and the query. Song excerpts have no known preset, so report their sound differences separately from preset recall.
+
 ## D. Train From scratch to propose different instruments
 
 The model must choose the parts of the synth before the search adjusts their settings. More cutoff adjustments cannot turn a single oscillator into a layered patch. Predict several plausible structures, then let the native engine reveal which one gets closest.
