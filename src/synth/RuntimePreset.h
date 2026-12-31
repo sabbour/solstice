@@ -544,6 +544,7 @@ private:
     MpeTransferCurves mpeCurves;
     bool mpeSlideRelative = true;
     MidiTransformer midiTransformer;
+    float presetBendRange = 48.0F;
     std::size_t polyVoiceLimit = mpeVoiceCount;
     // Mono Voice Mode keeps the held notes in press order. The last one sounds on monoVoice.
     VoiceMode voiceMode = VoiceMode::Poly;

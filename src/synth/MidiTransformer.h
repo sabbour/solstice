@@ -19,7 +19,10 @@ class MidiTransformer
 {
 public:
     static constexpr std::size_t keyCapacity = 16;
-    static constexpr std::size_t toneCapacity = 80;
+    static constexpr std::size_t toneCapacity = keyCapacity * 6;
+
+    // Audio thread. Set the member bend range in semitones before input. Invalid values use 48.
+    void setBendRange (float range) noexcept { bendRange = range >= 0 && range <= 96 ? range : 48.0F; }
 
     // Audio thread. Starts a host block. Use the callback form when held keys need releases.
     void beginBlock (double sampleRate, double tempo, const PerformanceConfig& config,
@@ -77,8 +80,11 @@ private:
         std::array<std::int16_t, 12> tuningCentsTable {};
         std::uint8_t stream = 0;
         std::uint64_t serial = 0, frame = 0;
-        std::array<int, 5> pitches {};
+        std::array<int, 6> pitches {}, original {};
         std::size_t count = 0;
+        std::size_t originalCount = 0;
+        int degree = -1, melody = -1, direction = 0;
+        bool seventh = false, open = false;
         Gesture gesture;
 
         [[nodiscard]] int outputTuningCents (const int pitch) const noexcept
@@ -97,6 +103,7 @@ private:
         std::uint8_t stream = 0;
         std::uint16_t owners = 0;
         std::uint64_t serial = 0, deadline = 0;
+        int liftVelocity = 0;
     };
     struct Clock
     {
@@ -154,6 +161,9 @@ private:
     void clearChannel (const MidiEvent& event, Emit emit) noexcept;
     void clearOrigin (bool local, Emit emit) noexcept;
     void pitches (Key& key) noexcept;
+    bool voiceChord (Key& key) noexcept;
+    void updateChord (Key& key, Emit emit) noexcept;
+    void addTones (Key& key, Emit emit, bool moving) noexcept;
     [[nodiscard]] std::size_t choices (std::size_t stream, std::array<Choice, toneCapacity>& output) const noexcept;
     [[nodiscard]] Choice choice (std::size_t stream, std::size_t layer, const ArpLayer& settings) noexcept;
     [[nodiscard]] long double beatSamples() const noexcept;
@@ -175,6 +185,7 @@ private:
     PerformanceConfig config;
     PerformanceTransport transport;
     double rate = 48000.0, tempo = 120.0;
+    float bendRange = 48.0F;
     std::uint64_t now = 0, blockStart = 0, nextKey = 0, nextStrike = 0;
     std::array<Key, keyCapacity> keys {};
     std::array<Tone, toneCapacity> tones {};
