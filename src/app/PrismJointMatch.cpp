@@ -2639,6 +2639,7 @@ PrismPairMatchResult scratchMatch(const std::shared_ptr<const preset::PresetDocu
     refinement.population = 8;
     ranked.observe(refinement, initial, initial, search.renders, trial);
     refinement.controls = decoded.controls;
+    refinement.tryCleanMix = true;
     bool releaseTail = false;
     for (const auto& clip : clips) {
         double end = 0.0;

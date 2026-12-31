@@ -405,6 +405,42 @@ TEST_CASE("PRISM refinement keeps an ordered improvement while the sibling rende
     CHECK(equal(result.best.audio.front(), reference));
 }
 
+TEST_CASE("PRISM scratch tries a clean mix within the first pair and respects pins")
+{
+    auto input = request();
+    input.tryCleanMix = true;
+    input.document = set(input.document, "Source 2 Enabled", "1.0");
+    input.document = set(input.document, "Source 2 Type", "2.0");
+    input.document = set(input.document, "Amp Envelope Attack", "0.5");
+    input.document = set(input.document, "Amp Envelope Sustain", "0.6");
+    input.controls = {"Source 1 Level", "Source 2 Level", "Amp Envelope Attack", "Amp Envelope Sustain"};
+    input.pinned = {"Amp Envelope Sustain"};
+    input.initialAudio = {tone(12000, 0.5, 0)};
+    input.rendererSupportsConcurrentCalls = true;
+    std::vector<std::shared_ptr<const preset::PresetDocument>> trials;
+    input.evaluated = [&](const auto& snapshot, auto, const auto&) { trials.push_back(snapshot.document); };
+    const auto run = [&] {
+        trials.clear();
+        const auto result = app::runPrismRefinement(input, fake(), {}, [&] { return trials.size() == 2; });
+        REQUIRE(result.renders == 2);
+        REQUIRE(trials.size() == 2);
+    };
+    run();
+    CHECK(field(*trials[0], "Source 2 Level") == 0.0);
+    CHECK(field(*trials[0], "Source 1 Level") == field(*input.document, "Source 1 Level"));
+    CHECK(field(*trials[0], "Amp Envelope Attack") == doctest::Approx(std::sqrt(0.07 / 32.0) / 4.0));
+    CHECK(field(*trials[1], "Source 2 Level") > 0.0);
+    for (const auto& trial : trials)
+        CHECK(field(*trial, "Amp Envelope Sustain") == 0.6);
+    input.pinned.push_back("Source 2 Level");
+    run();
+    CHECK(field(*trials[0], "Source 2 Level") == field(*input.document, "Source 2 Level"));
+    const auto first = *trials[0]->bytes();
+    input.tryCleanMix = false;
+    run();
+    CHECK(*trials[0]->bytes() == first);
+}
+
 TEST_CASE("PRISM refinement pins controls and rejects inactive or categorical controls")
 {
     auto input = request();
