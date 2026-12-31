@@ -1,4 +1,4 @@
-/* Solstice tokens from DESIGN.md. The site is dark-first, as the app is. */
+/* Dusk colors from src/ui/theme/Tokens.h. */
 
 @font-face {
   font-family: 'Red Hat Display';
@@ -33,17 +33,17 @@
 }
 
 :root {
-  --sol-chrome: #0e0e10;
-  --sol-window: #131315;
-  --sol-display: #0c0c0e;
-  --sol-panel: #1b1b1e;
-  --sol-well: #111113;
-  --sol-raised: #232327;
-  --sol-active: #2c2c31;
-  --sol-hairline: #222226;
-  --sol-ink: #f2f2ef;
-  --sol-ink-2: #b8b8b4;
-  --sol-caption: #8c8c88;
+  --sol-chrome: #22232e;
+  --sol-window: #292a36;
+  --sol-display: #1d1e29;
+  --sol-panel: #323341;
+  --sol-well: #252632;
+  --sol-raised: #404052;
+  --sol-active: #58576d;
+  --sol-hairline: #474759;
+  --sol-ink: #f9f1ee;
+  --sol-ink-2: #d7d0d9;
+  --sol-caption: #b5afc1;
 
   --sol-strike: #f0302f;
   --sol-glide: #ff9a1f;
@@ -53,7 +53,7 @@
 
   --sol-success: #46cb75;
   --sol-warning: #f7b84c;
-  --sol-error: #f0302f;
+  --sol-error: #ff7378;
   --sol-info: #27cbdd;
 
   --sol-radius-tile: 4px;
@@ -78,15 +78,15 @@
   --vp-c-text-2: var(--sol-ink-2);
   --vp-c-text-3: var(--sol-caption);
 
-  --vp-c-brand-1: var(--sol-glide);
-  --vp-c-brand-2: #ffad4a;
-  --vp-c-brand-3: #e0820f;
-  --vp-c-brand-soft: rgba(255, 154, 31, 0.14);
+  --vp-c-brand-1: var(--sol-press);
+  --vp-c-brand-2: var(--sol-ink);
+  --vp-c-brand-3: var(--sol-press);
+  --vp-c-brand-soft: rgba(39, 203, 221, 0.14);
 
   --vp-c-default-1: var(--sol-active);
   --vp-c-default-2: var(--sol-raised);
   --vp-c-default-3: var(--sol-panel);
-  --vp-c-default-soft: rgba(242, 242, 239, 0.06);
+  --vp-c-default-soft: rgba(249, 241, 238, 0.06);
 
   --vp-c-tip-1: var(--sol-press);
   --vp-c-tip-soft: rgba(39, 203, 221, 0.12);
@@ -103,10 +103,10 @@
   --vp-button-brand-bg: var(--sol-glide);
   --vp-button-brand-border: var(--sol-glide);
   --vp-button-brand-text: var(--sol-display);
-  --vp-button-brand-hover-bg: #ffad4a;
-  --vp-button-brand-hover-border: #ffad4a;
+  --vp-button-brand-hover-bg: var(--sol-warning);
+  --vp-button-brand-hover-border: var(--sol-warning);
   --vp-button-brand-hover-text: var(--sol-display);
-  --vp-button-brand-active-bg: #e0820f;
+  --vp-button-brand-active-bg: var(--sol-glide);
   --vp-button-brand-active-text: var(--sol-display);
   --vp-button-alt-bg: var(--sol-raised);
   --vp-button-alt-border: var(--sol-hairline);
@@ -114,9 +114,8 @@
   --vp-button-alt-hover-bg: var(--sol-active);
   --vp-button-alt-hover-text: var(--sol-ink);
 
-  --vp-home-hero-name-color: var(--sol-ink);
-  --vp-home-hero-image-background-image: radial-gradient(circle at 50% 70%, rgba(255, 154, 31, 0.28), rgba(255, 154, 31, 0) 62%);
-  --vp-home-hero-image-filter: blur(48px);
+  --vp-code-bg: var(--sol-well);
+  --vp-code-color: var(--sol-ink);
 }
 
 /* Wordmark tracking from DESIGN.md: uppercase site title with 0.5 em tracking. */
@@ -139,8 +138,37 @@
   border-radius: var(--sol-radius-tile);
 }
 
-.vp-doc h2 {
-  border-top-color: var(--sol-hairline);
+.vp-doc :is(h1, h2, h3) {
+  text-wrap: balance;
+}
+
+.vp-doc :is(p, li) {
+  color: var(--sol-ink-2);
+  font-size: 1.0625rem;
+}
+
+.vp-doc :is(strong, b) {
+  color: var(--sol-ink);
+}
+
+.vp-doc li::marker {
+  color: var(--sol-glide);
+  font-weight: 700;
+}
+
+.vp-doc a {
+  text-underline-offset: 0.2em;
+}
+
+.vp-doc :is(figure, li) {
+  overflow-wrap: anywhere;
+}
+
+.VPSidebarItem.is-link.is-active > .item {
+  background: var(--sol-panel);
+  border-radius: var(--sol-radius-control);
+  margin-inline: -8px;
+  padding-inline: 8px;
 }
 
 :focus-visible {
