@@ -899,7 +899,7 @@ def resume_output(output, contract, settings, examples):
     return state
 
 
-def model_setup(contract):
+def model_setup(contract, large=False):
     import torch
     from torch import nn
 
@@ -911,10 +911,13 @@ def model_setup(contract):
             self.encoder = nn.Sequential(
                 nn.Conv2d(2, 8, 3, padding=1), nn.ReLU(),
                 nn.Conv2d(8, 16, 3, padding=1), nn.ReLU())
-            self.continuous = nn.Linear(160, len(by_kind["continuous"]))
-            self.active = nn.Linear(160, len(contract["outputs"]))
-            self.category = nn.Linear(160, sum(len(output["choices"]) for output in by_kind["categorical"]))
-            self.topology = nn.Linear(160, sum(len(output["choices"]) for output in by_kind["topology"]))
+            width = 944 if large else 160
+            if large:
+                self.projection = nn.Sequential(nn.Linear(160 * 32, width), nn.LayerNorm(width), nn.GELU())
+            self.continuous = nn.Linear(width, len(by_kind["continuous"]))
+            self.active = nn.Linear(width, len(contract["outputs"]))
+            self.category = nn.Linear(width, sum(len(output["choices"]) for output in by_kind["categorical"]))
+            self.topology = nn.Linear(width, sum(len(output["choices"]) for output in by_kind["topology"]))
             self.register_buffer("frame_index", torch.arange(contract["feature_frames"]))
 
         def forward(self, features, valid_frames):
@@ -927,9 +930,15 @@ def model_setup(contract):
             features = features.masked_fill(~mask[:, :, None, None], 0)
             encoded = self.encoder(features.transpose(1, 2))
             encoded = encoded.masked_fill(~mask[:, None, :, None], 0)
-            encoded = encoded.reshape(encoded.shape[0], 16, 10, 20, 128)
             counts = mask.reshape(-1, 10, 20).sum(2).clamp_min(1)
-            pooled = (encoded.sum((3, 4)) / (counts[:, None, :] * 128)).flatten(1)
+            if large:
+                # Keep 32 frequency groups per time window instead of averaging away the spectrum.
+                encoded = encoded.reshape(encoded.shape[0], 16, 10, 20, 32, 4)
+                pooled = (encoded.sum((3, 5)) / (counts[:, None, :, None] * 4)).flatten(1)
+                pooled = self.projection(pooled)
+            else:
+                encoded = encoded.reshape(encoded.shape[0], 16, 10, 20, 128)
+                pooled = (encoded.sum((3, 4)) / (counts[:, None, :] * 128)).flatten(1)
             continuous = self.continuous(pooled).sigmoid()
             categorical = self.category(pooled)
             topology = self.topology(pooled)
@@ -1044,7 +1053,7 @@ def decode(continuous, categorical, topology, active_logits, contract):
 
 def train(examples, contract, output, epochs=1, batch_size=8, learning_rate=.001, seed=68, device="cpu",
           resume=False, dataset_hash=None, max_steps=None, family_mixed=False, cap_pulse=False,
-          pulse_v1_control=False):
+          pulse_v1_control=False, large=False):
     for row, _, _ in examples:
         evaluation_only(row)
         if row.get("split") not in ("train", "validation"):
@@ -1061,7 +1070,7 @@ def train(examples, contract, output, epochs=1, batch_size=8, learning_rate=.001
                     store_capacities.append((store, old))
                     store.capacity = max(old, capacity)
         return _train(examples, contract, output, epochs, batch_size, learning_rate, seed, device,
-                      resume, dataset_hash, max_steps, family_mixed, cap_pulse, pulse_v1_control)
+                      resume, dataset_hash, max_steps, family_mixed, cap_pulse, pulse_v1_control, large)
     finally:
         for store, old in store_capacities:
             store.capacity = old
@@ -1071,7 +1080,7 @@ def train(examples, contract, output, epochs=1, batch_size=8, learning_rate=.001
 
 
 def _train(examples, contract, output, epochs, batch_size, learning_rate, seed, device,
-           resume, dataset_hash, max_steps, family_mixed, cap_pulse, pulse_v1_control):
+           resume, dataset_hash, max_steps, family_mixed, cap_pulse, pulse_v1_control, large):
     import torch
     if max_steps is not None and (type(max_steps) is not int or max_steps <= 0):
         raise ValueError("max steps must be a positive integer")
@@ -1103,7 +1112,7 @@ def _train(examples, contract, output, epochs, batch_size, learning_rate, seed, 
                              f"{capacity} optimizer updates available "
                              f"({per_epoch} per epoch); increase --epochs")
     torch.manual_seed(seed)
-    model = model_setup(contract).to(device)
+    model = model_setup(contract, large).to(device)
     optimizer = torch.optim.Adam(model.parameters(), lr=learning_rate)
     generator = torch.Generator().manual_seed(seed)
     output = Path(output)
@@ -1120,6 +1129,8 @@ def _train(examples, contract, output, epochs, batch_size, learning_rate, seed, 
         settings["cap_pulse"] = True
     if pulse_v1_control:
         settings["pulse_v1_control"] = True
+    if large:
+        settings["large"] = True
     first, metrics = 0, []
     if resume:
         state = resume_output(output, contract, settings, examples)
@@ -1310,6 +1321,7 @@ def main():
     parser.add_argument("--dataset", type=Path)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--epochs", type=int, default=1)
+    parser.add_argument("--large", action="store_true", help="train the five-million-parameter frequency-group pilot")
     parser.add_argument("--batch-size", type=int, default=8)
     parser.add_argument("--max-steps", type=int, help="maximum total optimizer updates; does not support resume")
     parser.add_argument("--family-mixed", action="store_true", help="mix training families in local or streamed batches; does not support resume")
@@ -1350,8 +1362,9 @@ def main():
         destination = args.export_output or args.output
         known_output(destination)
         checkpoint_hash = digest(checkpoint_path)
-        model = model_setup(contract)
-        model.load_state_dict(load_checkpoint(checkpoint_path, contract)["model"])
+        state = load_checkpoint(checkpoint_path, contract)
+        model = model_setup(contract, state.get("settings", {}).get("large", False))
+        model.load_state_dict(state["model"])
         export(model, contract, destination, checkpoint_path=checkpoint_path,
                replace_hash=checkpoint_hash if destination == args.output else None,
                coverage_path=args.output / "coverage.json")
@@ -1383,6 +1396,7 @@ def main():
     examples = rows(args.dataset, contract, store)
     model = train(examples, contract, args.output, args.epochs, args.batch_size,
                   args.learning_rate, args.seed, args.device, args.resume, examples.binding,
+                  **({"large": True} if args.large else {}),
                   **({"max_steps": args.max_steps} if args.max_steps is not None else {}),
                   **({"family_mixed": True} if args.family_mixed else {}),
                   **({"cap_pulse": True} if args.cap_pulse else {}),

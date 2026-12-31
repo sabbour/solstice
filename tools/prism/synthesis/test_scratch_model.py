@@ -775,6 +775,25 @@ class ScratchModelTests(unittest.TestCase):
             self.assertIsNotNone(trained)
 
     @unittest.skipUnless(importlib.util.find_spec("torch"), "requires PyTorch")
+    def test_large_pilot_checkpoint_preserves_masked_predictions(self):
+        import torch
+        data = contract()
+        examples = [(row(i, split), np.ones((200, 2, 128)), 79)
+                    for i, split in enumerate(("train", "validation"))]
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as folder:
+            trained = scratch.train(examples, data, folder, large=True, max_steps=1)
+            state = scratch.load_checkpoint(Path(folder) / "checkpoint.pt", data)
+            restored = scratch.model_setup(data, state["settings"]["large"])
+            restored.load_state_dict(state["model"])
+        features, valid, *_ = scratch.tensors(scratch.batch(examples, data), "cpu")
+        with torch.no_grad():
+            expected = trained(features, valid)
+            features[:, 79:] = 1000
+            actual = restored(features, valid)
+        for first, second in zip(expected, actual):
+            torch.testing.assert_close(first, second)
+
+    @unittest.skipUnless(importlib.util.find_spec("torch"), "requires PyTorch")
     def test_resume_matches_uninterrupted_training(self):
         import torch
         data = contract()
