@@ -15,7 +15,6 @@ constexpr int margin { tokens::space::xl };
 constexpr int sourceColumnWidth { tokens::canvas::prism::sourceColumnWidth };
 constexpr int dropHeight { tokens::canvas::prism::dropHeight };
 constexpr int waveformHeight { tokens::canvas::prism::waveformHeight };
-constexpr int bannerHeight { tokens::size::controlHeight + tokens::space::sm };
 // The SEPARATOR values in the order of the segments.
 constexpr const char* separatorIds[] { "htdemucs", "deformer" };
 // The MATCH MODE values in the order of the segments.
@@ -1780,7 +1779,7 @@ void PrismPanel::layoutStems(juce::Rectangle<int>& area)
     {
         notesTitle_ = takeSection(area);
         if (noNotes_.isVisible())
-            noNotes_.setBounds(area.removeFromTop(bannerHeight));
+            noNotes_.setBounds(area.removeFromTop(noNotes_.wrappedHeight(area.getWidth())));
         if (notesCaption_.isVisible())
             notesCaption_.setBounds(area.removeFromTop(tokens::type::caption.lineHeight));
         if (notes_.front()->isVisible())

@@ -1008,8 +1008,10 @@ TEST_CASE("The PRISM panel shows the notes of the selected stem as readable stat
     CHECK(panel.noteLine(static_cast<std::size_t>(PrismPanel::maximumNoteRows) - 1).getBottom() <= footerTop);
 
     model.notes.clear();
+    panel.setSize(1024, tokens::canvas::height);
     panel.setModel(model);
     CHECK(panel.noNotesBanner().isVisible());
+    CHECK(panel.noNotesBanner().getHeight() == panel.noNotesBanner().wrappedHeight(panel.noNotesBanner().getWidth()));
     CHECK(panel.noNotesBanner().getTitle() == "No notes found in Other. Mark another clip or select another stem.");
     CHECK_FALSE(panel.notesCaption().isVisible());
     CHECK_FALSE(panel.noteLine(0).isVisible());
