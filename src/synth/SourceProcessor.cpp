@@ -3424,7 +3424,7 @@ private:
                 base = std::min (base + range + 1.0, range);
             if (base < 0.0 || base > range)
                 return;
-            offset = base + (reverse ? travel : 0.0);
+            offset = static_cast<float> (base + (reverse ? travel : 0.0));
         }
         else
         {
@@ -3507,7 +3507,9 @@ private:
                 continue;
             const auto& region = *grain.sample;
             const auto step = config.updateGrainPitch ? voice.sampleStep : grain.launchStep;
-            const auto position = grain.start + grain.age * (step * grain.pitch);
+            // Equator2 tracks the phase in double but interpolates at a float frame index.
+            const auto phase = grain.start + grain.age * (step * grain.pitch);
+            const auto position = voice.inPreset ? static_cast<float> (phase) : phase;
             if (! (position >= static_cast<double> (region.start)
                    && position < static_cast<double> (region.end)))
             {
