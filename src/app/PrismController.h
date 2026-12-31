@@ -408,6 +408,12 @@ public:
     /** Reads the desktop match limit and writes later changes to settings. The caller owns settings
      * through controller destruction. Call on the message thread. Invalid values use the default. */
     void useMatchSettings(juce::PropertySet& settings);
+    /** The desktop owns the callback target through controller destruction.
+     * Call on the message thread. An empty callback hides the settings link. */
+    void useTokenSettings(std::function<void()> openSettings, PrismTokenStore tokens = {});
+    /** Refresh the first-use link on the message thread after a token change.
+     * If Windows cannot read the credential, treat it as absent. */
+    void refreshTokenSettings();
     /** Handles one panel action. The panel callback calls it. Tests can call it. */
     void act(const ui::PrismAction& action);
     /** Drains the finished jobs and updates the panel. The timer calls it. Tests can call it. */
@@ -714,6 +720,8 @@ private:
     std::shared_ptr<std::atomic<std::uint64_t>> pairRevision_ { std::make_shared<std::atomic<std::uint64_t>>(0) };
     ui::PrismPanelModel model_;
     juce::PropertySet* matchSettings_ = nullptr;
+    std::function<void()> openTokenSettings_;
+    PrismTokenStore tokens_;
     bool listed_ = false;
     // True while the shell shows the PRISM page. The page callback compares it to see that the page left.
     bool shown_ = false;

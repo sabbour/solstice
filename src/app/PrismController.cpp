@@ -178,7 +178,8 @@ juce::String noteAnalysisError(const PrismNoteAnalysisResult& result)
     case PrismNoteAnalysisStatus::InvalidManifest:
         return "PRISM cannot read its note model list. Install Solstice again.";
     case PrismNoteAnalysisStatus::ModelUnavailable:
-        return "The note model did not download. Make sure that you are online, then select the stem again.";
+        return result.error.empty() ? juce::String("MuScriptor Small is unavailable. Select the stem again.")
+                                    : fromUtf8(result.error);
     case PrismNoteAnalysisStatus::ModelHashMismatch:
         return "The downloaded note model is not the expected file. Select the stem again to download it again.";
     case PrismNoteAnalysisStatus::RuntimeError:
@@ -704,6 +705,7 @@ void PrismController::open()
 {
     if (shell_.page() == &panel_)
         return;
+    refreshTokenSettings();
     if (!listed_)
     {
         listCachedSources();
@@ -731,6 +733,22 @@ void PrismController::pageChanged()
     }
     shown_ = shown;
     updateTray();
+}
+
+void PrismController::useTokenSettings(std::function<void()> openSettings, PrismTokenStore tokens)
+{
+    openTokenSettings_ = std::move(openSettings);
+    tokens_ = std::move(tokens);
+    refreshTokenSettings();
+}
+
+void PrismController::refreshTokenSettings()
+{
+    const bool needsToken = openTokenSettings_ && tokens_.needed(cache_);
+    if (model_.needsHuggingFaceToken != needsToken) {
+        model_.needsHuggingFaceToken = needsToken;
+        publish();
+    }
 }
 
 void PrismController::useMatchSettings(juce::PropertySet& settings)
@@ -788,6 +806,10 @@ void PrismController::act(const ui::PrismAction& action)
         }
     }
     switch (action.kind) {
+    case ui::PrismActionKind::OpenHuggingFaceSettings:
+        if (openTokenSettings_)
+            openTokenSettings_();
+        return;
     case ui::PrismActionKind::OpenFile: {
         chooser_ = std::make_unique<juce::FileChooser>("Open a WAV file", juce::File(), "*.wav");
         const auto safe = juce::Component::SafePointer<ui::PrismPanel>(&panel_);
@@ -2758,7 +2780,7 @@ void PrismController::startNoteAnalysis()
     begin(
         JobKind::Analyze,
         "Finding notes in " + model_.selectedStem.toUpperCase(),
-        "The first analysis downloads the 230 kB Basic Pitch model.");
+        "The first analysis downloads MuScriptor Small and its CPU runtime.");
 }
 
 std::filesystem::path PrismController::selectedStemPath() const

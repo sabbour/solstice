@@ -1,0 +1,72 @@
+import hashlib
+import io
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+import muscriptor_worker as worker
+
+
+class MuScriptorTests(unittest.TestCase):
+    def test_missing_token_stops_before_download(self):
+        with TemporaryDirectory(dir=".") as folder, \
+                patch.object(worker, "read_token", return_value=""), \
+                patch.object(worker.urllib.request, "build_opener") as build:
+            with self.assertRaises(SystemExit) as stopped:
+                worker.prepare(Path(folder) / "model.safetensors", False)
+            self.assertEqual(stopped.exception.code, 2)
+            build.assert_not_called()
+
+    def test_pair_chords_and_repeated_notes_without_drum_hits(self):
+        def start(index, pitch, time, instrument="synth"):
+            return SimpleNamespace(index=index, pitch=pitch, start_time=time, instrument=instrument)
+
+        def end(index, time):
+            return SimpleNamespace(start_event_index=index, end_time=time)
+
+        events = [start(1, 60, 0), start(2, 64, 0), start(3, 35, 0, "drums"),
+                  end(3, .1), end(1, .2), start(4, 60, .2), end(4, .5), end(2, .7)]
+        self.assertEqual(worker.notes(events, .6), [(0, .2, 60), (0, .6, 64), (.2, .5, 60)])
+        with self.assertRaises(ValueError):
+            worker.notes(events[:-1], .6)
+
+    def test_retry_after_interrupted_transfer_and_reuse_without_credentials(self):
+        data = b"verified checkpoint"
+        with TemporaryDirectory(dir=".") as folder, \
+                patch.object(worker, "SIZE", len(data)), \
+                patch.object(worker, "SHA256", hashlib.sha256(data).hexdigest()), \
+                patch.object(worker, "read_token", return_value="test-value") as token, \
+                patch.object(worker.urllib.request, "build_opener") as build:
+            weights = Path(folder) / "model.safetensors"
+            first, second = io.BytesIO(data[:4]), io.BytesIO(data[4:])
+            first.status = 200
+            second.status, second.headers = 206, {"Content-Range": f"bytes 4-{len(data)-1}/{len(data)}"}
+            opener = build.return_value
+            opener.open.side_effect = [first, second]
+            with self.assertRaises(SystemExit):
+                worker.prepare(weights, False)
+            self.assertFalse(weights.exists())
+            worker.prepare(weights, False)
+            request = opener.open.call_args.args[0]
+            self.assertEqual(request.get_header("Range"), "bytes=4-")
+            self.assertEqual(request.get_header("Authorization"), "Bearer test-value")
+            redirect = worker.OfficialRedirect().redirect_request
+            redirected = redirect(request, None, 302, "", {}, "https://cdn.hf.co/weights")
+            self.assertFalse(redirected.has_header("Authorization"))
+            with self.assertRaises(ValueError):
+                redirect(request, None, 302, "", {}, "https://other.example/weights")
+            self.assertTrue(all(b"test-value" not in path.read_bytes() for path in weights.parent.iterdir()))
+            token.reset_mock()
+            build.reset_mock()
+            worker.prepare(weights, True)
+            weights.write_bytes(b"x" * len(data))
+            with self.assertRaises(SystemExit):
+                worker.prepare(weights, True)
+            token.assert_not_called()
+            build.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()

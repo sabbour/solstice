@@ -849,6 +849,91 @@ TEST_CASE("The PRISM job tray Cancel keeps the job of the mouse press when the n
     CHECK(fixture.actions[2].value == "9");
 }
 
+TEST_CASE("MuScriptor Small links to Settings while the model and token are missing")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    PrismPanel panel;
+    PrismPanelModel model;
+    panel.setSize(narrowPageWidth, tokens::canvas::height);
+    auto& button = panel.tokenSettingsButton();
+    auto* banner = button.getParentComponent();
+    REQUIRE(banner != nullptr);
+    CHECK_FALSE(banner->isVisible());
+    model.needsHuggingFaceToken = true;
+    panel.setModel(model);
+    REQUIRE(banner->isVisible());
+    CHECK(banner->getLocalBounds().contains(button.getBounds()));
+    CHECK(banner->getBottom() <= panel.openButton().getY());
+    PrismAction action;
+    panel.setActionCallback([&](const PrismAction& value) { action = value; });
+    button.onClick();
+    CHECK(action.kind == PrismActionKind::OpenHuggingFaceSettings);
+    CHECK(action.value.isEmpty());
+    model.needsHuggingFaceToken = false;
+    panel.setModel(model);
+    CHECK_FALSE(banner->isVisible());
+}
+
+TEST_CASE("MuScriptor Small settings mask the token and discard the draft after each action")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    AudioMidiSettings panel;
+    panel.setSize(tokens::canvas::width, tokens::canvas::height);
+    using Kind = AudioMidiAction::Kind;
+    std::vector<Kind> actions;
+    panel.showPrismSettings();
+    auto controls = panel.controls();
+    REQUIRE(controls.size() == 7);
+    auto& field = dynamic_cast<juce::TextEditor&>(*controls[2]);
+    auto& save = dynamic_cast<juce::Button&>(*controls[3]);
+    auto& remove = dynamic_cast<juce::Button&>(*controls[4]);
+    for (auto* control : controls)
+    {
+        CHECK(panel.cardBounds().contains(control->getBounds()));
+        for (auto* other : controls)
+            if (other != control)
+                CHECK_FALSE(control->getBounds().intersects(other->getBounds()));
+    }
+    panel.setActionCallback([&](const AudioMidiAction& action)
+    {
+        CHECK(field.isEmpty());
+        if (action.kind == Kind::SaveHuggingFaceToken)
+            CHECK(action.huggingFaceToken == "test-value");
+        else
+            CHECK(action.huggingFaceToken.isEmpty());
+        actions.push_back(action.kind);
+    });
+    CHECK_FALSE(save.isEnabled());
+    CHECK_FALSE(remove.isEnabled());
+    dynamic_cast<juce::Button&>(*controls[0]).onClick();
+    dynamic_cast<juce::Button&>(*controls[1]).onClick();
+    field.setText(" test-value ");
+    REQUIRE(field.getPasswordCharacter() != 0);
+    const auto handler = field.createAccessibilityHandler();
+    auto* text = handler->getTextInterface();
+    REQUIRE(text != nullptr);
+    CHECK(text->isDisplayingProtectedText());
+    CHECK_FALSE(text->getAllText().contains("test-value"));
+    field.onReturnKey();
+    field.onReturnKey();
+    AudioMidiModel model;
+    model.hasHuggingFaceToken = true;
+    panel.setModel(model);
+    CHECK(field.isEmpty());
+    CHECK(remove.isEnabled());
+    CHECK(save.getButtonText() == "Replace token");
+    field.setText("test-value");
+    save.onClick();
+    field.setText("discard");
+    remove.onClick();
+    field.setText("discard");
+    panel.keyPressed(juce::KeyPress(juce::KeyPress::escapeKey));
+    const std::vector<Kind> expected { Kind::OpenMuScriptorLicense, Kind::OpenHuggingFaceTokens,
+                                      Kind::SaveHuggingFaceToken, Kind::SaveHuggingFaceToken,
+                                      Kind::RemoveHuggingFaceToken, Kind::Done };
+    CHECK(actions == expected);
+}
+
 TEST_CASE("The PRISM YouTube section shows the search at once and sends typed row actions")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;

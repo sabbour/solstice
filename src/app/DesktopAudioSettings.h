@@ -1,6 +1,7 @@
 #pragma once
 
 #include "HostService.h"
+#include "PrismNoteAnalysis.h"
 
 #include "panels/AudioMidiSettings.h"
 #include "shell/AppShell.h"
@@ -26,7 +27,8 @@ class DesktopAudioSettings final : private juce::Timer
 public:
     DesktopAudioSettings(ui::AppShell& shell,
                          HostService& host,
-                         std::function<void(const std::string&)> showMessage);
+                         std::function<void(const std::string&)> showMessage,
+                         std::function<void()> tokenChanged = {}, PrismTokenStore tokens = {});
     ~DesktopAudioSettings() override;
 
     DesktopAudioSettings(const DesktopAudioSettings&) = delete;
@@ -46,6 +48,8 @@ private:
     ui::AppShell& shell_;
     HostService& host_;
     std::function<void(const std::string&)> showMessage_;
+    std::function<void()> tokenChanged_;
+    PrismTokenStore tokens_;
     ui::AudioMidiSettings audio_;
     juce::AudioDeviceManager::LevelMeter::Ptr meter_;
 };

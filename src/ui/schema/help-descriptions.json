@@ -1332,10 +1332,46 @@
       "detail": "The reset clears the stored audio and MIDI choices."
     },
     {
+      "id": "audio.prism",
+      "title": "PRISM settings",
+      "summary": "Manage the Hugging Face read token for MuScriptor Small.",
+      "detail": "Accept the model license before the first download. After the download, PRISM detects notes offline."
+    },
+    {
+      "id": "prism.license",
+      "title": "Review model license",
+      "summary": "Opens the MuScriptor Small page on Hugging Face.",
+      "detail": "Sign in with the account that owns your read token. Accept the license for access to the model."
+    },
+    {
+      "id": "prism.tokens",
+      "title": "Get a read token",
+      "summary": "Opens the access token page on Hugging Face.",
+      "detail": "Create a token with read access to MuScriptor Small. Paste it into the masked field."
+    },
+    {
+      "id": "prism.save-token",
+      "title": "Save token",
+      "summary": "Saves the read token in Windows Credential Manager.",
+      "detail": "A new token replaces the previous one. The field clears after you save."
+    },
+    {
+      "id": "prism.remove-token",
+      "title": "Remove token",
+      "summary": "Deletes the Solstice token from Windows Credential Manager.",
+      "detail": "PRISM keeps the downloaded model. You need a token for a new download."
+    },
+    {
+      "id": "prism.audio",
+      "title": "Audio and MIDI",
+      "summary": "Returns to Audio and MIDI Settings.",
+      "detail": "Save the token before you leave. This clears any unsaved text."
+    },
+    {
       "id": "audio.done",
       "title": "Done",
       "summary": "Closes Audio and MIDI Settings.",
-      "detail": "Each change applies at once, so Done keeps the settings."
+      "detail": "Audio and MIDI changes apply at once. Done discards an unsaved token."
     },
     {
       "id": "dialog.midi-settings",

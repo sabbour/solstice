@@ -900,6 +900,12 @@ PrismPanel::PrismPanel() : waveform_(std::make_unique<Waveform>()), searchMap_(s
         content_.addAndMakeVisible(*line);
 
     open_.onClick = [this] { send({ PrismActionKind::OpenFile, {} }); };
+    tokenSettings_.setCompact(true);
+    tokenSettings_.onClick = [this] { send({ PrismActionKind::OpenHuggingFaceSettings, {} }); };
+    tokenNotice_.setMessage("Add a Hugging Face read token to download MuScriptor Small. Note detection then works offline.",
+                            StatusTone::Information);
+    tokenNotice_.setTrailing(&tokenSettings_, tokenSettings_.preferredWidth(tokens::space::md));
+    content_.addChildComponent(tokenNotice_);
     cancel_.setCompact(true);
     cancel_.onClick = [this] { send({ PrismActionKind::Cancel, {} }); };
 
@@ -1304,6 +1310,7 @@ void PrismPanel::update()
     activityProgress_.setVisible(importing && model_.activityProgress >= 0.0);
     cancel_.setVisible(importing);
     open_.setEnabled(!importing);
+    tokenNotice_.setVisible(model_.needsHuggingFaceToken);
 
     error_.setMessage(model_.error, StatusTone::Error);
     error_.setVisible(model_.state == PrismImportState::Failed && model_.error.isNotEmpty());
@@ -2232,6 +2239,11 @@ int PrismPanel::layoutPage(int width)
     }
     area.removeFromTop(tokens::space::lg);
     divider_ = {};
+    if (tokenNotice_.isVisible())
+    {
+        tokenNotice_.setBounds(area.removeFromTop(tokenNotice_.wrappedHeight(area.getWidth())));
+        area.removeFromTop(tokens::space::md);
+    }
     layoutSource(area);
     layoutWaveform(area);
     if (narrow)

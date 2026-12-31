@@ -82,7 +82,7 @@ def match_level(reference, audio):
 
 def notes_from_native(probe, manifest, cache, target, path, frames):
     if not Path(manifest).exists():
-        raise ValueError("Basic Pitch manifest not found: " + str(manifest))
+        raise ValueError("MuScriptor Small manifest not found: " + str(manifest))
     source = "listening-" + target
     folder = Path(cache) / "sources" / source
     folder.mkdir(parents=True, exist_ok=True)
@@ -95,7 +95,7 @@ def notes_from_native(probe, manifest, cache, target, path, frames):
     probe.stdin.flush()
     reply = probe.stdout.readline().strip()
     if not reply.startswith("ok "):
-        raise ValueError("Basic Pitch: " + reply)
+        raise ValueError("MuScriptor Small: " + reply)
     notes = []
     for pitch, start, end in sorted(json.loads(reply[3:]), key=lambda n: (n[1], n[0])):
         if end - start < .08:
@@ -105,15 +105,6 @@ def notes_from_native(probe, manifest, cache, target, path, frames):
         else:
             notes.append([int(pitch), round(start, 4), round(end, 4)])
     return sorted(notes, key=lambda n: n[1])
-
-
-def candidate_notes(root, target):
-    for path in Path(root).rglob("candidates.json"):
-        content = json.loads(path.read_text(encoding="utf-8"))
-        for row in content if isinstance(content, list) else content.get("candidates", []):
-            if row.get("id") == target:
-                return row.get("notes", [])
-    return []
 
 
 def reference_paths(root):
@@ -435,19 +426,10 @@ def run(args):
                 continue
             ref = read_audio(paths[target])
             shutil.copyfile(paths[target], folder / "1-reference.wav")
-            cached = folder / "notes.json"
-            if cached.exists():
-                notes = json.loads(cached.read_text())
-            else:
-                try:
-                    notes = notes_from_native(native, args.manifest, args.cache, target, paths[target], len(ref))
-                except ValueError as error:
-                    notes = candidate_notes(root, target.removesuffix("-other").removesuffix("-deformer-keys"))
-                    if not notes:
-                        raise error
+            notes = notes_from_native(native, args.manifest, args.cache, target, paths[target], len(ref))
             if not notes:
-                raise ValueError("no Basic Pitch notes for " + target)
-            cached.write_text(json.dumps(notes, indent=2))
+                raise ValueError("no MuScriptor Small notes for " + target)
+            (folder / "notes.json").write_text(json.dumps(notes, indent=2))
             feature = data.pooled(ref)
             grid = data.note_grid(notes)
             top, inputs = predict(session, feature, grid, presets)
@@ -513,7 +495,7 @@ def run(args):
             before_path = folder / "5-predicted.equatorpreset"
             renderer.render(before_ops, notes, len(ref), save=str(before_path), preset=before["path"])
             publish_preset(before_path, before["path"], target, "predicted")
-            lines = [target, "Reference: " + str(paths[target]), "Basic Pitch notes: " + json.dumps(notes),
+            lines = [target, "Reference: " + str(paths[target]), "MuScriptor Small notes: " + json.dumps(notes),
                      "Model: " + str(args.model), "Distance: fit + 0.35 onset envelope + 0.4 octave + 0.015 per dB above 6.",
                      "Chosen: " + chosen["name"] + " (" + chosen["mode"] + ")",
                      "Chosen loss: %.6f; predicted-before-refine loss: %.6f" % (refined["loss"], before["loss"]),

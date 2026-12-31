@@ -2,6 +2,7 @@
 
 #include "PrismModelCache.h"
 #include "SafeProcess.h"
+#include "Win.h"
 
 #include <juce_core/juce_core.h>
 
@@ -76,7 +77,7 @@ bool validSourcePath(std::string_view path)
     });
 }
 
-std::optional<RuntimePins> parsePins(const std::filesystem::path& path)
+std::optional<RuntimePins> parsePins(const std::filesystem::path& path, bool notes = false)
 {
     std::error_code error;
     const auto bytes = std::filesystem::file_size(path, error);
@@ -98,15 +99,32 @@ std::optional<RuntimePins> parsePins(const std::filesystem::path& path)
     };
     const auto checkpoint = json.getProperty("checkpoint", {});
     pins.checkpoint = pin(checkpoint, "checkpoint", text(checkpoint, "fileName"));
-    const auto python = json.getProperty("python", {});
+    // An x64 Solstice process on ARM64 still needs the native CPU worker.
+    USHORT processMachine = 0, nativeMachine = 0;
+    const bool arm = notes && IsWow64Process2(GetCurrentProcess(), &processMachine, &nativeMachine)
+        && nativeMachine == IMAGE_FILE_MACHINE_ARM64;
+    const auto native = arm ? json.getProperty("arm64", {}) : json;
+    if (notes && pins.id != "muscriptor-small-cpu-x64-1")
+        return std::nullopt;
+    if (arm)
+        pins.id = "muscriptor-small-cpu-arm64-1";
+    const auto python = native.getProperty("python", {});
     pins.python = pin(python, "python", text(python, "fileName"));
-    if (const auto* wheels = json.getProperty("wheels", {}).getArray()) {
+    const auto packages = [&](const juce::var& platform, bool common) {
+        const auto* wheels = platform["wheels"].getArray();
+        if (!wheels)
+            return;
         for (const auto& wheel : *wheels) {
             auto value = pin(wheel, "wheels", text(wheel, "fileName"));
+            if (common && value.fileName.find("win_amd64") != std::string::npos)
+                continue;
             value.packageName = text(wheel, "name");
             pins.wheels.push_back(std::move(value));
         }
-    }
+    };
+    packages(json, arm);
+    if (arm)
+        packages(native, false);
     const auto base = text(json, "sourceBaseUrl");
     if (const auto* sources = json.getProperty("sourceFiles", {}).getArray()) {
         for (const auto& source : *sources) {
@@ -124,7 +142,8 @@ std::optional<RuntimePins> parsePins(const std::filesystem::path& path)
         return value.sha256.size() == 64 && value.sizeBytes > 0 && value.url.rfind("https://", 0) == 0
             && ! value.fileName.empty();
     };
-    if (pins.id.empty() || pins.wheels.empty() || pins.sources.empty() || ! valid(pins.checkpoint)
+    if (pins.id.empty() || pins.wheels.empty()
+        || (!notes && (pins.sources.empty() || !valid(pins.checkpoint)))
         || ! valid(pins.python)
         || ! std::all_of(pins.wheels.begin(), pins.wheels.end(), valid)
         || ! std::all_of(pins.sources.begin(), pins.sources.end(), [&](const auto& item) { return valid(item.second); }))
@@ -134,7 +153,7 @@ std::optional<RuntimePins> parsePins(const std::filesystem::path& path)
 
 std::filesystem::path runtimeFolder(const PrismCache& cache, const RuntimePins& pins)
 {
-    return cache.path(std::filesystem::path("deformer") / pins.id);
+    return cache.path(std::filesystem::path(pins.checkpoint.fileName.empty() ? "models" : "deformer") / pins.id);
 }
 
 std::string withoutWheelUrls(std::string_view text)
@@ -174,18 +193,18 @@ std::filesystem::path activeRuntime(const std::filesystem::path& folder, const R
     return std::filesystem::is_regular_file(runtime / "python" / "python.exe", error) ? runtime : std::filesystem::path();
 }
 
-PrismSeparationResult installFailure(PrismModelInstallResult result, const PrismModelPin& pin)
+PrismSeparationResult installFailure(PrismModelInstallResult result, const PrismModelPin& pin, const std::string& model)
 {
     switch (result.status) {
     case PrismModelInstallStatus::Cancelled:
         return failure(PrismSeparationStatus::Cancelled);
     case PrismModelInstallStatus::HashMismatch:
-        return failure(PrismSeparationStatus::ModelHashMismatch, "A DeFormer download does not match its pinned hash.");
+        return failure(PrismSeparationStatus::ModelHashMismatch, "A " + model + " download does not match its pinned hash.");
     case PrismModelInstallStatus::InvalidPin:
-        return failure(PrismSeparationStatus::InvalidManifest, "The DeFormer runtime manifest is invalid.");
+        return failure(PrismSeparationStatus::InvalidManifest, "The " + model + " runtime manifest is invalid.");
     case PrismModelInstallStatus::Unavailable:
         return failure(PrismSeparationStatus::ModelUnavailable,
-                       "DeFormer needs " + pin.fileName + ". " + result.error);
+                       model + " needs " + pin.fileName + ". " + result.error);
     default:
         return failure(PrismSeparationStatus::IoError, result.error);
     }
@@ -194,13 +213,17 @@ PrismSeparationResult installFailure(PrismModelInstallResult result, const Prism
 // Inference needs no C++ headers and no package tests. They also have the deepest paths, and a long Windows user
 // name can push them past the 260-character path limit.
 // Returns an empty string when the archive unpacks, or the reason.
-std::string unzip(const std::filesystem::path& archive, const std::filesystem::path& folder)
+std::string unzip(const std::filesystem::path& archive, const std::filesystem::path& folder,
+                  const std::function<bool()>& cancellation)
 {
     juce::ZipFile zip(juce::File(archive.wstring().c_str()));
-    const juce::File target(folder.wstring().c_str());
+    const juce::File target(win::extendedPath(folder, true).wstring().c_str());
     for (int index = 0; index < zip.getNumEntries(); ++index) {
+        if (cancelled(cancellation))
+            return "Cancelled";
         const auto name = zip.getEntry(index)->filename;
-        if (name.startsWith("torch/include/") || name.contains("/tests/"))
+        // SciPy imports numpy.testing, which imports this module at startup.
+        if (name.startsWith("torch/include/") || (name.contains("/tests/") && name != "numpy/_core/tests/_natype.py"))
             continue;
         if (const auto result = zip.uncompressEntry(index, target, true); result.failed())
             return name.toStdString() + ": " + result.getErrorMessage().toStdString();
@@ -268,25 +291,27 @@ bool placePrismDeFormerStems(const float* stems, std::uint64_t windowFrames, std
     return true;
 }
 
-PrismSeparationResult ensurePrismDeFormerRuntime(
+static PrismSeparationResult installRuntime(
     PrismCache& cache,
     const std::filesystem::path& manifestPath,
     const std::function<bool()>& cancellation,
     PrismModelDownload download,
     PrismProcessRunner runner,
-    const PrismProgress& progress)
+    const PrismProgress& progress,
+    bool notes)
 {
     if (cancelled(cancellation))
         return failure(PrismSeparationStatus::Cancelled);
-    const auto pins = parsePins(manifestPath);
+    const auto pins = parsePins(manifestPath, notes);
+    const std::string model = notes ? "MuScriptor Small" : "DeFormer";
     if (! pins || cache.root().empty())
-        return failure(PrismSeparationStatus::InvalidManifest, "The DeFormer runtime manifest is invalid.");
+        return failure(PrismSeparationStatus::InvalidManifest, "The " + model + " runtime manifest is invalid.");
     const auto folder = runtimeFolder(cache, *pins);
     if (const auto runtime = activeRuntime(folder, *pins); ! runtime.empty())
         return { PrismSeparationStatus::Ready, {}, runtime, {} };
     if (download == PrismModelDownload::Refused)
         return failure(PrismSeparationStatus::ModelUnavailable,
-                       "DeFormer is not in the cache, and the download is refused.");
+                       model + " is not in the cache, and the download is refused.");
 
     std::vector<PrismModelPin> archives { pins->python };
     archives.insert(archives.end(), pins->wheels.begin(), pins->wheels.end());
@@ -297,7 +322,7 @@ PrismSeparationResult ensurePrismDeFormerRuntime(
         total += source.second.sizeBytes;
     std::uint64_t done = 0;
     const auto fetch = [&](const PrismModelPin& pin) {
-        auto installed = ensurePrismModel(cache, pin, cancellation);
+        auto installed = ensurePrismModel(cache, pin, cancellation, download);
         done += pin.sizeBytes;
         if (progress && installed.status == PrismModelInstallStatus::Ready)
             progress(static_cast<double>(done) / static_cast<double>(total), "Downloading DeFormer");
@@ -309,18 +334,20 @@ PrismSeparationResult ensurePrismDeFormerRuntime(
     for (const auto& pin : archives) {
         auto installed = fetch(pin);
         if (installed.status != PrismModelInstallStatus::Ready)
-            return installFailure(std::move(installed), pin);
+            return installFailure(std::move(installed), pin, model);
         archivePaths.push_back(installed.path);
     }
     std::vector<std::pair<std::string, std::filesystem::path>> sources;
     for (const auto& [relative, pin] : pins->sources) {
         auto installed = fetch(pin);
         if (installed.status != PrismModelInstallStatus::Ready)
-            return installFailure(std::move(installed), pin);
+            return installFailure(std::move(installed), pin, model);
         sources.emplace_back(relative, installed.path);
     }
-    if (auto installed = fetch(pins->checkpoint); installed.status != PrismModelInstallStatus::Ready)
-        return installFailure(std::move(installed), pins->checkpoint);
+    if (!notes) {
+        if (auto installed = fetch(pins->checkpoint); installed.status != PrismModelInstallStatus::Ready)
+            return installFailure(std::move(installed), pins->checkpoint, model);
+    }
     if (progress)
         progress(-1.0, "Installing DeFormer");
 
@@ -331,27 +358,36 @@ PrismSeparationResult ensurePrismDeFormerRuntime(
     const auto sitePackages = staging / "python" / "Lib" / "site-packages";
     std::filesystem::create_directories(sitePackages, error);
     if (error)
-        return failure(PrismSeparationStatus::IoError, "The DeFormer staging folder cannot be created.");
+        return failure(PrismSeparationStatus::IoError, "The " + model + " staging folder cannot be created.");
     const auto stagingFailure = [&](std::string message) {
         std::error_code ignored;
-        std::filesystem::remove_all(staging, ignored);
+        std::filesystem::remove_all(win::extendedPath(staging, true), ignored);
+        if (cancelled(cancellation))
+            return failure(PrismSeparationStatus::Cancelled);
         return failure(PrismSeparationStatus::IoError, std::move(message));
     };
-    if (const auto unpacked = unzip(archivePaths.front(), staging / "python"); ! unpacked.empty())
-        return stagingFailure("The DeFormer Python runtime cannot be unpacked. " + unpacked);
+    if (const auto unpacked = unzip(archivePaths.front(), staging / "python", cancellation); ! unpacked.empty())
+        return stagingFailure("The " + model + " Python runtime cannot be unpacked. " + unpacked);
     for (std::size_t index = 1; index < archivePaths.size(); ++index) {
         if (cancelled(cancellation)) {
             stagingFailure({});
             return failure(PrismSeparationStatus::Cancelled);
         }
-        if (const auto unpacked = unzip(archivePaths[index], sitePackages); ! unpacked.empty())
-            return stagingFailure("A DeFormer Python package cannot be unpacked. " + unpacked);
+        if (const auto unpacked = unzip(archivePaths[index], sitePackages, cancellation); ! unpacked.empty())
+            return stagingFailure("A " + model + " Python package cannot be unpacked. " + unpacked);
     }
     for (const auto& [relative, path] : sources) {
         const auto target = staging / "source" / std::filesystem::u8path(relative);
         std::filesystem::create_directories(target.parent_path(), error);
         if (error || ! std::filesystem::copy_file(path, target, std::filesystem::copy_options::overwrite_existing, error))
             return stagingFailure("The DeFormer source files cannot be copied.");
+    }
+    if (notes) {
+        const auto source = sitePackages / "muscriptor-7f213afecf23bd6a1b8672aa223690ee9807cefb";
+        std::filesystem::rename(source / "muscriptor", sitePackages / "muscriptor", error);
+        if (error)
+            return stagingFailure("The MuScriptor source files cannot be installed.");
+        std::filesystem::remove_all(source, error);
     }
     // The embedded Python reads its module path only from this file, so another Python installation cannot change it.
     std::filesystem::path pth;
@@ -360,17 +396,18 @@ PrismSeparationResult ensurePrismDeFormerRuntime(
             pth = entry.path();
     }
     if (pth.empty())
-        return stagingFailure("The DeFormer Python runtime has no module path file.");
+        return stagingFailure("The " + model + " Python runtime has no module path file.");
     {
         std::ofstream file(pth, std::ios::binary | std::ios::trunc);
         file << pth.stem().string() << ".zip\r\n.\r\nLib\\site-packages\r\n..\\source\r\n";
         if (! file.good())
-            return stagingFailure("The DeFormer module path file cannot be written.");
+            return stagingFailure("The " + model + " module path file cannot be written.");
     }
 
     win::ProcessRequest smoke;
     smoke.executable = python(staging);
-    smoke.arguments = { L"-I", L"-B", L"-c", L"import torch, numpy, deformer" };
+    smoke.arguments = { L"-I", L"-B", L"-c", notes ? L"from muscriptor import TranscriptionModel; import scipy.signal"
+                                                   : L"import torch, numpy, deformer" };
     smoke.timeout = std::chrono::minutes(5);
     const auto started = run(runner, smoke, cancellation);
     if (started.status == win::ProcessStatus::Cancelled) {
@@ -379,30 +416,45 @@ PrismSeparationResult ensurePrismDeFormerRuntime(
     }
     if (started.status != win::ProcessStatus::Completed || started.exitCode != 0) {
         std::error_code ignored;
-        std::filesystem::remove_all(staging, ignored);
+        std::filesystem::remove_all(win::extendedPath(staging, true), ignored);
         return failure(PrismSeparationStatus::RuntimeError,
-                       "The DeFormer Python runtime does not start. " + lastLines(started.errorOutput));
+                       "The " + model + " Python runtime does not start. " + lastLines(started.errorOutput));
     }
 
     {
         std::ofstream marker(folder / "active.json.partial", std::ios::binary | std::ios::trunc);
         marker << name << '\n' << pins->text;
         if (! marker.good())
-            return stagingFailure("The DeFormer runtime marker cannot be written.");
+            return stagingFailure("The " + model + " runtime marker cannot be written.");
     }
     std::filesystem::rename(folder / "active.json.partial", folder / "active.json", error);
     if (error)
-        return stagingFailure("The DeFormer runtime cannot be activated. " + error.message());
+        return stagingFailure("The " + model + " runtime cannot be activated. " + error.message());
     // An older install stays until no process holds its files.
     for (const auto& entry : std::filesystem::directory_iterator(folder, error))
-        if (entry.is_directory() && entry.path().filename() != name) {
+        if (entry.is_directory() && entry.path().filename() != name
+            && (!notes || std::filesystem::is_regular_file(entry.path() / "python" / "python.exe", error))) {
             std::error_code ignored;
-            std::filesystem::remove_all(entry.path(), ignored);
+            std::filesystem::remove_all(win::extendedPath(entry.path(), true), ignored);
         }
     // The runtime now holds the unpacked files, so the archives only use disk space.
     for (const auto& archive : archivePaths)
         std::filesystem::remove(archive, error);
     return { PrismSeparationStatus::Ready, {}, staging, {} };
+}
+
+PrismSeparationResult ensurePrismDeFormerRuntime(
+    PrismCache& cache, const std::filesystem::path& manifestPath, const std::function<bool()>& cancellation,
+    PrismModelDownload download, PrismProcessRunner runner, const PrismProgress& progress)
+{
+    return installRuntime(cache, manifestPath, cancellation, download, std::move(runner), progress, false);
+}
+
+PrismSeparationResult ensurePrismNoteRuntime(
+    PrismCache& cache, const std::filesystem::path& manifestPath,
+    const std::function<bool()>& cancellation, PrismModelDownload download)
+{
+    return installRuntime(cache, manifestPath, cancellation, download, {}, {}, true);
 }
 
 PrismSeparationResult separatePrismClipWithDeFormer(

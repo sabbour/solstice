@@ -24,7 +24,7 @@ enum class PrismNoteAnalysisStatus
     Cancelled
 };
 
-/** One timed Basic Pitch note. The confidence is the mean frame activation. */
+/** MuScriptor gives no confidence score. PRISM assigns 0.4 to each pitched note. */
 struct PrismNote
 {
     double startSeconds = 0.0;
@@ -47,8 +47,7 @@ struct PrismNoteAnalysisInput
  * The app owns the note result. Any thread can read copied values.
  *
  * fromCache is true when a matching completed analysis was already present.
- * inferenceMilliseconds is zero for a cache hit. provider names the ONNX
- * Runtime execution provider.
+ * inferenceMilliseconds is zero for a cache hit. provider names the CPU.
  */
 struct PrismNoteAnalysisResult
 {
@@ -65,13 +64,12 @@ struct PrismNoteAnalysisResult
 };
 
 /**
- * Analyzes at most four seconds of one selected cached stem with Basic Pitch.
+ * Analyzes at most four seconds of a cached mix or stem with MuScriptor Small.
  *
  * A worker can call this function. The cache must outlive the call. The model
  * and result are pinned by SHA-256. The stem must be a regular file below the
  * cache root. A completed entry is reused only for the exact stem hash, clip
- * range, model hash, and analysis version. Cancellation is checked between
- * windows and terminates an active ONNX call. Audio never leaves the process.
+ * range, model hash, and analysis version. Cancel stops the local CPU worker.
  * Manifest, input, model, runtime, cache, and cancellation failures return a
  * failed result. Refused download permits a verified local model and never opens a network connection.
  */
@@ -82,5 +80,20 @@ struct PrismNoteAnalysisResult
     const PrismNoteAnalysisInput& input,
     const std::function<bool()>& cancellation = {},
     PrismModelDownload download = PrismModelDownload::Allowed);
+
+/** The store owns the credential name, not the token. Windows Credential
+ * Manager owns the saved value. Settings calls these on the message thread.
+ * Save borrows the value for this call. Each operation returns false on
+ * error. Removing an absent credential succeeds. The worker and the message
+ * thread can call needed with a borrowed cache. It treats an unreadable
+ * checkpoint or credential as absent. */
+struct PrismTokenStore
+{
+    std::wstring target = L"Solstice.PRISM.HuggingFace";
+    [[nodiscard]] bool present() const;
+    [[nodiscard]] bool save(std::string_view token) const;
+    [[nodiscard]] bool remove() const;
+    [[nodiscard]] bool needed(const PrismCache& cache) const;
+};
 
 } // namespace solstice::app

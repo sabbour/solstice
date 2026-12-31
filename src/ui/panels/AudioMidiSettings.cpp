@@ -277,8 +277,30 @@ AudioMidiSettings::AudioMidiSettings() : meter_(std::make_unique<Meter>())
     connectTuningSelectors(tuningMode_, maqamProfile_, maqamTonic_, [this](const AudioMidiAction& action) { send(action); });
     reset_.onClick = [this] { send({ AudioMidiAction::Kind::ResetDefaults, 0, {}, false }); };
     done_.onClick = [this] { send({ AudioMidiAction::Kind::Done, 0, {}, false }); };
-    for (auto* button : { &testTone_, &reset_, &done_ })
+    for (auto* button : { &testTone_, &reset_, &prism_, &license_, &tokens_, &save_, &remove_, &audio_, &done_ })
         button->setCompact(true);
+    prism_.onClick = [this] { showPrismSettings(); };
+    audio_.onClick = [this] { setPrismSection(false); };
+    license_.onClick = [this] { send({ AudioMidiAction::Kind::OpenMuScriptorLicense }); };
+    tokens_.onClick = [this] { send({ AudioMidiAction::Kind::OpenHuggingFaceTokens }); };
+    save_.onClick = [this] { saveToken(); };
+    remove_.onClick = [this] { clearToken(); send({ AudioMidiAction::Kind::RemoveHuggingFaceToken }); };
+    attachHelp(prism_, catalogHelp("audio.prism"));
+    attachHelp(license_, catalogHelp("prism.license"));
+    attachHelp(tokens_, catalogHelp("prism.tokens"));
+    attachHelp(save_, catalogHelp("prism.save-token"));
+    attachHelp(remove_, catalogHelp("prism.remove-token"));
+    attachHelp(audio_, catalogHelp("prism.audio"));
+    token_.setTitle("Hugging Face read token");
+    token_.setPasswordCharacter(0x2022);
+    token_.setFont(font(tokens::type::controlValue));
+    token_.setJustification(juce::Justification::centredLeft);
+    token_.setIndents(tokens::space::sm, 0);
+    token_.setTextToShowWhenEmpty("Paste a read token", colour(tokens::colour::caption));
+    token_.onTextChange = [this] { save_.setEnabled(token_.getText().trim().isNotEmpty()); };
+    token_.onReturnKey = [this] { saveToken(); };
+    token_.onEscapeKey = [this] { done_.onClick(); };
+    save_.setEnabled(false);
     attachHelp(reset_, catalogHelp("audio.reset"));
     attachHelp(done_, catalogHelp("audio.done"));
 
@@ -293,6 +315,10 @@ AudioMidiSettings::AudioMidiSettings() : meter_(std::make_unique<Meter>())
     addChildComponent(maqamProfile_);
     addChildComponent(maqamTonic_);
     addAndMakeVisible(reset_);
+    addAndMakeVisible(prism_);
+    for (auto* button : { &license_, &tokens_, &save_, &remove_, &audio_ })
+        addChildComponent(button);
+    addChildComponent(token_);
     addAndMakeVisible(done_);
     setModel({});
 }
@@ -301,7 +327,7 @@ AudioMidiSettings::~AudioMidiSettings() = default;
 
 std::optional<HelpModel> AudioMidiSettings::helpModel() const
 {
-    return catalogHelp("dialog.audio-midi");
+    return catalogHelp(prismSection_ ? "audio.prism" : "dialog.audio-midi");
 }
 
 void AudioMidiSettings::setModel(AudioMidiModel model)
@@ -309,6 +335,16 @@ void AudioMidiSettings::setModel(AudioMidiModel model)
     const auto relayout = model.inputs.size() != model_.inputs.size()
                        || (model.tuning.mode == TuningModeChoice::Maqam) != (model_.tuning.mode == TuningModeChoice::Maqam);
     model_ = std::move(model);
+    if (prismSection_)
+    {
+        save_.setButtonText(model_.hasHuggingFaceToken ? "Replace token" : "Save token");
+        save_.setTitle(save_.getButtonText());
+        remove_.setEnabled(model_.hasHuggingFaceToken);
+        token_.setDescription(model_.huggingFaceTokenError);
+        resized();
+        repaint();
+        return;
+    }
 
     const std::array<const AudioChoice*, 4> choices { &model_.driver, &model_.device, &model_.sampleRate, &model_.bufferSize };
     std::vector<HelpNotice> unavailable;
@@ -442,12 +478,66 @@ void AudioMidiSettings::setActionCallback(std::function<void(const AudioMidiActi
 
 void AudioMidiSettings::send(AudioMidiAction action)
 {
+    if (action.kind == AudioMidiAction::Kind::Done)
+        clearToken();
     if (callback_)
         callback_(action);
 }
 
+void AudioMidiSettings::clearToken()
+{
+    token_.clear();
+    save_.setEnabled(false);
+}
+
+void AudioMidiSettings::saveToken()
+{
+    if (!prismSection_)
+        return;
+    auto token = token_.getText().trim();
+    clearToken();
+    if (token.isNotEmpty())
+        send({ AudioMidiAction::Kind::SaveHuggingFaceToken, 0, {}, false, std::move(token) });
+}
+
+void AudioMidiSettings::showPrismSettings()
+{
+    setPrismSection(true);
+}
+
+void AudioMidiSettings::parentHierarchyChanged()
+{
+    if (getParentComponent() == nullptr && prismSection_)
+        setPrismSection(false);
+}
+
+void AudioMidiSettings::setPrismSection(bool show)
+{
+    clearToken();
+    for (auto* control : controls())
+        control->setVisible(false);
+    prismSection_ = show;
+    setModel(model_);
+    auto order = 1;
+    for (auto* control : controls())
+    {
+        control->setExplicitFocusOrder(order++);
+        control->setVisible(true);
+    }
+    resized();
+    if (isShowing())
+    {
+        if (show)
+            token_.grabKeyboardFocus();
+        else
+            prism_.grabKeyboardFocus();
+    }
+}
+
 std::vector<juce::Component*> AudioMidiSettings::controls()
 {
+    if (prismSection_)
+        return { &license_, &tokens_, &token_, &save_, &remove_, &audio_, &done_ };
     std::vector<juce::Component*> result { &selectors_[0], &selectors_[1], &selectors_[2], &selectors_[3], &testTone_,
                                            meter_.get(), &mpe_, &zone_, &channels_, &tuningMode_ };
     if (model_.tuning.mode == TuningModeChoice::Maqam)
@@ -458,6 +548,7 @@ std::vector<juce::Component*> AudioMidiSettings::controls()
     for (auto& row : inputs_)
         result.push_back(&row->checkbox);
     result.push_back(&reset_);
+    result.push_back(&prism_);
     result.push_back(&done_);
     return result;
 }
@@ -482,6 +573,8 @@ int AudioMidiSettings::cardHeight() const
 {
     const auto title = tokens::type::sectionTitle.lineHeight;
     const auto line = tokens::type::detail.lineHeight;
+    if (prismSection_)
+        return padding * 2 + title + line * 3 + tokens::space::xs * 3 + tokens::space::md * 4 + rowHeight * 3;
     const auto selectorRow = selectors_[0].preferredHeight();
     const auto inputRows = juce::jmax<int>(1, static_cast<int>(inputs_.size())) * rowHeight;
     const auto tuningRows = model_.tuning.mode == TuningModeChoice::Maqam ? selectorRow * 2 + tokens::space::sm : selectorRow;
@@ -505,6 +598,22 @@ void AudioMidiSettings::paint(juce::Graphics& graphics)
     auto area = card.reduced(padding);
     const auto title = tokens::type::sectionTitle.lineHeight;
     const auto line = tokens::type::detail.lineHeight;
+    if (prismSection_)
+    {
+        drawText(graphics, "PRISM SETTINGS", area.removeFromTop(title), tokens::type::sectionTitle);
+        area.removeFromTop(tokens::space::xs);
+        drawText(graphics, "Accept the MuScriptor Small license on Hugging Face. Then create a read token.",
+                 area.removeFromTop(line), tokens::type::detail);
+        area.setTop(license_.getBottom() + tokens::space::md);
+        drawText(graphics, token_.getTitle(), area.removeFromTop(line), tokens::type::controlLabel);
+        area.setTop(token_.getBottom() + tokens::space::xs);
+        const auto& error = model_.huggingFaceTokenError;
+        const auto status = model_.hasHuggingFaceToken ? "Token saved in Windows Credential Manager."
+                                                       : "Solstice saves the token in Windows Credential Manager.";
+        drawText(graphics, error.isEmpty() ? juce::String(status) : error, area.removeFromTop(line),
+                 tokens::type::detail, colour(error.isEmpty() ? tokens::colour::secondaryInk : tokens::colour::warning));
+        return;
+    }
     drawText(graphics, titleText, area.removeFromTop(title), tokens::type::sectionTitle);
     area.removeFromTop(tokens::space::xs);
     if (model_.available)
@@ -545,6 +654,25 @@ void AudioMidiSettings::resized()
 {
     auto area = cardBounds().reduced(padding);
     const auto title = tokens::type::sectionTitle.lineHeight;
+    auto buttons = area.removeFromBottom(rowHeight);
+    done_.setBounds(buttons.removeFromRight(juce::jmax(done_.preferredWidth(tokens::space::md), tokens::size::controlColumn)));
+    if (prismSection_)
+    {
+        area.removeFromTop(title + tokens::space::xs + tokens::type::detail.lineHeight + tokens::space::md);
+        auto links = area.removeFromTop(rowHeight);
+        license_.setBounds(links.removeFromLeft(license_.preferredWidth(tokens::space::md)));
+        links.removeFromLeft(tokens::space::sm);
+        tokens_.setBounds(links.removeFromLeft(tokens_.preferredWidth(tokens::space::md)));
+        area.removeFromTop(tokens::space::md + tokens::type::controlLabel.lineHeight + tokens::space::xs);
+        auto entry = area.removeFromTop(rowHeight);
+        remove_.setBounds(entry.removeFromRight(remove_.preferredWidth(tokens::space::md)));
+        entry.removeFromRight(tokens::space::sm);
+        save_.setBounds(entry.removeFromRight(save_.preferredWidth(tokens::space::md)));
+        entry.removeFromRight(tokens::space::sm);
+        token_.setBounds(entry);
+        audio_.setBounds(buttons.removeFromLeft(audio_.preferredWidth(tokens::space::md)));
+        return;
+    }
     area.removeFromTop(title + tokens::space::xs + tokens::type::detail.lineHeight + tokens::space::md + title + tokens::space::xs);
 
     // Two columns of selectors: the driver and the device, then the sample rate and the buffer size.
@@ -589,16 +717,16 @@ void AudioMidiSettings::resized()
         input->checkbox.setBounds(row);
     }
 
-    auto buttons = cardBounds().reduced(padding).removeFromBottom(rowHeight);
     reset_.setBounds(buttons.removeFromLeft(reset_.preferredWidth(tokens::space::md)));
-    done_.setBounds(buttons.removeFromRight(juce::jmax(done_.preferredWidth(tokens::space::md), tokens::size::controlColumn)));
+    buttons.removeFromLeft(tokens::space::sm);
+    prism_.setBounds(buttons.removeFromLeft(prism_.preferredWidth(tokens::space::md)));
 }
 
 bool AudioMidiSettings::keyPressed(const juce::KeyPress& key)
 {
     if (key.isKeyCode(juce::KeyPress::escapeKey))
     {
-        send({ AudioMidiAction::Kind::Done, 0, {}, false });
+        done_.onClick();
         return true;
     }
 

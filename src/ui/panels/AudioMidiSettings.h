@@ -151,6 +151,8 @@ struct AudioMidiModel
     MpeSettingsModel mpe;
     TuningModel tuning;
     std::vector<MidiInputModel> inputs;
+    bool hasHuggingFaceToken { false };
+    juce::String huggingFaceTokenError; // A safe message from the owner, never the token.
 };
 
 /**
@@ -178,6 +180,10 @@ struct AudioMidiAction
         MaqamTonic,
         MidiInput,
         ResetDefaults,
+        OpenMuScriptorLicense,
+        OpenHuggingFaceTokens,
+        SaveHuggingFaceToken,
+        RemoveHuggingFaceToken,
         Done
     };
 
@@ -185,6 +191,8 @@ struct AudioMidiAction
     int index { 0 };
     juce::String id;
     bool enabled { false };
+    // SaveHuggingFaceToken only. The owner must consume it in the callback and must not log the action.
+    juce::String huggingFaceToken {};
 };
 
 /**
@@ -199,8 +207,9 @@ struct AudioMidiAction
  * the Maqam profile and Tonic selectors and the text "50-cent approximation"
  * show under Tuning mode, and the card grows by their row. If a hidden
  * selector had the focus, the focus moves to Tuning mode. Reset to
- * Defaults and Done
- * end the card. AppShell::showModal shows the panel. The panel is a keyboard
+ * Defaults, PRISM settings and Done end the card. The PRISM section has
+ * license and token links and a masked field. The panel clears the draft on
+ * save, removal, navigation or dismissal. AppShell::showModal shows the panel. The panel is a keyboard
  * focus container, so Tab stays in the card.
  *
  * Each control sends one typed action. Escape and Done send Done. The panel
@@ -236,6 +245,10 @@ public:
     void setActivity(double level, const std::vector<bool>& active);
     /** Sets the callback for each action. An empty callback drops each action. */
     void setActionCallback(std::function<void(const AudioMidiAction&)> callback);
+    /** Shows the PRISM section and focuses the empty password field on the message thread. */
+    void showPrismSettings();
+    /** Discards the draft when the shell removes the modal. JUCE calls this on the message thread. */
+    void parentHierarchyChanged() override;
 
     /** Returns the card bounds in local coordinates. */
     juce::Rectangle<int> cardBounds() const;
@@ -280,6 +293,9 @@ private:
     void send(AudioMidiAction action);
     int cardHeight() const;
     void updateInputs();
+    void setPrismSection(bool show);
+    void clearToken();
+    void saveToken();
 
     AudioMidiModel model_;
     std::array<ComboBox, 4> selectors_;
@@ -293,6 +309,14 @@ private:
     ComboBox maqamTonic_;
     std::vector<std::unique_ptr<InputRow>> inputs_;
     ActionButton reset_ { "Reset to Defaults", ActionButton::Variant::Secondary };
+    ActionButton prism_ { "PRISM settings", ActionButton::Variant::Secondary };
+    ActionButton license_ { "Review model license", ActionButton::Variant::Secondary };
+    ActionButton tokens_ { "Get a read token", ActionButton::Variant::Secondary };
+    juce::TextEditor token_;
+    ActionButton save_ { "Save token" };
+    ActionButton remove_ { "Remove token", ActionButton::Variant::Secondary };
+    ActionButton audio_ { "Audio and MIDI", ActionButton::Variant::Secondary };
+    bool prismSection_ { false };
     ActionButton done_ { "Done", ActionButton::Variant::Primary };
     std::function<void(const AudioMidiAction&)> callback_;
 

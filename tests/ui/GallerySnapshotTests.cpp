@@ -10,6 +10,7 @@
 #include "editor/RoutingFixture.h"
 #include "editor/SynthFixture.h"
 #include "editor/TopBarFixture.h"
+#include "panels/AudioMidiSettings.h"
 #include "panels/EffectsPage.h"
 #include "panels/GlobalPanel.h"
 #include "panels/InstallConfirmation.h"
@@ -578,6 +579,46 @@ TEST_CASE("The SYNTH page shows a live trace for each source on the full canvas"
     shell.setSize(ui::tokens::canvas::width, ui::tokens::canvas::height);
     checkSnapshot(shell, "page-synth-live-sources-canvas", update);
     shell.setPage(nullptr, {});
+}
+
+TEST_CASE("MuScriptor Small first use and token settings match the committed snapshots")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    const auto update = updateSnapshots();
+    for (const auto width : { normalWidth, narrowWidth })
+    {
+        ui::PrismPanel prism;
+        ui::PrismPanelModel model;
+        model.needsHuggingFaceToken = true;
+        model.youtube.state = ui::PrismYouTubeState::Ready;
+        prism.setModel(model);
+        ui::AppShell shell;
+        shell.setNavigationVisible(true);
+        shell.setPrismCallback([] {});
+        shell.setSelectedTab(ui::EditorTab::Prism);
+        shell.setPage(&prism, ui::editorTabName(ui::EditorTab::Prism));
+        shell.setSize(width, ui::tokens::canvas::height);
+        checkSnapshot(shell, "prism-token-needed-" + juce::String(width), update);
+        shell.setPage(nullptr, {});
+    }
+    for (const auto& [suffix, scale] : canvasScales)
+    {
+        ui::PrismPanel prism;
+        ui::AudioMidiSettings settings;
+        ui::AppShell shell;
+        shell.setFixedCanvas(true);
+        shell.setNavigationVisible(true);
+        shell.setPrismCallback([] {});
+        shell.setSelectedTab(ui::EditorTab::Prism);
+        shell.setPage(&prism, ui::editorTabName(ui::EditorTab::Prism));
+        shell.setSize(juce::roundToInt(ui::tokens::canvas::width * scale),
+                      juce::roundToInt(ui::tokens::canvas::height * scale));
+        shell.showModal(&settings, &shell.menuButton());
+        settings.showPrismSettings();
+        checkSnapshot(shell, juce::String("dialog-prism-token-") + suffix, update);
+        shell.closeModal();
+        shell.setPage(nullptr, {});
+    }
 }
 
 TEST_CASE("The PRISM local source panel matches the committed snapshots on the full canvas and at 75%")
