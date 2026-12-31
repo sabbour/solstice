@@ -132,15 +132,25 @@ TEST_CASE("Every control has help and captured display facts")
     const auto& catalog = controlCatalog();
     const auto& help = helpCatalog();
     // The 8 page and workflow topics of Slice B, the 54 top bar, dialog, and menu topics of Slice C-top-bar, the 3
-    // SYNTH topics of Slice C-synth, the 56 lower workspace topics of Slice C-workspace, the 4 GLOBAL topics of
+    // SYNTH topics of Slice C-synth, the 60 lower workspace topics of Slice C-workspace, the 4 GLOBAL topics of
     // Slice C-global, the 5 unsaved dialog topics of Slice C-unsaved, the 40 INSTALL, crop, and onboarding topics of
     // Slice C-workflow, the 53 preset browser, SAVE AS, and banner topics of Slice D, and the 6 plug-in shell and MIDI
     // Settings topics of Solstice VST3 E, the 5 SEABOARD tab, page, and preset selector topics, the PRISM entry, and the
     // 2 update rows of the app menu, the 3 tuning selectors, Open ROLI folder on INSTALL, and the Tuning button.
-    CHECK(help.size() == catalog.size() + 8 + 54 + 3 + 56 + 4 + 5 + 40 + 53 + 6 + 5 + 1 + 2 + 3 + 1 + 1);
-    const auto* rename = findHelp("workspace.macros.rename");
-    REQUIRE(rename != nullptr);
-    CHECK(rename->title == "Rename macros");
+    CHECK(help.size() == catalog.size() + 8 + 54 + 3 + 60 + 4 + 5 + 40 + 53 + 6 + 5 + 1 + 2 + 3 + 1 + 1);
+    const auto checkWorkspaceHelp = [](std::string_view id, std::string_view title) {
+        CAPTURE(id);
+        const auto* topic = findHelp(id);
+        REQUIRE(topic != nullptr);
+        CHECK(topic->title == title);
+        CHECK_FALSE(topic->summary.empty());
+        CHECK_FALSE(topic->detail.empty());
+    };
+    checkWorkspaceHelp("workspace.macros.rename", "Rename macros");
+    checkWorkspaceHelp("workspace.multimod.load", "Load Multi-mod");
+    checkWorkspaceHelp("workspace.multimod.save", "Save Multi-mod as");
+    checkWorkspaceHelp("workspace.notes.standard-channel", "MIDI CHANNEL");
+    checkWorkspaceHelp("workspace.notes.standard-bend", "PITCHBEND RANGE");
     for (const auto& spec : catalog)
     {
         CAPTURE(spec.schemaId);
