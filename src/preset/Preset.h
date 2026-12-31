@@ -213,6 +213,26 @@ struct MultiModPreset
 /// It returns errors as diagnostics and preserves input bytes. Allocation exceptions propagate.
 MultiModPreset parseMultiModPreset(std::string bytes);
 
+/// The ten stored lane settings. The values have no document lifetime and any thread can read them.
+struct MultiModSettings
+{
+    int mode;
+    bool triggerEnabled;
+    bool releaseEnabled;
+    double level;
+    bool bpmSyncEnabled;
+    bool bipolar;
+    double frequency;
+    double loopStartPosition;
+    double loopEndPosition;
+    double sustainPosition;
+};
+
+/// Reads a parsed standalone file on any non-audio thread. The caller owns the result.
+/// Invalid files, unknown layouts, and values outside the schema return no settings.
+/// Allocation exceptions propagate. The source bytes stay unchanged.
+std::optional<MultiModSettings> decodeMultiModSettings(const MultiModPreset& document);
+
 /// Returns the exact owned bytes, or no value for an invalid document. It allocates a copy.
 /// Any thread can call it, and it does not retain the document.
 std::optional<std::string> emitMultiModPreset(const MultiModPreset& document);

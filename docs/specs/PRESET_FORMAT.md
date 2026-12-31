@@ -252,7 +252,24 @@ An upgrade keeps the complete connection and Expression bytes, including repeate
 
 Equator2 VST3 2.5.2 for Windows x64 writes `.equatormultimod` as UTF-8 XML. The [static reference evidence](https://github.com/sabbour/solstice/issues/720#issuecomment-8174472682) identifies the `MULTI_MOD_PRESET` root, `uuid` and `version` attributes, and the lane `CURVE_STATE` child. The Save As path collects ten settings: Mode, Trigger, Release, Level, BPM Sync, Polarity, Frequency, Loop Start, Loop End, and Sustain. The standalone `PARAM` records carry `id`, `pKind`, `pSubIndex`, and `value`. The tree builder also copies `snapMode`, `drawMode`, and `gridSize` when present. The 2.5.1 desktop executable has the same extension and root name.
 
-The standalone format is separate from the full instrument preset. The `MM_INSTANCE1`, `MM_INSTANCE2`, and `MULTI_MOD` blocks belong to that instrument format. The exact standalone values, parameter identities, and reference reload remain unproven. The library load path passes the parameter records and curve state to separate routines for the selected lane.
+The `MM_INSTANCE1`, `MM_INSTANCE2`, and `MULTI_MOD` blocks belong to the full instrument preset. The library load path passes the parameter records and curve state to separate routines for the selected lane.
+
+All 31 installed Factory Library files have ten parameters with `pSubIndex="0"`. The instrument adds `Multi-mod 1 ` or `Multi-mod 2 ` before each standalone ID. The two layouts reuse kind numbers for different settings. For example, kind 216 means Frequency in `2.0.9` and Mode in `2.0.10`.
+
+| Standalone `id` | `pKind` in 2.0.7 and 2.0.9 | `pKind` in 2.0.10 and 2.0.11 | [Instrument default](FIELD_VALUES.md#lfos-and-multi-mod) | Files at default |
+| --- | ---: | ---: | ---: | ---: |
+| Mode | 210 | 216 | 2 | 28 |
+| Trigger Enabled | 211 | 217 | 0 | 4 |
+| Release Enabled | 212 | 218 | 0 | 28 |
+| Level | 213 | 219 | 1 | 31 |
+| BPM Sync Enabled | 214 | 220 | 0 | 5 |
+| Polarity | 215 | 221 | 0 | 28 |
+| Frequency | 216 | 222 | 0.5 | 0 |
+| Loop Start Position | 217 | 223 | 0 | 31 |
+| Loop End Position | 218 | 224 | 1 | 30 |
+| Sustain Position | 219 | 225 | 0.5 | 20 |
+
+`decodeMultiModSettings` matches the decoded version, ID, kind, and subindex in any record order. It requires exactly these ten settings within the instrument ranges and steps. It returns no settings for other layouts and never fills missing fields from defaults. The [lane comparison](../design/phase-292-multi-mod.md#standalone-multi-mod-file-foundation-720) shows differences in shape and settings even when UUIDs match.
 
 The pure C++ parser keeps the original bytes and returns no output for invalid input. It requires the root and direct curve, at least ten direct parameter records, and a nonempty `id`, `pKind`, `pSubIndex`, and `value` on each. It preserves extra records and unknown attributes, text, and nested elements. It does not assign meaning to parameter IDs or to `pKind` and `pSubIndex` values. The curve uses the lane `NODE` grammar from the [Multi-mod design](../design/phase-292-multi-mod.md#compile-the-two-lanes). It checks finite numbers, coordinate ranges and order, and the coefficient range. The parser does not impose the runtime point limit on a file. It preserves optional settings on the root or direct curve when present. Synthetic examples prove only the parser and exact no-op output, not reference compatibility.
 
