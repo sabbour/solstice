@@ -415,6 +415,37 @@ TEST_CASE("GLOBAL controls match the layout contract in Poly and mono at both sc
     }
 }
 
+TEST_CASE("GLOBAL Poly voice count lists all choices and hides in both mono modes")
+{
+    juce::ScopedJuceInitialiser_GUI initialiser;
+    for (const auto scale : { 1.0, 0.75 })
+    {
+        Fixture fixture(scale);
+        auto& count = byId<ui::ComboBox>(fixture.global, "Voice Count");
+        count.showMenu();
+        auto* menu = count.openMenu();
+        REQUIRE(menu != nullptr);
+        REQUIRE(menu->choiceCount() == 15);
+        for (int i = 0; i < 15; ++i)
+        {
+            CHECK(menu->choice(i).getTitle() == juce::String(i + 2) + " Voices");
+            CHECK(menu->choice(i).getToggleState() == (i == 14));
+        }
+        CHECK(menu->keyPressed(juce::KeyPress(juce::KeyPress::escapeKey)));
+        CHECK(count.keyPressed(juce::KeyPress(juce::KeyPress::upKey)));
+        REQUIRE(fixture.events.size() == 1);
+        CHECK(fixture.events.front().id == "Voice Count");
+        CHECK(fixture.events.front().gesture == ui::ControlGesture::Commit);
+        CHECK(fixture.events.front().value == 15.0);
+        for (const auto mode : { 1.0, 2.0 })
+        {
+            fixture.global.setModel({ { { "Voice Mode", mode }, { "Voice Count", 8.0 } }, true });
+            CHECK_FALSE(count.getParentComponent()->isVisible());
+            CHECK_FALSE(count.model().enabled);
+        }
+    }
+}
+
 TEST_CASE("GLOBAL voice mode, octave, and portamento send their schema events")
 {
     juce::ScopedJuceInitialiser_GUI initialiser;

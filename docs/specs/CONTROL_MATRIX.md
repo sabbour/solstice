@@ -29,7 +29,7 @@ Parameters: 20
 | `Fine Tune` | `0.0` | `editable` | `integer` | -99.0 to 99.0 | 1.0 |  | raw |
 | `Effect Modulation Mode` | `0.0` | `editable` | `enum` | 0: Most Recent Note, 1: Lowest Note, 2: Highest Note, 3: Average | 1.0 |  | choice |
 | `Voice Mode` | `0.0` | `editable` | `enum` | 0: Poly, 1: Mono Retrigger, 2: Mono Legato | 1.0 |  | choice |
-| `Voice Count` | `16.0` | `read-only` | `integer` |  | 1.0 | Voices | raw |
+| `Voice Count` | `16.0` | `editable` | `integer` | 2.0 to 16.0 | 1.0 | Voices | raw |
 | `Portamento Duration` | `0.0` | `editable` | `float` | 0.0 to 1.0 |  | s | cubic |
 | `Portamento Sync` | `0.0` | `editable` | `boolean` | 0: Off, 1: On | 1.0 |  | choice |
 | `Effect Routing Type` | `0.0` | `editable` | `enum` | 0: Mixed, 1: Parallel, 2: Mixed with Feedback, 3: Parallel with Feedback | 1.0 |  | choice |

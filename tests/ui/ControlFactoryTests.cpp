@@ -131,7 +131,6 @@ TEST_CASE("The model helper maps a catalog spec")
     REQUIRE(voices != nullptr);
     CHECK(voices->kind == ControlKind::Stepper);
 
-    // Voice Count has no confirmed facts, so it is read-only and shows its raw token.
     const auto model = makeControlModel(*voices, voices->fixtureValue);
     CHECK(model.id == "Voice Count");
     CHECK(model.label == juce::String(std::string(voices->label)));
@@ -139,8 +138,8 @@ TEST_CASE("The model helper maps a catalog spec")
     CHECK(model.defaultValue == 16.0);
     CHECK(model.minimum == voices->minimum);
     CHECK(model.maximum == voices->maximum);
-    CHECK(model.valueText == "16.0");
-    CHECK(model.readOnly);
+    CHECK(model.valueText == "16 Voices");
+    CHECK_FALSE(model.readOnly);
     CHECK(model.enabled);
 
     const auto* sustain = findControl("Amp Envelope Sustain");

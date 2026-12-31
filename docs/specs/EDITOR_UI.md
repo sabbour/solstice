@@ -446,7 +446,7 @@ The screen reader announces the range and the selected note. On the selected not
 | --- | --- | --- |
 | 1 | `CLOCK` with `EXTERNAL` and `INTERNAL`, `TEMPO` with `<` and `>`, `TAP` | Standalone uses `INTERNAL`. Set tempo with the arrows or drag, or tap a beat. `EXTERNAL` stays unavailable. |
 | 2 | `OCTAVE SWITCH` with `<` and `>`, `GLOBAL PRESET ADJUSTMENTS` with `Fine`, `Coarse`, `Level` | Step the octave for all sources. Use the three knobs to change cents, semitones, and preset output level. |
-| 3 | `VOICE MODE`, `FX MOD`, `PRESET SLIDE MODE`, voice count | Select the voice behavior, which notes drive FX modulation, and the slide behavior. Voice count is read-only. |
+| 3 | `VOICE MODE`, `FX MOD`, `PRESET SLIDE MODE`, voice count | Select the voice behavior, which notes drive FX modulation, the slide behavior, and the Poly voice limit. |
 | 4 | `PORTAMENTO DURATION` with `Time`, `TIME SYNC` | Use the knob to set the glide time. Toggle between seconds and beat divisions. Both controls dim in `Poly`. |
 
 In `Poly`, the voice count shows a choice such as `16 Voices`. Press Down on `Poly` to select `Mono Retrigger`. The voice count disappears in mono mode and the portamento controls become available. [Global values](FIELD_VALUES.md#global) gives the preset value formats. Click `X`, press Escape, or click outside the card to close the modal and return focus to `GLOBAL`.
@@ -457,7 +457,9 @@ The first tap records a timestamp. The second sets 60,000 divided by the interva
 
 The desktop Solstice engine uses this tempo for synced playback. The controls remain unavailable in the desktop Studio Player engine and in the Solstice VST3. The VST3 keeps its host tempo behavior; clock switching and absent host tempo need separate proof. [#717](https://github.com/sabbour/solstice/issues/717) tracks that work. [#692](https://github.com/sabbour/solstice/issues/692) tracks tempo in hosted playback.
 
-The schema marks voice count as read-only, so it shows the stored value and does not open a menu. [#714](https://github.com/sabbour/solstice/issues/714) tracks voice count selection. A supported count must survive save and reopen and limit native Poly voices. The Equator2 choices and stored range need evidence. `FX MOD` accepts edits. [#692](https://github.com/sabbour/solstice/issues/692) tracks its playback behavior.
+Both editors save the selected `Voice Count` from `2 Voices` to `16 Voices`. Mono keeps the stored count for the next switch to Poly. At the limit, a new note replaces the oldest note in release first. Age starts at note-on. If all keys are held, playback keeps the lowest and highest notes and replaces the oldest middle note. With two held notes, the higher note goes first.
+
+`FX MOD` accepts edits. [#692](https://github.com/sabbour/solstice/issues/692) tracks its playback behavior.
 
 The Global fields `FMEnabled`, `Pressure Mapping Coef`, `Strike Mapping Coef`, `Pitch Bend Mapping Coef`, `Modulation Legacy Mode`, and `Effect Routing Feedback` have no place in the Equator2 pages or in this card. The editor does not show them, and a save keeps their preset bytes. `Filter Routing Type` appears on the `ROUTING` page.
 

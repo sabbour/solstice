@@ -220,6 +220,25 @@ TEST_CASE ("A restored plug-in state opens in the editor of a new instance")
     CHECK (controller.session().path() == std::nullopt);
 }
 
+TEST_CASE ("Poly voice count restores in a fresh plug-in instance")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    Processor source;
+    auto& controller = source.editorController();
+    for (const int count : {2, 8, 16})
+    {
+        REQUIRE (controller.wiring().control ({"Voice Count", solstice::ui::ControlGesture::Commit,
+                                               static_cast<double> (count)}).changed);
+        const auto bytes = *controller.session().document()->bytes();
+        CHECK ((source.requestedPresetBytes() == bytes));
+        juce::MemoryBlock state;
+        source.getStateInformation (state);
+        Processor restored;
+        restored.setStateInformation (state.getData(), static_cast<int> (state.getSize()));
+        CHECK ((*restored.editorController().session().document()->bytes() == bytes));
+    }
+}
+
 TEST_CASE ("Effects Configuration: a fresh plug-in instance restores each editor choice")
 {
     const juce::ScopedJuceInitialiser_GUI juce;

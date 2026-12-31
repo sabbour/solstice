@@ -2699,6 +2699,8 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
         const auto voiceMode = number (parameters, "Voice Mode");
         runtime.voiceMode = voiceMode == 1.0 ? VoiceMode::MonoRetrigger
             : voiceMode == 2.0 ? VoiceMode::MonoLegato : VoiceMode::Poly;
+        runtime.polyVoiceLimit = static_cast<std::size_t> (std::clamp (
+            number (parameters, "Voice Count", mpeVoiceCount), 2.0, static_cast<double> (mpeVoiceCount)));
     }
     const auto portamentoDuration = static_cast<float> (std::clamp (
         number (parameters, "Portamento Duration"), 0.0, 1.0));
@@ -4297,6 +4299,43 @@ void PresetProcessor::releaseModulationChannel (
         detail::defaultMpeSlide;
 }
 
+std::size_t PresetProcessor::activeVoiceCount() const noexcept
+{
+    return static_cast<std::size_t> (std::count_if (noteModulation.begin(), noteModulation.end(),
+        [] (const auto& voice) { return voice.active; }));
+}
+
+std::size_t PresetProcessor::voiceToReplace() const noexcept
+{
+    std::size_t low = mpeVoiceCount, high = mpeVoiceCount, released = mpeVoiceCount;
+    for (std::size_t i = 0; i < noteModulation.size(); ++i)
+    {
+        const auto& voice = noteModulation[i];
+        if (! voice.active)
+            continue;
+        if (voice.release)
+        {
+            if (released == mpeVoiceCount || voice.serial < noteModulation[released].serial)
+                released = i;
+            continue;
+        }
+        if (low == mpeVoiceCount || voice.note < noteModulation[low].note)
+            low = i;
+        if (high == mpeVoiceCount || voice.note > noteModulation[high].note)
+            high = i;
+    }
+    if (released != mpeVoiceCount)
+        return released;
+
+    // Equator2 protects both ends of a held chord. With two keys it keeps the lower one.
+    auto oldest = mpeVoiceCount;
+    for (std::size_t i = 0; i < noteModulation.size(); ++i)
+        if (i != low && i != high && noteModulation[i].active
+            && (oldest == mpeVoiceCount || noteModulation[i].serial < noteModulation[oldest].serial))
+            oldest = i;
+    return oldest != mpeVoiceCount ? oldest : high;
+}
+
 MidiEvent PresetProcessor::annotateModulationEvent (const MidiEvent& event) noexcept
 {
     auto annotated = event;
@@ -4464,6 +4503,8 @@ MidiEvent PresetProcessor::annotateModulationEvent (const MidiEvent& event) noex
             break;
         }
     }
+    if (selected == noteModulation.end() && voiceMode == VoiceMode::Poly && activeVoiceCount() >= polyVoiceLimit)
+        selected = noteModulation.begin() + voiceToReplace();
     if (selected == noteModulation.end())
     {
         selected = std::find_if (
@@ -5216,6 +5257,17 @@ void PresetProcessor::adoptVoicesFrom (PresetProcessor& previous) noexcept
     channelGlide = previous.channelGlide;
     channelPress = previous.channelPress;
     noteModulation = previous.noteModulation;
+    releaseGates = previous.releaseGates;
+    if (voiceMode == VoiceMode::Poly)
+        while (activeVoiceCount() > polyVoiceLimit)
+        {
+            const auto voice = voiceToReplace();
+            for (std::size_t i = 0; i < sources.size(); ++i)
+                if (sourceActive (i))
+                    sources[i].stopPresetVoice (voice);
+            noteModulation[voice] = {};
+            releaseGates[voice] = {};
+        }
     if (voiceMode != VoiceMode::Poly && previous.voiceMode != VoiceMode::Poly)
     {
         monoHeld = previous.monoHeld;
@@ -5224,7 +5276,6 @@ void PresetProcessor::adoptVoicesFrom (PresetProcessor& previous) noexcept
         monoSounding = previous.monoSounding;
         monoLegatoHoldUntil = previous.monoLegatoHoldUntil;
     }
-    releaseGates = previous.releaseGates;
     freeMultiMod = previous.freeMultiMod;
     freeLfos = previous.freeLfos;
     for (std::size_t lane = 0; lane < multiMods.size(); ++lane)
@@ -5293,6 +5344,7 @@ PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate
     mpeCurves = preset.mpeCurves;
     mpeSlideRelative = preset.mpeSlideRelative;
     voiceMode = preset.voiceMode;
+    polyVoiceLimit = std::clamp<std::size_t> (preset.polyVoiceLimit, 2, mpeVoiceCount);
     effectModulationMode = preset.effectModulationMode;
     for (std::size_t lane = 0; lane < multiMods.size(); ++lane)
         multiModBipolar[lane] = multiMods[lane].bipolar;

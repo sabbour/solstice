@@ -3716,6 +3716,84 @@ TEST_CASE("Slide opens a Source send that has no stored level")
     CHECK((hasAudio (open.left) || hasAudio (open.right)));
 }
 
+TEST_CASE("Poly voice count replaces the same held and releasing notes as Equator2")
+{
+    const GeneratedAssets assets;
+    const auto compile = [&] (const char* count)
+    {
+        const auto document = graphDocument (0x01U, "1", "0", "0", {
+            {"Voice Count", count}, {"Amp Envelope Release", "0.8"},
+            {"Source 1 Pitch Keytracking Enabled", "1"}});
+        auto result = compileRuntimePreset (*document, assets);
+        REQUIRE(result.preset);
+        return std::make_unique<solstice::synth::RuntimePreset> (std::move (*result.preset));
+    };
+    const auto two = compile ("2");
+    const auto three = compile ("3");
+    const auto four = compile ("4");
+    const auto check = [&] (const auto& preset, std::vector<int> notes, std::vector<int> released,
+                            int replaced, bool lowerLimit = false)
+    {
+        // Each pitch has its own channel. Silence the others to hear which notes survived.
+        for (const auto solo : notes)
+        {
+            CAPTURE(solo);
+            CAPTURE(replaced);
+            auto processor = std::make_unique<PresetProcessor> (*preset, 48000.0);
+            StereoBlock output;
+            const auto send = [&] (MidiEvent::Type type, int note)
+            {
+                const auto channel = 2 + static_cast<int> (std::find (notes.begin(), notes.end(), note) - notes.begin());
+                const MidiEvent event {type, 0, note, 100, channel};
+                processor->processBlock (output, &event, 1);
+            };
+            for (std::size_t i = 0; i + 1 < notes.size(); ++i)
+                send (MidiEvent::Type::NoteOn, notes[i]);
+            for (const auto note : released)
+                send (MidiEvent::Type::NoteOff, note);
+            send (MidiEvent::Type::NoteOn, notes.back());
+            if (lowerLimit)
+            {
+                auto next = std::make_unique<PresetProcessor> (*two, 48000.0);
+                next->adoptVoicesFrom (*processor);
+                processor = std::move (next);
+            }
+            for (const auto note : notes)
+                if (note != solo)
+                    send (MidiEvent::Type::AllSoundOff, note);
+            processor->processBlock (output);
+            CHECK(hasAudio (output.left) == (solo != replaced));
+        }
+    };
+    check (two, {60, 67, 73}, {}, 67);
+    check (two, {67, 60, 73}, {}, 67);
+    check (two, {60, 67, 73}, {60}, 60);
+    check (three, {60, 67, 73, 81}, {67, 60}, 60);
+    check (four, {60, 67, 73, 81, 55}, {}, 67);
+    check (four, {60, 73, 67, 81, 55}, {}, 73);
+    check (four, {60, 67, 73, 81, 55}, {81}, 81);
+    check (three, {60, 67, 73}, {}, 67, true);
+
+    // The first middle pitch is alone on channel 3. It plays until note N + 1.
+    for (int count : {8, 16})
+    {
+        const auto preset = compile (std::to_string (count).c_str());
+        for (int notes : {count, count + 1})
+        {
+            auto processor = std::make_unique<PresetProcessor> (*preset, 48000.0);
+            StereoBlock output;
+            for (int i = 0; i < notes; ++i)
+            {
+                const MidiEvent note {MidiEvent::Type::NoteOn, 0, 60 + i, 100, i == 1 ? 3 : 2};
+                processor->processBlock (output, &note, 1);
+            }
+            const MidiEvent mute {MidiEvent::Type::AllSoundOff, 0, 0, 0, 2};
+            processor->processBlock (output, &mute, 1);
+            CHECK(hasAudio (output.left) == (notes == count));
+        }
+    }
+}
+
 TEST_CASE("mono Voice Mode plays the last held key on one voice")
 {
     const GeneratedAssets assets;

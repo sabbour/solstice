@@ -690,6 +690,49 @@ TEST_CASE("Effect chain file: desktop and plug-in round trip, cancel, invalid an
     }
 }
 
+TEST_CASE("Poly voice count saves and reopens without other byte changes in both editors")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    for (const auto profile : {editor::ShellProfile::Desktop, editor::ShellProfile::Plugin})
+    {
+        RecordingEngine engine;
+        engine.native = true;
+        editor::EditorPlatform platform;
+        platform.profile = profile;
+        editor::EditorView view;
+        editor::EditorController controller(engine, std::move(platform));
+        controller.attach(view);
+        auto& session = controller.session();
+        auto* count = dynamic_cast<ui::ComboBox*>(component(view.global(), "Voice Count"));
+        REQUIRE(count != nullptr);
+        auto expected = *session.document()->bytes();
+        expected.insert(expected.find("</EQUATOR_PRESET>"), "  <Future flag=\"keep &amp; exact\"/>\r\n");
+        const auto path = std::filesystem::current_path()
+            / ("solstice-voices-" + juce::Uuid().toString().toStdString() + ".equatorpreset");
+        REQUIRE(session.newFromTemplate(solstice::preset::parse(expected).document).ok);
+        REQUIRE(session.save(path).ok);
+        controller.documentReplaced();
+        const std::string prefix = "<PARAM id=\"Voice Count\" value=\"";
+        REQUIRE(expected.find(prefix) != std::string::npos);
+        const auto offset = expected.find(prefix) + prefix.size();
+        for (const int choice : {2, 8, 16})
+        {
+            CAPTURE(choice);
+            const auto steps = choice - static_cast<int>(count->model().value);
+            for (int i = 0; i < std::abs(steps); ++i)
+                REQUIRE(count->keyPressed(juce::KeyPress(steps < 0 ? juce::KeyPress::upKey : juce::KeyPress::downKey)));
+            expected.replace(offset, expected.find('"', offset) - offset, std::to_string(choice) + ".0");
+            REQUIRE((*session.document()->bytes() == expected));
+            REQUIRE(session.save().ok);
+            REQUIRE(session.open(path).ok);
+            controller.documentReplaced();
+            CHECK((*session.document()->bytes() == expected));
+            CHECK(count->model().valueText == juce::String(choice) + " Voices");
+        }
+        std::filesystem::remove(path);
+    }
+}
+
 TEST_CASE("Effects Configuration: both editors save and reopen each choice and respect the preset lock")
 {
     const juce::ScopedJuceInitialiser_GUI juce;
