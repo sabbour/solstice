@@ -87,13 +87,16 @@ struct PrismRefinementResult
     /** Renders started, including interrupted renders. Progress counts in draw order. */
     std::size_t renders = 0;
     bool improved = false;
-    /** True when no clip provides a usable release tail. The selected release stays unchanged. */
+    /** True when no clip provides a usable final or internal release. The selected release stays unchanged. */
     bool releaseEstimate = false;
 };
 
-/** Scores a candidate with the same bounded alignment as refinement. Any thread can call; it never changes audio. */
+/** Any thread can score borrowed audio and optional prepared notes. Invalid audio returns an invalid score.
+ * The full clip uses bounded alignment. Note attacks use the original timing. No inputs change.
+ */
 [[nodiscard]] PrismAudioScore scorePrismRefinementAudio(
-    const PrismRenderAudio& reference, const PrismRenderAudio& candidate);
+    const PrismRenderAudio& reference, const PrismRenderAudio& candidate,
+    const std::vector<PrismNote>& notes = {});
 
 /**
  * Refines an already selected immutable document with native CMA-ES and full-clip scoring.
