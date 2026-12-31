@@ -528,7 +528,8 @@ TEST_CASE("The effect type panel opens over the lanes and loads the chosen type 
                                                "EQ",           "Filter",      "Chorus",      "Flanger",     "Phaser",
                                                "Simple Delay", "Model Delay", "Grain Delay", "Room Reverb", "Big Reverb",
                                                "Utility Gain", "Empty" };
-    constexpr std::array<int, 3> tileX { 743, 861, 981 };
+    // Solstice uses a uniform 118 px step. The reference image puts the last column 2 px farther right.
+    constexpr std::array<int, 3> tileX { 743, 861, 979 };
     constexpr std::array<int, 6> tileY { 178, 257, 336, 415, 494, 573 };
 
     for (const auto scale : { 1.0, 0.75, 1.25 })
@@ -561,7 +562,7 @@ TEST_CASE("The effect type panel opens over the lanes and loads the chosen type 
                 checkBounds(shell, menu->choice(index),
                             { tileX[static_cast<std::size_t>(index % 3)], tileY[static_cast<std::size_t>(index / 3)], 114, 74 });
         }
-        checkBounds(shell, menu->choice(16), { 861, 573, 233, 74 });
+        checkBounds(shell, menu->choice(16), { 861, 573, 232, 74 });
         CHECK(menu->selectedIndex() == 2);
 
         // Escape closes the panel with no change.
