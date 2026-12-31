@@ -447,6 +447,30 @@ TEST_CASE("Wavefolder Drive follows the measured gain before the first fold")
     CHECK(gain() / initial == doctest::Approx (3.148).epsilon (0.01));
 }
 
+TEST_CASE("Wavefolder keeps the square fundamental but shifts a driven sine to its third harmonic")
+{
+    auto config = enabled (FilterType::Wavefolder);
+    const auto squareFundamental = [&]
+    {
+        FilterProcessor filter (config, sampleRate);
+        std::array<float, 4800> left {}, right {};
+        double fundamental = 0.0;
+        for (std::size_t i = 0; i < left.size(); ++i)
+            left[i] = (i * 550 % 48000 < 24000) ? 0.12F : -0.12F;
+        filter.processBlock (left.data(), right.data(), left.size());
+        for (std::size_t i = 0; i < left.size(); ++i)
+            fundamental += left[i] * std::sin (2.0 * pi * 550.0 * static_cast<double> (i) / sampleRate);
+        return 2.0 * fundamental / left.size();
+    };
+    config.drive = 0.08;
+    CHECK(squareFundamental() == doctest::Approx (0.22).epsilon (0.03));
+    config.drive = 0.762283288;
+    CHECK(squareFundamental() == doctest::Approx (-0.98).epsilon (0.03));
+    const auto third = response (config, 550.0, 1650.0, 0.12);
+    CHECK(third > response (config, 550.0, 550.0, 0.12));
+    CHECK(third > response (config, 550.0, 2750.0, 0.12));
+}
+
 TEST_CASE("a normalized waveshaper level moves from its stored gain and restores it at zero")
 {
     auto config = enabled (FilterType::Wavefolder);

@@ -104,7 +104,9 @@ The engine applies the same source sends, filter sends, FX sends, Dry sends, and
 
 [Note and Multi-mod sources](MODULATION_SOURCES.md) defines Keytracking, Note On Randomise, Multi-mod and Note On Flip Flop playback. Each source shapes its value before the connection applies its own transfer curve.
 
-Source Level and Pan apply before the source filter. Source Pan uses the reference pan curve `g(a) = 1 - (0.510187924 - 0.0425156616 a²) a²`. The left channel uses `a = (Pan + 1) π/4` and the right channel uses `π/2 - a`. At center, each channel has a gain of `0.701467`. Wavefolder Drive adds 0 to 40 dB before the signal folds. With Drive at zero, the wavefolder has unity gain in its passband. Each source send uses its stored value as a linear gain. The source filter affects direct sends and sends to the shared filters. A new voice starts with empty filter history.
+Source Level and Pan apply before the source filter. Source Pan uses the reference pan curve `g(a) = 1 - (0.510187924 - 0.0425156616 a²) a²`. The left channel uses `a = (Pan + 1) π/4` and the right channel uses `π/2 - a`. At center, each channel has a gain of `0.701467`. Each source send uses its stored value as a linear gain. The source filter affects direct sends and sends to the shared filters. A new voice starts with empty filter history.
+
+Wavefolder Drive adds 0 to 40 dB before the filter folds the signal with a sine curve. At zero Drive, small signals have unity gain in the passband. At high Drive, the strongest harmonic depends on the input waveform and level.
 
 Shared filters process the mix of source sends for each voice. When a filter is off, audio passes through it unchanged. In Serial, Filter 1 feeds Filter 2 and the result goes to Input 1. In Parallel, each filter feeds its own mixer input. In Summed, both filters feed Input 1. In Mixed, Filter 1 feeds Input 1 and adds its signal to Filter 2, which feeds Input 2.
 

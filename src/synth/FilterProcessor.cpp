@@ -122,12 +122,6 @@ struct StateVariable
     bool midpoint = false;
 };
 
-double fold (double input) noexcept
-{
-    const double phase = std::fmod (input + 1.0, 4.0);
-    return 1.0 - std::abs ((phase < 0.0 ? phase + 4.0 : phase) - 2.0);
-}
-
 double ladderDrive (double drive) noexcept
 {
     // Small-signal gain of the LP12, LP24, HP12 and HP24 Drive stage. Equator2 uses one
@@ -531,7 +525,7 @@ private:
 
     double shape (double input) const noexcept
     {
-        return type == FilterType::Saturation ? std::tanh (input) : fold (input);
+        return type == FilterType::Saturation ? std::tanh (input) : std::sin (input);
     }
 
     double tone (double input, Channel& channel) const noexcept
