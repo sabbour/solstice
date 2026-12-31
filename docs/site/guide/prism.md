@@ -41,25 +41,45 @@ Under **MATCH MODE**, choose how PRISM searches:
 
 Set **TIME LIMIT** in seconds. Then select **Start matching**. If that button is not available, wait for notes to appear under **NOTES**. If no notes appear, select a clearer stem or clip.
 
+### Which preset did Factory choose?
+
+Factory compares the original sounds and edited copies before it chooses one for further changes. **Factory start** identifies the original preset behind that choice. The first sound you hear during the comparison can come from a different preset.
+
+In **Compare both**, select **Factory** under **VIEW RESULT** to see the name. The name stays the same while PRISM adjusts the copy. To compare your result with the original later, look up that name in [the preset browser](/guide/find-and-save-presets#load-a-preset).
+
 ## Read the two graphs
 
 Each time PRISM plays the detected notes through a trial preset, it makes a short recording called a render. The two graphs answer different questions about those trials.
 
 <figure class="sol-frame">
-  <img src="/images/prism-search.png" alt="Score History shows Current at 75 and Best at 81 after 42 renders. CMA-ES Search plots Cutoff against Resonance.">
+  <img src="/images/prism-search.png" alt="Score History beside a map of trial presets. A star marks the best result.">
 </figure>
 
 **SCORE HISTORY** shows whether the sound gets closer to the reference. Read from left to right as the render count rises. The thin line follows **Current**. The cyan steps track **Best**. In the example, the latest trial scored 75. The best still scores 81. Select **Play 1** to hear the leader.
 
-**CMA-ES SEARCH** shows the first two controls in the search list. PRISM can change many controls together in each trial. **Factory** uses eligible controls from the selected preset and its effects. **From scratch** uses the controls that the model selects. Pinned controls keep their values.
+### Read the search map
 
-Each axis runs from the minimum to the maximum for that control. In this example, points farther right have higher **Cutoff**. Points higher up have more **Resonance**. The height of a point tells you the resonance setting, not the score.
+PRISM can change many controls together in each trial. **Factory** uses eligible controls from the selected preset and its effects. **From scratch** uses the controls that the model selects. Pinned controls keep their values.
 
-Each batch of trials is a generation. The hollow circles show the previous generation. The cyan dots show the latest completed generation. The orange square marks the best settings so far in this search.
+Each dot represents a trial preset. Select a dot to hear that trial and inspect its settings. Cyan means less error and orange means more. Faded dots show the previous batch. The star marks the best result so far. A trial near the top of the map can score lower than one near the bottom.
 
-The oval shows how far the latest trials spread across those two controls. Two dots can overlap even when the sounds differ. For example, the filter settings can stay the same while the attack changes. Use **Score History** to judge progress.
+With the keyboard focus on **SEARCH MAP**, press Left or Right to select a trial. Press Enter to hear it. Press Up or Down to inspect one control at a time. Press Home to return to the best point.
+
+Each batch of trials is a generation. PRISM scales each control to its own range before it compares the trials. Principal component analysis (PCA) finds two combinations of controls that vary most in the first generation. Those two axes stay fixed during the search.
+
+The percentage tells you how much of the variation between the current trials you can see on the map. In the example, the two axes show 68.2% of the variation across seven controls. Two nearby dots can sound different. Compare them by ear before you choose a sound.
+
+The line follows the center of the search from one generation to the next. The oval shows where PRISM concentrates its trials. A long, narrow oval means that PRISM explores more along one direction than the other. Use **Score History** to judge progress.
 
 If the dots move but **Best** stays flat, listen to the leading result. Small improvements can share the same whole number. For more trials, select **+60 s** during the search. If the notes sound wrong, compare **Play stem** with **NOTES** first. More trials use the same notes.
+
+### Find the controls that changed
+
+Select **Show heatmap**. Read one row from left to right to follow one control through the generations. Each column represents the best trial in that batch. A later column can have a lower score than an earlier one.
+
+**Selected** shows the settings of the trial you chose on the map. A value of 0 means the bottom of the control range. A value of 1 means the top. For example, 0.5 means halfway across the range, not half a second.
+
+For example, follow **Attack** and **Cutoff** across the same columns. A shorter attack brings the note in sooner. A higher low-pass cutoff lets more of the bright start through. Compare these changes in the [listening lab](/guide/sound-design#give-the-attack-and-the-sustain-different-colors).
 
 ## What a score means
 
