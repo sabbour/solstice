@@ -10,6 +10,7 @@
 #include "PresetSave.h"
 #include "PresetSession.h"
 #include "PresetWiring.h"
+#include "SourcePreviews.h"
 #include "StandaloneClock.h"
 
 #include "panels/AudioMidiSettings.h"
@@ -201,6 +202,7 @@ private:
     void confirm(const std::string& message, std::function<void()> accept, const char* acceptLabel = "Change");
     void restoreEarlierPreset();
     void startContentJob(std::optional<ui::ContentImport> request);
+    void updateSourcePreviews();
     void libraryChanged();
     void updateDocumentModel();
     // Moves the live marker of the Filter 1 Cutoff knob on SYNTH.
@@ -226,6 +228,11 @@ private:
     std::unique_ptr<PresetCollections> collections_;
     bool libraryOpened_ { false };
     bool contentScanned_ { false };
+    bool previewRunning_ { false };
+    std::uint64_t previewGeneration_ { 0 };
+    std::shared_ptr<synth::LocalAssetCatalog> previewCatalog_;
+    std::optional<PreviewSources> previewSources_;
+    std::vector<std::vector<ui::GraphPoint>> previewTraces_;
     ui::EditorTab page_ { ui::EditorTab::Synth };
     bool performShown_ { false };
     // What the piano and the Seaboard Block show for the native tuning: the +50 cent targets or the Maqam key labels.

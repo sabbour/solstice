@@ -1,5 +1,6 @@
 #pragma once
 
+#include "AssetDecoder.h"
 #include "RuntimePreset.h"
 
 #include <cstddef>
@@ -112,6 +113,14 @@ public:
      * empty value. Call this off the audio thread. Allocation and decoder exceptions propagate.
      */
     [[nodiscard]] ResolvedSample resolveSampleByName(std::string_view name) const override;
+
+    /**
+     * Decodes one region for an idle graph without retaining the full instrument.
+     * A normalized index selects a granular region. Otherwise it uses middle C at velocity 100,
+     * or the first region when no region covers that note. The caller owns the result.
+     * Worker thread only. An unreadable asset returns empty audio. Allocation errors propagate.
+     */
+    [[nodiscard]] DecodedAudio previewSample(std::string_view id, std::optional<double> index) const;
 
 private:
     struct Impl;

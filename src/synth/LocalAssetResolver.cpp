@@ -916,6 +916,40 @@ ResolvedSample LocalAssetResolver::resolveSampleByName(std::string_view name) co
     return {};
 }
 
+DecodedAudio LocalAssetResolver::previewSample(std::string_view id, std::optional<double> index) const
+{
+    const auto key = validHexUuid(id) ? hyphenateUuid(id) : std::string(id);
+    const auto& catalog = *impl_->catalog->impl_;
+    const auto files = catalog.instrumentFiles.find(key);
+    if (files == catalog.instrumentFiles.end())
+        return {};
+    for (const auto& entry : files->second)
+    {
+        const auto file = usableIndexEntry(entry);
+        if (!file)
+            continue;
+        const bool sfz = lowercaseExtension(file->file) == ".sfz";
+        const auto decoded = sfz ? decodeSfzInstrument(file->file) : decodeRoliInstrument(file->file);
+        const auto& regions = decoded.value.regions;
+        if (!decoded.ok() || hyphenateUuid(decoded.value.uuid) != key || regions.empty())
+            continue;
+        auto selected = std::find_if(regions.begin(), regions.end(), [](const InstrumentRegion& region) {
+            return region.lowKey <= 60 && region.highKey >= 60
+                && region.lowVelocity <= 100 && region.highVelocity >= 100;
+        });
+        if (index && std::isfinite(*index))
+            selected = regions.begin() + std::lround(std::clamp(*index, 0.0, 1.0) * static_cast<double>(regions.size() - 1));
+        const auto& region = selected == regions.end() ? regions.front() : *selected;
+        const auto path = confinedSampleFile(*file, region);
+        if (!path)
+            continue;
+        auto audio = sfz ? decodeFlacFile(*path) : decodeRoliAudio(*path);
+        if (audio.ok())
+            return std::move(audio.value);
+    }
+    return {};
+}
+
 ResolvedSample LocalAssetResolver::resolveSample(std::string_view id) const
 {
     const auto key = validHexUuid(id) ? hyphenateUuid(id) : std::string(id);

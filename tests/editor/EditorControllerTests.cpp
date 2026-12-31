@@ -308,6 +308,51 @@ TEST_CASE("controller owns shared session history state and wiring")
     CHECK_FALSE(controller.state().values.empty());
 }
 
+TEST_CASE("both editor profiles replace source shapes at rest and restore them after a note")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    for (const auto profile : { editor::ShellProfile::Desktop, editor::ShellProfile::Plugin })
+    {
+        RecordingEngine engine;
+        engine.native = true;
+        editor::EditorPlatform platform;
+        platform.profile = profile;
+        editor::EditorView view;
+        editor::EditorController controller(engine, platform);
+        controller.attach(view);
+        auto& page = view.synth();
+        const auto trace = [&]() -> const auto& { return page.source(0).waveform().model().trace; };
+        const auto select = [&](const std::string& id) {
+            const auto result = controller.wiring().wavetableChoice(1, id, id, controller.session().documentGeneration());
+            INFO(result.error);
+            REQUIRE(result.ok());
+            controller.refresh();
+        };
+        select("sine");
+        pumpMessagesUntil([&] { return !trace().empty(); });
+        const auto sine = trace();
+        CHECK(sine == page.expanded(0).wavetableDisplay().model().trace);
+        select("triangle");
+        CHECK(trace().empty());
+        pumpMessagesUntil([&] { return !trace().empty(); });
+        CHECK(trace() != sine);
+        const auto triangle = trace();
+
+        editor::SourceTraces live;
+        live[0] = { { 0.0, 0.3 }, { 1.0, 0.7 } };
+        page.setLiveSources(live);
+        CHECK(trace() == live[0]);
+        page.setLiveSources({});
+        CHECK(trace() == triangle);
+        select("sine");
+        select("0123456789abcdef0123456789abcdef");
+        CHECK(trace().empty());
+        pumpMessages();
+        CHECK(trace().empty());
+        CHECK(page.expanded(0).wavetableDisplay().model().trace.empty());
+    }
+}
+
 TEST_CASE("the top-bar waveform analyzer toggle restores the selected source")
 {
     const juce::ScopedJuceInitialiser_GUI juce;

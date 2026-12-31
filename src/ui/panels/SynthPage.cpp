@@ -580,7 +580,8 @@ void SynthPage::updateComposites()
         if (index < structure.sourcePreviews.size())
             card.preview = structure.sourcePreviews[index];
         card.content = contentIndex(source);
-        if (!instrument && card.content >= 0)
+        if (!instrument && card.content >= 0
+            && !structure.wavetableSlots[static_cast<std::size_t>(card.content)].preview.empty())
             card.preview = structure.wavetableSlots[static_cast<std::size_t>(card.content)].preview;
         sources_[index]->setLiveTrace(liveTrace(index));
         sources_[index]->setModel(card);

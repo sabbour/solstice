@@ -481,6 +481,27 @@ TEST_CASE("a region that extends past its sample stops at the last decoded frame
     CHECK(sample.regions[0].endFrame == 4);
 }
 
+TEST_CASE("an idle sample preview reads the selected region and forgets a removed sample")
+{
+    TempRoot root;
+    std::vector<std::uint8_t> bytes;
+    append(bytes, "ROLI");
+    appendU32(bytes, 1);
+    append(bytes, instrumentHeaderId);
+    bytes.push_back(0);
+    appendRegion(bytes, "low.roliaudio", 0, 47);
+    appendRegion(bytes, "middle.roliaudio", 48, 127);
+    writeBytes(root.path() / "Voice.roliinstrument", bytes);
+    writeAudio(root.path() / "middle.roliaudio");
+    writeBytes(root.path() / "low.roliaudio", {});
+    synth::LocalAssetResolver resolver({}, {root.path()});
+    CHECK(resolver.previewSample(instrumentId, std::nullopt).frameCount() == 4);
+    CHECK(resolver.previewSample(instrumentId, 0.0).channels.empty());
+    CHECK(resolver.previewSample(instrumentId, 1.0).frameCount() == 4);
+    std::filesystem::remove(root.path() / "middle.roliaudio");
+    CHECK(resolver.previewSample(instrumentId, 1.0).channels.empty());
+}
+
 TEST_CASE("a space at the end of an instrument folder is part of the sample path")
 {
     TempRoot root;
