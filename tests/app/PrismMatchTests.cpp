@@ -1975,7 +1975,7 @@ TEST_CASE("PRISM ranks distinct complete pairs even when the first sound wins")
     app::PrismProposalMatchRequest request;
     request.clipCount = 2;
     request.refinementGenerations = 150;
-    request.proposals = {{factory, {}, {}, {}, 1, true}, {proofDocument(0.65, 0.11), {}, {}, {}, 2, true}};
+    request.proposals = {{factory, {}, {}, "Bells", 1, true}, {proofDocument(0.65, 0.11), {}, {}, "Pad", 2, true}};
     const auto tone = [](double frequency) {
         return spectralAudio(8192, [=](auto frame, auto) { return spectralTone(frame, frequency); });
     };
@@ -1988,6 +1988,25 @@ TEST_CASE("PRISM ranks distinct complete pairs even when the first sound wins")
         ranked = sounds;
     };
     std::size_t generations = 0, renders = 0, scores = 0, records = 0;
+    std::string factoryName;
+    request.factorySelected = [&](const auto& name) { factoryName = name; };
+    std::size_t trials = 0;
+    request.trial = [&](std::size_t generation, std::size_t draw, std::size_t render, const auto& audio) {
+        CHECK(factoryName == "Bells");
+        REQUIRE(audio.size() == 2);
+        if (trials == 0) {
+            CHECK(generation == 0);
+            CHECK(render == 2);
+            CHECK(audio[1].samples == request.clips[1].reference.samples);
+        } else {
+            CHECK(generation == 1);
+            CHECK(draw == trials - 1);
+            CHECK(render == 6 + draw * 2);
+            for (std::size_t clip = 0; clip < 2; ++clip)
+                CHECK(audio[clip].samples == tone(440.0 + clip * 110.0 + (8 - draw) * 40.0).samples);
+        }
+        ++trials;
+    };
     request.search = [&](const auto& plot) {
         ++generations;
         CHECK(plot.samples.size() == 8);
@@ -2008,6 +2027,7 @@ TEST_CASE("PRISM ranks distinct complete pairs even when the first sound wins")
     CHECK(result.status == app::PrismFieldMatchStatus::Cancelled);
     CHECK(result.candidateDocument == factory);
     CHECK(scores == 10);
+    CHECK(trials == 9);
     CHECK(records == 1);
     CHECK(generations == 1);
     REQUIRE(sizes.size() >= 3);
