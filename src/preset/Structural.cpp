@@ -3003,4 +3003,51 @@ std::string emitInitMpe(const std::string& uuid)
     throw std::runtime_error("The built-in init MPE preset could not be made.");
 }
 
+std::shared_ptr<const PresetDocument> makeDreamyPreset()
+{
+    const auto init = parse(emitInitMpe(newPresetUuid()));
+    if (!init.valid())
+        return {};
+    auto effect = planEffectType(*init.document, 1, EffectType::BigReverb);
+    if (!effect.diagnostics.empty())
+        return {};
+    const auto base = apply(*init.document, std::move(effect.plan));
+    if (!base.valid())
+        return {};
+
+    const auto& doc = *base.document;
+    EditPlan edits { doc.revision(), {} };
+    const auto add = [&edits](PlanResult result) {
+        if (!result.diagnostics.empty())
+            return false;
+        std::move(result.plan.edits.begin(), result.plan.edits.end(), std::back_inserter(edits.edits));
+        return true;
+    };
+    const auto set = [&](const std::string& id, const char* value) {
+        return add(planParamValue(doc, id, value));
+    };
+    if (!add(planRootTags(doc, "Pad,5D"))
+        || !add(planRootDescription(doc, "Dreamy - Sampled Rhodes and VP330 strings with a soft stereo tail."))
+        || !add(planSamplerInstrumentChoice(doc, 1, "20179ba3-e2b8-4fad-805d-878f061dfd82", "Rhodes - Sustain"))
+        || !add(planSamplerInstrumentChoice(doc, 2, "0e2402ac-56d7-419c-833b-e042208c5858", "VP330 - Strings"))
+        || !set("Effect 1 Enabled", "1.0") || !set("Effect 1 Big Reverb Dry / Wet", "0.29")
+        || !set("Amp Envelope Attack", "0.022") || !set("Amp Envelope Decay", "0.19")
+        || !set("Amp Envelope Sustain", "0.71") || !set("Amp Envelope Release", "0.133"))
+        return {};
+
+    for (std::size_t source = 1; source <= 2; ++source)
+    {
+        const auto prefix = "Source " + std::to_string(source) + " ";
+        if (!add(planWavetableChoice(doc, source, "sawtooth", std::string("Sawtooth")))
+            || !set(prefix + "Type", "1") || !set(prefix + "Enabled", "1")
+            || !set(prefix + "Pan", "0") || !set(prefix + "Fine", "0")
+            || !set(prefix + "Level", source == 1 ? "0.54" : "0.25")
+            || !set(prefix + "Filter Enabled", "1") || !set(prefix + "Filter Keytracking", "0.25")
+            || !set(prefix + "Filter Resonance", "0.12") || !set(prefix + "Filter Cutoff", source == 1 ? "0.66" : "0.5"))
+            return {};
+    }
+    auto result = apply(doc, std::move(edits));
+    return result.valid() ? result.document : nullptr;
+}
+
 } // namespace solstice::preset

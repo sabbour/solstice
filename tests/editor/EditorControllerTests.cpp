@@ -15,6 +15,7 @@
 #include "components/VerticalSlider.h"
 #include "panels/ControlFactory.h"
 #include "panels/MidiSettingsPanel.h"
+#include "panels/NewPresetPanel.h"
 #include "registrations/EditorRegistration.h"
 
 #include <doctest/doctest.h>
@@ -306,6 +307,62 @@ TEST_CASE("controller owns shared session history state and wiring")
           == controller.session().revision());
     REQUIRE(controller.session().document());
     CHECK_FALSE(controller.state().values.empty());
+}
+
+TEST_CASE("both editor profiles create Dreamy after the player accepts the replacement")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    for (const auto profile : { editor::ShellProfile::Desktop, editor::ShellProfile::Plugin })
+    {
+        RecordingEngine engine;
+        engine.performance.arpeggiator = true;
+        engine.performance.swing = 12;
+        const auto before = engine.performance;
+        editor::EditorPlatform platform;
+        platform.profile = profile;
+        editor::EditorView view;
+        editor::EditorController controller(engine, platform);
+        controller.attach(view);
+        auto& session = controller.session();
+        REQUIRE(session.applyEdit(session.revision(), solstice::preset::planRootTags(*session.document(), "Pad")).ok);
+        const auto original = session.document();
+        const auto create = [&]
+        {
+            view.shell().newButton().onClick();
+            auto* chooser = dynamic_cast<ui::NewPresetPanel*>(view.shell().modal());
+            REQUIRE(chooser != nullptr);
+            REQUIRE(chooser->model().templates.size() == 2);
+            CHECK(chooser->model().templates[1].name == "Dreamy");
+            CHECK(chooser->model().templates[1].type == "MPE");
+            chooser->row(1).select();
+            chooser->createButton().onClick();
+            REQUIRE(view.shell().modal() == &view.unsaved());
+        };
+        create();
+        view.unsaved().choose(ui::UnsavedChoice::Cancel);
+        CHECK(session.document() == original);
+        CHECK(solstice::synth::samePerformanceConfig(engine.performance, before));
+
+        create();
+        view.unsaved().choose(ui::UnsavedChoice::Discard);
+        CHECK(session.unsaved());
+        CHECK_FALSE(session.path());
+        CHECK(view.shell().document().name == "Dreamy");
+        CHECK_FALSE(view.shell().undoButton().isEnabled());
+        const auto dreamy = session.document();
+        REQUIRE(dreamy->samplerInstruments().size() >= 2);
+        CHECK(dreamy->samplerInstruments()[0].uuid.value == "20179ba3-e2b8-4fad-805d-878f061dfd82");
+        CHECK(dreamy->samplerInstruments()[1].uuid.value == "0e2402ac-56d7-419c-833b-e042208c5858");
+        auto expected = before;
+        expected.chords = solstice::synth::dreamySmartChords();
+        expected.arpeggiator = false;
+        CHECK(solstice::synth::samePerformanceConfig(engine.performance, expected));
+
+        create();
+        view.unsaved().choose(ui::UnsavedChoice::Discard);
+        CHECK(session.document()->uuid().value != dreamy->uuid().value);
+        controller.detach();
+    }
 }
 
 TEST_CASE("both editor profiles replace source shapes at rest and restore them after a note")
