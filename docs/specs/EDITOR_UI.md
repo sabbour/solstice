@@ -92,7 +92,9 @@ Controls accept the following gestures throughout the editor. Value text uses [F
 
 Alt+click on an editable Solstice knob resets the value to its default, as in Equator2. A double-click keeps the value. Equator2 knobs do not take keyboard focus. Solstice keeps keyboard focus and arrow steps on knobs for accessibility. A focus ring shows the control that gets the next action. A powered-off module stays visible and dim. The controls of a powered-off source still accept edits that the preset supports.
 
-A powered-off source shows its stored controls and values. It uses the disabled surface, trace, text, and icon tokens as one dimmed unit. On `SYNTH` and `ROUTING`, the `inactiveVeil` token covers the whole source row except its power switch, as Equator2 dims a powered-off source. The controls under the veil still take a click. A dependent route or asset control that cannot work stays dim and rejects input. The source can still be selected, turned on, and edited where its stored value remains valid.
+On `SYNTH` and `ROUTING`, a powered-off source row or filter strip uses the darker `inactivePanel` surface. Labels, stored values, and power switches keep their contrast. On `PERFORM`, the same surface darkens the body of an inactive module and leaves its header clear.
+
+Controls that edit stored values still accept input. A dependent route or asset control that cannot work stays dim and rejects input. The source can still be selected, turned on, and edited where its stored value remains valid.
 
 A knob with an active modulation route shows a movement span. The span starts and ends at the values that the route amount and transfer curve can produce. The base value stays visible as a tick. The Solstice engine shows a moving marker on supported destination knobs. [#237](https://github.com/sabbour/solstice/issues/237) tracks the remaining knobs. The VST3 engine shows only the static span because it exposes no per-destination value. The span uses the route source's dimension color and the existing control-state tokens.
 

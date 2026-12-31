@@ -8,6 +8,7 @@
 #include "panels/PianoKeytracking.h"
 #include "panels/SourceCard.h"
 #include "panels/SourcePanel.h"
+#include "theme/SolsticeTheme.h"
 
 #include <algorithm>
 #include <array>
@@ -24,6 +25,33 @@ using namespace solstice::ui;
 juce::String text(std::string_view value)
 {
     return juce::String::fromUTF8(value.data(), static_cast<int>(value.size()));
+}
+
+void checkInactivePanel(const juce::Image& on, const juce::Image& off)
+{
+    const juce::Colour panel(tokens::colour::panel);
+    const auto captionBrightness = juce::Colour(tokens::colour::caption).getBrightness();
+    int surface = 0, darker = 0, ink = 0, readable = 0;
+    for (int y = 0; y < on.getHeight(); ++y)
+        for (int x = 0; x < on.getWidth(); ++x)
+        {
+            const auto active = on.getPixelAt(x, y);
+            const auto inactive = off.getPixelAt(x, y);
+            if (active == panel)
+            {
+                ++surface;
+                darker += inactive.getBrightness() < active.getBrightness() * 0.65f;
+            }
+            if (active.getBrightness() >= captionBrightness)
+            {
+                ++ink;
+                readable += inactive.getBrightness() >= active.getBrightness() * 0.9f;
+            }
+        }
+    REQUIRE(surface > 0);
+    REQUIRE(ink > 0);
+    CHECK(darker > surface * 0.75);
+    CHECK(readable > ink * 0.75);
 }
 
 // A value control of the source composites: a generated primitive, a selector, or a glyph button.
@@ -200,6 +228,7 @@ TEST_CASE("A filter card draws the response from its Cutoff value")
 TEST_CASE("A filter that is off is dimmed, and it still sends edits")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    SolsticeLookAndFeel look;
     for (const auto style : { FilterCard::Style::Source, FilterCard::Style::Shared })
         for (const int number : { 1, 2 })
         {
@@ -207,6 +236,7 @@ TEST_CASE("A filter that is off is dimmed, and it still sends edits")
                                                                    : "Filter " + juce::String(number) + " ";
             CAPTURE(prefix);
             FilterCard card(style, number);
+            card.setLookAndFeel(&look);
             std::vector<ControlEvent> actions;
             card.setActionCallback([&actions](const ControlEvent& event) { actions.push_back(event); });
             if (style == FilterCard::Style::Source)
@@ -214,20 +244,19 @@ TEST_CASE("A filter that is off is dimmed, and it still sends edits")
             else
                 card.setSize(tokens::canvas::filter1.width, tokens::canvas::filter1.height);
 
-            const auto brightness = [&card, &prefix](double enabled)
+            const auto render = [&card, &prefix](double enabled, float scale)
             {
                 FilterCardModel model;
                 model.values[prefix + "Enabled"] = enabled;
                 card.setModel(model);
-                const auto image = card.createComponentSnapshot(card.getLocalBounds(), true, 1.0f);
-                auto sum = 0.0f;
-                for (int y = 0; y < image.getHeight(); y += 4)
-                    for (int x = 0; x < image.getWidth(); x += 4)
-                        sum += image.getPixelAt(x, y).getBrightness();
-                return sum;
+                return card.createComponentSnapshot(card.getLocalBounds(), true, scale);
             };
-            const auto on = brightness(1.0);
-            CHECK(brightness(0.0) < on * 0.9f);
+            for (const auto scale : { 1.0f, 0.75f })
+            {
+                CAPTURE(scale);
+                const auto on = render(1.0, scale);
+                checkInactivePanel(on, render(0.0, scale));
+            }
 
             auto* cutoff = card.control(prefix + "Cutoff");
             REQUIRE(cutoff != nullptr);
@@ -312,7 +341,9 @@ TEST_CASE("A source row sends control events, content steps, and source clicks")
 TEST_CASE("A source row has one header line and dims a powered-off row except for its power switch")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    SolsticeLookAndFeel look;
     SourceCard row(1);
+    row.setLookAndFeel(&look);
     SourceCardModel model;
     model.values = { { "Source 1 Type", 0.0 }, { "Source 1 Enabled", 1.0 } };
     row.setModel(model);
@@ -327,23 +358,20 @@ TEST_CASE("A source row has one header line and dims a powered-off row except fo
     CHECK(power->getBounds().getCentreY() == type->getBounds().getCentreY());
     CHECK(power->getRight() <= type->getX());
 
-    const auto brightness = [&row](juce::Component& control)
+    for (const auto scale : { 1.0f, 0.75f })
     {
-        const auto area = row.getLocalArea(control.getParentComponent(), control.getBounds());
-        const auto image = row.createComponentSnapshot(area, false, 1.0f);
-        double total = 0.0;
-        for (int y = 0; y < image.getHeight(); ++y)
-            for (int x = 0; x < image.getWidth(); ++x)
-                total += image.getPixelAt(x, y).getBrightness();
-        return total / std::max(1, image.getWidth() * image.getHeight());
-    };
-    auto* level = row.control("Source 1 Level");
-    REQUIRE(level != nullptr);
-    const auto onLevel = brightness(*level);
-
-    model.values["Source 1 Enabled"] = 0.0;
-    row.setModel(model);
-    CHECK(brightness(*level) < onLevel * 0.8);
+        CAPTURE(scale);
+        model.values["Source 1 Enabled"] = 1.0;
+        row.setModel(model);
+        const auto on = row.createComponentSnapshot(row.getLocalBounds(), true, scale);
+        model.values["Source 1 Enabled"] = 0.0;
+        row.setModel(model);
+        checkInactivePanel(on, row.createComponentSnapshot(row.getLocalBounds(), true, scale));
+    }
+    const auto switchArea = row.getLocalArea(power, power->getLocalBounds());
+    const auto inRow = row.createComponentSnapshot(switchArea, false);
+    // The off switch puts its thumb at the left end of the track.
+    CHECK(inRow.getPixelAt(tokens::size::switchHeight / 2, inRow.getHeight() / 2).getARGB() == tokens::colour::caption);
 }
 
 TEST_CASE("A Noise source row has no content arrows and no pitch controls")

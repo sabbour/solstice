@@ -6,6 +6,10 @@ Use this inventory to find the mock, spec, and gallery snapshots for a Solstice 
 
 Snapshot names omit `.png`. For #66 editor rows, replace the legacy `-1024` and `-600` suffixes with `-canvas` and `-75` when the slice adds fixed-canvas snapshots. Workflow rows keep their 1024 and 600 logical px pairs. **Planned** marks names that do not exist in the gallery yet.
 
+## Powered-off panels
+
+[Filter power comparison](panel-power-contrast.png) shows the same strip on and off, with the same settings. The active strip is above the inactive strip. Compare the backgrounds, the cutoff label, and the switch against `page-synth-canvas` and `page-synth-75`. The inactive surface also applies to source rows on `SYNTH` and `ROUTING` and to module bodies on `PERFORM`.
+
 ## Seaboard key contrast
 
 The [Contrast target](88-seaboard-contrast.png) for #878 keeps the instrument bounds and the dark stage.

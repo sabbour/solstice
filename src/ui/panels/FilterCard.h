@@ -53,8 +53,7 @@ struct FilterCardModel
  * and the arrows also give a notice to turn on the filter. The help of the
  * field controls comes from FieldControls.
  *
- * A filter that is off draws a veil over the strip, as in Equator2.
- * The power switch stays bright, and the controls under the veil stay usable.
+ * A filter that is off has a dark surface. Its controls stay legible and usable.
  *
  * Its parent owns it. Construct, update, and use it on the JUCE message
  * thread. The callback must not delete the strip. A number outside the
@@ -107,8 +106,6 @@ public:
     void resized() override;
     /** Draws the strip surface and the title. JUCE calls it on the message thread. */
     void paint(juce::Graphics&) override;
-    /** Draws the veil of a filter that is off. JUCE calls it on the message thread. */
-    void paintOverChildren(juce::Graphics&) override;
 
 private:
     juce::String field(const juce::String& suffix) const { return prefix_ + suffix; }
