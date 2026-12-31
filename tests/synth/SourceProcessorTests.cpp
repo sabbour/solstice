@@ -3275,18 +3275,16 @@ TEST_CASE("shared effect mix feedback uses the applied value through release and
     base = graphEffect(*base, 1, preset::EffectType::BigReverb);
     base = graphEdit(*base, "Effect 1 Big Reverb Dry / Wet", "0");
     const auto routed = withRoute(*base, "Slide 1:0", "Effect 1:57");
-    const auto compiled = compileRuntimePreset(*routed, assets);
-    REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage(*routed));
-    const auto fixed = compileRuntimePreset(
-        *graphEdit(*base, "Effect 1 Big Reverb Dry / Wet", "1"), assets);
-    REQUIRE(fixed.preset);
-    const auto inactiveDocument = graphEdit(*routed, "Effect 1 Enabled", "0");
-    const auto inactive = compileRuntimePreset(*inactiveDocument, assets);
-    REQUIRE(inactive.preset);
-    const auto mismatchedDocument = graphEffect(
-        *routed, 1, preset::EffectType::Bitcrusher);
-    const auto mismatched = compileRuntimePreset(*mismatchedDocument, assets);
-    REQUIRE(mismatched.preset);
+    const auto compile = [&] (const preset::PresetDocument& document)
+    {
+        auto result = compileRuntimePreset(document, assets);
+        REQUIRE_MESSAGE(result.preset, result.errorMessage(document));
+        return std::make_unique<RuntimePreset>(std::move(*result.preset));
+    };
+    const auto compiled = compile(*routed);
+    const auto fixed = compile(*graphEdit(*base, "Effect 1 Big Reverb Dry / Wet", "1"));
+    const auto inactive = compile(*graphEdit(*routed, "Effect 1 Enabled", "0"));
+    const auto mismatched = compile(*graphEffect(*routed, 1, preset::EffectType::Bitcrusher));
 
     constexpr MidiEvent slide {
         MidiEvent::Type::ControlChange, 0, 0, 0, 1, 74, 127};
@@ -3295,8 +3293,8 @@ TEST_CASE("shared effect mix feedback uses the applied value through release and
     constexpr MidiEvent off {
         MidiEvent::Type::NoteOff, 0, 60, 0, 1};
     const std::array firstEvents {slide, note};
-    PresetProcessor processor(*compiled.preset, 48000.0);
-    PresetProcessor fixedProcessor(*fixed.preset, 48000.0);
+    auto processor = std::make_unique<PresetProcessor>(*compiled, 48000.0);
+    auto fixedProcessor = std::make_unique<PresetProcessor>(*fixed, 48000.0);
     StereoBlock output, expected;
     bool tailHeard = false;
     for (std::size_t block = 0; block < 12; ++block)
@@ -3306,11 +3304,11 @@ TEST_CASE("shared effect mix feedback uses the applied value through release and
         const auto eventCount = block == 0 ? firstEvents.size() : block == 2 ? 1U : 0U;
         allocationCount = 0;
         countAllocations = true;
-        processor.processBlock(output, events, eventCount, StereoBlock::frames);
-        const auto destination = processor.liveDestination();
+        processor->processBlock(output, events, eventCount, StereoBlock::frames);
+        const auto destination = processor->liveDestination();
         countAllocations = false;
         CHECK(allocationCount == 0);
-        fixedProcessor.processBlock(expected, events, eventCount, StereoBlock::frames);
+        fixedProcessor->processBlock(expected, events, eventCount, StereoBlock::frames);
         CHECK(output.left == expected.left);
         CHECK(output.right == expected.right);
         const auto& mix = destination.effectMixes[0];
@@ -3323,16 +3321,16 @@ TEST_CASE("shared effect mix feedback uses the applied value through release and
     }
     CHECK(tailHeard);
 
-    processor.reset();
-    CHECK(processor.liveDestination().effectMixes[0].type == 0);
-    CHECK_FALSE(processor.liveDestination().effectMixes[0].mix.has_value());
-    for (const auto* runtime : {&*inactive.preset, &*mismatched.preset})
+    processor->reset();
+    CHECK(processor->liveDestination().effectMixes[0].type == 0);
+    CHECK_FALSE(processor->liveDestination().effectMixes[0].mix.has_value());
+    for (const auto* runtime : {inactive.get(), mismatched.get()})
     {
-        PresetProcessor other(*runtime, 48000.0);
-        other.processBlock(output, firstEvents.data(), firstEvents.size());
-        CHECK(other.liveDestination().effectMixes[0].type == 0);
-        CHECK_FALSE(other.liveDestination().effectMixes[0].mix.has_value());
-        CHECK_FALSE(other.liveDestination().effectMixes[0].rightMix.has_value());
+        auto other = std::make_unique<PresetProcessor>(*runtime, 48000.0);
+        other->processBlock(output, firstEvents.data(), firstEvents.size());
+        CHECK(other->liveDestination().effectMixes[0].type == 0);
+        CHECK_FALSE(other->liveDestination().effectMixes[0].mix.has_value());
+        CHECK_FALSE(other->liveDestination().effectMixes[0].rightMix.has_value());
     }
 }
 
