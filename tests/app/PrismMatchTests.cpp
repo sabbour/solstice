@@ -2473,6 +2473,61 @@ TEST_CASE("PRISM From scratch uses the wavetable after pins to select Position")
     CHECK(value(*pinnedBoth.document, position) == "0.75");
 }
 
+TEST_CASE("PRISM replays fixed morph Position winners on unseen notes")
+{
+    const auto* replay = std::getenv("SOLSTICE_PRISM_MORPH_REPLAY");
+    if (! replay || std::string(replay) != "1") return;
+
+    const auto vocabulary = std::filesystem::path(SOLSTICE_SOURCE_DIR) / "tools" / "prism" / "scratch-model.json";
+    const std::string position = "Source 1 Wavetable Position";
+    auto prediction = scratchFixture();
+    scratchSelect(prediction.categorical, "Source 1 Wavetable Asset", 5);
+    prediction.continuous[scratchHead(position).offset] = 0.25F;
+    const auto decoded = app::decodePrismScratchPrediction(vocabulary, prediction);
+    REQUIRE(decoded.document);
+    REQUIRE(std::count(decoded.controls.begin(), decoded.controls.end(), position) == 1);
+    const auto target = setValue(decoded.document, position, "0.82");
+    const app::PrismRenderRequest fit {{{0.01, 0.21, 57, 220.0, 1.0F}}, 0, 48000, 14400};
+    const auto reference = app::renderPrismNotes(*target, fit, {});
+    REQUIRE(reference.ok());
+    std::array<app::PrismRefinementResult, 2> winners;
+    for (std::size_t arm = 0; arm < winners.size(); ++arm) {
+        app::PrismRefinementRequest request;
+        request.clips = {{"fit", {reference, fit.notes}}};
+        request.seed = 941;
+        request.generations = 150;
+        request.population = 8;
+        request.controls = {"Source 1 Level"};
+        if (arm == 0) {
+            // The old decoder left Position at the scaffold value and omitted it from the search.
+            request.document = setValue(decoded.document, position, value(*parseFixture(), position));
+        } else {
+            request.document = decoded.document;
+            request.controls.push_back(position);
+        }
+        winners[arm] = app::runPrismRefinement(request);
+        INFO(winners[arm].error);
+        REQUIRE(winners[arm].status == app::PrismRefinementStatus::Completed);
+        REQUIRE(winners[arm].renders == 1 + request.generations * request.population);
+        REQUIRE(winners[arm].best.document);
+    }
+    const app::PrismRenderRequest unseen {
+        {{0.01, 0.17, 64, 329.6276, 1.0F}, {0.21, 0.41, 69, 440.0, 1.0F}}, 0, 48000, 24000};
+    const auto second = app::renderPrismNotes(*target, unseen, {});
+    REQUIRE(second.ok());
+    std::array<double, 2> losses {};
+    for (std::size_t arm = 0; arm < winners.size(); ++arm) {
+        const auto& winner = winners[arm].best;
+        const auto audio = app::renderPrismNotes(*winner.document, unseen, {});
+        const auto score = app::scorePrismRefinementAudio(second, audio);
+        REQUIRE(score.valid);
+        losses[arm] = score.loss;
+        MESSAGE("arm=" << arm << " renders=" << winners[arm].renders << " fit=" << winner.combined.loss
+                << " replay=" << score.loss << " position=" << value(*winner.document, position));
+    }
+    CHECK(losses[1] < losses[0]);
+}
+
 TEST_CASE("PRISM From scratch enabled parents own type choices even when their active heads are off")
 {
     const auto vocabulary = std::filesystem::path(SOLSTICE_SOURCE_DIR) / "tools" / "prism" / "scratch-model.json";
