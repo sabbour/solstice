@@ -240,6 +240,27 @@ TEST_CASE ("Effects Configuration: a fresh plug-in instance restores each editor
     }
 }
 
+TEST_CASE ("Keytracking mode edit restores curve 2 in a fresh plug-in instance")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    juce::MemoryBlock state;
+    std::string bytes;
+    {
+        Processor source;
+        auto& controller = source.editorController();
+        auto& wiring = controller.wiring();
+        REQUIRE (wiring.synth (solstice::ui::SetKeytrackingMode {
+            2, solstice::ui::KeytrackingMode::Scale, wiring.documentGeneration() }).changed);
+        bytes = *controller.session().document()->bytes();
+        REQUIRE (bytes.find ("<KEYTRACKING2 mode=\"1\"") != std::string::npos);
+        CHECK (source.requestedPresetBytes() == bytes);
+        source.getStateInformation (state);
+    }
+    Processor restored;
+    restored.setStateInformation (state.getData(), static_cast<int> (state.getSize()));
+    CHECK (*restored.editorController().session().document()->bytes() == bytes);
+}
+
 TEST_CASE ("The plug-in editor sets performance parameters and plays the piano through the processor")
 {
     const juce::ScopedJuceInitialiser_GUI juce;

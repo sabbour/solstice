@@ -334,27 +334,6 @@ void projectRoutes(const preset::PresetDocument& document, const ui::ControlValu
     }
 }
 
-// The mode of a stored Keytracking token. Only a complete fixed-format number from 0 to 3 has a known meaning. The
-// native compiler accepts the same format, so a token such as 2e0 stays Unknown here and the view does not show a mode
-// that playback rejects.
-ui::KeytrackingMode keytrackingMode(const std::string& token)
-{
-    double value = 0.0;
-    const auto* end = token.data() + token.size();
-    const auto [stop, error] = std::from_chars(token.data(), end, value, std::chars_format::fixed);
-    if (token.empty() || error != std::errc {} || stop != end)
-        return ui::KeytrackingMode::Unknown;
-    if (value == 0.0)
-        return ui::KeytrackingMode::Add;
-    if (value == 1.0)
-        return ui::KeytrackingMode::Scale;
-    if (value == 2.0)
-        return ui::KeytrackingMode::LimitMax;
-    if (value == 3.0)
-        return ui::KeytrackingMode::LimitMin;
-    return ui::KeytrackingMode::Unknown;
-}
-
 void projectKeytracking(const preset::PresetDocument& document, ui::SynthStructure& structure)
 {
     std::map<std::size_t, std::vector<ui::GraphPoint>> curves;
@@ -374,7 +353,8 @@ void projectKeytracking(const preset::PresetDocument& document, ui::SynthStructu
         if (block != stored.end())
         {
             item.modeToken = juce::String(block->mode.value);
-            item.mode = keytrackingMode(block->mode.value);
+            const auto mode = block->modeIndex();
+            item.mode = mode ? static_cast<ui::KeytrackingMode>(*mode) : ui::KeytrackingMode::Unknown;
         }
         structure.keytracking.push_back(std::move(item));
     }

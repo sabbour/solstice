@@ -1477,7 +1477,7 @@ TEST_CASE("C-workspace each visible lower workspace control resolves to its cata
     }
 }
 
-TEST_CASE("The Keytracking mode shows the stored mode of the selected curve and keeps an unknown token")
+TEST_CASE("Keytracking mode edit uses the shown square and protects read-only and unknown tokens")
 {
     juce::ScopedJuceInitialiser_GUI initialiser;
     auto fixture = makeFixture();
@@ -1497,16 +1497,21 @@ TEST_CASE("The Keytracking mode shows the stored mode of the selected curve and 
     workspace.setModel(model);
     CHECK(box.shownText() == "Scale");
     CHECK(box.model().readOnly);
+    box.keyPressed(juce::KeyPress(juce::KeyPress::downKey));
     CHECK(square(1).isEnabled());
     CHECK_FALSE(square(2).isEnabled());
     CHECK(square(3).isEnabled());
     CHECK_FALSE(square(4).isEnabled());
 
     // An unknown token shows as itself. It does not show as Add.
+    model.structure.structuralEdits = true;
+    workspace.setModel(model);
     square(3).onClick();
     CHECK(graph.model().id == "keytracking.3");
     CHECK(box.selectedIndex() < 0);
     CHECK(box.shownText() == "Mode 7");
+    CHECK(box.model().readOnly);
+    box.keyPressed(juce::KeyPress(juce::KeyPress::downKey));
     const auto help = workspaceHelpAt(box);
     REQUIRE(help.has_value());
     REQUIRE(help->notices.size() == 1);
@@ -1526,6 +1531,16 @@ TEST_CASE("The Keytracking mode shows the stored mode of the selected curve and 
     CHECK(box.shownText() == "None");
     CHECK(fixture->edits().empty());
     CHECK(fixture->presetWrites() == 0);
+
+    model.structure.keytracking = { { "keytracking.3", "Curve 3", line, 2, ui::KeytrackingMode::Scale, "1" } };
+    workspace.setModel(model);
+    REQUIRE_FALSE(box.model().readOnly);
+    box.keyPressed(juce::KeyPress(juce::KeyPress::downKey));
+    REQUIRE(fixture->edits().size() == 1);
+    const auto* edit = std::get_if<ui::SetKeytrackingMode>(&fixture->edits().front());
+    REQUIRE(edit != nullptr);
+    CHECK(edit->curve == 3);
+    CHECK(edit->mode == ui::KeytrackingMode::LimitMax);
 }
 
 TEST_CASE("C-workspace unavailable workspace controls give the reason and the next action")

@@ -128,6 +128,9 @@ struct KeytrackingCurve
     AttributeValue mode;
     std::vector<KeytrackingPoint> points;
     ByteSpan span;
+
+    /// Any thread can read the stored decimal mode. Unknown tokens return no value.
+    std::optional<int> modeIndex() const;
 };
 
 /// One ordered point in an MPE Expression curve or a separate curve file.
@@ -582,6 +585,8 @@ PlanResult planWavetableChoice(const PresetDocument& document, std::size_t sourc
 /// The planner never invents references for unselected modules.
 PlanResult planSamplerInstrumentChoice(const PresetDocument& document, std::size_t source,
     std::string uuid, std::string name);
+/// Plans one mode token change on a numbered curve. Missing, ambiguous or unknown modes return a diagnostic.
+PlanResult planKeytrackingMode(const PresetDocument& document, std::size_t curve, int mode);
 /// Adds one Keytracking point at the position selected by pitch order.
 PlanResult planKeytrackingPointAdd(const PresetDocument& document, std::size_t curve,
     std::string pitch, std::string amount);

@@ -2423,6 +2423,12 @@ LowerWorkspace::Parts::Parts(LowerWorkspace& workspace)
             owner.sendPanel(SelectModulator { { ModulatorKind::Keytracking, shownKeytrackingSource } });
     };
     keytrackingMode.control.setOptions({ "Add", "Scale", "Limit MAX", "Limit MIN" });
+    keytrackingMode.control.setEventCallback([this](const ControlEvent& event)
+    {
+        if (event.gesture == ControlGesture::Commit && shownKeytrackingSource >= 0)
+            owner.send(SetKeytrackingMode { shownKeytrackingSource + 1, static_cast<KeytrackingMode>(juce::roundToInt(event.value)),
+                                            owner.model().structure.documentGeneration });
+    });
     keytrackingCurve.setComponentID("workspace.keytracking.graph");
     keytrackingCurve.getProperties().set(controlKey, "Editable graph");
     keytrackingCurve.setEventCallback([this](const NodeEvent& event)
@@ -3036,7 +3042,6 @@ void LowerWorkspace::Parts::updateKeytracking(const LowerWorkspaceModel& model, 
     }
 
     {
-        // The mode shows the stored token of the selected curve. Solstice does not write the mode yet.
         ControlModel mode;
         mode.id = "workspace.keytracking.mode";
         mode.label = "Keytracking mode";
@@ -3059,8 +3064,9 @@ void LowerWorkspace::Parts::updateKeytracking(const LowerWorkspaceModel& model, 
             else
             {
                 mode.value = static_cast<double>(static_cast<int>(data->mode));
-                notices.push_back(unsupported("Solstice shows the stored keytracking mode but cannot change it.",
-                                              "Open the preset in Equator2 to change the mode."));
+                mode.readOnly = !model.structure.structuralEdits;
+                if (mode.readOnly)
+                    notices.push_back(unsupported("This preset is read-only.", "Open an editable preset."));
             }
         }
         else

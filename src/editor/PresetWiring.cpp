@@ -319,6 +319,13 @@ PresetWiringResult PresetWiring::control(
 PresetWiringResult PresetWiring::synth(
     const ui::SynthPageAction& action)
 {
+    if (const auto* mode = std::get_if<ui::SetKeytrackingMode>(&action))
+    {
+        if (mode->generation != session_.documentGeneration() || !session_.editable())
+            return { false, "The preset changed or is read-only." };
+        return applyStructuralPlan(mode->generation, preset::planKeytrackingMode(*session_.document(),
+            static_cast<std::size_t>(mode->curve), static_cast<int>(mode->mode)));
+    }
     if (const auto* rename = std::get_if<ui::RenameMacro>(&action))
     {
         if (rename->generation != session_.documentGeneration() || !session_.editable())
