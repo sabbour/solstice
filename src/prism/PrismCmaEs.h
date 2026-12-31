@@ -76,6 +76,8 @@ struct PrismCmaEsRequest
     std::size_t population = 0;
     std::uint64_t seed = 0;
     PrismSearchProgress search;
+    /** Optional raw coordinates for the first draw. Wrong length or out-of-range values fail validation. */
+    std::vector<double> firstDraw;
 };
 
 /** Completed, cancelled, and failed searches own their best completed candidate. */

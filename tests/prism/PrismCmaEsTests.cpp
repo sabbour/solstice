@@ -29,6 +29,36 @@ std::vector<double> quadratic(const std::vector<double>& point)
     return {x * x + 0.8 * x * y + y * y};
 }
 
+TEST_CASE("CMA-ES replaces one draw without shifting the population or the search plot")
+{
+    auto input = request();
+    std::vector<std::vector<double>> draws;
+    const auto collect = [&](const auto& point) {
+        draws.push_back(point);
+        return quadratic(point);
+    };
+    const auto stop = [&] { return draws.size() > input.population; };
+    REQUIRE(runPrismCmaEs(input, collect, stop).status == PrismCmaEsStatus::Cancelled);
+    const auto original = draws;
+    draws.clear();
+    input.firstDraw = {1.7, 18.2};
+    solstice::prism::PrismSearchGeneration first;
+    input.search = [&](const auto& plot) { if (plot.generation == 1) first = plot; };
+    const auto result = runPrismCmaEs(input, collect, [&] { return first.generation == 1; });
+    REQUIRE(draws.size() == original.size());
+    CHECK(draws[0] == original[0]);
+    CHECK(draws[1] == input.firstDraw);
+    CHECK(std::equal(draws.begin() + 2, draws.end(), original.begin() + 2));
+    CHECK(result.bestValues == input.firstDraw);
+    REQUIRE(first.samples.size() == input.population);
+    CHECK(first.samples.front().values[0] == doctest::Approx(0.94));
+    CHECK(first.samples.front().values[1] == doctest::Approx(0.82));
+    input.firstDraw = {3.0, 18.2};
+    CHECK(runPrismCmaEs(input, collect).status == PrismCmaEsStatus::InvalidInput);
+    input.firstDraw.pop_back();
+    CHECK(runPrismCmaEs(input, collect).status == PrismCmaEsStatus::InvalidInput);
+}
+
 TEST_CASE("CMA-ES counts a full population for each generation and is repeatable")
 {
     auto input = request();

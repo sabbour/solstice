@@ -44,6 +44,8 @@ struct PrismRefinementRequest
      */
     std::function<void(const PrismRefinementSnapshot&, std::size_t,
                        const std::vector<PrismFieldChange>&)> evaluated;
+    /** From scratch can replace the first draw with a cleaner mix of active sources. */
+    bool tryCleanMix = false;
 };
 
 /** A complete scored document and its exact, unaligned stereo renders and replay requests. */

@@ -202,7 +202,13 @@ bool validRequest(const PrismCmaEsRequest& request)
         || (request.population != 0 && request.population < 2)
         || (! request.initialLosses.empty() && ! validLosses(request.initialLosses)))
         return false;
-    for (const auto& control : request.controls) {
+    if (! request.firstDraw.empty() && request.firstDraw.size() != request.controls.size())
+        return false;
+    for (std::size_t i = 0; i < request.controls.size(); ++i) {
+        const auto& control = request.controls[i];
+        if (! request.firstDraw.empty() && (! std::isfinite(request.firstDraw[i])
+            || request.firstDraw[i] < control.minimum || request.firstDraw[i] > control.maximum))
+            return false;
         if (! std::isfinite(control.minimum) || ! std::isfinite(control.maximum)
             || ! std::isfinite(control.initial) || ! std::isfinite(control.step)
             || control.minimum >= control.maximum || ! std::isfinite(control.maximum - control.minimum)
@@ -473,6 +479,12 @@ PrismCmaEsResult runPrismCmaEs(
             std::array<Vector, 2> points, values;
             for (std::size_t item = 0; item < count; ++item) {
                 points[item] = sample();
+                // Consume the normal draw so the rest of the first population stays reproducible.
+                if (generation == 0 && index + item == 0 && ! request.firstDraw.empty()) {
+                    values[item] = request.firstDraw;
+                    points[item] = coordinates(values[item], request.controls);
+                    continue;
+                }
                 if (! finite(points[item])) {
                     result.status = PrismCmaEsStatus::EvaluationFailed;
                     return result;

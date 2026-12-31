@@ -379,6 +379,40 @@ double noteTimeStep(const std::vector<PrismRenderRequest>& requests)
     return std::sqrt(*middle / 32.0);
 }
 
+std::vector<double> cleanMix(const preset::PresetDocument& document,
+                             const std::vector<prism::PrismCmaEsControl>& controls,
+                             bool synced, double noteTime)
+{
+    bool wavetable = false, noise = false;
+    std::vector<double> values;
+    for (const auto& control : controls) {
+        const auto& id = control.id;
+        auto value = control.initial;
+        const auto source = indexed(id, "Source", 6);
+        if (source && suffix(id, "Source", source) == "Level" && value > 0.0) {
+            const auto type = field(document, "Source " + std::to_string(source) + " Type");
+            if (type == 0.0)
+                wavetable = true;
+            if (type == 2.0) {
+                noise = true;
+                value = control.minimum;
+            }
+        } else if (id == "Filter 1 Drive" || id == "Filter 2 Drive"
+                   || (prefix(id, "Effect ") && id.size() >= 4 && id.compare(id.size() - 4, 4, " Wet") == 0)) {
+            value = std::min(value, 0.1);
+        } else if (! synced && id == "Amp Envelope Attack") {
+            // The square-law attack takes at most one sixteenth of the median note.
+            value = std::min(value, noteTime / 4.0);
+        } else if (! synced && (id == "Amp Envelope Decay" || id == "Amp Envelope Release")) {
+            value = std::min(value, noteTime);
+        }
+        values.push_back(std::clamp(value, control.minimum, control.maximum));
+    }
+    if (! wavetable || ! noise)
+        values.clear();
+    return values;
+}
+
 std::vector<double> envelope(const PrismRenderAudio& audio)
 {
     std::vector<double> result((audio.frames + kAlignmentStep - 1) / kAlignmentStep);
@@ -566,6 +600,8 @@ PrismRefinementResult runPrismRefinement(
             coordinate.step = std::min(0.25, std::max(coordinate.initial, timeStep));
         search.controls.push_back(std::move(coordinate));
     }
+    if (request.tryCleanMix)
+        search.firstDraw = cleanMix(*request.document, search.controls, synced, timeStep);
     if (! request.initialAudio.empty()) {
         if (request.initialAudio.size() != request.clips.size())
             return fail(PrismRefinementStatus::InvalidInput, "The PRISM refinement baseline clips are invalid.");
