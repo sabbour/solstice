@@ -2,12 +2,14 @@
 
 from contextlib import redirect_stdout
 import ctypes
+from functools import partial
 import hashlib
 import json
 import math
 import os
 from pathlib import Path
 import sys
+import sysconfig
 import urllib.error
 import urllib.request
 from urllib.parse import urlsplit
@@ -127,13 +129,27 @@ def notes(events, duration):
     return sorted(result)
 
 
+def load_model(weights):
+    from muscriptor import transcription_model
+
+    if sysconfig.get_platform() != "win-arm64":
+        return transcription_model.TranscriptionModel.load_model(weights, device="cpu")
+    # The ARM64 torch runtime can exit while slicing a mapped checkpoint.
+    # MuScriptor imports load_file directly and does not expose its backend option.
+    load_file = transcription_model.load_file
+    try:
+        transcription_model.load_file = partial(load_file, backend="pread")
+        return transcription_model.TranscriptionModel.load_model(weights, device="cpu")
+    finally:
+        transcription_model.load_file = load_file
+
+
 def transcribe(weights, stem):
     os.environ["HF_HUB_OFFLINE"] = "1"
     import numpy as np
     from scipy.io import wavfile
     from scipy.signal import resample_poly
     import torch
-    from muscriptor import TranscriptionModel
 
     rate, samples = wavfile.read(stem)
     if samples.dtype == np.uint8:
@@ -148,7 +164,7 @@ def transcribe(weights, stem):
     mono = resample_poly(samples, 16000 // divisor, rate // divisor)
     signal = torch.from_numpy(np.ascontiguousarray(mono, dtype=np.float32)).unsqueeze(0)
     torch.set_num_threads(min(6, os.cpu_count() or 1))
-    model = TranscriptionModel.load_model(weights, device="cpu")
+    model = load_model(weights)
     with torch.inference_mode():
         events = model.transcribe((signal, 16000), cfg_coef=1.0, no_eos_is_ok=False)
         return notes(events, len(samples) / rate)
