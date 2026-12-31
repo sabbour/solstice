@@ -11193,14 +11193,17 @@ TEST_CASE("Multi-mod playback follows only the stored nodes of the lane routed t
         REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (document));
         return renderGraph (*compiled.preset);
     };
+    const auto unmodulated = render (*base);
+    REQUIRE(hasAudio (unmodulated.left));
+    REQUIRE(hasAudio (unmodulated.right));
     for (std::size_t lane = 0; lane < 2; ++lane)
     {
         CAPTURE(lane);
         const auto routed = withRoute (
             *base, "Multi-mod " + std::to_string (lane + 1) + ":0", "Source 1:3");
         const auto triangle = render (*routed);
-        REQUIRE(hasAudio (triangle.right));
-        CHECK(rms (triangle.right) > rms (triangle.left));
+        CHECK(rms (triangle.left) < 0.95 * rms (unmodulated.left));
+        CHECK(rms (triangle.right) > 1.05 * rms (unmodulated.right));
 
         // Change only the middle Y of one stored triangle in each copy.
         const auto& curves = routed->multiModCurves();
@@ -11217,8 +11220,8 @@ TEST_CASE("Multi-mod playback follows only the stored nodes of the lane routed t
             return render (*reopened.document);
         };
         const auto flat = flatten (lane);
-        REQUIRE(hasAudio (flat.left));
-        CHECK(flat.left == flat.right);
+        CHECK(flat.left == unmodulated.left);
+        CHECK(flat.right == unmodulated.right);
         const auto other = flatten (1 - lane);
         CHECK(other.left == triangle.left);
         CHECK(other.right == triangle.right);
