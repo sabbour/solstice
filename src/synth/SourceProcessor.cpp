@@ -1471,12 +1471,18 @@ private:
                 static_cast<float> (position - static_cast<double> (index))};
     }
 
+    float pulseHighTime (float width) const noexcept
+    {
+        // Equator 1 reserves 0.5% of the cycle for each plateau.
+        return legacyPulse ? 0.005F + 0.99F * width : width;
+    }
+
     void prepareWavetable (const DecodedWavetable* table)
     {
         cycles = {};
         wavetableBands.clear();
         pulseCycle.clear();
-        trailingPulse = table != nullptr && table->id == "pulse";
+        legacyPulse = table != nullptr && config.wavetablePulse && table->id == "0";
         if (table == nullptr || table->waveformCount() == 0)
             return;
         cycleLength = table->cycleLength;
@@ -1502,22 +1508,19 @@ private:
                     return route.destination
                         == RuntimeModulationDestination::WavetablePosition;
                 });
-        const bool pulse = trailingPulse
-            || (config.wavetablePulse && table->id == "0");
+        const bool pulse = table->id == "pulse" || legacyPulse;
         if (pulse)
         {
+            const auto width = pulseHighTime (config.wavetablePulseWidth);
             const auto height = std::abs (table->samples.front());
-            const auto offset = trailingPulse
-                ? height * (2.0F * config.wavetablePulseWidth - 1.0F) : 0.0F;
+            const auto offset = height * (2.0F * width - 1.0F);
             pulseCycle.resize (cycleLength);
             for (std::size_t index = 0; index < cycleLength; ++index)
                 pulseCycle[index] =
                     static_cast<double> (index) / static_cast<double> (cycleLength)
-                        < config.wavetablePulseWidth
+                        < width
                     ? height - offset : -height - offset;
-            // The built-in pulse falls at the cycle boundary. Equator 1 code 0 rises there.
-            if (trailingPulse)
-                std::reverse (pulseCycle.begin(), pulseCycle.end());
+            std::reverse (pulseCycle.begin(), pulseCycle.end());
         }
         cycles = selectCycles (
             pulse ? pulseCycle.data() : table->samples.data(),
@@ -3671,10 +3674,8 @@ private:
                 }
                 if (config.wavetablePulse)
                 {
-                    const auto width = trailingPulse
-                        ? 1.0F - voice.wavetablePulseWidth : voice.wavetablePulseWidth;
-                    const auto baseWidth = trailingPulse
-                        ? 1.0F - config.wavetablePulseWidth : config.wavetablePulseWidth;
+                    const auto width = 1.0F - pulseHighTime (voice.wavetablePulseWidth);
+                    const auto baseWidth = 1.0F - pulseHighTime (config.wavetablePulseWidth);
                     warped = width <= 0.0F ? baseWidth
                         : width >= 1.0F ? 0.0F
                         : warped < width
@@ -3925,10 +3926,10 @@ private:
     static constexpr auto bandStride = (wavetableBandSteps.size() + 1) * storedCycleSize;
     CyclePair cycles;
     bool movingPosition = false;
+    bool legacyPulse = false;
     std::size_t cycleLength = 0;
     std::vector<float> wavetableBands;
     std::vector<float> pulseCycle;
-    bool trailingPulse = false;
     std::vector<RuntimeModulationRoute> noteRoutes;
     std::array<bool, runtimeDestinationCount> ampRoutes {};
     std::array<bool, runtimeDestinationCount> dynamicRoutes {};

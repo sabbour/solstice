@@ -9740,8 +9740,33 @@ TEST_CASE("pulse width sets the duty cycle of the native pulse waveform")
 
     table.id = "0";
     const auto legacy = render (config, a4, period, 440.0 * period);
-    CHECK(legacy.left[period / 8] > 0.0F);
-    CHECK(legacy.left[7 * period / 8] < 0.0F);
+    CHECK(legacy.left[period / 8] < 0.0F);
+    CHECK(legacy.left[7 * period / 8] > 0.0F);
+}
+
+TEST_CASE("Equator 1 pulse starts low and keeps a short high time at minimum width")
+{
+    DecodedWavetable table;
+    table.id = "0";
+    table.cycleLength = 2048;
+    table.samples.assign (table.cycleLength, 1.0F);
+    SourceProcessorConfig config;
+    config.source = SourceType::WavetableAsset;
+    config.wavetable = &table;
+    config.wavetablePulse = true;
+    config.level = 1.0F;
+    const std::vector<MidiEvent> on {{MidiEvent::Type::NoteOn, 0, 69, 127}};
+    config.wavetablePulseWidth = 0.25F;
+    const auto quarter = render (config, on, 9600);
+    // At 440 Hz, frame 4800 starts cycle 45.
+    CHECK(quarter.left[4812] < 0.0F);
+    CHECK(quarter.left[4896] > 0.0F);
+    const auto mean = std::accumulate (quarter.left.begin() + 4800, quarter.left.end(), 0.0) / 4800;
+    CHECK(std::abs (mean) < 0.01 * rms (quarter.left));
+    config.wavetablePulseWidth = 0.0F;
+    const auto narrow = render (config, on, 9600);
+    CHECK(rms (narrow.left) > 0.0);
+    CHECK(rms (narrow.left) < rms (quarter.left));
 }
 
 TEST_CASE("Granular BPM Sync uses tempo for grain launches")
