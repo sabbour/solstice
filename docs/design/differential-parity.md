@@ -122,6 +122,10 @@ The frozen Pulse Width cases use the installed Digital table. It sounds the same
 
 The test checks direction with and without the measured load history. In each comparison, the first metric that changes in Equator2 must also change in Solstice in the same direction. This test adds no row to the frozen matrix.
 
+The `active granular` host tests use the same checks with three takes per engine and the Granular – Textures sample set. Grain Shape compares 0.5 with 1. The change from a triangle to a narrow peak exceeds the measured window variation where the comparison with 0 does not. Grain Direction compares reverse with forward at Start Position Random Depth 0. This keeps the sample location stable as the read direction changes.
+
+Update Grain Pitch compares off with on at Rate 0 (one launch per second). The Glide route bends both notes up one octave 3,072 frames after note-on, before the measurement windows. A grain that keeps its launch pitch then differs from one that follows the bend. Each pair changes only the field under test. These supplemental tests leave the frozen presets, source sweep, control links and matrix verdict unchanged.
+
 ### Turn a mismatch into two regressions
 
 Each failed metric gets one focused DSP unit test and one controlled host case. The unit test uses generated inputs and isolates the failing stage. The host case holds the preset and MIDI context fixed and changes one field, structure, or gesture. Each regression must show the failure before the fix. The original case stays in the matrix so a local change cannot hide an integration regression. Neither a fitted tolerance nor a change to the probe after the result closes a failure.

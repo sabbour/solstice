@@ -1130,8 +1130,9 @@ std::vector<solstice::host::MidiRenderEvent> fixedMidi (MidiFixture fixture)
             add (release, juce::MidiMessage::noteOff (2, value, juce::uint8 (64)));
         return events;
     }
+    const bool grainPitch = fixture == MidiFixture::GrainPitch;
     const auto note = fixture == MidiFixture::Bass ? 36
-        : fixture == MidiFixture::SourceSweep ? 62 : 60;
+        : (fixture == MidiFixture::SourceSweep || grainPitch) ? 62 : 60;
     if (fixture == MidiFixture::Press)
         add (512, juce::MidiMessage::channelPressureChange (2, 120));
     if (fixture == MidiFixture::PressSoft)
@@ -1140,6 +1141,8 @@ std::vector<solstice::host::MidiRenderEvent> fixedMidi (MidiFixture fixture)
          juce::MidiMessage::noteOn (2, note, juce::uint8 (48)));
     if (fixture == MidiFixture::Glide)
         add (4096, juce::MidiMessage::pitchWheel (2, 12288));
+    if (grainPitch)
+        add (4096, juce::MidiMessage::pitchWheel (2, 10240));
     if (fixture == MidiFixture::SourceSweep)
         add (12288, juce::MidiMessage::pitchWheel (2, 9216));
     if (fixture == MidiFixture::Slide)
@@ -1149,11 +1152,13 @@ std::vector<solstice::host::MidiRenderEvent> fixedMidi (MidiFixture fixture)
     if (fixture == MidiFixture::PressSoft)
         add (4096, juce::MidiMessage::channelPressureChange (2, 32));
     add (24576, juce::MidiMessage::noteOff (2, note, juce::uint8 (64)));
-    if (fixture == MidiFixture::SourceSweep)
+    if (fixture == MidiFixture::SourceSweep || grainPitch)
         add (32768, juce::MidiMessage::pitchWheel (2, 8192));
     add (50176, juce::MidiMessage::noteOn (2, note, juce::uint8 (112)));
     if (fixture == MidiFixture::Glide)
         add (53248, juce::MidiMessage::pitchWheel (2, 4096));
+    if (grainPitch)
+        add (53248, juce::MidiMessage::pitchWheel (2, 10240));
     add (73728, juce::MidiMessage::noteOff (2, note, juce::uint8 (64)));
     return events;
 }

@@ -4079,7 +4079,7 @@ TEST_CASE("source matrix fixtures")
     }
 }
 
-static differential::CaseMeasurement measureWavetable (
+static differential::CaseMeasurement measureSourcePair (
     const ReferencePlugin& reference, const synth::LocalAssetResolver& assets,
     const differential::DifferentialCase& definition, const preset::PresetDocument& document)
 {
@@ -4091,17 +4091,20 @@ static differential::CaseMeasurement measureWavetable (
     PerformanceReadback performance;
     bool matches = true;
     std::string error;
+    const bool granular = definition.source == CaseSource::Granular;
+    const auto repeats = granular ? stochasticRepeats : deterministicRepeats;
     const auto host = renderReferenceBatch (
         reference, document, definition, midi, readback, performance,
-        deterministicRepeats, error, matches);
+        repeats, error, matches);
     REQUIRE_MESSAGE(error.empty(), error);
     REQUIRE(matches);
-    REQUIRE(host.renders.size() == deterministicRepeats);
+    REQUIRE(host.renders.size() == repeats);
     if (definition.id != anchorCase().id)
         REQUIRE(exactRepeats (host.renders));
     CaseMeasurement measurement;
+    measurement.stochastic = granular;
     std::vector<RenderResult> nativeRenders;
-    for (std::size_t i = 0; i < deterministicRepeats; ++i)
+    for (std::size_t i = 0; i < repeats; ++i)
     {
         nativeRenders.push_back (renderNative (
             *compiled.preset, midi, performanceSnapshot (definition.performance)));
@@ -4145,7 +4148,7 @@ TEST_CASE("isolated ring modulation follows both source levels but ignores their
         definition.fieldIds.push_back (field);
         auto doc = updateParameter (wet, {field, "0.75"}, error);
         REQUIRE_MESSAGE(doc, error);
-        const auto pair = measureWavetable (reference, assets, definition, *doc);
+        const auto pair = measureSourcePair (reference, assets, definition, *doc);
         const auto judgement = judgeCase (pair, {}, {});
         int checked = 0;
         for (const auto& metric : judgement.metrics)
@@ -4184,10 +4187,12 @@ TEST_CASE("wavetable unison keeps the reference pitch order across the stereo fi
         REQUIRE_MESSAGE(doc, error);
         doc = updateParameter (doc, {"Source 1 Wavetable Detune", "0.5"}, error);
         REQUIRE_MESSAGE(doc, error);
-        const auto strict = judgeCase (measureWavetable (reference, assets, definition, *doc), {}, {});
+        const auto strict = judgeCase (measureSourcePair (reference, assets, definition, *doc), {}, {});
         CHECK_MESSAGE(strict.status == CaseStatus::MetricPass, strict.message);
     }
 }
+
+static void checkActiveSource (const differential::BatchResult& batch);
 
 TEST_CASE("active pulse width moves both engines in the same direction")
 {
@@ -4230,15 +4235,22 @@ TEST_CASE("active pulse width moves both engines in the same direction")
         if (! isAnchor)
             REQUIRE(document->wavetableSlots().front().id.value == "pulse");
         return CaseResult {CaseStatus::Blocked, {}, {}, emptyCaseEvidence (definition, reference),
-                           measureWavetable (reference, assets, definition, *document)};
+                           measureSourcePair (reference, assets, definition, *document)};
     });
+    checkActiveSource (batch);
+}
+
+static void checkActiveSource (const differential::BatchResult& batch)
+{
+    using namespace differential;
+    REQUIRE(batch.cases.size() == 2);
     REQUIRE(batch.anchors.size() == 2);
     for (const auto& item : batch.anchors)
         REQUIRE_MESSAGE(item.result.measurement, item.result.firstFailure);
     for (const auto& item : batch.cases)
     {
         REQUIRE_MESSAGE(item.result.measurement, item.result.firstFailure);
-        // Anchor variation can hide the low-band error from a pulse with the wrong phase.
+        // Anchor variation can hide an error in a single source.
         const auto strict = judgeCase (*item.result.measurement, {}, {});
         CHECK_MESSAGE(strict.status == CaseStatus::MetricPass, item.definition.id, ": ", strict.message);
         std::cout << item.definition.id << " " << statusName (item.result.status)
@@ -4249,7 +4261,7 @@ TEST_CASE("active pulse width moves both engines in the same direction")
     CHECK(batch.cases.back().result.status == CaseStatus::AudiblePass);
     const auto& control = *batch.cases.front().result.measurement;
     const auto& target = *batch.cases.back().result.measurement;
-    const auto native = compareRenders (target.solstice, control.solstice, {}, {}, false);
+    const auto native = compareRenders (target.solstice, control.solstice, {}, {}, target.stochastic);
     for (const auto& history : {History {}, batch.equator2History})
     {
         const auto change = audibleChange (target, control, history, false);
@@ -4259,11 +4271,74 @@ TEST_CASE("active pulse width moves both engines in the same direction")
         REQUIRE(same != native.end());
         const auto referenceDelta = change->equator2 - change->solstice;
         const auto nativeDelta = same->equator2 - same->solstice;
-        std::cout << "Pulse Width 0.25 to 0.5: " << change->name << " Equator2 "
-                  << referenceDelta << ", Solstice " << nativeDelta << ", limit " << change->tolerance() << '\n';
+        std::cout << batch.cases.back().definition.id << ": " << change->name << " Equator2 "
+                  << referenceDelta << ", Solstice " << nativeDelta << ", limits "
+                  << change->tolerance() << " and " << same->tolerance() << '\n';
         CHECK_FALSE(same->matches());
         CHECK(referenceDelta * nativeDelta > 0.0);
     }
+}
+
+static void proveGranularControl (const std::string& field, const std::string& lowValue,
+                                  const std::string& context = {})
+{
+    using namespace differential;
+    juce::ScopedJuceInitialiser_GUI juce;
+    juce::DynamicLibrary referenceModule;
+    const auto reference = inspectReferencePlugin (referenceModule, referencePath, false);
+    REQUIRE_MESSAGE(reference.error.empty(), reference.error);
+    const synth::LocalAssetResolver assets;
+    const auto prefix = "source-matrix/granular/Granular " + field + "/";
+    const auto cases = selectedManifest (prefix + lowValue);
+    REQUIRE_FALSE(cases.empty());
+    auto low = cases.front();
+    REQUIRE(low.id == prefix + lowValue);
+    const auto base = buildCampaignPreset (low);
+    REQUIRE_MESSAGE(base.ok(), base.error);
+    auto document = base.value->document;
+    std::string error;
+    if (! context.empty())
+    {
+        low.fieldIds.push_back ("Source 1 Granular " + context);
+        document = updateParameter (document, {low.fieldIds.back(), "0"}, error);
+        REQUIRE_MESSAGE(document, error);
+    }
+    if (field == "Update Grain Pitch")
+        low.midi = MidiFixture::GrainPitch;
+    low.id = "active-granular/" + field + "/" + lowValue;
+    low.controlCaseId.clear();
+    auto high = low;
+    high.id = "active-granular/" + field + "/1";
+    high.controlCaseId = low.id;
+    REQUIRE(high.parameters.size() == 1);
+    REQUIRE(high.parameters.front().id == "Source 1 Granular " + field);
+    high.parameters.front().value = "1";
+    const auto anchor = buildCampaignPreset (anchorCase());
+    REQUIRE_MESSAGE(anchor.ok(), anchor.error);
+    const auto batch = executeBatch ({low, high}, [&] (const DifferentialCase& definition)
+    {
+        const auto doc = definition.id == anchorCase().id ? anchor.value->document
+            : updateParameter (document, definition.parameters.front(), error);
+        REQUIRE_MESSAGE(doc, error);
+        return CaseResult {CaseStatus::Blocked, {}, {}, emptyCaseEvidence (definition, reference),
+                           measureSourcePair (reference, assets, definition, *doc)};
+    });
+    checkActiveSource (batch);
+}
+
+TEST_CASE("active granular grain direction")
+{
+    proveGranularControl ("Grain Direction", "0", "Start Position Random Depth");
+}
+
+TEST_CASE("active granular grain shape")
+{
+    proveGranularControl ("Grain Shape", "0.5");
+}
+
+TEST_CASE("active granular update grain pitch")
+{
+    proveGranularControl ("Update Grain Pitch", "0", "Rate");
 }
 
 TEST_CASE("reference future wait completes and times out")
