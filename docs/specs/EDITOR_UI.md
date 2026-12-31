@@ -216,6 +216,12 @@ Sampler and Granular sources keep their type and content visible. For these sour
 
 The type selector switches a source among Wavetable, Sampler, Noise, and Granular. The source row and center panel change to the new type at the same time. The source stays selected. The confirmation lists type-specific controls that reset and routes that no longer have a target. The preset planner can block a type change. The editor then shows the reason and keeps the stored type.
 
+#### Source previews
+
+Before you play a note, each source row and its expanded graph show the selected sound. This works in both the desktop editor and Solstice VST3. A wavetable shows its current cycle. Sampler and Granular show the sample shape. Noise shows a short signal from the selected generator. A source with power off keeps its dim preview.
+
+When you change sounds, the graph clears the old shape. If Solstice cannot read the new sound, the graph stays empty. During playback, each active graph shows its own signal. After the note ends, the [source preview](../design/phase-980-source-previews.md) returns. The analyzer shows the mixed output.
+
 #### Content browser
 
 A click on the content name of a Wavetable, Sampler, or Granular source opens the content browser over the source area. Equator2 calls it the minibrowser. Its top is level with the top of the source row. For Sources 1 to 3, it opens to the right of the content arrows. For Sources 4 to 6, it opens to the left of the content name. Wavetable and sample sources use the same browser, so you learn it once. Before this browser, Solstice showed one flat list that had no categories and no search. That list also left out the wavetables that Equator2 keeps in its program file, and the VST3 editor showed only the content of the open preset. The browser lets you find one item among more than 500 wavetables and 570 sample sets, in the same place as Equator2.
