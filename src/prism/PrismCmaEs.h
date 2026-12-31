@@ -4,7 +4,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace solstice::prism
@@ -76,8 +78,10 @@ struct PrismCmaEsRequest
     std::size_t population = 0;
     std::uint64_t seed = 0;
     PrismSearchProgress search;
-    /** Optional raw coordinates for the first draw. Wrong length or out-of-range values fail validation. */
-    std::vector<double> firstDraw;
+    /** Optional raw coordinates by zero-based generation and draw.
+     * Invalid slots, wrong lengths and out-of-range values fail validation.
+     */
+    std::map<std::pair<std::size_t, std::size_t>, std::vector<double>> proposals;
 };
 
 /** Completed, cancelled, and failed searches own their best completed candidate. */

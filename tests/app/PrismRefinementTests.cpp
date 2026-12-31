@@ -441,6 +441,37 @@ TEST_CASE("PRISM scratch tries a clean mix within the first pair and respects pi
     CHECK(*trials[0]->bytes() == first);
 }
 
+TEST_CASE("PRISM scratch tries short and sustained notes without forcing a clean winner")
+{
+    auto input = request();
+    input.population = 4;
+    input.tryCleanMix = true;
+    input.document = set(input.document, "Source 2 Enabled", "1.0");
+    input.document = set(input.document, "Source 2 Type", "2.0");
+    input.document = set(input.document, "Amp Envelope Sustain", "0.6");
+    input.document = set(input.document, "Amp Envelope Release", "0.5");
+    input.document = set(input.document, "Filter 1 Drive", "0.7");
+    input.document = set(input.document, "Source 1 Wavetable Unison", "1.0");
+    input.document = set(input.document, "Source 1 Wavetable Detune", "0.3");
+    input.controls = {"Source 1 Level", "Source 2 Level", "Amp Envelope Sustain",
+                      "Amp Envelope Release", "Filter 1 Drive", "Source 1 Wavetable Detune"};
+    input.pinned = {"Filter 1 Drive"};
+    input.initialAudio = {input.clips.front().clip.reference};
+    std::vector<std::shared_ptr<const preset::PresetDocument>> trials;
+    input.evaluated = [&](const auto& snapshot, auto, const auto&) { trials.push_back(snapshot.document); };
+    const auto result = app::runPrismRefinement(input, fake(), {}, [&] { return trials.size() == 21; });
+    REQUIRE(result.renders == 21);
+    REQUIRE(trials.size() == 21);
+    CHECK(field(*trials[16], "Amp Envelope Sustain") < field(*trials[0], "Amp Envelope Sustain"));
+    CHECK(field(*trials[16], "Amp Envelope Release") < field(*trials[0], "Amp Envelope Release"));
+    CHECK(field(*trials[17], "Amp Envelope Sustain") > field(*trials[0], "Amp Envelope Sustain"));
+    CHECK(field(*trials[20], "Source 1 Wavetable Detune") < field(*trials[0], "Source 1 Wavetable Detune"));
+    CHECK(field(*trials[20], "Source 1 Wavetable Unison") == 1.0);
+    for (const auto& trial : trials)
+        CHECK(field(*trial, "Filter 1 Drive") == 0.7);
+    CHECK(result.best.document == input.document);
+}
+
 TEST_CASE("PRISM refinement pins controls and rejects inactive or categorical controls")
 {
     auto input = request();

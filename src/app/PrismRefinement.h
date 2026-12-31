@@ -44,7 +44,7 @@ struct PrismRefinementRequest
      */
     std::function<void(const PrismRefinementSnapshot&, std::size_t,
                        const std::vector<PrismFieldChange>&)> evaluated;
-    /** From scratch can replace the first draw with a cleaner mix of active sources. */
+    /** From scratch can compare cleaner mixes and note shapes in place of random draws. */
     bool tryCleanMix = false;
 };
 

@@ -29,7 +29,7 @@ std::vector<double> quadratic(const std::vector<double>& point)
     return {x * x + 0.8 * x * y + y * y};
 }
 
-TEST_CASE("CMA-ES replaces one draw without shifting the population or the search plot")
+TEST_CASE("CMA-ES replaces scheduled draws without shifting the population or the search plot")
 {
     auto input = request();
     std::vector<std::vector<double>> draws;
@@ -41,21 +41,26 @@ TEST_CASE("CMA-ES replaces one draw without shifting the population or the searc
     REQUIRE(runPrismCmaEs(input, collect, stop).status == PrismCmaEsStatus::Cancelled);
     const auto original = draws;
     draws.clear();
-    input.firstDraw = {1.7, 18.2};
+    input.proposals[{0, 0}] = {1.7, 18.2};
+    input.proposals[{1, 0}] = {-1.0, 11.0};
     solstice::prism::PrismSearchGeneration first;
     input.search = [&](const auto& plot) { if (plot.generation == 1) first = plot; };
-    const auto result = runPrismCmaEs(input, collect, [&] { return first.generation == 1; });
-    REQUIRE(draws.size() == original.size());
+    const auto result = runPrismCmaEs(input, collect, [&] { return draws.size() == original.size() + 1; });
+    REQUIRE(draws.size() == original.size() + 1);
     CHECK(draws[0] == original[0]);
-    CHECK(draws[1] == input.firstDraw);
-    CHECK(std::equal(draws.begin() + 2, draws.end(), original.begin() + 2));
-    CHECK(result.bestValues == input.firstDraw);
+    CHECK(draws[1] == input.proposals.at({0, 0}));
+    CHECK(std::equal(original.begin() + 2, original.end(), draws.begin() + 2));
+    CHECK(draws.back() == input.proposals.at({1, 0}));
+    CHECK(result.bestValues == input.proposals.at({0, 0}));
     REQUIRE(first.samples.size() == input.population);
     CHECK(first.samples.front().values[0] == doctest::Approx(0.94));
     CHECK(first.samples.front().values[1] == doctest::Approx(0.82));
-    input.firstDraw = {3.0, 18.2};
+    input.proposals[{1, 0}] = {3.0, 18.2};
     CHECK(runPrismCmaEs(input, collect).status == PrismCmaEsStatus::InvalidInput);
-    input.firstDraw.pop_back();
+    input.proposals[{1, 0}] = {1.0};
+    CHECK(runPrismCmaEs(input, collect).status == PrismCmaEsStatus::InvalidInput);
+    input.proposals.clear();
+    input.proposals[{0, input.population}] = {1.0, 11.0};
     CHECK(runPrismCmaEs(input, collect).status == PrismCmaEsStatus::InvalidInput);
 }
 

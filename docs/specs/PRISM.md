@@ -108,7 +108,7 @@ When **Effects Bypass** is on, **From scratch** keeps the effect settings but sk
 
 When PRISM can adjust both a wavetable and a noise source, **From scratch** tries one cleaner mix in place of a random candidate. It lowers noise, filter drive and wet effect levels. It also shortens long unsynced amplitude envelopes to suit the notes. The same score decides whether the mix wins. Pinned controls keep their values and the render budget stays the same.
 
-PRISM also compares different ways to shape notes. A short sound leaves space between attacks. A sustained sound keeps the level of a held chord. The reference decides which shape fits. These comparisons replace random candidates within the same budget.
+For this mix with an unsynced amplitude envelope, PRISM also tries short and sustained notes. The short version removes wet effects and shortens the release when the clip has a measurable tail. The sustained version keeps the level of held notes. If Unison is on and Detune is adjustable, PRISM also tries a small pitch spread. The reference decides which version fits. These comparisons replace random candidates within the same budget.
 
 From scratch plays the detected notes with Source 1 Coarse at zero semitones. If you pin Source 1 Coarse, PRISM keeps your tuning.
 
