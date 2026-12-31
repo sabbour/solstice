@@ -7,6 +7,14 @@ Solstice is a Windows desktop MPE preset editor and Soundpack builder. It plays 
 
 Download the [signed Windows x64 Dev installer](https://github.com/sabbour/solstice/releases/download/dev/Solstice-dev-windows-x64-setup.exe). The [user guide](https://sabbour.me/solstice/guide/) covers setup and sound design. The [release notes](https://sabbour.me/solstice/release-notes) describe the Dev download.
 
+## Watch the sound design tour
+
+[![Watch the Solstice sound design tour (9:21)](docs/site/public/images/hero-synth.png)](https://github.com/sabbour/solstice/releases/download/sound-design-tour/Solstice.mp4)
+
+[Watch the video (9:21)](https://github.com/sabbour/solstice/releases/download/sound-design-tour/Solstice.mp4) · [English captions](https://github.com/sabbour/solstice/releases/download/sound-design-tour/Solstice.srt)
+
+Build a brass sound, bend one note of a chord on the Seaboard, and edit a PRISM match. Hear the organ and bass separately, then play them together on two Solstice VST3 tracks.
+
 ## What Solstice does
 
 - **Onboarding and setup:** Checks ROLI Studio Player 1.4.1 hashes, creates backups, configures `ROLI Studio Player.exe` and `ROLI Studio Player.vst3` to load presets and soundpacks from Solstice on user confirmation, and recovers interrupted setup steps.
