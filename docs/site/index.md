@@ -121,10 +121,10 @@ Listen to the stem and compare up to three sounds while PRISM searches. Select a
 [Match audio with PRISM](/guide/prism)
 </div>
 <figure class="sol-frame">
-  <a href="./images/prism-search.png">
-    <img src="/images/prism-search.png" width="1461" height="972" loading="lazy" alt="PRISM matches two notes from the Keys stem. The search map and score history appear beside three ranked previews.">
+  <a href="./images/prism-heatmap.png">
+    <img src="/images/prism-heatmap.png" width="1461" height="972" loading="lazy" alt="PRISM shows the expanded Factory heatmap for Glass Horizon, with seven controls across eight generations.">
   </a>
-  <figcaption>Compare the same phrase with Play Reference and Play 1. The star marks the best score so far.</figcaption>
+  <figcaption>Factory started with Glass Horizon. Each heatmap row tracks one control. Each column shows the best trial in that generation.</figcaption>
 </figure>
 </section>
 
