@@ -9794,7 +9794,8 @@ TEST_CASE("Granular grain starts follow the Equator2 scan range")
         REQUIRE(nearEnd[48] > 0.0F);
         for (const auto* scan : {"0", "0.03125", "0.375"})
         {
-            CAPTURE(scan, right);
+            CAPTURE(scan);
+            CAPTURE(right);
             const auto backward = play ("0", scan, "0", right);
             CHECK(backward[1] > 0.0F);
             CHECK(backward[48] > nearEnd[48]);
@@ -9822,6 +9823,32 @@ TEST_CASE("Granular grain starts follow the Equator2 scan range")
         widest = std::max (widest, ratio);
     }
     CHECK(widest > 1.2);
+}
+TEST_CASE("Granular interpolates long samples at single precision without rounding each phase advance")
+{
+    GeneratedAssets assets;
+    assets.audio.sampleRate = 44100;
+    // Position 0.5 leaves 2^19 frames on each side of a 300-frame grain.
+    constexpr std::size_t frames = (1U << 20) + 301;
+    assets.audio.channels[0].resize (frames);
+    assets.audio.channels[1].assign (frames, 1.0F);
+    for (std::size_t i = 0; i < frames; ++i)
+        assets.audio.channels[0][i] = static_cast<float> (i % 2);
+    const auto document = graphDocument (0x04U, "1", "1", "0", {
+        {"Source 3 Granular Rate", "0.1515151560306549"}, {"Source 3 Granular Grain Size", "0"},
+        {"Source 3 Granular Position", "0.5"}, {"Source 3 Granular Scan Rate", "0.5"},
+        {"Source 3 Granular Grain Direction", "1"}, {"Source 3 Granular Stereo Width", "1"},
+        {"Source 3 Granular Start Position Random Depth", "0"}, {"Source 3 Granular Pitch Random Depth", "0"}});
+    const auto compiled = compileRuntimePreset (*document, assets);
+    REQUIRE(compiled.preset);
+    PresetProcessor processor (*compiled.preset, 48000.0);
+    const MidiEvent note {MidiEvent::Type::NoteOn, 0, 60, 127, 2};
+    StereoBlock output;
+    processor.processBlock (output, &note, 1);
+    // The first shared offset rounds to 1/16 frame. After 48 steps of 0.91875,
+    // the left channel reads 3/16 of the way from frame 524332 to 524333.
+    REQUIRE(output.right[48] > 0.0F);
+    CHECK(output.left[48] / output.right[48] == doctest::Approx (0.1875));
 }
 TEST_CASE("Granular launches on the Equator2 frame grid with a 1 ms minimum window side")
 {
