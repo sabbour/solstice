@@ -77,7 +77,9 @@ The plug-in uses the same base and Soundpack catalogs as the desktop application
 
 ### Play MIDI and MPE
 
-Each instance uses 120 BPM until the DAW sends a finite, positive tempo. Synced playback follows that tempo even when transport is stopped. If the DAW omits the tempo or sends an invalid value, playback keeps the last valid tempo until the next valid update. The plug-in does not save this rate in the preset or project. A DAW grid start still needs a running transport, a current valid tempo and a beat position.
+In GLOBAL, `EXTERNAL` follows the DAW and `INTERNAL` uses the [user tempo](EDITOR_UI.md#global-preset-settings). New instances start in `EXTERNAL`. Each instance tracks the last finite, positive DAW tempo in both modes, even when transport stops. Before the first valid tempo, the external clock runs at 120 BPM. If the DAW omits the tempo or sends an invalid value, this clock keeps its last valid rate. A DAW grid start still needs a running transport, a current valid DAW tempo and a beat position.
+
+State version 7 saves the clock source and fractional user tempo outside the preset. Earlier projects use `EXTERNAL` and a user tempo of 120 BPM. The project does not store the DAW tempo. The [Equator2 2.5.2 glide measurements](https://github.com/sabbour/solstice/pull/961) establish the playback rates and restore behavior.
 
 The DAW sends note-on, note-off, pitch bend, CC74, channel pressure, and reset events. The processor splits variable-size blocks into chunks of at most 512 frames. It rebases each event offset inside its chunk. A note-off retains its velocity for the Lift expression curve. A note from the editor piano starts at the next audio block, with the DAW MIDI of that block. When the user releases a piano key, its note-off reaches the next audio block with its release velocity for Lift. A fast burst of notes can leave no space for a release velocity. Then the note still stops at the next audio block, with a release velocity of 0.
 

@@ -26,4 +26,10 @@ Focused tests cover 120 BPM at startup, the clamp and arrow steps, first tap and
 
 ## Not in this phase
 
-External standalone clock selection remains unavailable. VST3 clock selection, absent host tempo, transport changes and saved host-mode state remain open in #717. The isolated host test in the issue must prove those behaviors before the VST3 path changes.
+External standalone clock selection remains unavailable.
+
+## VST3 clock follow-up
+
+The [Equator2 VST3 tests](https://github.com/sabbour/solstice/pull/961) measured a constant 101 BPM in internal mode. External mode used the latest DAW tempo, even when the DAW supplied that tempo during internal playback. A fresh instance restored the source and user tempo but started its external clock at 120 BPM.
+
+The processor owns both settings so the editor can close without a clock change. State version 7 adds a source byte and a user tempo float after the tuning fields. At block entry the processor reads the selected clock and updates the DAW rate independently. The grid still needs current transport data. The shared editor uses the existing clock controls and tap calculation.
