@@ -5274,6 +5274,8 @@ void PresetProcessor::adoptVoicesFrom (PresetProcessor& previous) noexcept
         monoHeldCount = previous.monoHeldCount;
         monoVoice = previous.monoVoice;
         monoSounding = previous.monoSounding;
+        monoStartFrame = previous.monoStartFrame;
+        monoRetriggerAt = previous.monoRetriggerAt;
         monoLegatoHoldUntil = previous.monoLegatoHoldUntil;
     }
     freeMultiMod = previous.freeMultiMod;
@@ -5318,6 +5320,7 @@ PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate
     if (! std::isfinite (sampleRate) || sampleRate < 1.0 || sampleRate > 384000.0)
         sampleRate = 48000.0;
     rate = sampleRate;
+    monoFadeFrames = static_cast<std::uint32_t> (std::lround (0.001 * rate));
     // Equator2 follows the released voice with a 1 ms attack and a 200 ms decay.
     // The voice stops after 20 ms below -80 dB.
     const auto gateCoefficient = [sampleRate] (const double seconds)
@@ -5840,6 +5843,7 @@ void PresetProcessor::reset() noexcept
     noteModulation = {};
     monoHeldCount = 0;
     monoVoice = -1;
+    monoRetriggerAt = 0;
     monoLegatoHoldUntil = 0;
     releaseGates = {};
     stagedDestination = {};
@@ -5979,6 +5983,19 @@ void PresetProcessor::processBlock (
                 sources[i].processPresetEvent (annotated, hasRoutes, routedAttack);
         return annotated;
     };
+    const auto startMono = [&] (MidiEvent next, std::size_t offset, bool legato)
+    {
+        next.sampleOffset = offset;
+        next.monoTransfer = monoVoice >= 0;
+        next.legato = legato;
+        const auto annotated = dispatchMidi (next);
+        if (annotated.presetVoice >= 0)
+        {
+            monoVoice = annotated.presetVoice;
+            monoSounding = next;
+            monoStartFrame = performanceFrame + offset;
+        }
+    };
     const auto processMidi = [&] (const MidiEvent& event)
     {
         const bool noteOn = event.type == MidiEvent::Type::NoteOn && event.velocity > 0;
@@ -5991,7 +6008,17 @@ void PresetProcessor::processBlock (
         }
         if (event.type == MidiEvent::Type::AllNotesOff || event.type == MidiEvent::Type::AllSoundOff
             || event.type == MidiEvent::Type::Reset)
+        {
             monoHeldCount = 0;
+            if (event.type == MidiEvent::Type::Reset)
+                monoRetriggerAt = 0;
+        }
+        if (event.type == MidiEvent::Type::MidiOverflow && monoRetriggerAt != 0)
+        {
+            const auto end = std::remove_if (monoHeld.begin(), monoHeld.begin() + monoHeldCount,
+                [&] (const MidiEvent& held) { return held.local == event.local; });
+            monoHeldCount = static_cast<std::size_t> (end - monoHeld.begin());
+        }
         if ((! noteOn && ! noteOff) || event.note < 0 || event.note > 127
             || event.velocity < 0 || event.velocity > 127)
         {
@@ -6010,20 +6037,16 @@ void PresetProcessor::processBlock (
             monoHeldCount = static_cast<std::size_t> (end - monoHeld.begin());
         };
         const auto eventFrame = performanceFrame + event.sampleOffset;
-        // Sends next to the mono voice. A legato change keeps the envelopes, a retrigger starts again.
-        const auto play = [&] (MidiEvent next, bool legato)
-        {
-            next.sampleOffset = event.sampleOffset;
-            next.monoTransfer = monoVoice >= 0;
-            next.legato = legato;
-            const auto annotated = dispatchMidi (next);
-            if (annotated.presetVoice >= 0)
-            {
-                monoVoice = annotated.presetVoice;
-                monoSounding = next;
-            }
-        };
         const bool legatoMode = voiceMode == VoiceMode::MonoLegato;
+        const auto changeKey = [&]
+        {
+            // A chord on one frame has no previous audio to fade.
+            if (! legatoMode && monoVoice >= 0 && eventFrame > monoStartFrame
+                && monoFadeFrames != 0 && noteModulation[static_cast<std::size_t> (monoVoice)].active)
+                monoRetriggerAt = eventFrame + monoFadeFrames;
+            else
+                startMono (monoHeld[monoHeldCount - 1], event.sampleOffset, legatoMode);
+        };
         if (noteOn)
         {
             const bool held = monoHeldCount > 0;
@@ -6034,18 +6057,19 @@ void PresetProcessor::processBlock (
                 --monoHeldCount;
             }
             monoHeld[monoHeldCount++] = event;
+            if (monoRetriggerAt != 0)
+                return;
             if (held)
             {
                 if (! legatoMode || eventFrame >= monoLegatoHoldUntil)
-                    play (event, legatoMode);
+                    changeKey();
                 return;
             }
             // Mono plays one voice, so a new key after a release starts that voice again.
             if (legatoMode && monoVoice >= 0
                 && noteModulation[static_cast<std::size_t> (monoVoice)].active)
-                monoLegatoHoldUntil = eventFrame
-                    + static_cast<std::uint64_t> (std::lround (48.0 * rate / 48000.0));
-            play (event, false);
+                monoLegatoHoldUntil = eventFrame + monoFadeFrames;
+            startMono (event, event.sampleOffset, false);
             return;
         }
         if (monoHeldCount == 0)
@@ -6055,15 +6079,16 @@ void PresetProcessor::processBlock (
         }
         removeKey();
         // A held key that does not sound has no voice. Its release changes only the held list.
-        if (! sameKey (monoSounding, event))
+        if (monoRetriggerAt != 0 || ! sameKey (monoSounding, event))
             return;
         if (monoHeldCount > 0)
         {
-            play (monoHeld[monoHeldCount - 1], legatoMode);
+            changeKey();
             return;
         }
         dispatchMidi (event);
-    };    midiTransformer.beginBlock (rate, performance.tempoBpm, performance.config, performance.transport,
+    };
+    midiTransformer.beginBlock (rate, performance.tempoBpm, performance.config, performance.transport,
                                 performanceFrame, processMidi);
     std::array<float, maxRuntimeRoutes> globalMacroOffsets {};
     for (std::size_t index = 0; index < modulationRouteCount; ++index)
@@ -6308,6 +6333,22 @@ void PresetProcessor::processBlock (
         if (++globalRouteCache->generation == 0)
             ++globalRouteCache->generation;
         controlEvent = false;
+        if (monoRetriggerAt != 0 && performanceFrame + frame == monoRetriggerAt)
+        {
+            // Keys can change during the fade. Start the last one still down.
+            monoRetriggerAt = 0;
+            if (monoHeldCount != 0)
+                startMono (monoHeld[monoHeldCount - 1], frame, false);
+            else
+            {
+                const auto voice = static_cast<std::size_t> (monoVoice);
+                for (std::size_t i = 0; i < sources.size(); ++i)
+                    if (sourceActive (i))
+                        sources[i].stopPresetVoice (voice);
+                noteModulation[voice] = {};
+                monoVoice = -1;
+            }
+        }
         while (events != nullptr && eventIndex < eventCount && events[eventIndex].sampleOffset <= frame)
         {
             midiTransformer.input (
@@ -6790,6 +6831,12 @@ void PresetProcessor::processBlock (
                     filterInputsRight[filter] * filterInputGains[filter];
             }
             float voiceLeft = 0.0F, voiceRight = 0.0F;
+            if (monoRetriggerAt != 0 && voice == static_cast<std::size_t> (monoVoice))
+            {
+                const auto remaining = monoRetriggerAt - (performanceFrame + frame);
+                for (auto& gain : mix.gains)
+                    gain *= static_cast<float> (remaining) / static_cast<float> (monoFadeFrames);
+            }
             for (std::size_t bus = 0; bus < outputBuses.size(); ++bus)
             {
                 for (std::size_t filter = 0; filter < outputs; ++filter)

@@ -142,6 +142,21 @@ For a custom sequence, repeat `--transport FRAME running|stopped BPM|none` on on
 
 In `summary.json`, `rampSeconds` measures the octave time from the slope between MIDI pitches 63 and 69. `rampOffsetSeconds` gives the time where that line crosses pitch 60, relative to note-on. The actual pitch starts to change before that point. The probe compares the slope with the [free or synced duration](specs/SYNTH_ENGINE.md) to within one 10 ms measurement step. At zero Duration, the pitch must settle within half a pitch window.
 
+### Global control reference
+
+For #692, compare the init MPE variants in `global_controls.py` with Equator2 VST3 2.5.2 at 48 kHz and 512 frames per block. Check the preset UUID, parameter values and modulation connection in the component state before each render. The stored values matched readback in these cases. The table gives the measured octave ramp in milliseconds, except for FX MOD.
+
+| Control | Stored value and readback | Equator2 | Solstice |
+| --- | --- | ---: | ---: |
+| Portamento | Mono Retrigger, Duration 0.25 then 0.5, Sync off | 157.453 / 1249.991 | 157.200 / 1249.993 |
+| TIME SYNC | Duration 0.5, Sync 0 then 1 at 120 BPM | 1249.991 / 333.360 | 1249.993 / 333.357 |
+| TEMPO | Sync 1, host 60 then 120 BPM. `MasterClock` kept Mode 1 and UserBpm 120. | 666.647 / 333.360 | 666.667 / 333.357 |
+| FX MOD | Effect Modulation Mode 0, 1, 2, 3 | 2.759 / 0.614 / 11.165 / 2.840 | 2.803 / 0.617 / 11.209 / 2.864 |
+
+The FX MOD values are raw float RMS before clipping. Route `Strike 1:0` to `Effect 1:118` with weight 0.5 and use the three `FX_NOTES` strikes. The signal exceeds full scale. Do not compare these numbers with a 16-bit WAV.
+
+For the Retrigger fade, set Duration to `0.18420157493201936` and turn Sync off. Play notes 60 and 72 at frames 4800 and 28800. Shift each note independently by 0 or 256 frames. First confirm that a repeated render matches. With the second note fixed, changing the first note changed the first 48 frames of the transition in both engines. The samples within each engine then matched through 200 ms. This checks the outgoing voice, not the onset of the new attack.
+
 ### Equator2 clock reference
 
 For #717, use the same six glides in Equator2 VST3 2.5.2. The component stores `MasterClock` beside `EQUATOR_PRESET` in `Eq2CoreState`. Set `Mode` to `0` and `UserBpm` to `101.0` once. Run the sequence. Change only `Mode` to `1`, repeat the sequence, then return to `0` and repeat it. Save each mode after the render. Open each state in a separate fresh instance and repeat the sequence without changing the clock.
