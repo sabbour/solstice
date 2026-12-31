@@ -2025,6 +2025,54 @@ TEST_CASE("PRISM match time limit keeps the best Factory snapshot and distinguis
     CHECK(*flow.live->bytes() == flow.liveBytes);
 }
 
+TEST_CASE("PRISM retires both paused workers after an editor change or shutdown")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    TestDirectory directory;
+    const auto source = directory.path() / "lead.wav";
+    writeWav(source, MatchFlow::frames);
+    MatchFlow flow;
+    std::atomic<int> started { 0 }, stopped { 0 };
+    app::PrismJointMatchers matchers;
+    matchers.field = [&](const auto&, const auto&, const auto&, const auto&, const auto& stop, const auto& progress)
+        -> std::optional<app::PrismFieldMatchResult> {
+        ++started;
+        progress(nativeSnapshot(flow.live));
+        while (!stop())
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        ++stopped;
+        return std::nullopt;
+    };
+    matchers.scratchField = matchers.field;
+    ui::AppShell shell;
+    prepare(shell);
+    {
+        app::PrismController prism(shell, directory.path() / "cache", {}, {}, flow.separator(), flow.analyzer(),
+                                   flow.presetSource(), flow.renderer(), {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, matchers);
+        importSource(prism, source);
+        const auto& model = prism.panel().model();
+        prism.act({ ui::PrismActionKind::SetMatchSeconds, {}, 1 });
+        prism.act({ ui::PrismActionKind::SelectMatchMode, "both" });
+        markAndSeparate(prism, "0-57600");
+        waitFor(prism, [&] { return model.state != ui::PrismImportState::Importing; });
+        prism.act({ ui::PrismActionKind::SelectStem, "bass" });
+        startMatch(prism);
+        waitFor(prism, [&] { return started.load() == 2 && model.matchPaused; });
+        const auto run = model.activeMatchRun;
+        SUBCASE("editor change") {
+            ++flow.generation;
+            prism.act({ ui::PrismActionKind::ContinueMatch, {}, 0, run });
+            CHECK(model.activeMatchSeconds == 1);
+            waitFor(prism, [&] { return stopped.load() == 2 && !model.matchPaused; });
+            CHECK(model.activeMatchRun == 0);
+            CHECK_FALSE(model.match.hasCandidate);
+            CHECK_FALSE(model.canSwitchResult);
+        }
+        SUBCASE("shutdown") {}
+    }
+    CHECK(stopped.load() == 2);
+}
+
 TEST_CASE("PRISM match time limit plays completed improvements without restarting the search")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;

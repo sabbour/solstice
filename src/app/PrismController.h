@@ -101,7 +101,8 @@ using PrismFactoryPresetSource =
  * Local-model match entry points.
  *
  * A null optional result reports a model or proposal error. The callbacks own
- * their model state and run only on a job worker. progress receives complete
+ * their model state and run on workers. Compare both calls one Factory matcher
+ * and one From scratch matcher at the same time. progress receives complete
  * candidates synchronously and must return promptly. field and pair run the
  * Factory mode. scratchField and scratchPair run the From scratch mode and get
  * an empty factory list. An empty scratchField hides the MATCH MODE row.
@@ -567,6 +568,7 @@ private:
     void stopAudition();
     void dropStaleMatch();
     bool candidateCurrent() const;
+    bool runCurrent() const;
     bool matchCurrent(const PrismStartingPreset& start) const;
     void showMatch(const PrismStartingPreset& start);
     bool showsMatchResult() const noexcept;
