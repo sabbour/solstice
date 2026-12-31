@@ -4005,7 +4005,7 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
         for (std::size_t i = 0; i < runtime.sources.size(); ++i)
         {
             auto& source = runtime.sources[i];
-            if (! source.enabled || source.config.source != SourceType::Sampler)
+            if (! source.enabled)
                 continue;
             const auto toLevel = [i] (const RuntimeModulationRoute& route)
             {
@@ -4017,17 +4017,22 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
                 const auto& route = runtime.modulationRoutes[j];
                 if (toLevel (route))
                 {
-                    envelope |= route.source == RuntimeModulationSource::AmpEnvelope && route.weight > 0.0F;
+                    envelope |= route.weight > 0.0F
+                        && (route.source == RuntimeModulationSource::AmpEnvelope
+                            || route.source == RuntimeModulationSource::Envelope2
+                            || route.source == RuntimeModulationSource::Envelope);
                     if (route.source == RuntimeModulationSource::Keytracking)
                     {
                         const auto mode = runtime.noteSources->keytracking[route.sourceTarget].mode;
-                        keytracking |= mode == KeytrackingMode::Scale || mode == KeytrackingMode::LimitMax;
+                        keytracking |= mode == KeytrackingMode::Scale
+                            || (source.config.source == SourceType::Sampler
+                                && mode == KeytrackingMode::LimitMax);
                     }
                 }
             }
             if (! envelope || ! keytracking)
                 continue;
-            // The converted sampler uses a zero base and scales each route before Keytracking combines them.
+            // Equator2 scales each route by the stored level before Keytracking combines them.
             for (std::size_t j = 0; j < runtime.modulationRouteCount; ++j)
             {
                 auto& route = runtime.modulationRoutes[j];
