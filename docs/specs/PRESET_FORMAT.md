@@ -28,6 +28,8 @@ The preset is a line-oriented UTF-8 text document. The root contains numeric `PA
 
 The `init MPE` fixture contains 458 `<PARAM>` records. Their values are all decimal strings, but their display meanings differ. The fixture also contains five `MacroDescription:N` records. A tag such as `<MacroDescription:0 .../>` makes the document invalid as standard XML. Solstice uses a tolerant lexer and preserves the original text instead of writing it through an XML serializer.
 
+In `MacroDescriptions`, the direct children numbered 0 through 4 name Macro 1, 2, 3, X, and Y. Each name uses the case-sensitive `Value` attribute. These labels are separate from macro values and modulation endpoints. A rename replaces only the selected attribute text and escapes markup characters. An absent or empty name displays the default label.
+
 ## Components
 
 ### `PresetDocument`

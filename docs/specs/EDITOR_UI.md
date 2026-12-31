@@ -10,6 +10,12 @@ Equator2 2.5.1 defines the screens, section order, control order, labels, value 
 
 ## Behavior
 
+### Rename macros
+
+In the Synth macro panel, select **Rename** to show the name fields for Macro 1, 2, 3, X, and Y. Enter a name and press Return. Escape cancels the current edit. Clear a name to show the default label. Select **Done** to return to the live controls. Names belong to the preset, so an audio device is not required.
+
+Synth, Perform, and the loaded preset in the browser show the same labels. Undo and Redo restore each name. Saving and reopening the preset keeps the names, values, and modulation assignments. See [the rename design](../design/phase-923-macro-names.md).
+
 ### Editor canvas
 
 The editor shows one fixed canvas with the top bar, active page, lower workspace, and open overlay. Resize scales the whole canvas, menus and tooltips included. The top bar stays on one row. The panels keep their positions and sizes relative to each other. The page has no scrollbars, except on a display too small for the 68% scale floor. There the window fills the work area and the canvas scrolls. A list can scroll inside its own panel.

@@ -857,6 +857,10 @@ This is the mono state of the [GLOBAL modal](#effects-global). `VOICE MODE` show
 
 ![MACROS in the fader layout](51-macros-faders.png)
 
+Select **Rename** to edit the five labels. **Done** returns to the same control layout.
+
+![Macro panel before and after selecting Rename](macro-names.png)
+
 - **Goal:** Play the five macros as vertical faders after you switch the `MACROS` layout.
 - **Issue:** #66
 - **Spec:** [EDITOR_UI.md](../../docs/specs/EDITOR_UI.md#first-row)

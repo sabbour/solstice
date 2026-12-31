@@ -1900,6 +1900,9 @@ struct LowerWorkspace::Parts
     GraphFrame<XyPad> padFrame;
     XyPad& pad { padFrame.control };
     IconButton macroLayout;
+    ActionButton rename { "Rename", ActionButton::Variant::Secondary };
+    std::array<TextField, liveMacroCount> names;
+    std::optional<std::uint64_t> namingGeneration;
 
     Box modulationTabs;
     WorkspaceButton panelsTab { WorkspaceButton::Style::Tab, "workspace.modulation.panels", "MOD PANELS" };
@@ -2059,6 +2062,33 @@ LowerWorkspace::Parts::Parts(LowerWorkspace& workspace)
                                &faders[3], &padFrame, &dials[4], &faders[4], &macroLayout });
     macroRegion.place(reset, rect(geometry::macroReset));
     macroRegion.place(macroLayout, rect(geometry::macroLayout));
+    macroRegion.addAndMakeVisible(rename);
+    macroRegion.place(rename, rect(geometry::macroRename));
+    rename.setComponentID("workspace.macros.rename");
+    rename.setCompact(true);
+    rename.onClick = [this, &workspace]
+    {
+        if (namingGeneration)
+        {
+            for (auto& name : names)
+                name.commitEdit();
+            namingGeneration.reset();
+        }
+        else
+            namingGeneration = workspace.model_.structure.documentGeneration;
+        arranged.reset();
+        workspace.update();
+    };
+    for (std::size_t i = 0; i < names.size(); ++i)
+    {
+        macroRegion.addChildComponent(names[i]);
+        macroRegion.place(names[i], rect(geometry::macroDials[i]));
+        names[i].setEventCallback([this, &workspace, i](const TextEvent& event)
+        {
+            if (event.gesture == TextGesture::Commit && namingGeneration)
+                workspace.send(RenameMacro { static_cast<int>(i), event.text.trim(), *namingGeneration });
+        });
+    }
 
     // The modulation tabs over the MOD PANELS curves or the MOD MATRIX connections.
     modulationTabs.setRegion("Modulation/Tabs", "Center");
@@ -2562,12 +2592,16 @@ void LowerWorkspace::Parts::layoutPanels(const EditorPanelState& state, const Wo
     const auto faderLayout = view.macros == MacroLayout::Faders;
     for (std::size_t macro = 0; macro < dials.size(); ++macro)
     {
-        dials[macro].setVisible(!faderLayout);
-        faders[macro].setVisible(faderLayout);
+        dials[macro].setVisible(!faderLayout && !namingGeneration);
+        faders[macro].setVisible(faderLayout && !namingGeneration);
+        names[macro].setVisible(namingGeneration.has_value());
         macroRegion.place(dials[macro], rect(geometry::macroDials[macro]));
         macroRegion.place(faders[macro], rect(geometry::macroFaders[macro]));
     }
     macroRegion.place(padFrame, rect(faderLayout ? geometry::faderPad : geometry::dialPad));
+    padFrame.setVisible(!namingGeneration);
+    macroLayout.setVisible(!namingGeneration);
+    reset.setVisible(!namingGeneration);
 
     root.place(modulationBody, rect(expression ? geometry::expandedModulation : tokens::canvas::modulationBody));
     modulationBody.place(expressionHeader, rect(expression ? geometry::expandedExpressionHeader : geometry::expressionHeader));
@@ -2661,11 +2695,7 @@ void LowerWorkspace::Parts::showMacros(const LowerWorkspaceModel& model, const s
     {
         ControlModel control;
         control.id = liveMacroId(macro);
-        control.label = liveMacroLabel(macro);
-        // The preset names each macro, as Equator2 shows it. A macro without a name keeps its default label.
-        for (const auto& description : model.structure.macroDescriptions)
-            if (description.schemaId == "Macro " + juce::String(macro + 1) && description.text.isNotEmpty())
-                control.label = description.text;
+        control.label = liveMacroLabel(macro, model.structure.macroDescriptions);
         control.value = values[static_cast<std::size_t>(macro)];
         control.valueText = percentText(control.value);
         control.format = percentText;
@@ -3097,6 +3127,35 @@ void LowerWorkspace::Parts::updateKeytracking(const LowerWorkspaceModel& model, 
 void LowerWorkspace::Parts::update(const LowerWorkspaceModel& model, const EditorPanelState& state,
                                    const WorkspaceView& view, const std::array<double, liveMacroCount>& values)
 {
+    const bool editable = model.enabled && model.structure.structuralEdits;
+    if (namingGeneration && (!editable || *namingGeneration != model.structure.documentGeneration))
+    {
+        for (auto& name : names)
+            name.cancelEdit();
+        if (editable)
+            namingGeneration = model.structure.documentGeneration;
+        else
+        {
+            namingGeneration.reset();
+            arranged.reset();
+        }
+    }
+    rename.setEnabled(editable);
+    rename.setButtonText(namingGeneration ? "Done" : "Rename");
+    rename.setTitle(namingGeneration ? "Finish renaming macros" : "Rename macros");
+    if (namingGeneration)
+        for (int macro = 0; macro < liveMacroCount; ++macro)
+        {
+            TextModel field;
+            field.id = "workspace.macros.name." + juce::String(macro + 1);
+            field.label = liveMacroLabel(macro);
+            field.placeholder = field.label;
+            for (const auto& item : model.structure.macroDescriptions)
+                if (item.schemaId == "Macro " + juce::String(macro + 1))
+                    field.text = item.text;
+            field.compact = true;
+            names[static_cast<std::size_t>(macro)].setModel(std::move(field));
+        }
     layoutPanels(state, view);
     const auto enabled = model.enabled;
     controls.refresh(model.values, enabled);

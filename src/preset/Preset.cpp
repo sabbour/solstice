@@ -38,6 +38,7 @@ struct PresetDocument::Data
     std::vector<WavetableSlot> wavetableSlots;
     std::vector<SamplerInstrument> samplerInstruments;
     std::vector<LegacyMacroValue> legacyMacroValues;
+    std::vector<MacroName> macroNames;
     std::vector<Diagnostic> diagnostics;
 };
 
@@ -144,6 +145,28 @@ const std::vector<SamplerInstrument>& PresetDocument::samplerInstruments() const
 const std::vector<LegacyMacroValue>& PresetDocument::legacyMacroValues() const
 {
     return data_->legacyMacroValues;
+}
+
+const std::vector<MacroName>& PresetDocument::macroNames() const
+{
+    return data_->macroNames;
+}
+
+std::string MacroName::text() const
+{
+    constexpr std::array<std::pair<std::string_view, char>, 5> entities {{
+        { "&amp;", '&' }, { "&lt;", '<' }, { "&gt;", '>' }, { "&quot;", '"' }, { "&apos;", '\'' }
+    }};
+    std::string decoded;
+    std::string_view raw = value ? std::string_view(value->value) : std::string_view{};
+    while (!raw.empty())
+    {
+        const auto entity = std::find_if(entities.begin(), entities.end(),
+            [&](const auto& item) { return raw.substr(0, item.first.size()) == item.first; });
+        decoded += entity == entities.end() ? raw.front() : entity->second;
+        raw.remove_prefix(entity == entities.end() ? 1 : entity->first.size());
+    }
+    return decoded;
 }
 
 const std::vector<Diagnostic>& PresetDocument::diagnostics() const
@@ -990,6 +1013,16 @@ std::shared_ptr<const PresetDocument> parseDocument(std::string bytes, std::uint
             }
         }
 
+        if (stack.size() == 2 && stack.back().name == "MacroDescriptions" && stack.back().topLevelIndex
+            && tag.name.size() == sizeof("MacroDescription:") && tag.name.compare(0, tag.name.size() - 1, "MacroDescription:") == 0
+            && tag.name.back() >= '0' && tag.name.back() <= '4')
+        {
+            std::optional<AttributeValue> value;
+            if (std::count_if(tag.attributes.begin(), tag.attributes.end(), [](const auto& item) { return item.first == "Value"; }) == 1)
+                value = *findAttribute(tag, "Value");
+            data->macroNames.push_back({ static_cast<std::size_t>(tag.name.back() - '0'), std::move(value) });
+        }
+
         if ((tag.name == "Macro:0" || tag.name == "Macro:1" || tag.name == "Macro:2"
             || tag.name == "Macro:3" || tag.name == "Macro:4")
             && isEquator1Version(data->version.value)
@@ -1374,6 +1407,66 @@ PlanResult planRootPresetType(const PresetDocument& document, PresetType type)
 PlanResult planRootDescription(const PresetDocument& document, std::string replacement)
 {
     return planMetadata(document, document.description(), std::move(replacement), "EQUATOR_PRESET.description");
+}
+
+PlanResult planMacroName(const PresetDocument& document, std::size_t index, std::string_view name)
+{
+    if (!document.valid() || index >= 5 || std::any_of(name.begin(), name.end(), [](unsigned char c) { return c < 32 || c == 127; }))
+        return {{}, {diagnostic("invalid-macro-name", "Choose a macro and enter a single line of text.")}};
+
+    std::string encoded;
+    for (const auto c : name)
+        switch (c)
+        {
+            case '"': encoded += "&quot;"; break;
+            case '&': encoded += "&amp;"; break;
+            case '<': encoded += "&lt;"; break;
+            case '>': encoded += "&gt;"; break;
+            default: encoded += c;
+        }
+    const auto field = "MacroDescription:" + std::to_string(index);
+    const TopLevelBlock* block = nullptr;
+    for (const auto& item : document.blocks())
+        if (item.name == "MacroDescriptions")
+        {
+            if (block)
+                return {{}, {diagnostic("ambiguous-macro-name", "The preset has two macro name blocks.")}};
+            block = &item;
+        }
+    const MacroName* record = nullptr;
+    for (const auto& item : document.macroNames())
+        if (item.index == index)
+        {
+            if (record || !item.value)
+                return {{}, {diagnostic("ambiguous-macro-name", "The macro has no unique name field.")}};
+            record = &item;
+        }
+    if (record)
+    {
+        if (record->text() == name)
+            return {{document.revision(), {}}, {}};
+        return planAttribute(document, *record->value, encoded, field);
+    }
+    if (name.empty())
+        return {{document.revision(), {}}, {}};
+
+    const auto child = "<" + field + " Value=\"" + encoded + "\"/>";
+    if (!block && !document.blocks().empty())
+    {
+        const auto at = document.blocks().front().span.start;
+        return planAttribute(document, {{}, {at, at}}, "<MacroDescriptions>" + child + "</MacroDescriptions>", field);
+    }
+    if (block)
+    {
+        const auto& bytes = *document.bytes();
+        const auto end = block->span.end;
+        if (bytes.compare(end - 2, 2, "/>") == 0)
+            return planAttribute(document, {"/>", {end - 2, end}}, ">" + child + "</MacroDescriptions>", field);
+        const auto close = bytes.rfind("</MacroDescriptions", end - 1);
+        if (close != std::string::npos && close >= block->span.start)
+            return planAttribute(document, {{}, {close, close}}, child, field);
+    }
+    return {{}, {diagnostic("missing-macro-block", "The preset has no place for a macro name.")}};
 }
 
 PlanResult planReplacement(const PresetDocument& document, const AttributeValue& value,
