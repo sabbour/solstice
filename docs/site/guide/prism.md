@@ -1,8 +1,16 @@
+<script setup>
+import LessonPlayer from '../.vitepress/theme/LessonPlayer.vue'
+</script>
+
 # Match audio with PRISM
 
 PRISM listens to part of a recording and makes a preset that you can play. That preset is the candidate. The sound you want to match is the reference. Your original audio file stays unchanged.
 
 ## Match a lead and shorten its release
+
+<LessonPlayer clip="release" before="First match" after="Short lead" />
+
+Switch between the two patches as the notes play. Listen for the gap after each note.
 
 Use a recording of your own lead with a gap between notes. Listen for that gap in the match. A long release and a strong echo can both fill it.
 
