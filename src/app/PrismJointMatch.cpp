@@ -492,6 +492,56 @@ PrismPairMatchResult proposalResult(const ScoredDocument& original, const Scored
     return result;
 }
 
+struct RankedSounds
+{
+    const PrismRankedProgress& publish;
+    const std::vector<MatchClip>& clips;
+    std::vector<PrismRankedCandidate> sounds;
+
+    void insert(const ScoredDocument& original, const ScoredDocument& point, std::size_t renders,
+                const std::vector<PrismRenderAudio>& audio)
+    {
+        if (! publish || audio.size() != clips.size()
+            || (sounds.size() == 3 && point.mean.loss >= sounds.back().match.after.loss)
+            || ! point.document->valid() || ! point.document->bytes())
+            return;
+        for (const auto& clip : audio)
+            if (std::none_of(clip.samples.begin(), clip.samples.end(), [](float sample) { return sample != 0.0f; }))
+                return;
+        for (const auto& sound : sounds) {
+            if (*sound.match.candidateDocument->bytes() == *point.document->bytes()
+                || std::equal(audio.begin(), audio.end(), sound.audio.begin(),
+                    [](const auto& a, const auto& b) { return a.samples == b.samples; }))
+                return;
+        }
+        const auto improved = point.mean.loss < original.mean.loss && improvesAll(point.clips, original.clips);
+        auto match = proposalResult(original, point, clips, renders, improved);
+        const auto position = std::find_if(sounds.begin(), sounds.end(), [&](const auto& sound) {
+            return point.mean.loss < sound.match.after.loss;
+        });
+        sounds.insert(position, PrismRankedCandidate {std::move(match), audio});
+        if (sounds.size() > 3)
+            sounds.pop_back();
+        publish(sounds);
+    }
+
+    void observe(PrismRefinementRequest& request, const ScoredDocument& original,
+                 const ScoredDocument& selected, std::size_t offset)
+    {
+        if (! publish)
+            return;
+        request.evaluated = [this, &original, &selected, offset](const PrismRefinementSnapshot& draw,
+            std::size_t renders, const std::vector<PrismFieldChange>& changes) {
+            ScoredDocument point;
+            point.document = draw.document;
+            point.clips = draw.scores;
+            point.mean = draw.combined;
+            point.changes = mergeChanges(selected.changes, changes);
+            insert(original, point, offset + renders, draw.audio);
+        };
+    }
+};
+
 } // namespace
 
 std::optional<PrismJointModel> findPrismJointModel(
@@ -701,6 +751,7 @@ PrismPairMatchResult runPrismProposalMatch(
     }
     Search search(
         clips, renderer, current, cancelled, request.maximumRenders, request.refinementGenerations != 0);
+    RankedSounds ranked {request.ranked, clips, {}};
     std::unordered_map<int, ScoredDocument> originals;
     std::optional<ScoredDocument> selected;
     std::optional<ScoredDocument> selectedOriginal;
@@ -742,6 +793,7 @@ PrismPairMatchResult runPrismProposalMatch(
             continue;
         }
         const auto currentScore = point.mean.score;
+        ranked.insert(proposal.original ? point : original->second, point, search.renders, point.audio);
         const auto previous = selected ? selected->mean.loss : std::numeric_limits<double>::infinity();
         if (proposal.original) {
             originals.emplace(proposal.classId, point);
@@ -778,6 +830,8 @@ PrismPairMatchResult runPrismProposalMatch(
         refinement.generations = request.refinementGenerations;
         refinement.population = 8;
         refinement.initialAudio = selected->audio;
+        refinement.search = request.search;
+        ranked.observe(refinement, *selectedOriginal, *selected, search.renders);
         if (request.scored)
             refinement.scored = [&](std::size_t renders, double score, double best) {
                 request.scored(search.renders + renders, score, best);
@@ -2507,7 +2561,8 @@ PrismPairMatchResult scratchMatch(const std::shared_ptr<const preset::PresetDocu
     const std::vector<std::string>& pinned, const std::vector<PrismPairMatchClip>& clips,
     const PrismJointModel& model, const PrismCandidateRenderer& renderer,
     const std::function<bool()>& current, const std::function<bool()>& cancelled, const PrismMatchProgress& progress,
-    const PrismScoreProgress& scored, const PrismPreviewProgress& preview)
+    const PrismScoreProgress& scored, const PrismPreviewProgress& preview,
+    const PrismRankedProgress& publish, const prism::PrismSearchProgress& generation)
 {
     if (stopped(cancelled)) return failure(PrismFieldMatchStatus::Cancelled);
     if (! current || ! current()) return failure(PrismFieldMatchStatus::Stale);
@@ -2534,6 +2589,8 @@ PrismPairMatchResult scratchMatch(const std::shared_ptr<const preset::PresetDocu
     if (! search.score(decoded.document, {}, {}, initial))
         return failure(search.problem ? search.problem->first : PrismFieldMatchStatus::RenderFailed,
                        search.problem ? search.problem->second : "The PRISM From scratch candidate render failed.");
+    RankedSounds ranked {publish, prepared, {}};
+    ranked.insert(initial, initial, search.renders, initial.audio);
     if (scored) scored(search.renders, initial.mean.score, initial.mean.score);
     if (preview) preview(search.renders, initial.audio);
     if (progress) progress(proposalResult(initial, initial, prepared, search.renders, false));
@@ -2542,6 +2599,8 @@ PrismPairMatchResult scratchMatch(const std::shared_ptr<const preset::PresetDocu
     PrismRefinementRequest refinement;
     refinement.document = decoded.document;
     refinement.initialAudio = initial.audio;
+    refinement.search = generation;
+    ranked.observe(refinement, initial, initial, search.renders);
     if (scored)
         refinement.scored = [&](std::size_t renders, double score, double best) {
             scored(search.renders + renders, score, best);
@@ -2712,6 +2771,8 @@ std::optional<PrismFieldMatchResult> runPrismJointFieldMatch(
     search.reportPartialProposal = request.reportPartialProposal;
     search.scored = request.scored;
     search.preview = request.preview;
+    search.ranked = request.ranked;
+    search.search = request.search;
     search.refinementGenerations = 150;
     std::vector<MatchClip> prepared;
     MatchClip clip;
@@ -2757,6 +2818,8 @@ std::optional<PrismPairMatchResult> runPrismJointPairMatch(
     search.reportPartialProposal = request.reportPartialProposal;
     search.scored = request.scored;
     search.preview = request.preview;
+    search.ranked = request.ranked;
+    search.search = request.search;
     search.pinned = request.pinned;
     search.maximumRenders = 88;
     search.refinementGenerations = 150;
@@ -2794,7 +2857,7 @@ std::optional<PrismFieldMatchResult> runPrismScratchFieldMatch(
     const std::function<bool()>& current, const std::function<bool()>& cancelled, const PrismMatchProgress& progress)
 {
     return fieldResult(scratchMatch(request.document, request.pinned, {{request.reference, request.notes}},
-        model, renderer, current, cancelled, progress, request.scored, request.preview));
+        model, renderer, current, cancelled, progress, request.scored, request.preview, request.ranked, request.search));
 }
 
 std::optional<PrismPairMatchResult> runPrismScratchPairMatch(
@@ -2802,7 +2865,7 @@ std::optional<PrismPairMatchResult> runPrismScratchPairMatch(
     const std::function<bool()>& current, const std::function<bool()>& cancelled, const PrismMatchProgress& progress)
 {
     return scratchMatch(request.document, request.pinned, {request.clips[0], request.clips[1]},
-        model, renderer, current, cancelled, progress, request.scored, request.preview);
+        model, renderer, current, cancelled, progress, request.scored, request.preview, request.ranked, request.search);
 }
 
 } // namespace solstice::app

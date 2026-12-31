@@ -176,6 +176,8 @@ struct PrismProposalMatchRequest
     bool reportPartialProposal = false;
     PrismScoreProgress scored;
     PrismPreviewProgress preview;
+    PrismRankedProgress ranked;
+    prism::PrismSearchProgress search;
 };
 
 /** The pair-shaped result of one local proposal search. */

@@ -1969,6 +1969,69 @@ TEST_CASE("PRISM factory integration uses native full scoring and keeps a comple
     CHECK(result.renders < updates.front().renders + 150 * 8);
 }
 
+TEST_CASE("PRISM ranks distinct complete pairs even when the first sound wins")
+{
+    const auto factory = proofDocument(0.25, 0.01);
+    app::PrismProposalMatchRequest request;
+    request.clipCount = 2;
+    request.refinementGenerations = 150;
+    request.proposals = {{factory, {}, {}, {}, 1, true}, {proofDocument(0.65, 0.11), {}, {}, {}, 2, true}};
+    const auto tone = [](double frequency) {
+        return spectralAudio(8192, [=](auto frame, auto) { return spectralTone(frame, frequency); });
+    };
+    for (std::size_t i = 0; i < 2; ++i)
+        request.clips[i] = {tone(440.0 + i * 110.0), {{0.0, 0.05, 69, 440.0, 1.0F}}};
+    std::vector<app::PrismRankedCandidate> ranked;
+    std::vector<std::size_t> sizes;
+    request.ranked = [&](const auto& sounds) {
+        sizes.push_back(sounds.size());
+        ranked = sounds;
+    };
+    std::size_t generations = 0, renders = 0, scores = 0, records = 0;
+    request.search = [&](const auto& plot) {
+        ++generations;
+        CHECK(plot.samples.size() == 8);
+        CHECK(plot.generation == 1);
+    };
+    request.scored = [&](std::size_t count, double, double best) {
+        ++scores;
+        CHECK(count == scores * 2);
+        CHECK(best == 100.0);
+    };
+    const auto result = app::runPrismProposalMatch(request,
+        [&](const auto&, const app::PrismRenderRequest& render, const auto&) {
+            const auto draw = renders++ / 2;
+            if (draw < 2)
+                return request.clips[render.seed].reference;
+            return tone(440.0 + render.seed * 110.0 + (10 - draw) * 40.0);
+        }, [] { return true; }, [&] { return renders >= 21; }, [&](const auto&) { ++records; });
+    CHECK(result.status == app::PrismFieldMatchStatus::Cancelled);
+    CHECK(result.candidateDocument == factory);
+    CHECK(scores == 10);
+    CHECK(records == 1);
+    CHECK(generations == 1);
+    REQUIRE(sizes.size() >= 3);
+    CHECK(sizes[0] == 1);
+    CHECK(sizes[1] == 2);
+    REQUIRE(ranked.size() == 3);
+    CHECK(ranked.front().match.candidateDocument == factory);
+    CHECK(ranked.front().match.renders == 2);
+    for (std::size_t index = 1; index < ranked.size(); ++index) {
+        const auto& sound = ranked[index];
+        CHECK(sound.match.after.loss >= ranked[index - 1].match.after.loss);
+        CHECK(sound.match.renders >= 6);
+        CHECK(sound.match.renders <= 20);
+        REQUIRE(sound.match.candidateDocument);
+        CHECK(sound.match.startingDocument == factory);
+        REQUIRE(sound.audio.size() == 2);
+        const auto draw = sound.match.renders / 2 - 1;
+        for (std::size_t clip = 0; clip < 2; ++clip) {
+            CHECK(sound.match.clipAfter[clip].valid);
+            CHECK(sound.audio[clip].samples == tone(440.0 + clip * 110.0 + (10 - draw) * 40.0).samples);
+        }
+    }
+}
+
 TEST_CASE("PRISM factory refinement failure keeps the initialized candidate")
 {
     const auto factory = proofDocument(0.25, 0.01);
@@ -2534,6 +2597,8 @@ TEST_CASE("PRISM From scratch runs actual CPU output and shared native refinemen
     request.reference = spectralAudio(48000, [](const auto frame, const auto) { return spectralTone(frame, 440.0); });
     request.notes = {{0.1, 0.6, 69, 440.0, 1.0F}};
     std::vector<app::PrismPairMatchResult> snapshots;
+    std::vector<app::PrismRankedCandidate> ranked;
+    request.ranked = [&](const auto& sounds) { ranked = sounds; };
     const auto result = app::runPrismScratchFieldMatch(request, model, renderNative, [] { return true; }, {},
         [&](const auto& value) { snapshots.push_back(value); });
     REQUIRE(result);
@@ -2541,6 +2606,11 @@ TEST_CASE("PRISM From scratch runs actual CPU output and shared native refinemen
     CHECK(result->startingDocument);
     CHECK(result->after.valid);
     CHECK_FALSE(snapshots.empty());
+    REQUIRE_FALSE(ranked.empty());
+    CHECK(ranked.size() <= 3);
+    REQUIRE(ranked.front().audio.size() == 1);
+    CHECK(ranked.front().audio.front().ok());
+    CHECK(ranked.front().match.after.loss == result->after.loss);
     CHECK(result->renders >= 1);
 }
 

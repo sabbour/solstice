@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PrismNoteAnalysis.h"
+#include "../prism/PrismCmaEs.h"
 
 #include <array>
 #include <cstddef>
@@ -44,6 +45,12 @@ struct PrismAudioScore {
 using PrismScoreProgress = std::function<void(std::size_t, double, double)>;
 /** The worker lends each accepted improvement's exact renders for this call. The receiver must not throw. */
 using PrismPreviewProgress = std::function<void(std::size_t, const std::vector<PrismRenderAudio>&)>;
+
+struct PrismRankedCandidate;
+/** The match worker lends the best three distinct sounds in ascending loss order
+ * each time the list changes. Return promptly without throwing. Empty disables ranking.
+ */
+using PrismRankedProgress = std::function<void(const std::vector<PrismRankedCandidate>&)>;
 
 /**
  * Compares complete offline renders at up to four proportional positions with
@@ -222,6 +229,8 @@ struct PrismFieldMatchRequest {
     bool reportPartialProposal = false;
     PrismScoreProgress scored;
     PrismPreviewProgress preview;
+    PrismRankedProgress ranked;
+    prism::PrismSearchProgress search;
 };
 
 /**
@@ -348,6 +357,8 @@ struct PrismPairMatchRequest {
     bool reportPartialProposal = false;
     PrismScoreProgress scored;
     PrismPreviewProgress preview;
+    PrismRankedProgress ranked;
+    prism::PrismSearchProgress search;
 };
 
 /** The most renders of a pair match: the start and each Cut and R candidate, once for each clip. */
@@ -384,6 +395,12 @@ struct PrismPairMatchResult {
     std::shared_ptr<const preset::PresetDocument> startingDocument;
     /** The native search completed fewer than 150 generations. The candidate remains usable. */
     bool refinementIncomplete = false;
+};
+
+/** Each entry owns its document and exact, unaligned renders in request order. */
+struct PrismRankedCandidate {
+    PrismPairMatchResult match;
+    std::vector<PrismRenderAudio> audio;
 };
 
 /** A complete match snapshot. The worker calls it synchronously; it must return promptly and not call back into the match. */

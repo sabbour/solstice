@@ -556,6 +556,7 @@ PrismRefinementResult runPrismRefinement(
     search.generations = request.generations;
     search.population = request.population;
     search.seed = request.seed;
+    search.search = request.search;
     const bool synced = enabled(*request.document, "Amp Envelope BPM Sync Enabled");
     const auto timeStep = noteTimeStep(requests);
     for (const auto& item : selected) {
@@ -648,6 +649,18 @@ PrismRefinementResult runPrismRefinement(
         return trial;
     };
     std::string problem;
+    const auto changes = [&](const PrismRefinementSnapshot& snapshot, bool closer) {
+        std::vector<PrismFieldChange> edits;
+        for (const auto& item : selected) {
+            const auto start = item.coordinate.initial;
+            const auto end = field(*snapshot.document, item.coordinate.id);
+            if (end && *end != start)
+                edits.push_back({item.coordinate.id, start, *end,
+                    closer ? "This value scores closer to the reference." : "The search tried this value.",
+                    clear(request, item.coordinate.id)});
+        }
+        return edits;
+    };
     const auto record = [&](Evaluation trial) -> std::vector<double> {
         result.renders += trial.renders;
         if (! trial.snapshot.combined.valid) {
@@ -670,21 +683,18 @@ PrismRefinementResult runPrismRefinement(
             improved = true;
         }
         result.improved = better(result.best.scores, result.initial.scores);
-        result.changes.clear();
-        if (result.improved) {
-            for (const auto& item : selected) {
-                const auto start = item.coordinate.initial;
-                const auto end = field(*result.best.document, item.coordinate.id);
-                if (end && *end != start)
-                    result.changes.push_back({item.coordinate.id, start, *end,
-                                              "This value scores closer to the reference.",
-                                              clear(request, item.coordinate.id)});
-            }
-        }
+        if (improved && result.improved)
+            result.changes = changes(result.best, true);
         if (request.scored)
             request.scored(result.renders, currentScore, result.best.combined.score);
         if (improved && progress)
             progress(result);
+        if (request.evaluated) {
+            if (improved)
+                request.evaluated(result.best, result.renders, result.changes);
+            else
+                request.evaluated(snapshot, result.renders, changes(snapshot, false));
+        }
         return losses;
     };
     const auto objective = [&](const std::vector<double>& values) {
