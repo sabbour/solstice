@@ -145,6 +145,8 @@ For these phrases, PRISM tries a faster attack and a tight envelope with less de
 
 In the first generation, both modes also try a shorter decay and a shorter release separately. Each comparison keeps the other controls and note times unchanged. PRISM skips a pinned control, a synced envelope or a release without enough evidence.
 
+When the stem goes quiet between attacks, both modes try a shorter release. If the detected notes already have a gap, PRISM keeps their timing. If one note or a group of octaves continues to the next attack, PRISM can end it at the rest. It then tries a faster attack with less delay and reverb. From scratch also tries these changes on the best sound after two generations. Chords, overlapping notes and the original transcription keep their timing. The match and its replay use the same note endings.
+
 When a lead stands out above the background, PRISM checks how much of the sound stays near its pitch as the notes change. Noise at the same level cannot replace the lead. A noisy reference still favors a noisy sound.
 
 The search compares distances before it rounds the score for display. Two candidates can have the same displayed score and different distances. Headless results report `scoreVersion`, `beforeLoss` and `loss` beside the scores. Compare distances from the same [score version](../design/prism.md#render-rank-and-refine).

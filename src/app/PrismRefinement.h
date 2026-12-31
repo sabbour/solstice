@@ -12,11 +12,15 @@
 namespace solstice::app
 {
 
+/** A quiet interval in the reference, with or without a matching gap in the original notes. */
+enum class PrismRest { None, DetectedGap, ShortenedNote };
+
 /** One immutable clip and its identity. The caller owns the data through the call. */
 struct PrismRefinementClip
 {
     std::string id;
     PrismPairMatchClip clip;
+    PrismRest rest = PrismRest::None;
 };
 
 struct PrismRefinementSnapshot;

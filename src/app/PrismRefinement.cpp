@@ -556,13 +556,46 @@ std::vector<std::vector<double>> cleanMixes(const preset::PresetDocument& docume
     return mixes;
 }
 
+double envelopeTime(double seconds, double minimum = 0.0001)
+{
+    return std::sqrt((seconds - minimum) / (32.0 - minimum));
+}
+
+void proposeRest(prism::PrismCmaEsRequest& search, PrismRest rest, bool scratch)
+{
+    const std::size_t slot = scratch ? 3 : 0;
+    if (search.population != 0 && slot >= search.population)
+        return;
+    std::vector<double> values, limits;
+    bool shorter = false;
+    for (const auto& control : search.controls) {
+        const auto& id = control.id;
+        auto limit = control.maximum;
+        if (id == prismReleaseFieldId)
+            limit = envelopeTime(0.020, 0.005);
+        else if (id == "Amp Envelope Attack")
+            limit = envelopeTime(0.0075);
+        else if (prefix(id, "Effect ") && id.compare(id.size() - 4, 4, " Wet") == 0
+                 && (id.find(" Delay ") != std::string::npos || id.find(" Reverb ") != std::string::npos))
+            limit = 0.1;
+        limits.push_back(std::clamp(limit, control.minimum, control.maximum));
+        const auto capped = std::min(control.initial, limits.back());
+        if (id == prismReleaseFieldId)
+            shorter = capped < control.initial;
+        values.push_back(id == prismReleaseFieldId || rest == PrismRest::ShortenedNote ? capped : control.initial);
+    }
+    if (shorter) {
+        search.proposals.emplace(std::make_pair(0, slot), std::move(values));
+        // Scratch often improves the source mix before a shorter envelope helps.
+        if (scratch)
+            search.bestLimits.emplace(2, std::move(limits));
+    }
+}
+
 void proposeAttacks(prism::PrismCmaEsRequest& search, double duration)
 {
-    const auto time = [](double seconds, double minimum = 0.0001) {
-        return std::sqrt((seconds - minimum) / (32.0 - minimum));
-    };
     // Scale with the median note, but keep these proposals percussive for slower phrases.
-    const auto attack = time(std::clamp(duration / 48.0, 0.002, 0.012));
+    const auto attack = envelopeTime(std::clamp(duration / 48.0, 0.002, 0.012));
     const auto tightRelease = std::clamp(duration / 18.0, 0.01, 0.035);
     std::vector<double> values, initial;
     std::size_t changes = 0;
@@ -573,11 +606,11 @@ void proposeAttacks(prism::PrismCmaEsRequest& search, double duration)
         if (id == "Amp Envelope Attack")
             value = attack;
         else if (id == "Amp Envelope Decay")
-            value = time(std::clamp(duration * 0.375, 0.05, 0.2));
+            value = envelopeTime(std::clamp(duration * 0.375, 0.05, 0.2));
         else if (id == "Amp Envelope Sustain")
             value = 0.28;
         else if (id == "Amp Envelope Release")
-            value = time(tightRelease, 0.005);
+            value = envelopeTime(tightRelease, 0.005);
         else if (prefix(id, "Effect ") && id.find(" Delay ") != std::string::npos
                  && id.compare(id.size() - 4, 4, " Wet") == 0)
             value = control.minimum;
@@ -605,7 +638,7 @@ void proposeAttacks(prism::PrismCmaEsRequest& search, double duration)
                 // Use the midpoint on a log time scale. Limit long tails to one note before interpolation.
                 const auto original = 0.005 + (32.0 - 0.005) * initial[i] * initial[i];
                 const auto bounded = std::clamp(duration, tightRelease, original);
-                single[i] = time(std::sqrt(tightRelease * bounded), 0.005);
+                single[i] = envelopeTime(std::sqrt(tightRelease * bounded), 0.005);
             } else {
                 single[i] = values[i];
             }
@@ -786,7 +819,12 @@ PrismRefinementResult runPrismRefinement(
         return fail(PrismRefinementStatus::InvalidInput, "The PRISM refinement inputs are invalid.");
     if (std::set<std::string>(request.controls.begin(), request.controls.end()).size() != request.controls.size())
         return fail(PrismRefinementStatus::InvalidInput, "A PRISM refinement control is repeated.");
-    result.releaseEstimate = ! releaseTail(request);
+    const bool synced = enabled(*request.document, "Amp Envelope BPM Sync Enabled");
+    auto rest = PrismRest::None;
+    if (! synced)
+        for (const auto& clip : request.clips)
+            rest = std::max(rest, clip.rest);
+    result.releaseEstimate = rest == PrismRest::None && ! releaseTail(request);
     std::vector<PrismRenderRequest> requests;
     std::vector<std::vector<double>> referenceEnvelopes;
     std::vector<std::vector<Attack>> phrases;
@@ -829,7 +867,6 @@ PrismRefinementResult runPrismRefinement(
     search.population = request.population;
     search.seed = request.seed;
     search.search = request.search;
-    const bool synced = enabled(*request.document, "Amp Envelope BPM Sync Enabled");
     const auto duration = medianNoteDuration(requests);
     // Unsynced attack and decay span 32 seconds on a square-law scale.
     const auto timeStep = std::sqrt(duration / 32.0);
@@ -851,6 +888,8 @@ PrismRefinementResult runPrismRefinement(
     }
     if (! synced && std::all_of(phrases.begin(), phrases.end(), [](const auto& phrase) { return ! phrase.empty(); }))
         proposeAttacks(search, duration);
+    if (rest != PrismRest::None)
+        proposeRest(search, rest, request.tryCleanMix);
     if (! request.initialAudio.empty()) {
         if (request.initialAudio.size() != request.clips.size())
             return fail(PrismRefinementStatus::InvalidInput, "The PRISM refinement baseline clips are invalid.");

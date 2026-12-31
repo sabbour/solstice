@@ -82,6 +82,11 @@ struct PrismCmaEsRequest
      * Invalid slots, wrong lengths and out-of-range values fail validation.
      */
     std::map<std::pair<std::size_t, std::size_t>, std::vector<double>> proposals;
+    /** Raw upper limits for a comparison with the best point from earlier generations.
+     * Each entry replaces the first draw of the zero-based generation. Invalid limits
+     * or a proposal in the same slot fail validation.
+     */
+    std::map<std::size_t, std::vector<double>> bestLimits;
 };
 
 /** Completed, cancelled, and failed searches own their best completed candidate. */

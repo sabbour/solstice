@@ -2023,6 +2023,65 @@ TEST_CASE("PRISM match time limit receives the last complete Factory proposal be
     }
 }
 
+TEST_CASE("PRISM uses measured rests for the baseline, refinement and replay without cutting chords")
+{
+    app::PrismProposalMatchRequest request;
+    request.document = setValue(proofDocument(0.25, 0.4), "Amp Envelope Attack", "0.4");
+    request.proposals = {{request.document, {}, {}, {}, 1, true}};
+    request.refinementGenerations = 150;
+    auto& clip = request.clips[0];
+    clip.notes = {{0.0, 0.36, 48, 130.81, 0.4F}, {0.0, 0.36, 60, 261.63, 0.4F},
+                  {0.36, 0.50, 62, 293.66, 0.4F}};
+    bool trim = false, existing = false, held = false, rebound = false;
+    SUBCASE("Aligned octaves") { trim = true; }
+    SUBCASE("Chord with an existing rest") {
+        existing = true;
+        clip.notes[1].midiNote = 55;
+        clip.notes[0].endSeconds = clip.notes[1].endSeconds = 0.19;
+    }
+    SUBCASE("Chord without a rest in the notes") { clip.notes[1].midiNote = 55; }
+    SUBCASE("A quiet interval ends before the next attack") { rebound = true; }
+    SUBCASE("A sustained sound cancels in mono") { held = true; }
+    SUBCASE("One uncertain octave") { clip.notes[1].confidence = 0.1F; }
+    SUBCASE("A note continues into the next group") { clip.notes[1].endSeconds = 0.45; }
+    SUBCASE("An earlier note overlaps the start of the group") {
+        clip.notes[0].startSeconds = clip.notes[1].startSeconds = 0.05;
+        clip.notes.push_back({0.0, 0.15, 55, 196.0, 0.9F});
+    }
+    clip.reference = spectralAudio(24000, [&](auto frame, auto channel) {
+        const bool quiet = ! held && frame >= 9600 && frame < (rebound ? 13440u : 17280u);
+        return quiet ? 0.0F : spectralTone(frame, 250.0) * (channel ? -1.0F : 1.0F);
+    });
+    std::vector<app::PrismRenderRequest> renders;
+    const auto result = app::runPrismProposalMatch(request,
+        [&](const auto& doc, const auto& render, const auto&) {
+            renders.push_back(render);
+            if (renders.size() == 2) {
+                const auto release = releaseSeconds(std::stod(value(doc, app::prismReleaseFieldId)));
+                if (trim || existing)
+                    CHECK(release == doctest::Approx(0.020));
+                else
+                    CHECK(release > 1.0);
+                if (existing)
+                    CHECK(std::stod(value(doc, "Amp Envelope Attack")) == 0.4);
+            }
+            return clip.reference;
+        }, [] { return true; }, [&] { return renders.size() >= 3; });
+    REQUIRE(result.status == app::PrismFieldMatchStatus::Cancelled);
+    REQUIRE(renders.size() == 3);
+    renders.push_back(result.render[0]);
+    for (const auto& render : renders) {
+        REQUIRE(render.notes.size() == clip.notes.size());
+        for (std::size_t i = 0; i < render.notes.size(); ++i) {
+            CHECK(render.notes[i].startSeconds == clip.notes[i].startSeconds);
+            CHECK(render.notes[i].midiNote == clip.notes[i].midiNote);
+            if (i < 2)
+                CHECK(render.notes[i].endSeconds == (trim ? 0.20 : clip.notes[i].endSeconds));
+        }
+    }
+    CHECK(clip.notes[0].endSeconds == (existing ? 0.19 : 0.36));
+}
+
 TEST_CASE("PRISM factory integration uses native full scoring and keeps a completed candidate on cancellation")
 {
     const auto factory = proofDocument(0.25, 0.01);
