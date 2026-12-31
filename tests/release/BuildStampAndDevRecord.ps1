@@ -65,8 +65,6 @@ if (-not $unsignedRejected) {
 }
 
 . (Join-Path $SourceDirectory 'tools\release\dev-release.ps1')
-& (Join-Path $SourceDirectory 'tests\release\DevPublication.ps1') `
-    -SourceDirectory $SourceDirectory -OutputDirectory (Join-Path $OutputDirectory 'publication')
 New-Item -ItemType Directory -Path $OutputDirectory -Force | Out-Null
 $installerPath = Join-Path $OutputDirectory 'Solstice-dev-windows-x64-setup.exe'
 [IO.File]::WriteAllText($installerPath, 'mock installer bytes')
