@@ -161,6 +161,10 @@ public:
     [[nodiscard]] bool setPerformanceConfig (const synth::PerformanceConfig& config) noexcept;
     /** Message thread. Copies the current native settings, including transient pad contact. */
     [[nodiscard]] synth::PerformanceConfig performanceConfig() const;
+    /** Message thread. Invalid tempo returns false and leaves the instance unchanged. */
+    [[nodiscard]] bool setClockSettings (synth::ClockSettings settings);
+    /** Non-audio threads. Returns a copy of the project clock under the state lock. */
+    [[nodiscard]] synth::ClockSettings clockSettings() const;
     /**
      * Message thread, one writer. Queues one local editor MIDI message. The
      * audio thread adds it at the start of the next block. Returns false

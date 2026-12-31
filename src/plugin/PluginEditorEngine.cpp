@@ -194,6 +194,18 @@ synth::PerformanceConfig PluginEditorEngine::performanceConfig() const
     return processor_.performanceConfig();
 }
 
+std::optional<synth::ClockSettings> PluginEditorEngine::projectClock() const
+{
+    return processor_.clockSettings();
+}
+
+editor::CommitResult PluginEditorEngine::setProjectClock (const synth::ClockSettings settings)
+{
+    if (! processor_.setClockSettings (settings))
+        return {false, "The user tempo is not valid."};
+    return {};
+}
+
 int PluginEditorEngine::allocateChannel() const
 {
     const auto layout = processor_.mpeLayout();

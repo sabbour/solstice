@@ -85,7 +85,7 @@ TEST_CASE("plugin state round trips the editor document")
         solstice::plugin::decodePluginState (bytes.data(), bytes.size());
 
     REQUIRE(decoded.valid());
-    CHECK(decoded.version == 6);
+    CHECK(decoded.version == 7);
     CHECK(decoded.state.document.path == state.document.path);
     CHECK(
         decoded.state.document.source
@@ -95,7 +95,7 @@ TEST_CASE("plugin state round trips the editor document")
     CHECK(solstice::plugin::encodePluginState (decoded.state) == bytes);
 
     auto changed = bytes;
-    changed.back() = 'g';
+    changed[changed.size() - 103] = 'g';
     CHECK_FALSE(
         solstice::plugin::decodePluginState (
             changed.data(), changed.size()).valid());
@@ -225,10 +225,10 @@ TEST_CASE("plugin state restores all performance settings without pad contacts")
     CHECK(solstice::synth::samePerformanceConfig (decoded.state.performanceConfig, saved));
     CHECK(solstice::plugin::encodePluginState (decoded.state) == bytes);
     auto bad = bytes;
-    bad.back() = 12;
+    bad[bad.size() - 6] = 12;
     CHECK_FALSE(solstice::plugin::decodePluginState (bad.data(), bad.size()).valid());
     bad = bytes;
-    bad[bad.size() - 97] = 0;
+    bad[bad.size() - 102] = 0;
     CHECK_FALSE(solstice::plugin::decodePluginState (bad.data(), bad.size()).valid());
     bad = bytes;
     bad.pop_back();
@@ -240,9 +240,33 @@ TEST_CASE("plugin state restores all performance settings without pad contacts")
     CHECK_THROWS(static_cast<void> (solstice::plugin::encodePluginState (state)));
 }
 
-// Removes the version 6 Arp start byte and gives the 91-byte performance record of versions 3 to 5.
+TEST_CASE("plugin state rejects invalid clocks and restores version 6 with the DAW clock")
+{
+    using namespace solstice::plugin;
+    PluginState state;
+    state.clock = {false, 101.75F};
+    auto bytes = encodePluginState (state);
+    const auto decoded = decodePluginState (bytes.data(), bytes.size());
+    REQUIRE(decoded.valid());
+    CHECK_FALSE(decoded.state.clock.external);
+    CHECK(decoded.state.clock.userBpm == 101.75F);
+    bytes[bytes.size() - 5] = 2;
+    CHECK_FALSE(decodePluginState (bytes.data(), bytes.size()).valid());
+    bytes[bytes.size() - 5] = 1;
+    bytes.back() = 0;
+    CHECK_FALSE(decodePluginState (bytes.data(), bytes.size()).valid());
+    bytes.resize (bytes.size() - 5);
+    bytes[4] = 6;
+    const auto older = decodePluginState (bytes.data(), bytes.size());
+    REQUIRE(older.valid());
+    CHECK(older.state.clock.external);
+    CHECK(older.state.clock.userBpm == 120.0F);
+}
+
+// Remove the clock and Arp start to restore the 91-byte performance record of versions 3 to 5.
 std::vector<std::uint8_t> versionFiveFrame (std::vector<std::uint8_t> bytes)
 {
+    bytes.resize (bytes.size() - 5);
     bytes.erase (bytes.end() - 4);
     bytes[bytes.size() - 96] = 91;
     bytes[4] = 5;
@@ -271,7 +295,7 @@ TEST_CASE("plugin version 2 restores default performance settings")
     state.requestedPreset = "requested";
     state.acceptedPreset = "accepted";
     auto bytes = solstice::plugin::encodePluginState (state);
-    bytes.resize (bytes.size() - 97);
+    bytes.resize (bytes.size() - 102);
     bytes[4] = 2;
     const auto decoded = solstice::plugin::decodePluginState (bytes.data(), bytes.size());
     REQUIRE(decoded.valid());
@@ -285,11 +309,11 @@ TEST_CASE("plugin state stores tuning and migrates version 4 Quarter tones")
     state.acceptedPreset = "<preset>accepted</preset>";
     state.quarterTones = true;
     auto bytes = solstice::plugin::encodePluginState (state);
-    REQUIRE(bytes[4] == 6);
-    REQUIRE(bytes[bytes.size() - 3] == 1);
+    REQUIRE(bytes[4] == 7);
+    REQUIRE(bytes[bytes.size() - 8] == 1);
     const auto decoded = solstice::plugin::decodePluginState (bytes.data(), bytes.size());
     REQUIRE(decoded.valid());
-    CHECK(decoded.version == 6);
+    CHECK(decoded.version == 7);
     CHECK(decoded.state.quarterTones);
     CHECK(decoded.state.requestedPreset == state.requestedPreset);
     CHECK(decoded.state.acceptedPreset == state.acceptedPreset);
@@ -315,7 +339,7 @@ TEST_CASE("plugin state stores tuning and migrates version 4 Quarter tones")
     CHECK(standard.state.tuningMode == solstice::synth::TuningMode::Standard);
 
     auto invalid = bytes;
-    invalid.back() = 12;
+    invalid[invalid.size() - 6] = 12;
     CHECK(solstice::plugin::decodePluginState (invalid.data(), invalid.size()).status
           == solstice::plugin::PluginStateDecode::Status::Corrupt);
     auto missing = bytes;
@@ -369,7 +393,7 @@ TEST_CASE("plugin state stores every new Maqam profile and rejects an unknown ID
     }
 
     auto invalid = solstice::plugin::encodePluginState (state);
-    invalid[invalid.size() - 2] = 6;
+    invalid[invalid.size() - 7] = 6;
     CHECK(solstice::plugin::decodePluginState (
               invalid.data(), invalid.size()).status
           == solstice::plugin::PluginStateDecode::Status::Corrupt);
@@ -383,8 +407,8 @@ TEST_CASE("plugin state stores Arp start and older states restore Key press")
     state.performanceConfig.arpeggiator = true;
     state.performanceConfig.arpStart = solstice::synth::ArpStart::DawGrid;
     const auto bytes = solstice::plugin::encodePluginState (state);
-    REQUIRE(bytes[4] == 6);
-    REQUIRE(bytes[bytes.size() - 4] == 1);
+    REQUIRE(bytes[4] == 7);
+    REQUIRE(bytes[bytes.size() - 9] == 1);
     const auto decoded = solstice::plugin::decodePluginState (bytes.data(), bytes.size());
     REQUIRE(decoded.valid());
     CHECK(decoded.state.performanceConfig.arpStart == solstice::synth::ArpStart::DawGrid);
@@ -400,7 +424,7 @@ TEST_CASE("plugin state stores Arp start and older states restore Key press")
     CHECK(older.state.requestedPreset == state.requestedPreset);
 
     auto invalid = bytes;
-    invalid[invalid.size() - 4] = 2;
+    invalid[invalid.size() - 9] = 2;
     CHECK(solstice::plugin::decodePluginState (invalid.data(), invalid.size()).status
           == solstice::plugin::PluginStateDecode::Status::Corrupt);
     auto mixed = legacy;

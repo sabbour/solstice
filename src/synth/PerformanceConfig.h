@@ -128,6 +128,15 @@ struct PerformanceConfig
         {PerformanceEffect::Fragments}, {PerformanceEffect::Emulsion}}};
 };
 
+/** Per-instance clock settings. Any thread can copy or validate them without allocation or failure. */
+struct ClockSettings
+{
+    bool external = true;
+    float userBpm = 120.0F;
+
+    [[nodiscard]] bool valid() const noexcept { return userBpm >= 30.0F && userBpm <= 240.0F; }
+};
+
 /**
  * The host transport at the first frame of one processor block. The caller owns it. Any thread can copy it without
  * failure. ppq counts quarter-note beats from the start of the DAW timeline. The default is a stopped transport.
@@ -136,6 +145,13 @@ struct PerformanceTransport
 {
     bool playing = false;
     double ppq = 0.0;
+    double hostBpm = 0.0;
+
+    /** Audio thread. Older callers supply the same tempo for playback and the grid. */
+    [[nodiscard]] double gridBpm (double playbackBpm) const noexcept
+    {
+        return hostBpm > 0.0 && std::isfinite (hostBpm) ? hostBpm : playbackBpm;
+    }
 };
 
 /** Audio thread. Invalid settings return false. The value is not changed. */

@@ -530,7 +530,8 @@ GlobalPanel::GlobalPanel() : parts_(std::make_unique<Parts>())
         segment->setAvailable(false);
         parts.clock.addAndMakeVisible(*segment);
     }
-    parts.internal.setToggleState(true, juce::dontSendNotification);
+    parts.internal.onClick = [this] { sendClock(GlobalClockAction::SelectInternal); };
+    parts.external.onClick = [this] { sendClock(GlobalClockAction::SelectExternal); };
 
     parts.tempo.setRegion("Tempo", "Right");
     parts.tempo.caption("TEMPO", rect(geometry::tempoCaption), juce::Justification::centred);
@@ -658,7 +659,8 @@ void GlobalPanel::send(const ControlEvent& event) const
 
 void GlobalPanel::sendClock(GlobalClockAction action, double tempo) const
 {
-    if (clockCallback_ && model_.clockAvailable
+    const auto select = action == GlobalClockAction::SelectExternal || action == GlobalClockAction::SelectInternal;
+    if (clockCallback_ && (select ? model_.sourceSelectable : model_.clockAvailable)
         && (action != GlobalClockAction::PreviousTempo || model_.tempoBpm > 30.0)
         && (action != GlobalClockAction::NextTempo || model_.tempoBpm < 240.0))
         clockCallback_({ action, tempo });
@@ -684,12 +686,20 @@ void GlobalPanel::update()
     const auto enabled = model_.enabled;
     const auto clock = model_.clockAvailable;
     const auto tempo = std::isfinite(model_.tempoBpm) ? std::clamp(model_.tempoBpm, 30.0, 240.0) : 120.0;
-    const auto tempoText = juce::String(static_cast<int>(tempo)) + " BPM";
-    const std::vector<HelpNotice> clockNotices = clock ? std::vector<HelpNotice> {} : std::vector { noClockNotice() };
-    attachHelp(parts.external, catalogHelp("global.clock", std::nullopt,
-                                           { clock ? externalClockNotice() : noClockNotice() }));
+    const auto tempoText = model_.external ? juce::String("DAW") : juce::String(static_cast<int>(tempo)) + " BPM";
+    std::vector<HelpNotice> clockNotices;
+    if (!model_.sourceSelectable && !clock)
+        clockNotices.push_back(noClockNotice());
     attachHelp(parts.internal, catalogHelp("global.clock", std::nullopt, clockNotices));
-    parts.internal.setAvailable(clock);
+    attachHelp(parts.external, catalogHelp("global.clock", std::nullopt,
+        !model_.sourceSelectable && clock ? std::vector { externalClockNotice() } : clockNotices));
+    parts.internal.setAvailable(model_.sourceSelectable || clock);
+    parts.external.setAvailable(model_.sourceSelectable);
+    parts.internal.setToggleState(!model_.external, juce::dontSendNotification);
+    parts.external.setToggleState(model_.external, juce::dontSendNotification);
+    if (model_.external)
+        clockNotices.push_back({ HelpNoticeKind::DisabledDependency, "The DAW sets the tempo.",
+                                 "Select INTERNAL to set the tempo or use TAP." });
     const auto tempoHelp = catalogHelp("global.tempo", tempoText, clockNotices);
     parts.tempoValue.show(tempoText, clock, tempoHelp);
     parts.tempoValue.setDragValue(tempo, clock ? std::function<void(double)> {

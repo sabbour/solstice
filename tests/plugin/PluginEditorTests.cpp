@@ -200,6 +200,71 @@ TEST_CASE ("The plug-in window shows the shared editor and keeps its document af
     CHECK (*controller.session().document()->bytes() == bytes);
 }
 
+TEST_CASE ("plugin clock actions preserve the document and the fractional internal tempo")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    Processor processor;
+    REQUIRE (processor.setClockSettings ({true, 100.75F}));
+    auto& controller = processor.editorController();
+    auto window = openWindow (processor);
+    auto& global = window->view().global();
+    auto& tempo = window->view().perform().tempo();
+    const auto find = [] (auto& self, juce::Component& root, const juce::String& id) -> juce::Component*
+    {
+        if (root.getComponentID() == id)
+            return &root;
+        for (auto* child : root.getChildren())
+            if (auto* match = self (self, *child, id))
+                return match;
+        return nullptr;
+    };
+    const auto click = [&] (const char* id)
+    {
+        auto* button = dynamic_cast<juce::Button*> (find (find, global, id));
+        REQUIRE (button != nullptr);
+        REQUIRE (button->onClick != nullptr);
+        button->onClick();
+    };
+    const auto revision = controller.session().revision();
+    const auto bytes = processor.requestedPresetBytes();
+    auto* field = find (find, global, "global.tempo");
+    REQUIRE (field != nullptr);
+    CHECK (field->getDescription().startsWith ("DAW\n"));
+    CHECK (tempo.model().readOnly);
+    click ("global.clock.internal");
+    click ("global.tempo.next");
+    CHECK_FALSE (processor.clockSettings().external);
+    CHECK (processor.clockSettings().userBpm == 101.75F);
+    CHECK (field->getDescription().startsWith ("101 BPM\n"));
+    CHECK_FALSE (tempo.model().readOnly);
+    CHECK (tempo.model().value == 101.75);
+    CHECK (tempo.keyPressed (juce::KeyPress (juce::KeyPress::rightKey)));
+    CHECK (global.model().tempoBpm == 102.75);
+    click ("global.tempo.previous");
+    click ("global.clock.external");
+    click ("global.tempo.previous");
+    click ("global.tap");
+    CHECK (processor.clockSettings().external);
+    CHECK (processor.clockSettings().userBpm == 101.75F);
+    CHECK (field->getDescription().startsWith ("DAW\n"));
+    juce::MemoryBlock state;
+    processor.getStateInformation (state);
+    click ("global.clock.internal");
+    CHECK (processor.clockSettings().userBpm == 101.75F);
+    CHECK (processor.requestedPresetBytes() == bytes);
+    CHECK (controller.session().revision() == revision);
+    window.reset();
+    window = openWindow (processor);
+    CHECK (window->view().global().model().clockAvailable);
+    CHECK (window->view().global().model().tempoBpm == 101.75);
+    Processor restored;
+    restored.setStateInformation (state.getData(), static_cast<int> (state.getSize()));
+    auto reopened = openWindow (restored);
+    CHECK (reopened->view().global().model().external);
+    CHECK_FALSE (reopened->view().global().model().clockAvailable);
+    CHECK (reopened->view().global().model().tempoBpm == 101.75);
+}
+
 TEST_CASE ("A restored plug-in state opens in the editor of a new instance")
 {
     const juce::ScopedJuceInitialiser_GUI juce;
@@ -859,7 +924,7 @@ TEST_CASE ("A version 2 state set before the first window opens shows its docume
     state.document.source = solstice::plugin::PluginDocumentSource::UserFile;
     state.document.editorScale = 0.9F;
     auto bytes = solstice::plugin::encodePluginState (state);
-    bytes.resize (bytes.size() - 97);
+    bytes.resize (bytes.size() - 102);
     bytes[4] = 2;
 
     Processor restored;

@@ -998,6 +998,7 @@ public:
             state.mpe = restored.mpe;
             state.document = restored.document;
             state.performanceConfig = restored.performanceConfig;
+            setClockLocked (restored.clock);
             state.tuningMode = restored.tuningMode;
             state.maqamProfile = restored.maqamProfile;
             state.maqamTonic = restored.maqamTonic;
@@ -1118,6 +1119,12 @@ public:
     {
         std::lock_guard<std::mutex> lock (stateMutex_);
         return state.performanceConfig;
+    }
+
+    void setClockLocked (const synth::ClockSettings settings)
+    {
+        state.clock = settings;
+        internalBpm.store (settings.external ? 0.0F : settings.userBpm, std::memory_order_relaxed);
     }
 
     bool getQuarterTones() const
@@ -1243,6 +1250,8 @@ public:
     std::atomic<std::uint64_t> completedRevision_ {0};
     std::atomic<std::uint64_t> resetRevision_ {0};
     std::uint64_t appliedResetRevision_ = 0;
+    // Zero selects the DAW. A single load gives the audio thread both the source and the rate.
+    std::atomic<float> internalBpm {0.0F};
     // Audio thread only. A fresh instance starts without the previous project's host tempo.
     double lastHostTempoBpm = 120.0;
     std::atomic<int> mpeMode {
@@ -1358,6 +1367,24 @@ bool SolsticeAudioProcessor::setPerformanceConfig (const synth::PerformanceConfi
 synth::PerformanceConfig SolsticeAudioProcessor::performanceConfig() const
 {
     return impl_->getPerformance();
+}
+
+bool SolsticeAudioProcessor::setClockSettings (const synth::ClockSettings settings)
+{
+    if (! settings.valid())
+        return false;
+    {
+        std::lock_guard<std::mutex> lock (impl_->stateMutex_);
+        impl_->setClockLocked (settings);
+    }
+    updateHostDisplay (ChangeDetails().withNonParameterStateChanged (true));
+    return true;
+}
+
+synth::ClockSettings SolsticeAudioProcessor::clockSettings() const
+{
+    std::lock_guard<std::mutex> lock (impl_->stateMutex_);
+    return impl_->state.clock;
 }
 
 std::uint64_t SolsticeAudioProcessor::stateRestoreCount() const noexcept
@@ -1660,9 +1687,11 @@ void SolsticeAudioProcessor::processBlock (
             // A DAW grid start needs a running transport, its beat position and a valid tempo.
             if (const auto ppq = position->getPpqPosition())
                 transport = {position->getIsPlaying() && validTempo && std::isfinite (*ppq),
-                             *ppq};
+                             *ppq, validTempo ? *bpm : 0.0};
         }
-    impl_->processBlock (buffer, midi, parameters, getSampleRate(), impl_->lastHostTempoBpm, transport);
+    const auto internal = impl_->internalBpm.load (std::memory_order_relaxed);
+    const auto tempo = internal > 0.0F ? internal : impl_->lastHostTempoBpm;
+    impl_->processBlock (buffer, midi, parameters, getSampleRate(), tempo, transport);
 }
 
 bool SolsticeAudioProcessor::hasEditor() const
