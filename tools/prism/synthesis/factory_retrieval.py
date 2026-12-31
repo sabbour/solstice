@@ -125,13 +125,13 @@ def score(reference, shape, audio, notes):
                 treble_db=treble, treble_bias_db=delta[:, 2].mean(), peak=peak)
 
 
-def evaluate(index, paths, renderer, reference, notes, logits):
+def evaluate(index, paths, renderer, reference, notes, logits, velocity=100):
     classifier, features = compare(index, reference, notes, logits)
     arms = dict(classifier4=classifier[:4], feature4=features[:4], feature16=features[:16])
     shape = note_shape(reference, notes)
     scores = {}
     for key in dict.fromkeys(classifier[:4] + features[:16]):
-        audio = renderer.render([], notes, len(reference), preset=paths[key], velocity=100, seed=68)
+        audio = renderer.render([], notes, len(reference), preset=paths[key], velocity=velocity, seed=68)
         scores[key] = score(reference, shape, audio, notes)
     results = {}
     for method, keys in arms.items():
@@ -145,15 +145,42 @@ def evaluate(index, paths, renderer, reference, notes, logits):
     return dict(starts=arms, scores=scores, results=results)
 
 
-def recall(index, paths, renderer, count):
-    if not 0 <= count <= len(paths):
-        raise ValueError("known query count exceeds the library")
+def replay(paths, renderer, truth, results):
+    """Open unchanged copies on a new phrase after the fit winners are fixed."""
+    notes = [[47, .1, .85], [59, .1, .85], [71, 1., 1.25], [66, 1.35, 2.45]]
+
+    def play(path):
+        return renderer.render([], notes, data.FRAMES, preset=path, velocity=113, seed=69)
+
+    reference = play(paths[truth])
+    if not 1e-8 < np.abs(reference).max() <= 1:
+        return None
+    shape = note_shape(reference, notes)
+    scores = {}
+    for winner in results.values():
+        if winner is None or winner["best"] in scores:
+            continue
+        key = winner["best"]
+        copy = Path(lab.LAB).resolve() / "scratch" / f"replay-{key}.equatorpreset"
+        output = copy.open("xb")
+        try:
+            with output:
+                output.write(paths[key].read_bytes())
+            scores[key] = score(reference, shape, play(copy), notes)
+        finally:
+            copy.unlink()
+    return scores
+
+
+def recall(index, paths, renderer, count, replay_count):
+    if not 0 <= replay_count <= count <= len(paths):
+        raise ValueError("expected replay count <= known queries <= library size")
     if not count:
         return []
     model = joint.session(MODEL / "model.onnx")
     notes = [[55, .1, .55], [67, .65, 1.1], [62, 1.2, 1.8], [64, 1.95, 2.7]]
     rows = []
-    for k in np.linspace(0, len(paths)-1, count, dtype=int):
+    for position, k in enumerate(np.linspace(0, len(paths)-1, count, dtype=int)):
         key = sorted(paths)[k]
         reference = renderer.render([], notes, data.FRAMES, preset=paths[key], velocity=92, seed=68)
         peak = np.abs(reference).max()
@@ -165,8 +192,13 @@ def recall(index, paths, renderer, count):
             "notes": np.zeros((1, 200, 128), np.float32),
             "proposed_class": np.array([0], np.int64)})[0][0]
         classifier, features = compare(index, reference, notes, logits)
-        rows.append(dict(truth=key, classifier_rank=classifier.index(key)+1,
-                         feature_rank=features.index(key)+1))
+        row = dict(truth=key, classifier_rank=classifier.index(key)+1,
+                   feature_rank=features.index(key)+1)
+        if position < replay_count:
+            fit = evaluate(index, paths, renderer, reference, notes, logits, velocity=92)
+            row["fit"] = fit
+            row["reopened"] = replay(paths, renderer, key, fit["results"])
+        rows.append(row)
     return rows
 
 
@@ -176,7 +208,7 @@ def run(args):
     labels = joint.factory_labels(MODEL)
     ids = {row["sha256"]: int(key) for key, row in labels.items()}
     paths = {}
-    for path in data.preset_paths(args.presets):
+    for path in data.preset_paths(args.presets.resolve()):
         digest = hashlib.sha256(path.read_bytes()).hexdigest()
         if digest in ids:
             paths[ids[digest]] = path
@@ -197,7 +229,7 @@ def run(args):
             result = evaluate(index, paths, renderer, reference, notes, logits)
             report["clips"].append(result)
             print(json.dumps(result["results"]), flush=True)
-        report["recall"] = recall(index, paths, renderer, args.known)
+        report["recall"] = recall(index, paths, renderer, args.known, args.replay)
     with args.output.open("x") as output:
         json.dump(report, output, allow_nan=False, indent=2)
 
@@ -207,6 +239,7 @@ if __name__ == "__main__":
     for name in ("cache", "presets", "output"):
         parser.add_argument("--" + name, type=Path, required=True)
     parser.add_argument("--known", type=int, default=32)
+    parser.add_argument("--replay", type=int, default=0)
     parser.add_argument("--notes", default="large-keys.json")
-    parser.add_argument("clips", type=Path, nargs="+")
+    parser.add_argument("clips", type=Path, nargs="*")
     run(parser.parse_args())
