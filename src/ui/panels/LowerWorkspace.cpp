@@ -3076,6 +3076,10 @@ void LowerWorkspace::Parts::update(const LowerWorkspaceModel& model, const Edito
     rename.setEnabled(editable);
     rename.setButtonText(namingGeneration ? "Done" : "Rename");
     rename.setTitle(namingGeneration ? "Finish renaming macros" : "Rename macros");
+    std::vector<HelpNotice> nameNotices;
+    if (!editable)
+        nameNotices.push_back(unsupported("Macro names cannot change in this preset.", "Open an editable preset to rename its macros."));
+    attachHelp(rename, workspaceHelp("workspace.macros.rename", std::move(nameNotices)));
     if (namingGeneration)
         for (int macro = 0; macro < liveMacroCount; ++macro)
         {

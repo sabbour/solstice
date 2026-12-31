@@ -1398,6 +1398,12 @@
       "detail": "The layout changes only the view. The macro values and the preset stay the same."
     },
     {
+      "id": "workspace.macros.rename",
+      "title": "Rename macros",
+      "summary": "Shows the five preset macro names for editing.",
+      "detail": "Press Return to keep a name or Escape to cancel the edit. Select Done to return to the dials or faders."
+    },
+    {
       "id": "workspace.macro.1",
       "title": "Macro 1",
       "summary": "Plays Macro 1 live. It changes the sound through the modulation connections of Macro 1 in the preset.",

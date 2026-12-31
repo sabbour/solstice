@@ -1208,6 +1208,7 @@ These rows apply under `SYNTH`, `ROUTING`, and `EFFECTS`. A normal fixture uses 
 | Lower workspace | Dials | Macros | Left | — | `Macro Y` | Knob |
 | Lower workspace | Faders | Macros | Left | — | `Macro Y` | Vertical fader |
 | Lower workspace | Normal | Macros | Left | — | Fader or dial layout | Icon toggle |
+| Lower workspace | Normal | Macros | Left | — | Rename | Button |
 | Lower workspace | Normal + Expanded expression | Modulation/Tabs | Center | — | `MOD PANELS` | Tab |
 | Lower workspace | Normal + Expanded expression | Modulation/Tabs | Center | — | `MOD MATRIX` | Tab |
 | Lower workspace | Expression | Modulation/Expression header | Center | — | `MPE` | Segment button |
