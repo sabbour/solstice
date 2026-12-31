@@ -4049,6 +4049,16 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
     if (! result.diagnostics.empty() || assets == nullptr)
         return result;
 
+    // Pattern routes can use a lane without a sound connection. Keep the voice order unchanged.
+    auto& lanes = *runtime.noteSources;
+    for (std::size_t i = 0; i < lanes.lfos.size(); ++i)
+        lanes.lfoCompiled[i] = lfoCompiled[i] || compileLfoLane (parameters, i, lanes.lfos[i]);
+    for (std::size_t i = 0; i < lanes.maths.size(); ++i)
+        lanes.mathCompiled[i] = mathCompiled[i] || compileMathLane (parameters, i, lanes.maths[i]);
+    for (std::size_t i = 0; i < lanes.multiMods.size(); ++i)
+        lanes.multiModCompiled[i] = multiModCompiled[i]
+            || compileMultiModLane (document, parameters, i, lanes.multiMods[i]);
+
     const bool soloActive = hasSolo (runtime);
     const auto activeSources = activeSourceSlots (runtime, soloActive);
     for (std::size_t i = 0; i < runtime.sources.size(); ++i)
@@ -4804,6 +4814,122 @@ float PresetProcessor::modulationSourceValue (
     }
 }
 
+namespace
+{
+constexpr std::size_t sourceIndex (ArpSource first, std::size_t lane) noexcept
+{
+    return static_cast<std::size_t> (first) + lane;
+}
+
+constexpr std::size_t patternSource (RuntimeModulationModuleKind kind, std::size_t lane) noexcept
+{
+    switch (kind)
+    {
+    case RuntimeModulationModuleKind::Lfo: return sourceIndex (ArpSource::Lfo1, lane);
+    case RuntimeModulationModuleKind::Math: return sourceIndex (ArpSource::Math1, lane);
+    case RuntimeModulationModuleKind::MultiMod: return sourceIndex (ArpSource::MultiMod1, lane);
+    default: return 0;
+    }
+}
+}
+
+void PresetProcessor::preparePatternLanes (const RuntimeModulationSources& lanes) noexcept
+{
+    // All lanes with incoming connections already have a place in the voice graph.
+    patternOrderCount = modulationOrderCount;
+    const auto append = [&] (RuntimeModulationModuleKind kind, const auto& compiled)
+    {
+        for (std::size_t lane = 0; lane < compiled.size(); ++lane)
+        {
+            if (! compiled[lane])
+                continue;
+            const auto end = modulationOrder.begin() + modulationOrderCount;
+            if (std::none_of (modulationOrder.begin(), end, [=] (const auto& stage)
+                { return stage.kind == kind && stage.target == lane; }))
+                modulationOrder[patternOrderCount++] = {kind, lane};
+        }
+    };
+    append (RuntimeModulationModuleKind::Lfo, lanes.lfoCompiled);
+    append (RuntimeModulationModuleKind::Math, lanes.mathCompiled);
+    append (RuntimeModulationModuleKind::MultiMod, lanes.multiModCompiled);
+
+    for (std::size_t i = 0; i < patternOrderCount; ++i)
+    {
+        const auto& stage = modulationOrder[i];
+        const auto id = patternSource (stage.kind, stage.target);
+        if (id == 0)
+            continue;
+        unsigned mask = 1U << id;
+        for (std::size_t index = 0; index < modulationRouteCount; ++index)
+        {
+            const auto& route = (*modulationRoutes)[index];
+            const auto target = destinationModule (route.destination, route.target);
+            if (! target || target->first != stage.kind || target->second != stage.target || route.weight == 0.0F)
+                continue;
+            if (route.source >= RuntimeModulationSource::Macro1 && route.source <= RuntimeModulationSource::Macro5)
+                continue;
+            const auto input = sourceModule (route.source, route.sourceTarget);
+            const auto source = input ? patternSource (input->first, input->second)
+                : route.source == RuntimeModulationSource::Press ? sourceIndex (ArpSource::Press1, route.sourceTarget) : 0;
+            // A voice-only input makes this lane and its dependents unavailable to the clock.
+            if (! patternDependencies[source])
+            {
+                mask = 0;
+                break;
+            }
+            mask |= patternDependencies[source];
+        }
+        patternDependencies[id] = mask;
+        if (mask)
+            availablePatternSources |= 1U << id;
+    }
+}
+
+void PresetProcessor::patternFrame (const PerformanceSnapshot& performance, unsigned mask) noexcept
+{
+    activePatternStreams = 0;
+    if (! mask)
+        return;
+    midiTransformer.patternSources ([&] (std::size_t index, float pressure, bool first,
+                                         MidiTransformer::PatternValues& values)
+    {
+        auto& stream = (*patternStreams)[index];
+        auto& state = stream.state;
+        auto& frame = stream.frame;
+        activePatternStreams |= 1U << index;
+        const auto added = first ? mask : mask & ~stream.mask;
+        stream.mask = mask;
+        if (added)
+        {
+            for (std::size_t lane = 0; lane < state.lfos.size(); ++lane)
+                if (added & (1U << sourceIndex (ArpSource::Lfo1, lane)))
+                    state.lfos[lane] = {0.0, 0.0, 0.0F, detail::noteRandomiseSeed (index, lane)};
+            for (std::size_t lane = 0; lane < state.multiMod.size(); ++lane)
+                if (added & (1U << sourceIndex (ArpSource::MultiMod1, lane)))
+                    state.multiMod[lane] = {};
+            for (std::size_t lane = 0; lane < state.maths.size(); ++lane)
+                if (added & (1U << sourceIndex (ArpSource::Math1, lane)))
+                    state.maths[lane] = {};
+        }
+        for (std::size_t lane = 0; lane < frame.press.size(); ++lane)
+            frame.press[lane] = evaluateModulationCurve (mpeCurves.press[lane], pressure);
+        if (mask & ((1U << static_cast<int> (ArpSource::Press1)) - 1))
+            evaluateModules (state, frame, performance, mask);
+        const auto copy = [&] (ArpSource firstLane, const auto& outputs)
+        {
+            for (std::size_t lane = 0; lane < outputs.size(); ++lane)
+            {
+                const auto id = sourceIndex (firstLane, lane);
+                values[id] = mask & (1U << id) ? outputs[lane] : 0.0F;
+            }
+        };
+        copy (ArpSource::Math1, frame.maths);
+        copy (ArpSource::Lfo1, frame.lfos);
+        copy (ArpSource::MultiMod1, frame.multiMod);
+        copy (ArpSource::Press1, frame.press);
+    });
+}
+
 std::array<VoiceModulationFrame, mpeVoiceCount>
 PresetProcessor::modulationFrames (
     const PerformanceSnapshot& performance) noexcept
@@ -4854,7 +4980,17 @@ PresetProcessor::modulationFrames (
         frame.press = mpe.values[3];
         frame.lift = mpe.values[4];
         frame.glideTracking = voice.glide;
+        evaluateModules (voice, frame, performance);
+    }
+    return frames;
+}
 
+void PresetProcessor::evaluateModules (NoteModulationState& voice, VoiceModulationFrame& frame,
+                                       const PerformanceSnapshot& performance, unsigned patternMask) noexcept
+{
+    const auto count = patternMask ? patternOrderCount : modulationOrderCount;
+    if (count != 0)
+    {
         // Equator2 moves Envelope 2 to 5 on the voice tick grid. Release and Pluck start at the
         // second tick after note-off, and they last a whole number of ticks.
         const auto tick = static_cast<std::uint32_t> (
@@ -4889,7 +5025,7 @@ PresetProcessor::modulationFrames (
                  position < routeGroups.end (destination); ++position)
             {
                 const auto& route = (*modulationRoutes)[routeGroups.route (position)];
-                if (route.destination != destination || route.target != lane)
+                if (route.destination != destination || route.target != lane || (patternMask && route.weight == 0.0F))
                     continue;
                 bool bipolar = false;
                 const auto value = modulationSourceValue (
@@ -4929,10 +5065,12 @@ PresetProcessor::modulationFrames (
             return offset;
         };
 
-        for (std::size_t module = 0; module < modulationOrderCount; ++module)
+        for (std::size_t module = 0; module < count; ++module)
         {
             const auto& stage = modulationOrder[module];
             const auto lane = stage.target;
+            if (patternMask && !(patternMask & (1U << patternSource (stage.kind, lane))))
+                continue;
             if (stage.kind == RuntimeModulationModuleKind::Envelope)
             {
                 if (lane >= envelopeCompiled.size() || ! envelopeCompiled[lane])
@@ -5129,7 +5267,6 @@ PresetProcessor::modulationFrames (
             frame.multiMod[lane] = level * value;
         }
     }
-    return frames;
 }
 
 void PresetProcessor::advanceModulation (
@@ -5288,6 +5425,18 @@ void PresetProcessor::advanceModulation (
                     lane, noteModulation[voice].multiMod[lane],
                     frames[voice].multiModFrequencies[lane]);
     }
+    for (std::size_t index = 0; index < patternStreams->size() && (activePatternStreams >> index); ++index)
+    {
+        if (!(activePatternStreams & (1U << index)))
+            continue;
+        auto& stream = (*patternStreams)[index];
+        for (std::size_t lane = 0; lane < lfos.size(); ++lane)
+            if (lfos[lane].trigger && (stream.mask & (1U << sourceIndex (ArpSource::Lfo1, lane))))
+                advanceLfo (lane, stream.state.lfos[lane], stream.frame.lfoFrequencies[lane]);
+        for (std::size_t lane = 0; lane < multiMods.size(); ++lane)
+            if (multiMods[lane].trigger && (stream.mask & (1U << sourceIndex (ArpSource::MultiMod1, lane))))
+                advanceLane (lane, stream.state.multiMod[lane], stream.frame.multiModFrequencies[lane]);
+    }
 }
 
 void PresetProcessor::adoptVoicesFrom (PresetProcessor& previous) noexcept
@@ -5368,12 +5517,15 @@ void PresetProcessor::adoptVoicesFrom (PresetProcessor& previous) noexcept
     }
     freeMultiMod = previous.freeMultiMod;
     freeLfos = previous.freeLfos;
+    *patternStreams = *previous.patternStreams;
     for (std::size_t lane = 0; lane < multiMods.size(); ++lane)
     {
         if (multiMods[lane].mode == previous.multiMods[lane].mode
             && multiMods[lane].trigger == previous.multiMods[lane].trigger)
             continue;
         freeMultiMod[lane] = {};
+        for (auto& stream : *patternStreams)
+            stream.state.multiMod[lane] = {};
         for (auto& voice : noteModulation)
             voice.multiMod[lane] = {};
     }
@@ -5444,6 +5596,17 @@ PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate
         std::make_unique<std::array<RuntimeModulationRoute, maxRuntimeRoutes>> (
             preset.modulationRoutes);
     routeGroups.build (modulationRoutes->data(), modulationRouteCount);
+    patternStreams = std::make_unique<std::array<PatternStream, 32>>();
+    for (std::size_t lane = 0; lane < mpeCurves.press.size(); ++lane)
+        if (mpeCurves.press[lane].pointCount)
+        {
+            const auto id = sourceIndex (ArpSource::Press1, lane);
+            patternDependencies[id] = 1U << id;
+            availablePatternSources |= 1U << id;
+        }
+    if (preset.noteSources)
+        preparePatternLanes (*preset.noteSources);
+    midiTransformer.setAvailableSources (availablePatternSources);
     for (auto& lanes : filters)
         for (std::size_t filter = 0; filter < lanes.size(); ++filter)
             if (preset.filters[filter].enabled)
@@ -6182,9 +6345,11 @@ void PresetProcessor::processBlock (
         }
         dispatchMidi (event);
     };
+    midiTransformer.setAvailableSources (availablePatternSources);
     midiTransformer.setBendRange (performance.bendRange < 0 ? presetBendRange : static_cast<float> (performance.bendRange));
     midiTransformer.beginBlock (rate, performance.tempoBpm, performance.config, performance.transport,
                                 performanceFrame, processMidi);
+    const auto patternMask = midiTransformer.patternMask (patternDependencies);
     std::array<float, maxRuntimeRoutes> globalMacroOffsets {};
     for (std::size_t index = 0; index < modulationRouteCount; ++index)
     {
@@ -6450,6 +6615,7 @@ void PresetProcessor::processBlock (
                 captureTuningCents (events[eventIndex]), processMidi);
             ++eventIndex;
         }
+        patternFrame (performance, patternMask);
         midiTransformer.frame (performanceFrame + frame, processMidi);
         for (auto& voice : noteModulation)
             voice.slideOriginPending = false;

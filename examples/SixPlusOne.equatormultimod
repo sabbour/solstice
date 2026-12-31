@@ -1,0 +1,20 @@
+<MULTI_MOD_PRESET uuid="28c3018dd1954ab28d21be2b52d2c59d" version="2.0.11">
+  <PARAM id="Mode" pKind="216" pSubIndex="0" value="2"/>
+  <PARAM id="Trigger Enabled" pKind="217" pSubIndex="0" value="1"/>
+  <PARAM id="Release Enabled" pKind="218" pSubIndex="0" value="0"/>
+  <PARAM id="Level" pKind="219" pSubIndex="0" value="1"/>
+  <PARAM id="BPM Sync Enabled" pKind="220" pSubIndex="0" value="1"/>
+  <PARAM id="Polarity" pKind="221" pSubIndex="0" value="0"/>
+  <PARAM id="Frequency" pKind="222" pSubIndex="0" value="0.35714285714285715"/>
+  <PARAM id="Loop Start Position" pKind="223" pSubIndex="0" value="0"/>
+  <PARAM id="Loop End Position" pKind="224" pSubIndex="0" value="1"/>
+  <PARAM id="Sustain Position" pKind="225" pSubIndex="0" value="0.5"/>
+  <CURVE_STATE>
+    <NODE x="0" y="0" coef="0"/>
+    <NODE x="0.65" y="0" coef="0"/>
+    <NODE x="0.70" y="1" coef="0"/>
+    <NODE x="0.85" y="1" coef="0"/>
+    <NODE x="0.90" y="0" coef="0"/>
+    <NODE x="1" y="0" coef="0"/>
+  </CURVE_STATE>
+</MULTI_MOD_PRESET>

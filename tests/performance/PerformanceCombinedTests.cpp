@@ -5,6 +5,8 @@
 #include "SolsticeAudioProcessor.h"
 
 #include <chrono>
+#include <filesystem>
+#include <fstream>
 #include <limits>
 #include <memory>
 #include <thread>
@@ -32,10 +34,10 @@ std::unique_ptr<solstice::host::LiveAudioEngine> standalone (const bool broken =
     return std::move (compiled.engine);
 }
 
-void preparePlugin (SolsticeAudioProcessor& processor)
+void preparePlugin (SolsticeAudioProcessor& processor, const std::string& bytes = fixture())
 {
     processor.prepareToPlay (48000.0, 512);
-    if (! processor.loadPresetBytes (fixture()))
+    if (! processor.loadPresetBytes (bytes))
         throw std::runtime_error ("The plugin did not request the performance fixture.");
     for (int i = 0; i < 1000; ++i)
     {
@@ -241,6 +243,75 @@ TEST_CASE("combined 9th and 11th shapes sound their measured notes in the standa
         const auto c = desktop (*replay, replayed);
         CHECK(audioDifference (a, c).empty());
         CHECK(scalars (a).peak > 0);
+    }
+}
+
+TEST_CASE("SixPlusOne changes the seventh chord interval and gate in both players without a sound route")
+{
+    using namespace solstice::preset;
+    const auto root = std::filesystem::path (__FILE__).parent_path().parent_path().parent_path();
+    std::ifstream file (root / "examples" / "SixPlusOne.equatormultimod", std::ios::binary);
+    REQUIRE(file);
+    const auto shape = parseMultiModPreset (std::string (std::istreambuf_iterator<char> (file), {}));
+    const auto original = document();
+    const auto load = planMultiModLoad (*original, 1, shape);
+    REQUIRE(load.valid());
+    const auto edited = solstice::preset::apply (*original, load.plan);
+    REQUIRE(edited.valid());
+    auto compiled = solstice::host::compilePresetEngine (*edited.document, 48000.0, {}, {});
+    REQUIRE_MESSAGE(compiled.ok(), compiled.error);
+    auto& engine = *compiled.engine;
+    engine.setMidiLayout ({synth::MidiChannelMode::Lower, 15});
+    engine.prepare (48000.0, 1024);
+    SolsticeAudioProcessor plugin;
+    preparePlugin (plugin, *edited.document->bytes());
+    setStandalone (engine, 0.5F, 0.5F);
+    setPlugin (plugin, 0.5F, 0.5F);
+    auto config = configuration();
+    config.arpeggiator = true;
+    config.layers[0] = {16, 0, 16, synth::ArpFeel::Straight, -1, 1, synth::ArpOrder::ChordRepeat, 50};
+    config.routes[0][0] = {synth::ArpSource::MultiMod1, 1, false};
+    config.routes[0][1] = {synth::ArpSource::MultiMod1, 25, false};
+    engine.setPerformanceConfig (config);
+    REQUIRE(plugin.setPerformanceConfig (config));
+
+    int position = 0;
+    const auto run = [&] (int end, int blockSize, bool sounding, int step)
+    {
+        while (position < end)
+        {
+            const auto frames = std::min (end - position, blockSize);
+            juce::AudioBuffer<float> a (2, frames), b (2, frames);
+            juce::MidiBuffer midi;
+            if (position == 0)
+                midi.addEvent (juce::MidiMessage::noteOn (midiChannel, 60, 0.8F), 0);
+            auto copy = midi;
+            engine.processBlock (a, midi);
+            plugin.processBlock (b, copy);
+            position += frames;
+        }
+        CAPTURE(position);
+        synth::PerformanceActivity desktopActivity;
+        engine.performanceActivity (desktopActivity);
+        for (const auto& activity : {desktopActivity, plugin.performanceActivity()})
+        {
+            CHECK(activity.steps[0] == step);
+            CHECK(activity.effective[0].rate == (step % 7 == 6 ? 8 : 16));
+            CHECK(activity.effective[0].gate == (step % 7 == 6 ? 75 : 50));
+            for (const int pitch : {60, 64, 67})
+                CHECK(((activity.notes[pitch / 64] >> (pitch % 64)) & 1U) == static_cast<unsigned> (sounding));
+        }
+    };
+    for (int step = 0; step < 14; ++step)
+    {
+        const auto start = (step / 7) * 48000 + (step % 7) * 6000;
+        const auto accent = step % 7 == 6;
+        const auto release = start + (accent ? 9000 : 3000);
+        const auto blockSize = step < 7 ? 127 : 1024;
+        run (start + 1, blockSize, true, step);
+        run (release, blockSize, true, step);
+        run (release + 1, blockSize, false, step);
+        run (start + (accent ? 12000 : 6000), blockSize, false, step);
     }
 }
 

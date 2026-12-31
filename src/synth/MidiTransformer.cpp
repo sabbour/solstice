@@ -230,6 +230,7 @@ void MidiTransformer::reset() noexcept
     tones = {};
     layerTones = {};
     clocks = {};
+    values = {};
     gestures = {};
     nextKey = 0;
     nextStrike = 0;
@@ -367,10 +368,14 @@ void MidiTransformer::beginBlockImpl (double sampleRate, double newTempo, const 
         bool added = false;
         for (auto& stream : clocks)
             for (std::size_t layer = 0; layer < stream.size(); ++layer)
-                if (config.layers[layer].hits == 0)
+            {
+                const auto& hits = config.routes[layer][2];
+                if (config.layers[layer].hits == 0 && old.layers[layer].hits != 0
+                    && (hits.bypassed || hits.amount == 0 || !(availableSources & (1U << static_cast<int> (hits.source)))))
                     releaseClock (stream[layer], 0, emit);
-                else if (old.layers[layer].hits == 0)
+                else if (old.layers[layer].hits == 0 && config.layers[layer].hits != 0)
                     added = true;
+            }
         if (added)
             rebuild (emit);
     }
@@ -402,6 +407,7 @@ void MidiTransformer::beginBlockImpl (double sampleRate, double newTempo, const 
                             clock.anchorShift = shift;
                     }
                     clock.anchor = clock.start;
+                    clock.anchorFraction = 0.0L;
                     clock.anchorStep = clock.step;
                     const auto division = performanceDivision (clock.settings);
                     const auto beat = config.sync ? 60.0L / targetTempo : static_cast<long double> (config.freeBeatMs) / 1000.0L;
@@ -1269,7 +1275,7 @@ std::int64_t MidiTransformer::stepDeadline (const Clock& clock) const noexcept
     const auto beat = clock.base * division.denominator / division.numerator;
     const auto span = clock.base * static_cast<long double> (n) - clock.anchorShift
         + swingShift (clock, clock.step + 1, clock.swing, beat);
-    return deadline (clock.anchor, span);
+    return deadline (clock.anchor, span + clock.anchorFraction);
 }
 
 void MidiTransformer::advance (std::size_t stream, std::size_t layer, Emit emit) noexcept
@@ -1277,13 +1283,7 @@ void MidiTransformer::advance (std::size_t stream, std::size_t layer, Emit emit)
     auto& clock = clocks[stream][layer];
     if (! clock.running)
         return;
-    const auto& selected = config.layers[layer];
-    if (selected.hits == 0)
-        releaseClock (clock, 0, emit);
-    const auto gateDeadline = deadline (clock.start, clock.duration * clock.settings.gate / 100.0L);
     const auto end = stepDeadline (clock);
-    if (clock.gate && static_cast<std::int64_t> (now) >= gateDeadline)
-        releaseClock (clock, 0, emit);
     if (! clock.boundary && static_cast<std::int64_t> (now) < end)
         return;
     releaseClock (clock, 0, emit);
@@ -1294,23 +1294,68 @@ void MidiTransformer::advance (std::size_t stream, std::size_t layer, Emit emit)
     const auto division = performanceDivision (clock.settings);
     const auto applied = boundary ? 0.0L
         : swingShift (clock, clock.step, clock.swing, clock.base * division.denominator / division.numerator);
+    const auto fraction = boundary ? 0.0L : clock.anchorFraction
+        + clock.base * static_cast<long double> (clock.step - clock.anchorStep)
+        - clock.anchorShift + applied - static_cast<long double> (end - clock.anchor);
     if (boundary)
     {
         clock.anchor = clock.start;
         clock.anchorStep = clock.step;
+        clock.anchorFraction = 0.0L;
         clock.anchorShift = 0.0L;
     }
-    const bool changed = selected.rate != clock.settings.rate || selected.feel != clock.settings.feel
-        || selected.fineSubdivision != clock.settings.fineSubdivision || selected.gate != clock.settings.gate
-        || selected.order != clock.settings.order || selected.octaves != clock.settings.octaves
-        || config.swing != clock.swing;
-    if (changed)
+    startStep (stream, layer, applied, fraction, emit);
+}
+
+unsigned MidiTransformer::patternMask (const std::array<unsigned, 16>& dependencies) noexcept
+{
+    unsigned mask = 0;
+    if (config.arpeggiator)
+        for (const auto& layer : config.routes)
+            for (const auto& route : layer)
+                if (! route.bypassed && route.amount != 0)
+                    mask |= dependencies[static_cast<std::size_t> (route.source)];
+    if (hadSources && ! mask)
     {
-        const bool grid = selected.rate != clock.settings.rate || selected.feel != clock.settings.feel
-            || selected.fineSubdivision != clock.settings.fineSubdivision;
-        clock.settings = selected;
+        values = {};
+        for (auto& stream : clocks)
+            stream[0].sourcesStarted = false;
+    }
+    hadSources = mask != 0;
+    return mask;
+}
+
+void MidiTransformer::startStep (std::size_t stream, std::size_t layer, long double applied,
+                                 long double fraction, Emit emit) noexcept
+{
+    auto& clock = clocks[stream][layer];
+    auto selected = config.layers[layer];
+    const auto offset = [&] (std::size_t slot)
+    {
+        const auto& route = config.routes[layer][slot];
+        const auto source = values[stream][static_cast<std::size_t> (route.source)];
+        return route.bypassed || ! std::isfinite (source) ? 0
+            : static_cast<int> (std::round (route.amount * std::clamp (source, -1.0F, 1.0F)));
+    };
+    const auto shift = offset (0);
+    if (selected.fineSubdivision >= 0)
+        selected.fineSubdivision = std::clamp (selected.fineSubdivision + shift, 0,
+                                               static_cast<int> (performanceDivisions.size()) - 1);
+    else if (shift != 0)
+        selected.rate = std::clamp (shift > 0 ? selected.rate >> shift : selected.rate << -shift, 1, 128);
+    selected.gate = std::clamp (selected.gate + offset (1), 1, 100);
+    selected.hits = std::clamp (selected.hits + offset (2), 0, 32);
+    selected.offset = std::clamp (selected.offset + offset (3), 0, 32);
+
+    const bool grid = selected.rate != clock.settings.rate || selected.feel != clock.settings.feel
+        || selected.fineSubdivision != clock.settings.fineSubdivision;
+    clock.settings = selected;
+    if (grid || config.swing != clock.swing)
+    {
         clock.swing = config.swing;
         clock.anchor = clock.start;
+        // Keep the part of the interval before the rounded start across changes of division.
+        clock.anchorFraction = fraction;
         clock.anchorStep = clock.step;
         clock.anchorShift = applied;
         // A new step length starts a new straight grid at this step.
@@ -1413,12 +1458,7 @@ void MidiTransformer::frameImpl (std::uint64_t frameNumber, Emit emit) noexcept
                     continue;
                 clock.started = true;
                 clock.grid = false;
-                const auto& settings = config.layers[layer];
-                const auto ring = static_cast<std::uint64_t> (performanceRingLength (settings));
-                const auto pos = (ring - static_cast<std::uint64_t> (settings.offset) % ring) % ring;
-                if (settings.hits > 0 && (pos * static_cast<std::uint64_t> (settings.hits)) % ring
-                    < static_cast<std::uint64_t> (settings.hits))
-                    hit (stream, layer, emit);
+                startStep (stream, layer, clock.anchorShift, 0.0L, emit);
                 continue;
             }
             advance (stream, layer, emit);
@@ -1428,6 +1468,7 @@ void MidiTransformer::frameImpl (std::uint64_t frameNumber, Emit emit) noexcept
 void MidiTransformer::activity (PerformanceActivity& out) const noexcept
 {
     out = {};
+    out.availableSources = availableSources;
     if (! active())
         return;
     for (std::size_t layer = 0; layer < out.steps.size(); ++layer)
@@ -1437,9 +1478,14 @@ void MidiTransformer::activity (PerformanceActivity& out) const noexcept
             if (stream[layer].running && stream[layer].started
                 && (newest == nullptr || stream[layer].start > newest->start))
                 newest = &stream[layer];
-        if (newest != nullptr && config.layers[layer].hits > 0)
+        const auto& hits = config.routes[layer][2];
+        if (newest != nullptr && (newest->settings.hits > 0 || (! hits.bypassed && hits.amount != 0
+            && (availableSources & (1U << static_cast<int> (hits.source))))))
+        {
+            out.effective[layer] = newest->settings;
             out.steps[layer] = static_cast<int> (newest->step
-                % static_cast<std::uint64_t> (performanceRingLength (config.layers[layer])));
+                % static_cast<std::uint64_t> (performanceRingLength (newest->settings)));
+        }
     }
     const auto mark = [&out] (int pitch) {
         if (pitch >= 0 && pitch < 128)
