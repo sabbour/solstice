@@ -1,5 +1,5 @@
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, mock_open, patch
 
 import numpy as np
 
@@ -7,6 +7,20 @@ import factory_retrieval as search
 
 
 class FactoryRetrievalTests(unittest.TestCase):
+    def test_replay_opens_one_copy_per_frozen_winner_and_rejects_clipping(self):
+        renderer = Mock()
+        renderer.render.side_effect = [np.full((168000, 2), .3), np.full((168000, 2), 1.2)]
+        winners = {"first": {"best": 5}, "second": {"best": 5}, "invalid": None}
+        paths = {3: Mock(), 5: Mock()}
+        with patch.object(search.Path, "open", mock_open()) as opened, \
+                patch.object(search.Path, "unlink") as removed:
+            self.assertEqual(search.replay(paths, renderer, 3, winners), {5: None})
+        opened.assert_called_once_with("xb")
+        opened().write.assert_called_once_with(paths[5].read_bytes.return_value)
+        removed.assert_called_once()
+        self.assertEqual(renderer.render.call_count, 2)
+        self.assertNotEqual(renderer.render.call_args.kwargs["preset"], paths[5])
+
     def test_distinct_presets_keep_best_performance(self):
         rows = np.array([9, 7, 7, 9, 3])
         vectors = np.array([[4], [1], [2], [0], [3]])

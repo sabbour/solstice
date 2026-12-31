@@ -103,6 +103,28 @@ The default recall check plays a separate four-note phrase at velocity 92 on 32 
 It compares the known preset's rank with both methods. Use `--known 0` to skip this step on repeat runs.
 Songs have no known preset. Their scores measure unedited starts on the same notes.
 
+For a second performance, run `--known 3 --replay 3` without clip folders.
+The tool selects each winner on the first phrase, then opens a byte copy on new notes at velocity 113.
+It deletes each copy after the render. The second phrase contains a chord and different pitches and durations.
+The `reopened` field maps each winning class ID to its errors. A null score marks an invalid render.
+
+#### First development measurements
+
+The first three completed comparisons used 9,378 cached performances from 1,042 eligible presets.
+The cached probe hash starts with `ef07bc74` and the evaluation probe hash starts with `94839efe`.
+Each cell gives the whole-clip spectral error and the attack treble error in dB. Lower values are better.
+
+| Development clip and note source | Classifier 4 | Features 4 | Features 16 | Wider winner rank, features / classifier |
+| --- | --- | --- | --- | --- |
+| Repeated keyboard chords, fixed notes | 0.866 / 13.16 | 0.902 / 7.41 | 0.801 / 1.22 | 9 / 197 |
+| Lead, Basic Pitch | 0.948 / 12.76 | 0.985 / 10.88 | 0.894 / 5.33 | 8 / 259 |
+| Bass, Basic Pitch | 0.833 / 10.12 | 0.729 / 8.77 | 0.729 / 8.77 | 2 / 130 |
+
+Keep the classifier as the control. At equal cost the feature search lost on whole-clip error for the keyboard and lead.
+The wider search reduced the keyboard treble error but increased its decay error from 1.02 to 1.98 dB.
+On the bass, feature retrieval increased the time-to-peak error from 66 to 116 ms.
+The two Basic Pitch comparisons use the original note files, not the later Large transcriptions.
+
 ### Compare Factory and Scratch starts
 
 `joint_precision.py` renders the same pilot notes through both models before refinement.
