@@ -2,6 +2,37 @@
 
 PRISM listens to part of a recording and makes a preset that you can play. That preset is the candidate. The sound you want to match is the reference. Your original audio file stays unchanged.
 
+## Match a lead and shorten its release
+
+Use a recording of your own lead with a gap between notes. Listen for that gap in the match. A long release and a strong echo can both fill it.
+
+### Compare both searches
+
+1. In **PRISM**, select **Open file**. Choose your WAV file.
+2. Drag across up to four seconds of clear lead notes without vocals. Leave space after the last note.
+3. Select **Play clip**. Listen for the last note to stop. Select **Separate stems**.
+4. Try **Other** first. Select **Play stem**. If the lead sounds clearer in another stem, choose that stem.
+5. Compare **NOTES** with the pitches you hear. If notes are missing, mark a clearer clip and separate it again.
+6. Under **MATCH MODE**, choose **Compare both**. Select **Start matching**.
+7. Under **VIEW RESULT**, select **Factory**. Compare **Play Reference** with **Play 1**. Repeat with **From scratch**.
+8. Follow **Best** in **SCORE HISTORY**. Select **Show heatmap**. If a delay row appears, follow it across the columns.
+9. At the time limit, select **Stop and keep**. Choose **From scratch** for this exercise. Select **Load Candidate**.
+
+**Factory** edits a copy of an installed preset. **From scratch** builds a new patch. Each heatmap column shows the best trial in one batch. Listen for the end of the sound as well as the attack.
+
+### Separate the note from the echo
+
+1. Play two short notes with a gap. Turn on **EFFECTS BYPASS**. Play them again.
+2. If the dry note still fills the gap, open **AMP ENV**. Turn **SYNC** off. Shorten **R** to about **124 ms**.
+3. Try **A** at **5.5 ms**, **D** at **1.16 s** and **S** at **36%**. The note starts sharply and settles at a lower volume.
+4. Play the notes again. Listen for silence between them before you restore the effects.
+5. Turn off **EFFECTS BYPASS**. In [EFFECTS](/guide/effects), listen to **Chorus**, then **Simple Delay**, then **Room Reverb**. Add missing effects in empty slots.
+6. In **Simple Delay**, try **Left Wet** at **0.078** and **Right Wet** at **0.092**.
+7. Set Room Reverb **Dry / Wet** to **0.075** (7.5%). Compare the phrase with bypass on and off.
+8. Leave bypass off. Select **Save As**. Name the draft `Short Lead`.
+
+If the gap disappears with effects on, lower the delay wet levels or the reverb mix. The dry note already stops on time.
+
 ## Open a source
 
 Open **PRISM** and select **Open file**, or drop a WAV file on the panel. Start with a short recording of one clear synth sound. To return to earlier audio, select it under **RECENT SOURCES**.

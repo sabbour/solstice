@@ -34,6 +34,7 @@ export default defineConfig({
           items: [
             { text: 'Overview', link: '/guide/' },
             { text: 'Hear your first note', link: '/guide/get-started' },
+            { text: 'Sound design tutorials', link: '/guide/tutorials' },
             { text: 'Find and save presets', link: '/guide/find-and-save-presets' },
             { text: 'Play and audition', link: '/guide/play-and-audition' },
             { text: 'Troubleshoot', link: '/guide/troubleshoot' }
