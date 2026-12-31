@@ -383,7 +383,15 @@ std::vector<std::vector<double>> cleanMixes(const preset::PresetDocument& docume
                                             const std::vector<prism::PrismCmaEsControl>& controls,
                                             bool synced, double noteTime)
 {
-    bool wavetable = false, noise = false;
+    bool wavetable = false, noise = false, shape = false;
+    bool activeNoise = false;
+    for (int source = 1; source <= 6; ++source) {
+        const auto part = "Source " + std::to_string(source) + " ";
+        if (enabled(document, part + "Enabled") && ! enabled(document, part + "Mute")
+            && field(document, part + "Type").value_or(0.0) == 2.0
+            && field(document, part + "Level").value_or(0.0) > 0.0)
+            activeNoise = true;
+    }
     std::vector<double> values, shortNotes, heldNotes, layered;
     for (const auto& control : controls) {
         const auto& id = control.id;
@@ -404,8 +412,10 @@ std::vector<std::vector<double>> cleanMixes(const preset::PresetDocument& docume
         } else if (! synced && id == "Amp Envelope Attack") {
             // The square-law attack takes at most one sixteenth of the median note.
             value = std::min(value, noteTime / 4.0);
+            shape = true;
         } else if (! synced && (id == "Amp Envelope Decay" || id == "Amp Envelope Release")) {
             value = std::min(value, noteTime);
+            shape = true;
         }
         const auto bounded = [&](double v) { return std::clamp(v, control.minimum, control.maximum); };
         values.push_back(bounded(value));
@@ -416,6 +426,7 @@ std::vector<std::vector<double>> cleanMixes(const preset::PresetDocument& docume
         if (id == "Amp Envelope Sustain") {
             brief = std::min(value, 0.45);
             held = std::max(value, 0.85);
+            shape = true;
         } else if (id == "Amp Envelope Attack") {
             brief = std::min(value, noteTime / 16.0);
         } else if (id == "Amp Envelope Release") {
@@ -427,7 +438,7 @@ std::vector<std::vector<double>> cleanMixes(const preset::PresetDocument& docume
             && field(document, "Source " + std::to_string(source) + " Wavetable Unison").value_or(0.0) > 0.0;
         layered.push_back(bounded(detune ? 0.04 : value));
     }
-    if (! wavetable || ! noise)
+    if ((! wavetable || ! noise) && (! shape || activeNoise))
         return {};
     std::vector<std::vector<double>> mixes{values};
     if (synced)

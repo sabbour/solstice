@@ -44,7 +44,7 @@ struct PrismRefinementRequest
      */
     std::function<void(const PrismRefinementSnapshot&, std::size_t,
                        const std::vector<PrismFieldChange>&)> evaluated;
-    /** From scratch can compare cleaner mixes and note shapes in place of random draws. */
+    /** From scratch can compare cleaner mixes and unsynced note shapes in place of random draws. */
     bool tryCleanMix = false;
 };
 
