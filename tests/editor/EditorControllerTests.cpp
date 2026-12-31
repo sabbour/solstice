@@ -1662,6 +1662,9 @@ TEST_CASE("Performance settings convert to the view and back without loss")
     config.sync = false;
     config.freeBeatMs = 750;
     config.arpStart = solstice::synth::ArpStart::DawGrid;
+    config.routes[0][0] = { solstice::synth::ArpSource::MultiMod1, 1, false };
+    config.routes[1][1] = { solstice::synth::ArpSource::Press4, -99, true };
+    config.routes[2][3] = { solstice::synth::ArpSource::Math2, 32, false };
     config.audioEffects = true;
     config.pads[2] = { solstice::synth::PerformanceEffect::None, 0.25F, 0.75F, true, false };
 
@@ -1669,6 +1672,10 @@ TEST_CASE("Performance settings convert to the view and back without loss")
     CHECK(settings.scale == 0);
     CHECK(settings.shapes[0] == 2);
     CHECK(settings.layers[1].fineSubdivision == 3);
+    auto removed = settings;
+    removed.routes[1][1] = {};
+    CHECK_FALSE(removed == settings);
+    CHECK_FALSE(solstice::synth::samePerformanceConfig(editor::performanceConfig(removed), config));
     CHECK(settings.gridStart);
     CHECK_FALSE(settings.pads[2].assigned);
     CHECK(solstice::synth::samePerformanceConfig(editor::performanceConfig(settings), config));

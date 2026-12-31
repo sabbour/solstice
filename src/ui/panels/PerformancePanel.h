@@ -46,6 +46,19 @@ struct PerformanceLayerSettings
     int gate { 50 };             // 1 to 100 percent
 };
 
+/** One owned route in the synth source order. Any thread can copy or compare it without failure. */
+struct PerformanceRouteSettings
+{
+    int source { 0 };
+    int amount { 0 };
+    bool bypassed { false };
+
+    bool operator==(const PerformanceRouteSettings& other) const noexcept
+    {
+        return source == other.source && amount == other.amount && bypassed == other.bypassed;
+    }
+};
+
 /** One Audio Effects row. Any thread can copy it. */
 struct PerformancePadSettings
 {
@@ -74,6 +87,7 @@ struct PerformanceSettings
     bool arpeggiator { false };
     int patternId { 0 };
     std::array<PerformanceLayerSettings, performanceLayerCount> layers { { { 24, 0, 8, -1, 2, 1, 0, 50 }, {}, {} } };
+    std::array<std::array<PerformanceRouteSettings, 4>, performanceLayerCount> routes {};
     int swing { 0 };
     bool hold { false };
     bool sync { true };

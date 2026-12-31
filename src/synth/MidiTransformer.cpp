@@ -137,6 +137,15 @@ bool validPerformanceConfig (const PerformanceConfig& config) noexcept
             && layer.rate != 8 && layer.rate != 16 && layer.rate != 32 && layer.rate != 64 && layer.rate != 128))
             return false;
     }
+    for (const auto& layer : config.routes)
+        for (std::size_t index = 0; index < layer.size(); ++index)
+        {
+            const auto& route = layer[index];
+            if (route.source < ArpSource::None || route.source > ArpSource::Press4
+                || route.amount < -arpRouteLimits[index] || route.amount > arpRouteLimits[index]
+                || (route.source == ArpSource::None && (route.amount != 0 || route.bypassed)))
+                return false;
+        }
     for (std::size_t row = 0; row < config.pads.size(); ++row)
         if (! validPerformancePad (config.pads[row], row))
             return false;
@@ -170,7 +179,7 @@ bool samePerformanceConfig (const PerformanceConfig& a, const PerformanceConfig&
         || x.bass != y.bass || x.invert != y.invert || x.strum != y.strum
         || x.subdivision != y.subdivision || a.arpeggiator != b.arpeggiator || a.patternId != b.patternId || a.swing != b.swing
         || a.hold != b.hold || a.sync != b.sync || a.freeBeatMs != b.freeBeatMs || a.arpStart != b.arpStart
-        || a.audioEffects != b.audioEffects)
+        || a.routes != b.routes || a.audioEffects != b.audioEffects)
         return false;
     for (std::size_t i = 0; i < a.pads.size(); ++i)
     {
