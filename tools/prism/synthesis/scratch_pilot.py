@@ -121,7 +121,10 @@ def run(args):
     if {row["patch"] for row, _, _ in examples}.intersection(range(300000, 301000)):
         raise ValueError("development patches overlap the supplied transfer")
     sessions, hashes = {}, {}
-    for name, folder in (("small", args.small), ("large", args.large)):
+    for name in ("small", "large", "compact", "previous_small"):
+        folder = getattr(args, name)
+        if not folder:
+            continue
         manifest = model.read_json(folder / "manifest.json")
         path = folder / "model.onnx"
         hashes[name] = model.digest(path)
@@ -149,8 +152,12 @@ def run(args):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    for argument in ("dataset", "small", "large", "output"):
+    for argument in ("dataset", "small", "output"):
         parser.add_argument("--" + argument, type=Path, required=True)
-    parser.add_argument("--bundled", action="store_true", help="include the installed pilot as a third comparison")
+    comparison = parser.add_mutually_exclusive_group(required=True)
+    comparison.add_argument("--large", type=Path)
+    comparison.add_argument("--compact", type=Path)
+    parser.add_argument("--previous-small", type=Path, help="include the frozen family-mixed control")
+    parser.add_argument("--bundled", action="store_true", help="include the installed pilot")
     parser.add_argument("--per-wave", type=int, choices=range(1, 51), default=6)
     run(parser.parse_args())

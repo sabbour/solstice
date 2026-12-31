@@ -8,6 +8,7 @@ import json
 import math
 import os
 from pathlib import Path
+import random
 import re
 import shutil
 import tempfile
@@ -647,6 +648,55 @@ def family_mixed_batches(examples, order, generator, batch_size, steps=None):
     return mixed
 
 
+def training_strata(examples):
+    if not examples or any(row["split"] != "train" for row, _, _ in examples):
+        raise ValueError("strata require training rows only")
+    attacks = {row["patch"]: row["values"]["Amp Envelope Attack"] for row, _, _ in examples}
+    threshold = float(np.quantile(list(attacks.values()), .25))
+    keys = []
+    for row, _, _ in examples:
+        values = row["values"]
+        attack = "fast" if values["Amp Envelope Attack"] <= threshold else "slow"
+        noise = values["Source 2 Enabled"] == "1" and values.get("Source 2 Type") == "2"
+        keys.append(f"{training_family(row)}/{attack}/{'noise' if noise else 'clean'}")
+    if len(set(keys)) != 24:
+        raise ValueError("stratified pilot needs both attacks and noise states in all six families")
+    return threshold, keys
+
+
+def stratified_batches(keys, queues, order, batch_size, steps, seed):
+    sizes = [min(batch_size, len(indices) - start) for indices in order
+             for start in range(0, len(indices), batch_size)][:steps]
+    groups = {}
+    for indices in order:
+        for index in indices:
+            groups.setdefault(keys[index], []).append(index)
+    # Keep the optimizer budget. Shorten the last few batches to finish on a full round.
+    quota, excess = divmod(sum(sizes), len(groups))
+    for i in reversed(range(len(sizes))):
+        if not excess:
+            break
+        trim = min(excess, sizes[i] - 1)
+        sizes[i] -= trim
+        excess -= trim
+    if excess or not quota:
+        raise ValueError("too few rows for an equal stratified draw at this batch size")
+    draws = []
+    rng = random.Random(seed)
+    strata = sorted(groups)
+    for _ in range(quota):
+        rng.shuffle(strata)
+        for key in strata:
+            queue = queues.setdefault(key, [])
+            if not queue:
+                queue.extend(groups[key])
+            draws.append(queue.pop())
+    offset = 0
+    for size in sizes:
+        yield draws[offset:offset + size]
+        offset += size
+
+
 def output_directory(output):
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)
@@ -899,11 +949,13 @@ def resume_output(output, contract, settings, examples):
     return state
 
 
-def model_setup(contract, large=False):
+def model_setup(contract, large=False, compact=False):
     import torch
     from torch import nn
 
     by_kind = groups(contract)
+    if large and compact:
+        raise ValueError("select one Scratch architecture")
 
     class Model(nn.Module):
         def __init__(self):
@@ -911,9 +963,11 @@ def model_setup(contract, large=False):
             self.encoder = nn.Sequential(
                 nn.Conv2d(2, 8, 3, padding=1), nn.ReLU(),
                 nn.Conv2d(8, 16, 3, padding=1), nn.ReLU())
-            width = 944 if large else 160
+            width = 944 if large else 640 if compact else 160
             if large:
                 self.projection = nn.Sequential(nn.Linear(160 * 32, width), nn.LayerNorm(width), nn.GELU())
+            if compact:
+                self.frequency = nn.Sequential(nn.Conv2d(16, 8, (1, 3), padding=(0, 1), bias=False), nn.GELU())
             self.continuous = nn.Linear(width, len(by_kind["continuous"]))
             self.active = nn.Linear(width, len(contract["outputs"]))
             self.category = nn.Linear(width, sum(len(output["choices"]) for output in by_kind["categorical"]))
@@ -931,11 +985,12 @@ def model_setup(contract, large=False):
             encoded = self.encoder(features.transpose(1, 2))
             encoded = encoded.masked_fill(~mask[:, None, :, None], 0)
             counts = mask.reshape(-1, 10, 20).sum(2).clamp_min(1)
-            if large:
-                # Keep 32 frequency groups per time window instead of averaging away the spectrum.
-                encoded = encoded.reshape(encoded.shape[0], 16, 10, 20, 32, 4)
-                pooled = (encoded.sum((3, 5)) / (counts[:, None, :, None] * 4)).flatten(1)
-                pooled = self.projection(pooled)
+            if large or compact:
+                bands = 8 if compact else 32
+                size = 128 // bands
+                encoded = encoded.reshape(encoded.shape[0], 16, 10, 20, bands, size)
+                pooled = encoded.sum((3, 5)) / (counts[:, None, :, None] * size)
+                pooled = self.frequency(pooled).flatten(1) if compact else self.projection(pooled.flatten(1))
             else:
                 encoded = encoded.reshape(encoded.shape[0], 16, 10, 20, 128)
                 pooled = (encoded.sum((3, 4)) / (counts[:, None, :] * 128)).flatten(1)
@@ -1055,12 +1110,12 @@ def decode(continuous, categorical, topology, active_logits, contract):
 
 def train(examples, contract, output, epochs=1, batch_size=8, learning_rate=.001, seed=68, device="cpu",
           resume=False, dataset_hash=None, max_steps=None, family_mixed=False, cap_pulse=False,
-          pulse_v1_control=False, large=False):
+          pulse_v1_control=False, large=False, compact=False, stratified=False):
     for row, _, _ in examples:
         evaluation_only(row)
         if row.get("split") not in ("train", "validation"):
             raise ValueError("invalid scratch training split: " + str(row.get("split")))
-    capacity, stores = mixed_stream_capacity(examples, contract) if family_mixed and not resume else (None, ())
+    capacity, stores = mixed_stream_capacity(examples, contract) if (family_mixed or stratified) and not resume else (None, ())
     previous = Feature.capacity
     store_capacities = []
     try:
@@ -1072,7 +1127,7 @@ def train(examples, contract, output, epochs=1, batch_size=8, learning_rate=.001
                     store_capacities.append((store, old))
                     store.capacity = max(old, capacity)
         return _train(examples, contract, output, epochs, batch_size, learning_rate, seed, device,
-                      resume, dataset_hash, max_steps, family_mixed, cap_pulse, pulse_v1_control, large)
+                      resume, dataset_hash, max_steps, family_mixed, cap_pulse, pulse_v1_control, large, compact, stratified)
     finally:
         for store, old in store_capacities:
             store.capacity = old
@@ -1082,7 +1137,7 @@ def train(examples, contract, output, epochs=1, batch_size=8, learning_rate=.001
 
 
 def _train(examples, contract, output, epochs, batch_size, learning_rate, seed, device,
-           resume, dataset_hash, max_steps, family_mixed, cap_pulse, pulse_v1_control, large):
+           resume, dataset_hash, max_steps, family_mixed, cap_pulse, pulse_v1_control, large, compact, stratified):
     import torch
     if max_steps is not None and (type(max_steps) is not int or max_steps <= 0):
         raise ValueError("max steps must be a positive integer")
@@ -1090,6 +1145,8 @@ def _train(examples, contract, output, epochs, batch_size, learning_rate, seed, 
         raise ValueError("max-steps does not support resume")
     if family_mixed and resume:
         raise ValueError("family-mixed does not support resume")
+    if stratified and (max_steps is None or family_mixed or cap_pulse or resume):
+        raise ValueError("stratified requires a bounded run without other samplers")
     if cap_pulse and max_steps is None:
         raise ValueError("cap-pulse requires max-steps")
     if pulse_v1_control and (not cap_pulse or family_mixed):
@@ -1114,7 +1171,7 @@ def _train(examples, contract, output, epochs, batch_size, learning_rate, seed, 
                              f"{capacity} optimizer updates available "
                              f"({per_epoch} per epoch); increase --epochs")
     torch.manual_seed(seed)
-    model = model_setup(contract, large).to(device)
+    model = model_setup(contract, large, compact).to(device)
     optimizer = torch.optim.Adam(model.parameters(), lr=learning_rate)
     generator = torch.Generator().manual_seed(seed)
     output = Path(output)
@@ -1133,6 +1190,14 @@ def _train(examples, contract, output, epochs, batch_size, learning_rate, seed, 
         settings["pulse_v1_control"] = True
     if large:
         settings["large"] = True
+    if compact:
+        settings["compact"] = True
+    if stratified:
+        settings["attack_threshold"], keys = training_strata(train_rows)
+        settings["stratified"] = True
+        queues, draws = {}, Counter()
+        patches = {key: set() for key in sorted(set(keys))}
+        sequence = hashlib.sha256()
     first, metrics = 0, []
     if resume:
         state = resume_output(output, contract, settings, examples)
@@ -1155,6 +1220,8 @@ def _train(examples, contract, output, epochs, batch_size, learning_rate, seed, 
         if family_mixed:
             order = family_mixed_batches(train_rows, order, generator, batch_size,
                                          max_steps - steps if max_steps is not None else None)
+        if stratified:
+            order = stratified_batches(keys, queues, order, batch_size, max_steps - steps, seed + epoch)
         for indices in order:
             for start in range(0, len(indices), batch_size):
                 selected = [train_rows[i] for i in indices[start:start+batch_size]]
@@ -1168,6 +1235,12 @@ def _train(examples, contract, output, epochs, batch_size, learning_rate, seed, 
                 seen += len(selected)
                 if cap_pulse:
                     seen_families.update(training_family(row) for row, _, _ in selected)
+                if stratified:
+                    for index in indices:
+                        row = train_rows[index][0]
+                        draws[keys[index]] += 1
+                        patches[keys[index]].add(row["patch"])
+                        sequence.update(f"{row['patch']}:{row['plan']}\n".encode())
                 total += float(value.detach()) * len(selected)
                 if max_steps is not None and steps >= max_steps:
                     break
@@ -1186,6 +1259,9 @@ def _train(examples, contract, output, epochs, batch_size, learning_rate, seed, 
             record.update(optimizer_steps=steps, epoch_steps=epoch_steps, train_examples=seen)
         if cap_pulse:
             record["train_family_examples"] = dict(sorted(seen_families.items()))
+        if stratified:
+            record.update(draws=dict(draws), unique_patches={k: len(v) for k, v in patches.items()},
+                          draw_sha256=sequence.hexdigest())
         metrics.append(record)
         checkpoint(output / "checkpoint.pt", model, optimizer, generator, contract, epoch+1, metrics, settings)
         atomic_text(output / "metrics.jsonl", metrics_text(metrics))
@@ -1324,6 +1400,8 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--epochs", type=int, default=1)
     parser.add_argument("--large", action="store_true", help="train the five-million-parameter frequency-group pilot")
+    parser.add_argument("--compact", action="store_true", help="share a convolution across eight frequency groups")
+    parser.add_argument("--stratified", action="store_true", help="equal draws per waveform, attack and noise group")
     parser.add_argument("--batch-size", type=int, default=8)
     parser.add_argument("--max-steps", type=int, help="maximum total optimizer updates; does not support resume")
     parser.add_argument("--family-mixed", action="store_true", help="mix training families in local or streamed batches; does not support resume")
@@ -1365,7 +1443,8 @@ def main():
         known_output(destination)
         checkpoint_hash = digest(checkpoint_path)
         state = load_checkpoint(checkpoint_path, contract)
-        model = model_setup(contract, state.get("settings", {}).get("large", False))
+        settings = state.get("settings", {})
+        model = model_setup(contract, settings.get("large", False), settings.get("compact", False))
         model.load_state_dict(state["model"])
         export(model, contract, destination, checkpoint_path=checkpoint_path,
                replace_hash=checkpoint_hash if destination == args.output else None,
@@ -1399,6 +1478,8 @@ def main():
     model = train(examples, contract, args.output, args.epochs, args.batch_size,
                   args.learning_rate, args.seed, args.device, args.resume, examples.binding,
                   **({"large": True} if args.large else {}),
+                  **({"compact": True} if args.compact else {}),
+                  **({"stratified": True} if args.stratified else {}),
                   **({"max_steps": args.max_steps} if args.max_steps is not None else {}),
                   **({"family_mixed": True} if args.family_mixed else {}),
                   **({"cap_pulse": True} if args.cap_pulse else {}),
