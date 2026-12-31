@@ -173,7 +173,15 @@ The Equator2 2.5.1 binary connects the four Random rows and the Flip Flop row to
 
 The Keytracking selector uses the selected curve instance. When Keytracking is active, a change of curve instance requests the new source instance. The selector uses the same select and clear path as the Random rows.
 
-These results come from static analysis, not a desktop gesture test. [#722](https://github.com/sabbour/solstice/issues/722) keeps the live source-dot and destination-ring spot-check open. A destination-ring amount for these sources remains unmeasured.
+The [live check for #722](https://github.com/sabbour/solstice/issues/722) used the Synth view of Equator2 2.5.1 with `3 is the Analog Number`. Each press and release moved the pointer by one pixel. The first press and release highlighted the source. A drag on the Source 1 Pan ring then added the connection shown in `MOD MATRIX`.
+
+| Source | Source 1 Pan drag | Matrix amount | Source 2 Pan drag after the second press and release |
+|---|---|---|---|
+| Random 1 | 51 px up | +45 | 51 px up |
+| Flip Flop | 68 px up | +59 | 51 px down |
+| Keytracking 2 | 68 px up | +59 | 27 px up |
+
+For all three sources, the second press and release cleared the highlight. The Source 2 drag changed the base Pan value and added no connection. The amounts above describe those drags, not default amounts.
 
 ### SYNTH
 
@@ -349,7 +357,9 @@ The four selectors show fixed MPE defaults and accept no edits. They do not read
 
 The expanded expression view covers the first and second rows of the lower workspace. It keeps the modulation tabs, mode tabs, gear, and curve controls. Larger graphs take the place of the small graphs. A collapse button takes the place of the expand button. The footer stays visible.
 
-Select a supported modulation source with its dot or handle. Then drag the outer ring of a destination control to set the amount. The dot marks the active source. A second click on the active Random, Flip Flop, or Keytracking dot clears the source. A Random dot selects its numbered source. The Flip Flop dot selects the Flip Flop source. The Keytracking dot selects the shown curve instance. A curve change follows the active Keytracking source, and a missing curve disables the dot. Selection leaves preset bytes, the undo history, and the audio reload state unchanged. [#722](https://github.com/sabbour/solstice/issues/722) keeps the live Equator2 source-dot and destination-ring spot-check open, so the reference remains separate from the static 2.5.1 record. [Field values](FIELD_VALUES.md#macros-math-and-random) defines Math choices and macro and Random values. The five macros respond to MIDI CC 107, 109, 111, 113, and 114 in order. The pad and `Macro X` and `Macro Y` show the same live positions.
+Select a supported modulation source with its dot or handle. Then drag the outer ring of a destination control to set the amount. The dot marks the active source. A second click on the active Random, Flip Flop, or Keytracking dot clears the source. A Random dot selects its numbered source. The Flip Flop dot selects the Flip Flop source. The Keytracking dot selects the shown curve instance. A curve change follows the active Keytracking source, and a missing curve disables the dot. Selection leaves preset bytes, the undo history, and the audio reload state unchanged. The [Equator2 gesture check](#equator2-source-selector-analysis) shows how selection affects a Pan drag.
+
+[Field values](FIELD_VALUES.md#macros-math-and-random) defines Math choices and macro and Random values. The five macros respond to MIDI CC 107, 109, 111, 113, and 114 in order. The pad and `Macro X` and `Macro Y` show the same live positions.
 
 #### Second row
 
