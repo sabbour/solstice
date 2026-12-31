@@ -544,7 +544,7 @@ struct PrismAction
  *
  * With canChooseSeparator and a source, the SEPARATOR row below the clip
  * chips shows HTDemucs and DeFormer, and the model in separator is selected.
- * A caption below the row gives the time and the download of DeFormer. A
+ * A caption below the row gives the download size of DeFormer. A
  * change sends SelectSeparator with "htdemucs" or "deformer". The row sends
  * no action while a job runs.
  *
@@ -575,7 +575,7 @@ public:
     static constexpr const char* titleText { "PRISM" };
     static constexpr const char* dropText { "Drop a WAV file here" };
     static constexpr const char* separatorText {
-        "DeFormer takes about one minute for each second of audio. The first use downloads about 330 MB."
+        "The first DeFormer use downloads about 330 MB."
     };
     static constexpr const char* matchModeText {
         "Factory edits a preset copy. From scratch makes a new patch. Compare both runs each mode."
