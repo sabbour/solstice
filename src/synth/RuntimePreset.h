@@ -549,6 +549,7 @@ private:
     // A legato key change before this frame is held only. Equator2 fades a releasing voice for
     // 48 frames at 48 kHz before it starts the new key, and drops legato changes in that time.
     std::uint64_t monoLegatoHoldUntil = 0;
+    std::uint64_t monoReleaseUntil = 0;
     std::uint64_t performanceFrame = 0;
     std::array<bool, 2> filterCutoffRouted {};
     std::array<bool, 2> filterResonanceRouted {};
