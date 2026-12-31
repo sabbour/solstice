@@ -444,7 +444,7 @@ TEST_CASE("PRISM scratch tries a clean mix within the first pair and respects pi
 TEST_CASE("PRISM scratch tries short and sustained notes without forcing a clean winner")
 {
     auto input = request();
-    input.population = 4;
+    input.population = 8;
     input.tryCleanMix = true;
     input.document = set(input.document, "Source 2 Enabled", "1.0");
     input.document = set(input.document, "Source 2 Type", "2.0");
@@ -459,17 +459,30 @@ TEST_CASE("PRISM scratch tries short and sustained notes without forcing a clean
     input.initialAudio = {input.clips.front().clip.reference};
     std::vector<std::shared_ptr<const preset::PresetDocument>> trials;
     input.evaluated = [&](const auto& snapshot, auto, const auto&) { trials.push_back(snapshot.document); };
-    const auto result = app::runPrismRefinement(input, fake(), {}, [&] { return trials.size() == 21; });
-    REQUIRE(result.renders == 21);
-    REQUIRE(trials.size() == 21);
-    CHECK(field(*trials[16], "Amp Envelope Sustain") < field(*trials[0], "Amp Envelope Sustain"));
-    CHECK(field(*trials[16], "Amp Envelope Release") < field(*trials[0], "Amp Envelope Release"));
-    CHECK(field(*trials[17], "Amp Envelope Sustain") > field(*trials[0], "Amp Envelope Sustain"));
-    CHECK(field(*trials[20], "Source 1 Wavetable Detune") < field(*trials[0], "Source 1 Wavetable Detune"));
-    CHECK(field(*trials[20], "Source 1 Wavetable Unison") == 1.0);
-    for (const auto& trial : trials)
-        CHECK(field(*trial, "Filter 1 Drive") == 0.7);
-    CHECK(result.best.document == input.document);
+    const auto run = [&](std::size_t generations) {
+        trials.clear();
+        std::size_t completed = 0;
+        input.search = [&](const auto& plot) { completed = plot.generation; };
+        const auto result = app::runPrismRefinement(input, fake(), {}, [&] { return completed == generations; });
+        REQUIRE(result.status == app::PrismRefinementStatus::Cancelled);
+        REQUIRE(result.generations == generations);
+        REQUIRE(result.renders == generations * input.population);
+        REQUIRE(trials.size() == result.renders);
+        for (const auto& trial : trials)
+            CHECK(field(*trial, "Filter 1 Drive") == 0.7);
+        CHECK(result.best.document == input.document);
+    };
+    run(5);
+    CHECK(field(*trials[32], "Amp Envelope Sustain") < field(*trials[0], "Amp Envelope Sustain"));
+    CHECK(field(*trials[32], "Amp Envelope Release") < field(*trials[0], "Amp Envelope Release"));
+    CHECK(field(*trials[33], "Amp Envelope Sustain") > field(*trials[0], "Amp Envelope Sustain"));
+    CHECK(field(*trials[34], "Source 1 Wavetable Detune") == 0.04);
+    CHECK(field(*trials[34], "Source 1 Wavetable Unison") == 1.0);
+    input.population = 2;
+    run(5);
+    CHECK(field(*trials[8], "Amp Envelope Sustain") < field(*trials[9], "Amp Envelope Sustain"));
+    run(2);
+    CHECK(field(*trials.front(), "Source 2 Level") == 0.0);
 }
 
 TEST_CASE("PRISM refinement pins controls and rejects inactive or categorical controls")
