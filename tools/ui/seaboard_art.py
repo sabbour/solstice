@@ -14,19 +14,22 @@ geometry or the colors, and commit both SVG files.
 """
 
 import argparse
+import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 OUTPUT = ROOT / "assets" / "seaboard" / "seaboard-block.svg"
 
-# Colors from Tokens.h.
-BODY = "#29292a"  # colour::seaboardBody
-SHADOW = "#161617"  # colour::keywaveShadow
-CREST = "#303031"  # colour::keywaveCrest
-CONTRAST_CREST = "#68686a"  # colour::keywaveContrastCrest
-HIGHLIGHT = "#38383a"  # colour::keywaveHighlight
-LINE = "#b8b8b4"  # colour::secondaryInk. The page draws it in caption while the surface refuses input.
-RIM = "#8c8c88"  # colour::caption
+# JUCE replaces the exact secondaryInk color with caption while the surface refuses input.
+tokens = (ROOT / "src" / "ui" / "theme" / "Tokens.h").read_text(encoding="utf-8")
+colors = dict(re.findall(r"uint32_t\s+(\w+)\s*\{\s*0xff([0-9a-fA-F]{6})\s*\}", tokens))
+BODY = "#" + colors["seaboardBody"]
+SHADOW = "#" + colors["keywaveShadow"]
+CREST = "#" + colors["keywaveCrest"]
+CONTRAST_CREST = "#" + colors["keywaveContrastCrest"]
+HIGHLIGHT = "#" + colors["keywaveHighlight"]
+LINE = "#" + colors["secondaryInk"]
+RIM = "#" + colors["caption"]
 
 # Body and surface geometry from tokens::canvas::seaboard and tokens::size.
 WIDTH, HEIGHT, RADIUS = 1264, 632, 20
