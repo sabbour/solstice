@@ -40,7 +40,7 @@ Unknown bytes remain part of the saved preset, but they do not enter the runtime
 
 Each preset has six source slots. A source type can be Wavetable, Sampler, Noise, or Granular. Every type accepts the common source controls and the routes that the route index evidence supports.
 
-Mute removes a source from the direct mix. If an enabled, unmuted source is soloed, the direct mix includes only soloed sources. If Pitch Keytracking is off, Wavetable uses middle C and sample sources use the region root. The played note still selects the region. The engine adds Octave Shift, Transpose and Fine Tune to each source's pitch before it applies Glide.
+Mute removes a source from the direct mix. If an enabled, unmuted source is soloed, the direct mix includes only soloed sources. If Pitch Keytracking is off, Wavetable and Sampler use middle C for playback. Granular uses the region root. The engine adds Octave Shift, Transpose and Fine Tune to each source's pitch before it applies Glide.
 
 For Equator 1 oscillators and samplers, Solstice rounds `48 × Coarse` to the nearest semitone before it applies Fine and live pitch changes. A sampler uses the same semitone for region selection and playback. This keeps layered sounds in tune when their stored Coarse values differ slightly within one step.
 
@@ -68,7 +68,9 @@ An FM input adds the first channel of the selected source to the Wavetable phase
 
 Ring modulation takes both sources after Source Level and filtering but before Pan. It multiplies the two left channels together and the two right channels together. At full amount, the Ring Mod buses receive 1.4 times each product. The shortest routed attack applies the linear ramp once to each product. A source selected as its own ring modulator has no ring effect.
 
-With Pitch Keytracking on, the Sampler adds Octave Shift, Transpose and rounded Coarse to the played key before it selects a region. For example, key 72 with Coarse at −12 semitones selects the same sample as key 60 with Coarse at zero. Fine and live pitch changes do not select another region.
+The Sampler adds Octave Shift, Transpose and rounded Coarse to the played key before it selects a region. For example, key 72 with Coarse at −12 semitones selects the same sample as key 60 with Coarse at zero. Fine and live pitch changes do not select another region.
+
+Pitch Keytracking changes playback pitch without changing region selection. With Pitch Keytracking off, each layer plays at middle C plus the tuning offsets. In the example above, key 72 with Coarse at −12 plays the selected sample one octave below middle C.
 
 The Sampler source reads its local sample set and applies start offset and level. Some instruments have velocity layers with overlapping ranges, such as 53 to 102 and 79 to 122. Equator2 then plays every region that holds the note key and velocity, each at full gain. For Attack - Mallets, Solstice now matches Equator2 within 0.2 dB at velocity 40, 64, 90, 100, 110 and 127. One note plays up to four regions.
 

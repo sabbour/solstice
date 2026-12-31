@@ -10425,6 +10425,20 @@ TEST_CASE("pitch keytracking changes pitch but not sample region selection")
     }
 }
 
+TEST_CASE("Sampler with pitch keytracking off plays each layer at middle C")
+{
+    const auto audio = rampSample (1000.0);
+    const SampleRegion regions[] {{&audio, 72, 60, 72}, {&audio, 48, 60, 72}};
+    SourceProcessorConfig config;
+    config.source = SourceType::Sampler;
+    config.sampleRegions = regions;
+    config.sampleRegionCount = 2;
+    const auto middleC = render (config, {{MidiEvent::Type::NoteOn, 0, 60, 127}}, 16, 1000.0).left;
+    REQUIRE(rms (middleC) > 0.001);
+    config.pitchKeytracking = false;
+    CHECK(render (config, {{MidiEvent::Type::NoteOn, 0, 72, 127}}, 16, 1000.0).left == middleC);
+}
+
 TEST_CASE("wavetable symmetry reshapes a cycle")
 {
     DecodedWavetable table;
@@ -11594,7 +11608,7 @@ TEST_CASE("Equator 1 Sampler Level scales routes before Keytracking")
     CHECK(level ("2", "1") == doctest::Approx (plain).epsilon (0.001));
 }
 
-TEST_CASE("Equator2 sampler region selection follows stored semitone tuning with pitch keytracking")
+TEST_CASE("Equator2 sampler region selection follows stored semitone tuning with or without pitch keytracking")
 {
     const GeneratedAssets assets;
     const auto samples = [&] (int note, const char* coarse, const char* octave, const char* transpose,
@@ -11614,7 +11628,10 @@ TEST_CASE("Equator2 sampler region selection follows stored semitone tuning with
     CHECK(samples (72, "-0.25", "0", "0") == middleC);
     CHECK(samples (58, "0.25", "-1", "2") == middleC);
     CHECK_FALSE(hasAudio (samples (60, "-0.25", "0", "0")));
-    CHECK(hasAudio (samples (60, "-0.25", "0", "0", "0")));
+    CHECK_FALSE(hasAudio (samples (60, "-0.25", "0", "0", "0")));
+    const auto fixed = samples (72, "-0.25", "0", "0", "0");
+    REQUIRE(hasAudio (fixed));
+    CHECK(fixed != middleC);
 }
 
 TEST_CASE("Equator 1 semitone tuning selects the sampler region and playback pitch")

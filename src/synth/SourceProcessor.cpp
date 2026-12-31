@@ -1717,7 +1717,8 @@ private:
         }
         if (voice.sample != nullptr)
         {
-            const auto keyOffset = config.pitchKeytracking ? voice.note - granularRoot (*voice.sample) : 0;
+            const auto keyOffset = config.source == SourceType::Sampler || config.pitchKeytracking
+                ? note - granularRoot (*voice.sample) : 0;
             const auto semitones = keyOffset + static_cast<double> (config.pitchSemitones)
                 + key
                 + voice.sample->pitchSemitones + pitchBend;
@@ -1728,7 +1729,7 @@ private:
             for (std::size_t i = 0; i < voice.layerCount; ++i)
             {
                 auto& layer = voice.layers[i];
-                const auto layerKey = config.pitchKeytracking ? voice.note - layer.sample->rootNote : 0;
+                const auto layerKey = note - layer.sample->rootNote;
                 const auto layerSemitones = layerKey + static_cast<double> (config.pitchSemitones)
                     + key + layer.sample->pitchSemitones + pitchBend;
                 layer.step = (layer.sample->sampleRate / sampleRate) * std::exp2 (layerSemitones / 12.0);
