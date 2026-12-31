@@ -9,7 +9,9 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <deque>
+#include <future>
 #include <limits>
 #include <mutex>
 #include <optional>
@@ -154,7 +156,7 @@ juce::String separationError(const PrismSeparationResult& result)
         return "PRISM cannot read its separation model list. Install Solstice again.";
     case PrismSeparationStatus::ModelUnavailable:
         return ("The separation model did not download. " + fromUtf8(result.error)).trimEnd()
-            + " Select Start analysis to try again.";
+            + " Select Separate stems to try again.";
     case PrismSeparationStatus::ModelHashMismatch:
         return "The downloaded separation model is not the expected file. Mark the clip again to download it again.";
     case PrismSeparationStatus::RuntimeError:
@@ -219,42 +221,108 @@ PrismFieldMatchResult singleClip(const PrismPairMatchResult& snapshot)
              snapshot.render.front(), snapshot.startingDocument, snapshot.refinementIncomplete };
 }
 
-// Positive values are seconds from the start of this match. A stop or expiry closes the limit to extensions.
+// Positive values count active search seconds. Only the hard ceiling ends a run automatically.
 constexpr int kExpired = 0;
 constexpr int kKeep = -1;
 constexpr int kFinished = -2;
+
+struct MatchClock
+{
+    using Clock = std::chrono::steady_clock;
+    explicit MatchClock(int seconds) : limit(seconds) {}
+
+    std::mutex mutex;
+    std::condition_variable wake;
+    int limit;
+    Clock::time_point start;
+    std::optional<Clock::time_point> paused;
+
+    void begin()
+    {
+        const std::lock_guard lock(mutex);
+        start = Clock::now();
+    }
+
+    double elapsed()
+    {
+        const std::lock_guard lock(mutex);
+        return std::chrono::duration<double>(paused.value_or(Clock::now()) - start).count();
+    }
+
+    std::pair<int, bool> status()
+    {
+        const std::lock_guard lock(mutex);
+        return { limit, paused.has_value() };
+    }
+
+    bool stop(const std::function<bool()>& cancelled, const std::function<bool()>& current)
+    {
+        std::unique_lock lock(mutex);
+        while (limit > 0 && !cancelled() && current()) {
+            if (!paused) {
+                const auto now = Clock::now();
+                if (now - start < std::chrono::seconds(limit))
+                    return false;
+                if (limit == ui::PrismPanelModel::maximumMatchSeconds) {
+                    limit = kExpired;
+                    return true;
+                }
+                paused = now;
+            }
+            // Runner shutdown and revision changes do not signal this condition.
+            wake.wait_for(lock, std::chrono::milliseconds(kDrainIntervalMs));
+        }
+        return true;
+    }
+
+    bool change(ui::PrismActionKind action)
+    {
+        const std::lock_guard lock(mutex);
+        if (limit <= 0)
+            return false;
+        if (action == ui::PrismActionKind::StopAndKeep) {
+            limit = kKeep;
+        } else {
+            if (paused.has_value() != (action == ui::PrismActionKind::ContinueMatch))
+                return false;
+            if (paused)
+                start += Clock::now() - *paused;
+            limit = std::min(limit + 60, ui::PrismPanelModel::maximumMatchSeconds);
+        }
+        paused.reset();
+        wake.notify_all();
+        return true;
+    }
+
+    int finish()
+    {
+        const std::lock_guard lock(mutex);
+        paused.reset();
+        wake.notify_all();
+        return std::exchange(limit, kFinished);
+    }
+};
 
 // The matcher can poll from parallel renders. Progress reports complete candidates on the calling worker.
 template<class Matcher, class Request>
 auto timedMatch(const Matcher& matcher, const Request& request, const std::vector<std::filesystem::path>& factory,
                 const PrismCandidateRenderer& renderer, const std::function<bool()>& current,
-                const std::function<bool()>& cancelled, std::atomic<int>& limit, bool& timedOut, bool& kept,
+                const std::function<bool()>& cancelled, MatchClock& clock, bool& timedOut, bool& kept,
                 const PrismMatchProgress& report)
 {
-    const auto start = std::chrono::steady_clock::now();
-    const auto stop = [&] {
-        if (cancelled())
-            return true;
-        auto seconds = limit.load();
-        while (seconds > 0) {
-            if (std::chrono::steady_clock::now() - start < std::chrono::seconds(seconds))
-                return false;
-            if (limit.compare_exchange_strong(seconds, kExpired))
-                return true;
-        }
-        return true;
-    };
+    const auto stop = [&] { return clock.stop(cancelled, current); };
     const auto scored = [](const auto& result) {
         return result.candidateDocument && result.candidateDocument->valid() && result.after.valid
             && std::isfinite(result.after.loss) && std::isfinite(result.after.score);
     };
     std::optional<PrismPairMatchResult> best;
     auto result = matcher(request, factory, renderer, current, stop, [&](const PrismPairMatchResult& candidate) {
-        if (scored(candidate) && (!best || candidate.after.loss < best->after.loss))
+        if (scored(candidate) && (!best || candidate.after.loss < best->after.loss)) {
             best = candidate;
-        report(candidate);
+            report(candidate);
+        }
     });
-    const auto reason = limit.exchange(kFinished);
+    const auto reason = clock.status().first;
     if (cancelled() || !current())
         return result;
     timedOut = reason == kExpired;
@@ -277,62 +345,6 @@ auto timedMatch(const Matcher& matcher, const Request& request, const std::vecto
 }
 
 } // namespace
-
-struct PrismController::MatchRun
-{
-    MatchRun(std::uint64_t id, int seconds) : token(id), limit(seconds) {}
-
-    const std::uint64_t token;
-    std::atomic<int> limit;
-    std::mutex mutex;
-    std::vector<ui::PrismMatchModel::ScorePoint> scores;
-    bool changed = false;
-    struct Preview
-    {
-        ui::PrismMatchModel::ScorePoint point;
-        std::shared_ptr<const PrismRenderAudio> audio;
-    };
-    std::deque<Preview> previews;
-    bool previewsChanged = false;
-
-    static PrismPreviewProgress listener(const std::shared_ptr<MatchRun>& run, const PrismRenderAudio& reference,
-                                         std::size_t launch)
-    {
-        return [run, &reference, launch](std::size_t renders, const std::vector<PrismRenderAudio>& clips) {
-            if (launch >= clips.size() || !clips[launch].ok() || clips[launch].frames != reference.frames)
-                return;
-            auto source = reference;
-            auto audio = std::make_shared<PrismRenderAudio>(clips[launch]);
-            levelPrismAudition(source, *audio);
-            const std::lock_guard lock(run->mutex);
-            if (run->scores.empty() || run->scores.back().renders != renders)
-                return;
-            if (run->previews.size() == ui::PrismPanelModel::maximumPreviews)
-                run->previews.pop_front();
-            run->previews.push_back({ run->scores.back(), std::move(audio) });
-            run->previewsChanged = true;
-        };
-    }
-
-    static PrismScoreProgress recorder(const std::shared_ptr<MatchRun>& run)
-    {
-        return [run, start = std::chrono::steady_clock::now()](std::size_t renders, double score, double best) {
-            const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - start;
-            const std::lock_guard lock(run->mutex);
-            auto& points = run->scores;
-            if (!renders || (!points.empty() && renders <= points.back().renders))
-                return;
-            // Thin the old samples in place. Keep the first point and record each new evaluation.
-            if (points.size() == 256) {
-                for (std::size_t i = 1; i < points.size() / 2; ++i)
-                    points[i] = points[i * 2];
-                points.resize(points.size() / 2);
-            }
-            points.push_back({ renders, elapsed.count(), static_cast<int>(score), static_cast<int>(best) });
-            run->changed = true;
-        };
-    }
-};
 
 // The progress of the running separation. The worker writes it under the mutex, and drain reads it.
 struct PrismController::Progress
@@ -396,6 +408,175 @@ struct PrismController::Inbox
     std::deque<Outcome> outcomes;
 };
 
+struct PrismController::MatchRun
+{
+    MatchRun(std::uint64_t id, int seconds, bool compare, bool paired)
+        : token(id), clock(seconds), both(compare), pair(paired) {}
+
+    const std::uint64_t token;
+    MatchClock clock;
+    const bool both;
+    const bool pair;
+    std::mutex mutex;
+    std::shared_ptr<const PrismRenderAudio> reference;
+    struct Preview
+    {
+        ui::PrismMatchModel::ScorePoint point;
+        std::shared_ptr<const PrismRenderAudio> audio;
+    };
+    struct Result
+    {
+        std::vector<ui::PrismMatchModel::ScorePoint> scores;
+        std::vector<Preview> previews;
+        ui::PrismSearchGeneration search;
+        Outcome latest;
+        bool changed = false;
+        bool scoresChanged = false;
+        juce::String savedName;
+    };
+    std::array<Result, 2> results;
+
+    bool referenceReady()
+    {
+        const std::lock_guard lock(mutex);
+        return reference != nullptr;
+    }
+
+    template<class Request>
+    void observe(Request& request, Result& result, std::size_t launch, bool listen)
+    {
+        request.scored = [this, &result](std::size_t renders, double score, double best) {
+            const auto elapsed = clock.elapsed();
+            const std::lock_guard lock(mutex);
+            auto& points = result.scores;
+            if (!renders || (!points.empty() && renders <= points.back().renders))
+                return;
+            if (points.size() == 256) {
+                for (std::size_t i = 1; i < points.size() / 2; ++i)
+                    points[i] = points[i * 2];
+                points.resize(points.size() / 2);
+            }
+            points.push_back({ renders, elapsed, static_cast<int>(score), static_cast<int>(best) });
+            result.scoresChanged = true;
+        };
+        request.search = [this, &result](const prism::PrismSearchGeneration& value) {
+            ui::PrismSearchGeneration plot;
+            plot.generation = value.generation;
+            plot.xLabel = fromUtf8(value.xLabel);
+            plot.yLabel = fromUtf8(value.yLabel);
+            for (const auto& point : value.samples)
+                plot.samples.push_back({ point.x, point.y });
+            for (const auto& point : value.previous)
+                plot.previous.push_back({ point.x, point.y });
+            plot.best = { value.best.x, value.best.y };
+            plot.center = { value.center.x, value.center.y };
+            plot.majorRadius = value.majorRadius;
+            plot.minorRadius = value.minorRadius;
+            plot.angleRadians = value.angleRadians;
+            const std::lock_guard lock(mutex);
+            result.search = std::move(plot);
+            result.changed = true;
+        };
+        if (!listen)
+            return;
+        request.ranked = [this, &result, launch](const std::vector<PrismRankedCandidate>& ranked) {
+            std::vector<Preview> previews;
+            for (const auto& candidate : ranked) {
+                if (launch >= candidate.audio.size() || !candidate.audio[launch].ok()
+                    || candidate.audio[launch].frames != reference->frames || !candidate.match.renders)
+                    continue;
+                auto source = *reference;
+                auto audio = std::make_shared<PrismRenderAudio>(candidate.audio[launch]);
+                levelPrismAudition(source, *audio);
+                const auto score = static_cast<int>(candidate.match.after.score);
+                previews.push_back({ { candidate.match.renders, clock.elapsed(), score, score }, std::move(audio) });
+                if (previews.size() == ui::PrismPanelModel::maximumPreviews)
+                    break;
+            }
+            const std::lock_guard lock(mutex);
+            result.previews = std::move(previews);
+            result.changed = true;
+        };
+    }
+
+    template<class Request, class Matcher>
+    void search(Request request, const Matcher& matcher, bool scratch, std::size_t launch,
+                const std::vector<std::filesystem::path>& factory, const PrismCandidateRenderer& renderer,
+                const std::function<bool()>& current, const std::function<bool()>& cancelled)
+    {
+        auto& result = results[scratch];
+        Outcome outcome;
+        const auto run = [&] {
+            if (!matcher) {
+                outcome.error = scratch ? kScratchModelUnavailable : kMatchModelUnavailable;
+                return;
+            }
+            observe(request, result, launch, reference != nullptr);
+            auto proposed = timedMatch(matcher, request, factory, renderer, current, cancelled, clock,
+                outcome.timedOut, outcome.kept, [&](const PrismPairMatchResult& snapshot) {
+                    const std::lock_guard lock(mutex);
+                    result.latest.snapshot = snapshot;
+                    result.changed = true;
+                });
+            if (!current()) {
+                outcome.stale = true;
+                return;
+            }
+            if ((cancelled() || outcome.timedOut || outcome.kept) && (!proposed || !proposed->candidateDocument)) {
+                outcome.cancelled = true;
+                return;
+            }
+            if (!proposed) {
+                outcome.error = scratch ? kScratchModelUnavailable : kMatchModelUnavailable;
+                return;
+            }
+            auto& match = *proposed;
+            switch (match.status) {
+            case PrismFieldMatchStatus::Improved:
+            case PrismFieldMatchStatus::NoImprovement:
+            case PrismFieldMatchStatus::FieldInactive:
+                outcome.ready = true;
+                break;
+            case PrismFieldMatchStatus::Cancelled:
+                outcome.cancelled = true;
+                outcome.ready = match.candidateDocument != nullptr;
+                break;
+            case PrismFieldMatchStatus::Stale:
+                outcome.stale = true;
+                break;
+            case PrismFieldMatchStatus::InvalidInput:
+            case PrismFieldMatchStatus::RenderFailed:
+                outcome.error = (juce::String(pair ? "PRISM cannot match both clips. " : "PRISM cannot match this stem. ")
+                                 + fromUtf8(match.error)).trimEnd();
+                break;
+            }
+            if constexpr (std::is_same_v<Request, PrismFieldMatchRequest>)
+                outcome.match = std::move(match);
+            else
+                outcome.pair = std::move(match);
+            const auto& document = pair ? outcome.pair.candidateDocument : outcome.match.candidateDocument;
+            if (reference && outcome.ready && document && !outcome.cancelled) {
+                const auto& render = pair ? outcome.pair.render[launch] : outcome.match.render;
+                auto candidate = renderer(*document, render, cancelled);
+                if (candidate.ok() && candidate.frames == reference->frames) {
+                    auto source = *reference;
+                    levelPrismAudition(source, candidate);
+                    outcome.referenceAudio = std::make_shared<const PrismRenderAudio>(std::move(source));
+                    outcome.candidateAudio = std::make_shared<const PrismRenderAudio>(std::move(candidate));
+                }
+            }
+        };
+        try {
+            run();
+        } catch (...) {
+            outcome.error = kJobStopped;
+        }
+        const std::lock_guard lock(mutex);
+        result.latest = std::move(outcome);
+        result.changed = true;
+    }
+};
+
 PrismController::PrismController(ui::AppShell& shell, std::filesystem::path cacheRoot,
                                  std::filesystem::path toolManifest, PrismProcessRunner processRunner,
                                  PrismSeparator separator, PrismNoteAnalyzer analyzer,
@@ -451,6 +632,10 @@ PrismController::PrismController(ui::AppShell& shell, std::filesystem::path cach
 PrismController::~PrismController()
 {
     stopTimer();
+    if (matchRun_) {
+        runner_.cancel(activeJob_);
+        matchRun_->clock.finish();
+    }
     stopAudition();
     stopListening();
     shell_.setPrismCallback({});
@@ -508,8 +693,48 @@ void PrismController::useMatchSettings(juce::PropertySet& settings)
     publish();
 }
 
+// A new job can use the slot as soon as the old worker wakes. Its late results carry the retired token.
+void PrismController::retirePausedMatch()
+{
+    if (!model_.matchPaused || !matchRun_)
+        return;
+    runner_.cancel(activeJob_);
+    matchRun_->clock.finish();
+    matchRun_.reset();
+    runningPairStart_ = {};
+    pairKeepPrevious_ = false;
+    activeJob_ = activeToken_ = 0;
+    activeKind_ = JobKind::None;
+    activeSource_.clear();
+    model_.state = ui::PrismImportState::Idle;
+    model_.activity.clear();
+    model_.activityDetail.clear();
+    finishJob(ui::PrismJobState::Stopped, kJobCancelled);
+    publish();
+}
+
 void PrismController::act(const ui::PrismAction& action)
 {
+    if (model_.matchPaused) {
+        switch (action.kind) {
+        case ui::PrismActionKind::RetryInterrupted:
+        case ui::PrismActionKind::Search:
+        case ui::PrismActionKind::ImportResult:
+        case ui::PrismActionKind::MarkClip:
+        case ui::PrismActionKind::MarkPoint:
+        case ui::PrismActionKind::SelectClip:
+        case ui::PrismActionKind::AddClip:
+        case ui::PrismActionKind::SelectSeparator:
+        case ui::PrismActionKind::SeparateClips:
+        case ui::PrismActionKind::MatchBothClips:
+        case ui::PrismActionKind::SignIn:
+        case ui::PrismActionKind::SignOut:
+            retirePausedMatch();
+            break;
+        default:
+            break;
+        }
+    }
     switch (action.kind) {
     case ui::PrismActionKind::OpenFile: {
         chooser_ = std::make_unique<juce::FileChooser>("Open a WAV file", juce::File(), "*.wav");
@@ -530,7 +755,6 @@ void PrismController::act(const ui::PrismAction& action)
         // The job tray names its job, so a late click cannot cancel the job that started after it.
         if (activeJob_ != 0 && (action.value.isEmpty() || action.value == juce::String(activeJob_))) {
             pendingStem_.clear();
-            restartMatch_ = false;
             if (activeKind_ == JobKind::Note)
                 noteToken_ = 0;
             if (activeKind_ == JobKind::Local)
@@ -632,6 +856,19 @@ void PrismController::act(const ui::PrismAction& action)
     case ui::PrismActionKind::MatchBothClips:
         startPairMatch();
         return;
+    case ui::PrismActionKind::StartMatch:
+        if (model_.canStartMatch)
+            startMatch();
+        return;
+    case ui::PrismActionKind::SelectResultMode:
+        if (model_.canSwitchResult && action.value != model_.resultMode
+            && (action.value == "factory" || action.value == "scratch")) {
+            stopAudition();
+            matchRun_->results[model_.resultMode == "scratch"].savedName = model_.match.savedName;
+            model_.resultMode = action.value;
+            readMatch(true);
+        }
+        return;
     case ui::PrismActionKind::SelectSeparator:
         selectSeparator(action.value);
         return;
@@ -647,43 +884,43 @@ void PrismController::act(const ui::PrismAction& action)
             publish();
         }
         return;
-    case ui::PrismActionKind::ExtendMatch:
-    case ui::PrismActionKind::StopAndKeep:
     case ui::PrismActionKind::PreviewImprovement:
+        if (matchRun_ && model_.canPlayReference && action.run == model_.activeMatchRun
+            && (action.value.isEmpty() || action.value == model_.resultMode)
+            && (matchRun_->pair ? pairCurrent(busy() ? runningPairStart_ : pairStart_) : matchCurrent(matchStart_))) {
+            if (!action.render) {
+                stopAudition();
+            } else {
+                std::shared_ptr<const PrismRenderAudio> audio;
+                {
+                    const std::lock_guard lock(matchRun_->mutex);
+                    for (const auto& preview : matchRun_->results[model_.resultMode == "scratch"].previews)
+                        if (preview.point.renders == action.render)
+                            audio = preview.audio;
+                }
+                if (!audio)
+                    return;
+                stopListening();
+                stopAudition();
+                const auto error = audition_.play(*audio, 0, false);
+                model_.match.playError = fromUtf8(error);
+                if (error.empty())
+                    model_.playingRender = action.render;
+                startTimer(kDrainIntervalMs);
+            }
+            publish();
+        }
+        return;
+    case ui::PrismActionKind::ExtendMatch:
+    case ui::PrismActionKind::ContinueMatch:
+    case ui::PrismActionKind::StopAndKeep:
         if (matchRun_ && action.run == activeToken_ && action.run == matchRun_->token && !jobCancelling_
             && !rejectMatch_ && (activeKind_ == JobKind::Pair ? pairCurrent(runningPairStart_) : matchCurrent(matchStart_))) {
-            auto seconds = matchRun_->limit.load();
-            if (action.kind == ui::PrismActionKind::PreviewImprovement) {
-                if (!audition_.ready() || seconds <= 0)
-                    return;
-                if (!action.render) {
-                    if (model_.playingRender)
-                        stopAudition();
-                } else {
-                    std::shared_ptr<const PrismRenderAudio> audio;
-                    {
-                        const std::lock_guard lock(matchRun_->mutex);
-                        for (const auto& preview : matchRun_->previews)
-                            if (preview.point.renders == action.render)
-                                audio = preview.audio;
-                    }
-                    if (!audio)
-                        return;
-                    stopListening();
-                    stopAudition();
-                    const auto error = audition_.play(*audio, 0, false);
-                    model_.match.playError = fromUtf8(error);
-                    if (error.empty())
-                        model_.playingRender = action.render;
-                }
-                publish();
-                return;
-            }
-            const bool keep = action.kind == ui::PrismActionKind::StopAndKeep;
-            const auto next = keep ? kKeep : std::min(seconds + 60, ui::PrismPanelModel::maximumMatchSeconds);
-            if (seconds > 0 && matchRun_->limit.compare_exchange_strong(seconds, next)) {
-                if (keep)
+            if (matchRun_->clock.change(action.kind)) {
+                if (action.kind == ui::PrismActionKind::StopAndKeep)
                     model_.activity = "Keeping the best completed candidate";
+                else
+                    model_.activity = jobTitle_;
                 publish();
             }
         }
@@ -711,6 +948,17 @@ void PrismController::act(const ui::PrismAction& action)
         }
         return;
     case ui::PrismActionKind::PlayReference:
+        if (matchRun_ && model_.canPlayReference && (busy() || !model_.match.canPlay)) {
+            stopListening();
+            stopAudition();
+            const auto error = audition_.play(*matchRun_->reference, 0, loop_);
+            model_.match.playError = fromUtf8(error);
+            if (error.empty())
+                model_.match.playing = ui::PrismAuditionState::Reference;
+            startTimer(kDrainIntervalMs);
+            publish();
+            return;
+        }
         play(ui::PrismAuditionState::Reference);
         return;
     case ui::PrismActionKind::PlayCandidate:
@@ -1241,25 +1489,14 @@ void PrismController::runSeparation()
 // A mode change stops a running match, and the drain runs it again in the new mode.
 void PrismController::selectMatchMode(const juce::String& id)
 {
-    if (!jointMatchers_.scratchField || (id != "factory" && id != "scratch") || id == model_.matchMode)
+    if (!jointMatchers_.scratchField || (id != "factory" && id != "scratch" && id != "both") || id == model_.matchMode)
         return;
     model_.matchMode = id;
     if (activeKind_ == JobKind::Match || activeKind_ == JobKind::Pair) {
         rejectMatch_ = true;
-        // A match that the user cancelled stays stopped.
-        if (!jobCancelling_) {
-            restartMatch_ = true;
-            runner_.cancel(activeJob_);
-            jobCancelling_ = true;
-            model_.activity = "Cancelling";
-        }
-    } else if (!busy()) {
-        if (pairShown_) {
-            startPairMatch();
-        } else if (noteAnalysis_.status == PrismNoteAnalysisStatus::Ready && !noteAnalysis_.notes.empty()) {
-            clearMatch();
-            startMatch();
-        }
+        runner_.cancel(activeJob_);
+        jobCancelling_ = true;
+        model_.activity = "Cancelling";
     }
     publish();
 }
@@ -1424,16 +1661,9 @@ void PrismController::selectStem(const juce::String& id)
     }
     leavePair();
     if (listed) {
-        if (model_.selectedStem == id && noteAnalysis_.status == PrismNoteAnalysisStatus::Ready) {
-            // The same stem runs a stopped or stale match again with its notes. With an open candidate, the new
-            // match starts from that candidate and keeps the controls that the user set in it.
-            if (model_.match.state == ui::PrismMatchState::Stopped || model_.match.state == ui::PrismMatchState::Stale
-                || model_.match.state == ui::PrismMatchState::Opened) {
-                clearMatch();
-                startMatch();
-            }
+        if (model_.selectedStem == id && noteAnalysis_.status == PrismNoteAnalysisStatus::Ready)
             return;
-        }
+        stopListening();
         model_.selectedStem = id;
         touchClip();
         model_.stemChoice = ui::PrismStemChoiceState::None;
@@ -1493,6 +1723,8 @@ void PrismController::stash()
     clip.referenceAudio = referenceAudio_;
     clip.candidateAudio = candidateAudio_;
     clip.matchModel = model_.match;
+    clip.run = matchRun_;
+    clip.resultMode = model_.resultMode;
     clip.matchModel.playing = ui::PrismAuditionState::None;
     clip.matchModel.playError.clear();
     clip.opened = opened_;
@@ -1521,6 +1753,8 @@ void PrismController::restore(std::size_t index)
     referenceAudio_ = clip.referenceAudio;
     candidateAudio_ = clip.candidateAudio;
     model_.match = clip.matchModel;
+    matchRun_ = clip.run;
+    model_.resultMode = clip.resultMode.isEmpty() ? juce::String("factory") : clip.resultMode;
     opened_ = clip.opened;
     if (model_.match.state == ui::PrismMatchState::Opened)
         startTimer(kDrainIntervalMs);
@@ -1536,6 +1770,8 @@ void PrismController::restore(std::size_t index)
 void PrismController::clearMatch()
 {
     stopAudition();
+    matchRun_.reset();
+    previousPairRun_.reset();
     matchRevision_->fetch_add(1);
     match_ = {};
     matchStart_ = {};
@@ -1555,6 +1791,7 @@ void PrismController::dropStaleMatch()
         return;
     }
     stopAudition();
+    matchRun_.reset();
     match_ = {};
     referenceAudio_.reset();
     candidateAudio_.reset();
@@ -1969,7 +2206,7 @@ void PrismController::saveCandidate()
 void PrismController::openCandidate()
 {
     // A pair result never opens in the editor in this step.
-    if (!editor_.open || busy() || pairShown_
+    if (!editor_.open || (busy() && !model_.matchPaused) || pairShown_
         || (model_.match.state != ui::PrismMatchState::Improved
             && model_.match.state != ui::PrismMatchState::NoImprovement))
         return;
@@ -1999,6 +2236,8 @@ void PrismController::openCandidate()
         return;
     }
     // The editor now holds the candidate. The result gets no more updates, and A/B and Save As leave the panel.
+    retirePausedMatch();
+    matchRun_.reset();
     opened_ = attachment;
     editorCandidate_ = attachment;
     referenceAudio_.reset();
@@ -2032,116 +2271,11 @@ void PrismController::startMatch()
     auto start = presetSource_();
     if (stemPath.empty() || start.document == nullptr)
         return;
+    leavePair();
+    clearMatch();
     matchStart_ = start;
     matchStem_ = stemPath;
-    const auto revision = matchRevision_->fetch_add(1) + 1;
-    auto shared = matchRevision_;
-    const auto renderer = renderer_;
-    const auto audition = audition_.ready();
-    PrismFieldMatchRequest request;
-    request.reportPartialProposal = true;
-    request.document = start.document;
-    request.notes = noteAnalysis_.notes;
-    if (editor_.pinned)
-        request.pinned = editor_.pinned();
-    const auto scratch = model_.matchMode == "scratch";
-    std::vector<std::filesystem::path> factoryPresets;
-    if (factoryPresets_ && !scratch)
-        factoryPresets = factoryPresets_();
-    const auto joint = scratch ? jointMatchers_.scratchField : jointMatchers_.field;
-    const auto unavailable = scratch ? kScratchModelUnavailable : kMatchModelUnavailable;
-    const auto inbox = inbox_;
-    const auto token = nextToken_ + 1;
-    matchRun_ = std::make_shared<MatchRun>(token, model_.matchSeconds);
-    submit(
-        JobKind::Match,
-        [stemPath, renderer, audition, request = std::move(request), shared, revision, run = matchRun_,
-         factoryPresets = std::move(factoryPresets), joint, unavailable, inbox, token]
-        (const std::function<bool()>& cancelled) mutable {
-            Outcome outcome;
-            const auto current = [shared, revision] { return shared->load() == revision; };
-            request.reference = readPrismReference(stemPath, cancelled);
-            if (cancelled()) {
-                outcome.cancelled = true;
-                return outcome;
-            }
-            if (!request.reference.ok()) {
-                outcome.error = fromUtf8(request.reference.error);
-                return outcome;
-            }
-            std::optional<PrismFieldMatchResult> proposed;
-            request.scored = MatchRun::recorder(run);
-            if (audition)
-                request.preview = MatchRun::listener(run, request.reference, 0);
-            if (joint)
-                proposed = timedMatch(joint, request, factoryPresets, renderer, current, cancelled, run->limit,
-                    outcome.timedOut, outcome.kept,
-                    [inbox, token](const PrismPairMatchResult& snapshot) {
-                        Outcome update;
-                        update.token = token;
-                        update.snapshot = snapshot;
-                        const std::lock_guard lock(inbox->mutex);
-                        inbox->outcomes.erase(std::remove_if(inbox->outcomes.begin(), inbox->outcomes.end(),
-                            [token](const Outcome& item) { return item.token == token && item.snapshot; }),
-                            inbox->outcomes.end());
-                        inbox->outcomes.push_back(std::move(update));
-                    });
-            if ((cancelled() || outcome.timedOut || outcome.kept) && (!proposed || !proposed->candidateDocument)) {
-                outcome.cancelled = true;
-                return outcome;
-            }
-            if (!current()) {
-                outcome.stale = true;
-                return outcome;
-            }
-            if (!proposed) {
-                outcome.error = unavailable;
-                return outcome;
-            }
-            outcome.match = *proposed;
-            // A/B needs the candidate audio. The match keeps only scores, so the job renders the candidate once more.
-            if (audition && outcome.match.candidateDocument != nullptr
-                && (outcome.match.status == PrismFieldMatchStatus::Improved
-                    || outcome.match.status == PrismFieldMatchStatus::NoImprovement)) {
-                auto candidate = renderer(*outcome.match.candidateDocument, outcome.match.render, cancelled);
-                if (cancelled()) {
-                    outcome.cancelled = true;
-                    return outcome;
-                }
-                if (!current()) {
-                    outcome.stale = true;
-                    return outcome;
-                }
-                auto reference = request.reference;
-                if (candidate.ok() && candidate.frames == reference.frames) {
-                    levelPrismAudition(reference, candidate);
-                    outcome.referenceAudio = std::make_shared<const PrismRenderAudio>(std::move(reference));
-                    outcome.candidateAudio = std::make_shared<const PrismRenderAudio>(std::move(candidate));
-                }
-            }
-            switch (outcome.match.status) {
-            case PrismFieldMatchStatus::Improved:
-            case PrismFieldMatchStatus::NoImprovement:
-            case PrismFieldMatchStatus::FieldInactive:
-                outcome.ready = true;
-                break;
-            case PrismFieldMatchStatus::Cancelled:
-                outcome.cancelled = true;
-                outcome.ready = outcome.match.candidateDocument != nullptr;
-                break;
-            case PrismFieldMatchStatus::Stale:
-                outcome.stale = true;
-                break;
-            case PrismFieldMatchStatus::InvalidInput:
-            case PrismFieldMatchStatus::RenderFailed:
-                outcome.error = ("PRISM cannot match this stem. " + fromUtf8(outcome.match.error)).trimEnd();
-                break;
-            }
-            return outcome;
-        },
-        PrismJobClass::Heavy);
-    begin(JobKind::Match, "Matching active controls",
-          "Solstice plays the notes offline. The editor preset does not change.");
+    launchMatch(false);
 }
 
 void PrismController::touchClip()
@@ -2240,130 +2374,174 @@ void PrismController::startPairMatch()
         stash();
     pairKeepPrevious_ = pairShown_;
     runningPairStart_ = start;
-    const auto revision = pairRevision_->fetch_add(1) + 1;
-    auto shared = pairRevision_;
-    const auto renderer = renderer_;
-    const auto audition = audition_.ready();
-    const auto launch = start.launch;
-    const std::array<std::filesystem::path, 2> stems { start.clips[0].stem, start.clips[1].stem };
+    launchMatch(true);
+}
+
+void PrismController::launchMatch(bool pair)
+{
+    stopListening();
+    const bool scratch = model_.matchMode == "scratch";
+    const bool both = model_.matchMode == "both";
+    auto factory = factoryPresets_ && !scratch ? factoryPresets_() : std::vector<std::filesystem::path> {};
+    auto shared = pair ? pairRevision_ : matchRevision_;
+    const auto revision = shared->fetch_add(1) + 1;
+    const auto launch = pair ? selectedClip_ : 0;
     PrismPairMatchRequest request;
     request.reportPartialProposal = true;
-    request.document = start.preset.document;
-    for (std::size_t index = 0; index < stems.size(); ++index)
-        request.clips[index].notes = notesOf(index).notes;
+    request.document = pair ? runningPairStart_.preset.document : matchStart_.document;
     if (editor_.pinned)
         request.pinned = editor_.pinned();
-    const auto scratch = model_.matchMode == "scratch";
-    std::vector<std::filesystem::path> factoryPresets;
-    if (factoryPresets_ && !scratch)
-        factoryPresets = factoryPresets_();
-    const auto joint = scratch ? jointMatchers_.scratchPair : jointMatchers_.pair;
-    const auto unavailable = scratch ? kScratchModelUnavailable : kMatchModelUnavailable;
-    const auto inbox = inbox_;
-    const auto token = nextToken_ + 1;
-    matchRun_ = std::make_shared<MatchRun>(token, model_.matchSeconds);
-    submit(
-        JobKind::Pair,
-        [stems, renderer, audition, launch, request = std::move(request), shared, revision, run = matchRun_,
-         factoryPresets = std::move(factoryPresets), joint, unavailable, inbox, token](
-            const std::function<bool()>& cancelled) mutable {
-            Outcome outcome;
-            const auto current = [shared, revision] { return shared->load() == revision; };
-            for (std::size_t index = 0; index < stems.size(); ++index) {
-                request.clips[index].reference = readPrismReference(stems[index], cancelled);
-                if (cancelled()) {
-                    outcome.cancelled = true;
-                    return outcome;
-                }
-                if (!request.clips[index].reference.ok()) {
-                    outcome.error = "Clip " + juce::String(static_cast<int>(index + 1)) + ": "
-                        + fromUtf8(request.clips[index].reference.error);
-                    return outcome;
-                }
-            }
-            std::optional<PrismPairMatchResult> proposed;
-            request.scored = MatchRun::recorder(run);
-            if (audition)
-                request.preview = MatchRun::listener(run, request.clips[launch].reference, launch);
-            if (joint)
-                proposed = timedMatch(joint, request, factoryPresets, renderer, current, cancelled, run->limit,
-                    outcome.timedOut, outcome.kept,
-                    [inbox, token](const PrismPairMatchResult& snapshot) {
-                        Outcome update;
-                        update.token = token;
-                        update.snapshot = snapshot;
-                        const std::lock_guard lock(inbox->mutex);
-                        inbox->outcomes.erase(std::remove_if(inbox->outcomes.begin(), inbox->outcomes.end(),
-                            [token](const Outcome& item) { return item.token == token && item.snapshot; }),
-                            inbox->outcomes.end());
-                        inbox->outcomes.push_back(std::move(update));
-                    });
-            if ((cancelled() || outcome.timedOut || outcome.kept) && (!proposed || !proposed->candidateDocument)) {
+    std::array<std::filesystem::path, 2> stems;
+    for (std::size_t i = 0; i < (pair ? 2u : 1u); ++i) {
+        stems[i] = pair ? runningPairStart_.clips[i].stem : matchStem_;
+        request.clips[i].notes = pair ? notesOf(i).notes : noteAnalysis_.notes;
+    }
+    previousPairRun_ = pairKeepPrevious_ ? matchRun_ : nullptr;
+    matchRun_ = std::make_shared<MatchRun>(nextToken_ + 1, model_.matchSeconds, both, pair);
+    model_.resultMode = scratch ? "scratch" : "factory";
+    model_.previews.clear();
+    model_.match.search = {};
+    const auto kind = pair ? JobKind::Pair : JobKind::Match;
+    submit(kind, [run = matchRun_, shared, revision, launch, scratch, stems, request = std::move(request),
+                  factory = std::move(factory), renderer = renderer_, listen = audition_.ready(), matchers = jointMatchers_]
+                 (const std::function<bool()>& cancelled) mutable {
+        Outcome outcome;
+        const auto current = [shared, revision] { return shared->load() == revision; };
+        for (std::size_t i = 0; i < (run->pair ? 2u : 1u); ++i) {
+            auto& reference = request.clips[i].reference;
+            reference = readPrismReference(stems[i], cancelled);
+            if (cancelled()) {
                 outcome.cancelled = true;
                 return outcome;
             }
-            if (!current()) {
-                outcome.stale = true;
+            if (!reference.ok()) {
+                if (run->pair)
+                    outcome.error = "Clip " + juce::String(static_cast<int>(i + 1)) + ": ";
+                outcome.error += fromUtf8(reference.error);
                 return outcome;
             }
-            if (!proposed) {
-                outcome.error = unavailable;
-                return outcome;
+        }
+        if (listen) {
+            const std::lock_guard lock(run->mutex);
+            run->reference = std::make_shared<const PrismRenderAudio>(request.clips[launch].reference);
+            for (auto& result : run->results)
+                result.changed = true;
+        }
+        // A wrapper disables the native function-pointer opt-in to two more render workers per search.
+        if (run->both)
+            renderer = [render = renderer](const auto& document, const auto& input, const auto& stop) {
+                return render(document, input, stop);
+            };
+        const std::vector<std::filesystem::path> empty;
+        const auto search = [&](bool fromScratch) {
+            const auto& presets = fromScratch ? empty : factory;
+            if (run->pair) {
+                run->search(request, fromScratch ? matchers.scratchPair : matchers.pair, fromScratch,
+                            launch, presets, renderer, current, cancelled);
+            } else {
+                PrismFieldMatchRequest field;
+                field.document = request.document;
+                field.pinned = request.pinned;
+                field.notes = request.clips[0].notes;
+                field.reference = request.clips[0].reference;
+                field.reportPartialProposal = true;
+                run->search(std::move(field), fromScratch ? matchers.scratchField : matchers.field, fromScratch,
+                            launch, presets, renderer, current, cancelled);
             }
-            outcome.pair = *proposed;
-            // A/B plays the clip that was selected at the start, so the job renders the candidate for that clip.
-            if (audition && outcome.pair.candidateDocument != nullptr
-                && (outcome.pair.status == PrismFieldMatchStatus::Improved
-                    || outcome.pair.status == PrismFieldMatchStatus::NoImprovement)) {
-                auto candidate = renderer(*outcome.pair.candidateDocument, outcome.pair.render[launch], cancelled);
-                if (cancelled()) {
-                    outcome.cancelled = true;
-                    return outcome;
-                }
-                if (!current()) {
-                    outcome.stale = true;
-                    return outcome;
-                }
-                auto reference = request.clips[launch].reference;
-                if (candidate.ok() && candidate.frames == reference.frames) {
-                    levelPrismAudition(reference, candidate);
-                    outcome.referenceAudio = std::make_shared<const PrismRenderAudio>(std::move(reference));
-                    outcome.candidateAudio = std::make_shared<const PrismRenderAudio>(std::move(candidate));
-                }
+        };
+        run->clock.begin();
+        std::future<void> second;
+        if (run->both) {
+            try {
+                second = std::async(std::launch::async, search, true);
+            } catch (const std::system_error&) {
+                const std::lock_guard lock(run->mutex);
+                run->results[1].latest.error = kJobStopped;
             }
-            switch (outcome.pair.status) {
-            case PrismFieldMatchStatus::Improved:
-            case PrismFieldMatchStatus::NoImprovement:
-            case PrismFieldMatchStatus::FieldInactive:
-                outcome.ready = true;
-                break;
-            case PrismFieldMatchStatus::Cancelled:
-                outcome.cancelled = true;
-                outcome.ready = outcome.pair.candidateDocument != nullptr;
-                break;
-            case PrismFieldMatchStatus::Stale:
-                outcome.stale = true;
-                break;
-            case PrismFieldMatchStatus::InvalidInput:
-            case PrismFieldMatchStatus::RenderFailed:
-                outcome.error = ("PRISM cannot match both clips. " + fromUtf8(outcome.pair.error)).trimEnd();
-                break;
-            }
-            return outcome;
-        },
-        PrismJobClass::Heavy);
-    begin(JobKind::Pair, "Matching both clips",
-          "Solstice plays the notes of each clip offline. The editor preset does not change.");
+        }
+        search(scratch);
+        if (second.valid())
+            second.get();
+        const auto reason = run->clock.finish();
+        outcome.timedOut = reason == kExpired;
+        outcome.kept = reason == kKeep;
+        outcome.stale = !current();
+        outcome.cancelled = cancelled();
+        return outcome;
+    }, PrismJobClass::Heavy);
+    begin(kind, pair ? "Matching both clips" : "Matching active controls",
+          "Solstice plays the notes offline. The editor preset does not change.");
+}
+
+void PrismController::readMatch(bool switching)
+{
+    auto& run = *matchRun_;
+    const bool scratch = model_.resultMode == "scratch";
+    const bool active = run.token == activeToken_;
+    const bool paused = active && run.clock.status().second;
+    std::unique_lock lock(run.mutex);
+    auto& result = run.results[scratch];
+    const bool scores = std::exchange(result.scoresChanged, false);
+    if (scores || switching || !active)
+        model_.match.scores = result.scores;
+    if (!std::exchange(result.changed, false) && !switching && active && model_.matchPaused == paused) {
+        lock.unlock();
+        if (scores)
+            panel_.setScores(model_.match.scores);
+        return;
+    }
+    auto& latest = result.latest;
+    const auto snapshot = latest.snapshot;
+    const bool ready = latest.ready;
+    const auto error = latest.error;
+    auto field = latest.match;
+    auto pair = latest.pair;
+    auto source = latest.referenceAudio;
+    auto candidate = latest.candidateAudio;
+    auto plot = result.search;
+    model_.previews.clear();
+    for (const auto& preview : result.previews)
+        model_.previews.push_back(preview.point);
+    if (switching) {
+        auto points = std::move(model_.match.scores);
+        auto notice = std::move(model_.match.timeLimitNotice);
+        model_.match = {};
+        model_.match.scores = std::move(points);
+        model_.match.timeLimitNotice = std::move(notice);
+        model_.match.savedName = result.savedName;
+        model_.error = error;
+        if (!active)
+            model_.state = error.isEmpty() ? ui::PrismImportState::Idle : ui::PrismImportState::Failed;
+        match_ = {};
+        pair_ = {};
+        referenceAudio_.reset();
+        candidateAudio_.reset();
+    }
+    lock.unlock();
+    if ((switching || active) && (snapshot || ready) && !pairKeepPrevious_) {
+        if (run.pair) {
+            showPair(snapshot ? *snapshot : std::move(pair), std::move(source), std::move(candidate));
+        } else {
+            match_ = snapshot ? singleClip(*snapshot) : std::move(field);
+            referenceAudio_ = std::move(source);
+            candidateAudio_ = std::move(candidate);
+            showMatch(matchStart_);
+        }
+    }
+    model_.match.search = std::move(plot);
+    if (active || switching)
+        publish();
 }
 
 // Shows a pair result in MATCH in place of the result of the selected clip, which stays in its slot.
 void PrismController::showPair(PrismPairMatchResult result, std::shared_ptr<const PrismRenderAudio> reference,
                                std::shared_ptr<const PrismRenderAudio> candidate)
 {
-    if (!model_.playingRender || activeKind_ != JobKind::Pair)
+    if (activeKind_ != JobKind::Pair)
         stopAudition();
     pair_ = std::move(result);
-    pairStart_ = runningPairStart_;
+    if (runningPairStart_.preset.document)
+        pairStart_ = runningPairStart_;
     pairShown_ = true;
     const auto launch = pairStart_.launch;
     match_ = {};
@@ -2385,7 +2563,13 @@ void PrismController::showPair(PrismPairMatchResult result, std::shared_ptr<cons
     candidateAudio_ = std::move(candidate);
     opened_ = 0;
     auto scores = std::move(model_.match.scores);
+    const auto playing = model_.match.playing;
+    auto savedName = std::move(model_.match.savedName);
+    auto notice = std::move(model_.match.timeLimitNotice);
     model_.match = {};
+    model_.match.playing = playing;
+    model_.match.savedName = std::move(savedName);
+    model_.match.timeLimitNotice = std::move(notice);
     model_.match.scores = std::move(scores);
     showMatch(matchStart_);
     auto& model = model_.match;
@@ -2454,42 +2638,12 @@ void PrismController::showMatch(const PrismStartingPreset& start)
         match.changes.push_back(std::move(row));
     }
     match.hasCandidate = match_.candidateDocument != nullptr;
-    match.scratch = model_.matchMode == "scratch";
+    match.scratch = model_.resultMode == "scratch";
     match.canSave = saver_ && match_.candidateDocument != nullptr;
     match.canOpen = editor_.open && match_.candidateDocument != nullptr;
     match.canPlay = audition_.ready() && match_.candidateDocument != nullptr && referenceAudio_ != nullptr
         && candidateAudio_ != nullptr;
     match.rootNote = match.canPlay && renderer_ ? prismRootNote(match_.render) : -1;
-}
-
-void PrismController::showSnapshot(const PrismPairMatchResult& snapshot, bool pair)
-{
-    if (!snapshot.candidateDocument || (snapshot.status != PrismFieldMatchStatus::Improved
-        && snapshot.status != PrismFieldMatchStatus::NoImprovement))
-        return;
-    if (pair) {
-        if (!pairCurrent(runningPairStart_)) {
-            if (pairShown_ && !pairCurrent()) {
-                leavePair();
-                publish();
-            }
-            return;
-        }
-        if (pairKeepPrevious_)
-            return;
-        showPair(snapshot, {}, {});
-    } else {
-        if (!matchCurrent(matchStart_)) {
-            if (showsMatchResult()) {
-                dropStaleMatch();
-                publish();
-            }
-            return;
-        }
-        match_ = singleClip(snapshot);
-        showMatch(matchStart_);
-    }
-    publish();
 }
 
 void PrismController::startNoteAnalysis()
@@ -2540,6 +2694,7 @@ std::filesystem::path PrismController::selectedStemPath() const
 
 void PrismController::startImport(const std::filesystem::path& path)
 {
+    retirePausedMatch();
     if (activeJob_ != 0 || refuseWithoutCache())
         return;
     activeJob_ = importer_.import(path);
@@ -2558,6 +2713,7 @@ void PrismController::startImport(const std::filesystem::path& path)
 
 void PrismController::startReopen(const juce::String& sourceId, const juce::String& name)
 {
+    retirePausedMatch();
     if (activeJob_ != 0 || refuseWithoutCache())
         return;
     activeJob_ = importer_.reopen(sourceId.toStdString());
@@ -2656,32 +2812,13 @@ void PrismController::drain()
         leavePair();
         publish();
     }
-    const bool liveRun = matchRun_ && matchRun_->token == activeToken_ && !jobCancelling_ && !rejectMatch_
-        && (activeKind_ == JobKind::Pair ? pairCurrent(runningPairStart_) : matchCurrent(matchStart_));
-    if (model_.playingRender && (!liveRun || !audition_.status().playing)) {
+    if (model_.playingRender && !audition_.status().playing) {
         stopAudition();
         publish();
     }
-    if (liveRun) {
-        bool changed = false;
-        bool previewsChanged = false;
-        {
-            const std::lock_guard lock(matchRun_->mutex);
-            changed = std::exchange(matchRun_->changed, false);
-            if (changed)
-                model_.match.scores = matchRun_->scores;
-            previewsChanged = std::exchange(matchRun_->previewsChanged, false);
-            if (previewsChanged) {
-                model_.previews.clear();
-                for (const auto& preview : matchRun_->previews)
-                    model_.previews.push_back(preview.point);
-            }
-        }
-        if (previewsChanged)
-            publish();
-        else if (changed)
-            panel_.setScores(model_.match.scores);
-    }
+    if (matchRun_ && matchRun_->token == activeToken_ && !jobCancelling_ && !rejectMatch_
+        && (activeKind_ == JobKind::Pair ? pairCurrent(runningPairStart_) : matchCurrent(matchStart_)))
+        readMatch();
     // A shown result describes the preset that it started from, so a later edit makes it old.
     if (activeKind_ != JobKind::Match && showsMatchResult() && presetSource_
         && presetSource_().generation != matchStart_.generation) {
@@ -2903,18 +3040,32 @@ void PrismController::applyOutcome(Outcome outcome)
         return;
 
     const auto kind = activeKind_;
-    if (outcome.snapshot) {
-        if (!jobCancelling_ && (kind == JobKind::Match || kind == JobKind::Pair))
-            showSnapshot(*outcome.snapshot, kind == JobKind::Pair);
-        return;
-    }
-    // A match of the previous mode never shows. The drain then runs it again in the new mode.
     const bool matchJob = kind == JobKind::Match || kind == JobKind::Pair;
+    if (matchJob && matchRun_ && matchRun_->token == outcome.token && outcome.error.isEmpty()) {
+        bool scratch = model_.resultMode == "scratch";
+        if (matchRun_->both && !matchRun_->results[scratch].latest.ready && matchRun_->results[!scratch].latest.ready) {
+            scratch = !scratch;
+            model_.resultMode = scratch ? "scratch" : "factory";
+            model_.error.clear();
+        }
+        const auto& result = matchRun_->results[scratch].latest;
+        outcome.ready = result.ready;
+        outcome.cancelled |= result.cancelled;
+        outcome.stale |= result.stale;
+        outcome.error = result.error;
+        outcome.match = result.match;
+        outcome.pair = result.pair;
+        outcome.referenceAudio = result.referenceAudio;
+        outcome.candidateAudio = result.candidateAudio;
+    }
     if (matchJob && model_.playingRender)
         stopAudition();
     const bool rejected = std::exchange(rejectMatch_, false) && matchJob;
-    const bool rematch = std::exchange(restartMatch_, false) && rejected;
     if (rejected) {
+        if (kind == JobKind::Match) {
+            match_ = {};
+            model_.match = {};
+        }
         outcome.ready = false;
         outcome.stale = false;
         outcome.cancelled = true;
@@ -3101,13 +3252,19 @@ void PrismController::applyOutcome(Outcome outcome)
             ? ui::PrismStemChoiceState::Measured
             : ui::PrismStemChoiceState::Estimate;
     }
-    if (matchJob && matchRun_ && matchRun_->token == outcome.token) {
-        auto run = std::move(matchRun_);
-        const std::lock_guard lock(run->mutex);
-        if (!outcome.stale && !rejected && outcome.ready)
-            model_.match.scores = std::move(run->scores);
-        else
-            model_.match.scores.clear();
+    if (matchJob) {
+        if (rejected || outcome.stale || !outcome.ready) {
+            if (kind == JobKind::Pair && pairShown_ && previousPairRun_)
+                matchRun_ = previousPairRun_;
+            else if (kind == JobKind::Pair && !pairShown_ && selectedClip_ < clips_.size())
+                matchRun_ = clips_[selectedClip_].run;
+            else
+                matchRun_.reset();
+            model_.resultMode = model_.match.scratch ? "scratch" : "factory";
+        }
+        previousPairRun_.reset();
+        if (matchRun_)
+            readMatch();
     }
     if (failure.isEmpty() && !outcome.ready && !outcome.cancelled && !outcome.stale)
         failure = outcome.error.isNotEmpty() ? outcome.error : kJobStopped;
@@ -3149,23 +3306,11 @@ void PrismController::applyOutcome(Outcome outcome)
     } else if (kind == JobKind::Separate && outcome.ready) {
         startStemChoice();
     }
-    // The chosen stem goes on to note analysis and the match, as a chip does.
+    // The suggested stem and a manual choice use the same note analysis.
     if (kind == JobKind::Choose && model_.stemChoice != ui::PrismStemChoiceState::None && pendingStem_.isEmpty())
         startNoteAnalysis();
-    // Matching starts as soon as the selected stem has notes.
-    if (kind == JobKind::Analyze && outcome.ready && pendingStem_.isEmpty())
-        startMatch();
-    // A stem chip that the user selected during the job replaces the result of the job.
-    if (const auto pending = std::exchange(pendingStem_, {}); pending.isNotEmpty()) {
+    if (const auto pending = std::exchange(pendingStem_, {}); pending.isNotEmpty())
         selectStem(pending);
-    } else if (rematch && kind == JobKind::Pair) {
-        startPairMatch();
-        publish();
-    } else if (rematch) {
-        clearMatch();
-        startMatch();
-        publish();
-    }
     // The search or import that waited for the tools runs now. Cancel or a failed download drops it.
     if (kind == JobKind::Tools) {
         const auto pending = std::exchange(pendingYouTube_, std::nullopt);
@@ -3441,10 +3586,23 @@ void PrismController::showNotes(ui::PrismNotesState state)
 
 void PrismController::publish()
 {
-    model_.activeMatchSeconds = matchRun_ && matchRun_->token == activeToken_ && !jobCancelling_ && !rejectMatch_
-        ? std::max(0, matchRun_->limit.load()) : 0;
-    model_.activeMatchRun = model_.activeMatchSeconds > 0 ? activeToken_ : 0;
-    if (!model_.activeMatchRun) {
+    const bool running = matchRun_ && matchRun_->token == activeToken_ && !jobCancelling_ && !rejectMatch_;
+    const auto [seconds, paused] = running ? matchRun_->clock.status() : std::pair { 0, false };
+    model_.activeMatchSeconds = std::max(0, seconds);
+    model_.activeMatchRun = seconds > 0 ? activeToken_ : 0;
+    if (paused != model_.matchPaused && busy()) {
+        model_.state = paused ? ui::PrismImportState::Idle : ui::PrismImportState::Importing;
+        model_.match.timeLimitNotice = paused
+            ? "Time limit reached. Select Continue +60 s to resume." : "";
+        if (paused && match_.candidateDocument)
+            match_.refinementIncomplete = true;
+    }
+    model_.matchPaused = paused;
+    model_.canStartMatch = !busy() && presetSource_ && renderer_ && !selectedStemPath().empty()
+        && noteAnalysis_.status == PrismNoteAnalysisStatus::Ready && !noteAnalysis_.notes.empty();
+    model_.canSwitchResult = matchRun_ && matchRun_->both && (running || !busy());
+    model_.canPlayReference = matchRun_ && audition_.ready() && matchRun_->referenceReady() && (running || !busy());
+    if (!matchRun_ || (busy() && !running)) {
         model_.previews.clear();
         if (model_.playingRender)
             stopAudition();

@@ -206,22 +206,20 @@ struct PrismCandidateEditor
  * cancelled, no stem is selected and the user selects one. A failure shows
  * its reason. Each clip slot keeps its own choice.
  *
- * When the selected stem has notes, the controller starts a local-model match
+ * When the selected stem has notes, Start matching starts a local-model match
  * on a heavy worker. A missing model or unusable proposal shows an error. The
  * match does not change the editor preset, the stem, or the source. An edit of
  * the editor preset during the match makes its result stale. The timer checks
  * the preset generation while a result shows.
+ * At the deadline the worker waits for Continue, Stop and keep, or Cancel.
+ * A replacement job retires the paused run before it starts. Save As keeps
+ * the run. Opening the candidate in the editor ends it.
  *
- * MATCH MODE selects Factory or From scratch for the next match. Each match
- * uses only the matcher of its mode, and an error never starts the other mode.
- * From scratch scans no factory presets. A mode change during a match or a
- * pair match cancels it and rejects its late results. Unless the user
- * cancelled that match, the same match then starts again in the new mode.
- * Without a running match, a mode change starts a new
- * match of the selected stem when its notes are ready. With a shown pair
- * result, it runs Match both clips again. The shown pair result keeps its mode
- * until the new pair result is ready, and it stays when the new match fails or
- * stops.
+ * MATCH MODE selects Factory, From scratch or Compare both for the next match.
+ * A mode change cancels a running match and rejects late results. Compare both
+ * calls the two matchers concurrently with the same input and time limit.
+ * Each matcher owns its result. A failure in one leaves the other available.
+ * SelectResultMode changes playback and Save As without a new search.
  *
  * Save As in MATCH sends the candidate of an Improved result to the saver.
  * The controller checks that the editor preset generation and the selected
@@ -453,6 +451,7 @@ private:
     };
     struct Inbox;
     struct Outcome;
+    struct MatchRun;
     // The saved results of one clip slot while another slot is selected. The selected slot keeps its live state in
     // the members below, and stash() copies it here before a switch.
     struct ClipState
@@ -472,6 +471,8 @@ private:
         std::shared_ptr<const PrismRenderAudio> referenceAudio;
         std::shared_ptr<const PrismRenderAudio> candidateAudio;
         ui::PrismMatchModel matchModel;
+        std::shared_ptr<MatchRun> run;
+        juce::String resultMode;
         std::uint64_t opened = 0;
         // Changes with each mark, stem, and note result of the clip. The selected slot keeps it current too.
         std::uint64_t revision = 0;
@@ -543,6 +544,8 @@ private:
     void startNoteAnalysis();
     void startMatch();
     void startPairMatch();
+    void launchMatch(bool pair);
+    void readMatch(bool switching = false);
     bool canMatchBoth() const;
     PairStart pairSnapshot() const;
     bool pairCurrent() const;
@@ -566,7 +569,6 @@ private:
     bool candidateCurrent() const;
     bool matchCurrent(const PrismStartingPreset& start) const;
     void showMatch(const PrismStartingPreset& start);
-    void showSnapshot(const PrismPairMatchResult& snapshot, bool pair);
     bool showsMatchResult() const noexcept;
     void showNotes(ui::PrismNotesState state);
     void finishJob(ui::PrismJobState state, const juce::String& detail);
@@ -577,6 +579,7 @@ private:
     void begin(JobKind kind, const juce::String& activity, const juce::String& detail);
     void applyOutcome(Outcome outcome);
     bool busy() const noexcept { return activeJob_ != 0; }
+    void retirePausedMatch();
     void startReopen(const juce::String& sourceId, const juce::String& name);
     bool refuseWithoutCache();
     void listCachedSources();
@@ -686,8 +689,8 @@ private:
     // The progress of the running separation. Its worker writes it, and drain shows it.
     struct Progress;
     std::shared_ptr<Progress> progress_;
-    struct MatchRun;
     std::shared_ptr<MatchRun> matchRun_;
+    std::shared_ptr<MatchRun> previousPairRun_;
     PrismNoteAnalysisResult noteAnalysis_;
     PrismFieldMatchResult match_;
     // The preset snapshot of the running or last match.
@@ -719,10 +722,8 @@ private:
     // A stem chip that the user selected during the stem choice, the note analysis, or the match. The job stops,
     // and this stem then replaces it.
     juce::String pendingStem_;
-    // A mode change cancelled the running match. Its late result never shows. Without a user Cancel, the match runs
-    // again in the new mode.
+    // A mode change cancelled the running match. Its late result never shows.
     bool rejectMatch_ { false };
-    bool restartMatch_ { false };
     bool stemJob() const noexcept
     {
         return activeKind_ == JobKind::Choose || activeKind_ == JobKind::Analyze || activeKind_ == JobKind::Match;
