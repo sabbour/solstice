@@ -42,6 +42,8 @@ The [MPE gesture connections](EDITOR_UI.md#connect-an-mpe-gesture) and [transfer
 
 [Headless PRISM](PRISM.md#run-without-the-desktop-ui) runs the shipped separation and matching flow without a window.
 
+[PRISM match quality](PRISM_MATCH_QUALITY.md) proposes one ranked result across both modes and defines how to compare saved presets on new notes.
+
 [Soundpack installation](SOUNDPACKS.md) describes how you build and install packs from a persistent library. It owns validation, collision handling, and recovery for each pack.
 
 [Product website and user guide](WEBSITE.md) defines the public landing page and 0.1.0 end-user guide at `https://sabbour.me/solstice/`. It owns site navigation, search, capture rules, and release-link gating.
