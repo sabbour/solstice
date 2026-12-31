@@ -71,8 +71,8 @@ using SourceCardCallback = std::function<void(const SourceCardAction&)>;
  * The compact row of one SYNTH source. Sources 1 to 3 read from left to
  * right. Sources 4 to 6 mirror the order. The header holds the power switch,
  * the source type, the content selector and its arrows, the number badge, M,
- * and S on one line, as in Equator2. A powered-off row is dimmed except for its
- * power switch, and its controls stay usable. The sound row holds Coarse, Fine, the
+ * and S on one line, as in Equator2. A powered-off row has a dark surface.
+ * Its controls stay legible and usable. The sound row holds Coarse, Fine, the
  * pitch icons, the source waveform, Pan, and Level. A Noise source shows the
  * noise type in place of the content and Width and Density in place of the
  * pitch controls. The EDITOR_UI.md source row table gives the order.
@@ -199,8 +199,6 @@ public:
     void resized() override;
     /** Draws the row surface and the selection accent. JUCE calls it on the message thread. */
     void paint(juce::Graphics&) override;
-    /** Dims a powered-off row except for its power switch. JUCE calls it on the message thread. */
-    void paintOverChildren(juce::Graphics&) override;
     /** Sends the click on the row background. JUCE calls it on the message thread. */
     void mouseDown(const juce::MouseEvent&) override;
 

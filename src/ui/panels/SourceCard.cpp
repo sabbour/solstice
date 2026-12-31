@@ -648,7 +648,7 @@ void SourceCard::resized()
 void SourceCard::paint(juce::Graphics& graphics)
 {
     auto area = getLocalBounds().toFloat();
-    graphics.setColour(colour(tokens::colour::panel));
+    graphics.setColour(colour(poweredOff() ? tokens::colour::inactivePanel : tokens::colour::panel));
     graphics.fillRoundedRectangle(area, tokens::size::tileRadius);
     graphics.setColour(colour(tokens::colour::hairline));
     graphics.drawRoundedRectangle(area.reduced(tokens::size::hairline * 0.5f), tokens::size::tileRadius,
@@ -660,18 +660,6 @@ void SourceCard::paint(juce::Graphics& graphics)
         graphics.setColour(colour(tokens::colour::primaryInk));
         graphics.fillRect(area.removeFromLeft(static_cast<float>(tokens::editor::selectionAccent)));
     }
-}
-
-void SourceCard::paintOverChildren(juce::Graphics& graphics)
-{
-    // A powered-off source makes no sound, so the row is dimmed as in Equator2. The power switch stays bright, and each
-    // control under the veil still takes a click.
-    if (!poweredOff())
-        return;
-    if (const auto* power = fields_.placed(section_ + " Enabled"))
-        graphics.excludeClipRegion(getLocalArea(power->getParentComponent(), power->getBounds()));
-    graphics.setColour(colour(tokens::colour::inactiveVeil));
-    graphics.fillRoundedRectangle(getLocalBounds().toFloat(), tokens::size::tileRadius);
 }
 
 void SourceCard::mouseDown(const juce::MouseEvent& event)

@@ -345,7 +345,7 @@ void FilterCard::resized()
 void FilterCard::paint(juce::Graphics& graphics)
 {
     const auto area = getLocalBounds().toFloat();
-    graphics.setColour(colour(tokens::colour::panel));
+    graphics.setColour(colour(poweredOff() ? tokens::colour::inactivePanel : tokens::colour::panel));
     graphics.fillRoundedRectangle(area, tokens::size::tileRadius);
     graphics.setColour(colour(tokens::colour::hairline));
     graphics.drawRoundedRectangle(area.reduced(tokens::size::hairline * 0.5f), tokens::size::tileRadius,
@@ -361,14 +361,4 @@ void FilterCard::paint(juce::Graphics& graphics)
     drawInsetFrame(graphics, tone_.getBounds().toFloat());
 }
 
-void FilterCard::paintOverChildren(juce::Graphics& graphics)
-{
-    // A filter that is off is dimmed as in Equator2, except for its power switch.
-    if (!poweredOff())
-        return;
-    if (const auto* power = fields_.placed(field("Enabled")))
-        graphics.excludeClipRegion(getLocalArea(power->getParentComponent(), power->getBounds()));
-    graphics.setColour(colour(tokens::colour::inactiveVeil));
-    graphics.fillRoundedRectangle(getLocalBounds().toFloat(), tokens::size::tileRadius);
-}
 } // namespace solstice::ui

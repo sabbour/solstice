@@ -148,11 +148,12 @@ public:
         power.setBounds(headerArea().removeFromRight(powerWidth()));
     }
 
-    void paintOverChildren(juce::Graphics& graphics) override
+    void paint(juce::Graphics& graphics) override
     {
+        SectionTile::paint(graphics);
         if (active_)
             return;
-        graphics.setColour(colour(tokens::colour::inactiveVeil));
+        graphics.setColour(colour(tokens::colour::inactivePanel));
         graphics.fillRect(getLocalBounds().withTrimmedTop(headerHeight()).reduced(1));
     }
 

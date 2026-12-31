@@ -3915,6 +3915,17 @@
       "regions": ["Clock", "BPM", "Arp start", "Free beat"],
       "states": ["Desktop Sync", "VST3 Sync", "Free"],
       "spec": "../../docs/specs/PERFORMANCE.md"
+    },
+    {
+      "id": "panel-power-contrast",
+      "title": "Filter power comparison",
+      "file": "panel-power-contrast.png",
+      "issue": 909,
+      "mode": "operate",
+      "goal": "Distinguish an inactive filter without losing its labels or settings.",
+      "regions": ["Filter strip", "Power switch", "Filter controls"],
+      "states": ["On", "Off"],
+      "spec": "../../docs/specs/EDITOR_UI.md#synth"
     }
   ]
 }
