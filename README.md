@@ -2,8 +2,9 @@
   <img src="assets/solstice-wordmark.svg" width="720" alt="Solstice">
 </p>
 
+Solstice is an open-source synthesizer and Equator2 preset editor for Windows. Play it as a standalone instrument or a VST3 plug-in. Use a MIDI keyboard, an MPE controller or the on-screen keys.
 
-Solstice is a Windows desktop MPE preset editor and Soundpack builder. It plays presets with its own synth engine. The patched `ROLI Studio Player.vst3` stays available as the compatibility reference for Equator2 behavior.
+Start with a sound you hear in a song. **PRISM** separates the instruments and finds the notes in the part you select. It plays those notes with different synth settings and compares each result with the recording. Open a match, change the sound and save it as a playable preset.
 
 Download the [signed Windows x64 Dev installer](https://github.com/sabbour/solstice/releases/download/dev/Solstice-dev-windows-x64-setup.exe). The [user guide](https://sabbour.me/solstice/guide/) covers setup and sound design. The [release notes](https://sabbour.me/solstice/release-notes) describe the Dev download.
 
@@ -14,6 +15,14 @@ Download the [signed Windows x64 Dev installer](https://github.com/sabbour/solst
 [Watch the video (3:06)](https://github.com/sabbour/solstice/releases/download/sound-design-tour/Solstice.mp4) · [English captions](https://github.com/sabbour/solstice/releases/download/sound-design-tour/Solstice.srt)
 
 Hear how detuning changes a brass sound and how FM sharpens a bass line. Follow PRISM from a four-second recording to a playable lead. Listen to the organ, bass and lead from Veridis Quo on their own, then together. The tour ends with Smart Chords, MPE and two Maqam tunings.
+
+## Try it at the keyboard
+
+Hold C in [Dreamy](https://sabbour.me/solstice/guide/perform#play-a-melody-inside-a-dreamy-chord). You hear C, E and G. Press harder to add B. Slide up to move just the E up an octave.
+
+For a rhythm, choose **Chord Repeat**. [Route one Multi-mod curve to Rate and Gate](https://sabbour.me/solstice/guide/perform#play-six-short-hits-and-a-long-seventh). Hold the chord to hear six short hits and a longer seventh.
+
+The [tutorial library](https://sabbour.me/solstice/guide/tutorial-library#prism-performance-and-editor-controls) has captioned videos for both exercises, PRISM, MIDI setup and sound editing.
 
 ## What Solstice does
 
@@ -133,21 +142,23 @@ The default Soundpack covers in [`assets/soundpack-covers/`](assets/soundpack-co
 
 ## Development model usage
 
-As of December 31, 2026, the developer sent **1,559 prompts** across **8 Solstice sessions**. The agents made **129,563 model calls** and used **295.19 hours** of compute time.
+From December 4 through December 31, 2026 at 23:48 UTC, I sent **1,640 direct prompts** across **8 GitHub Copilot CLI sessions**. The agents made **132,435 model calls** and completed **216,077 tool calls**.
 
-The prompt count excludes scheduled tasks, automatic continuations, and messages from agents. Agent hours add up the duration of each model call, including calls that ran in parallel.
+The models processed **27.77 billion input tokens** and generated **64.72 million output tokens**. Cache reads account for **97.68%** of the input. The same code and conversation can appear in many requests.
+
+Direct prompts exclude scheduled tasks, automatic continuations and agent messages. The **299.83 agent hours** add up the duration of each model call, including calls that ran in parallel.
 
 | Family | Group | AIU share | Calls | Agent hours | Input | Output | Cache read | Cache write |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| <img src="assets/model-icons/claude.svg" width="16" height="16" alt=""> Claude | Claude Opus 5.5 | 59.16% | 48,362 | 94.65 h | 9.863 B | 30.892 M | 9.663 B | 200.291 M |
-| <img src="assets/model-icons/openai.svg" width="16" height="16" alt=""> GPT | GPT-6.3-Astra | 17.84% | 15,934 | 38.38 h | 2.053 B | 5.367 M | 2.015 B | 38.284 M |
-| <img src="assets/model-icons/openai.svg" width="16" height="16" alt=""> GPT | GPT-6.2-Sol | 9.92% | 12,914 | 28.09 h | 3.018 B | 5.126 M | 2.980 B | 38.064 M |
-| <img src="assets/model-icons/microsoft.svg" width="16" height="16" alt=""> Microsoft | MAI Code 2 | 6.45% | 36,343 | 89.15 h | 9.133 B | 13.821 M | 8.871 B | 0 |
-| <img src="assets/model-icons/gemini.svg" width="16" height="16" alt=""> Gemini | Gemini 4 Hydrogen | 1.32% | 2,116 | 4.17 h | 0.471 B | 1.376 M | 0.448 B | 0 |
-| <img src="assets/model-icons/openai.svg" width="16" height="16" alt=""> GPT | GPT-6.1-Terra | 1.08% | 2,508 | 5.14 h | 0.589 B | 0.876 M | 0.581 B | 7.688 M |
-| <img src="assets/model-icons/gemini.svg" width="16" height="16" alt=""> Gemini | Gemini 4 Neon | 1.08% | 297 | 1.12 h | 0.168 B | 0.170 M | 0.155 B | 0 |
-| <img src="assets/model-icons/openai.svg" width="16" height="16" alt=""> GPT | GPT-6.2-Astra | 0.88% | 464 | 1.49 h | 0.051 B | 0.309 M | 0.048 B | 2.132 M |
-| <img src="assets/model-icons/claude.svg" width="16" height="16" alt=""> Claude | Claude Sonnet 5.6 | 0.70% | 612 | 1.01 h | 0.272 B | 0.340 M | 0.269 B | 3.174 M |
-| <img src="assets/model-icons/microsoft.svg" width="16" height="16" alt=""> Microsoft | MAI Code 2.1 | 0.67% | 6,341 | 23.71 h | 1.292 B | 3.364 M | 1.268 B | 24.026 M |
-| <img src="assets/model-icons/other.svg" width="16" height="16" alt=""> Other | Other models | 0.89% | 3,672 | 8.27 h | 0.460 B | 2.170 M | 0.433 B | 9.628 M |
-| **Total** | | **100%** | **129,563** | **295.19 h** | **27.370 B** | **63.810 M** | **26.731 B** | **323.287 M** |
+| <img src="assets/model-icons/claude.svg" width="16" height="16" alt=""> Claude | Claude Opus 5.5 | 57.04% | 48,401 | 94.68 h | 9.866 B | 30.904 M | 9.666 B | 200.325 M |
+| <img src="assets/model-icons/openai.svg" width="16" height="16" alt=""> GPT | GPT-6.3-Astra | 20.80% | 18,767 | 42.98 h | 2.451 B | 6.259 M | 2.409 B | 42.321 M |
+| <img src="assets/model-icons/openai.svg" width="16" height="16" alt=""> GPT | GPT-6.2-Sol | 9.56% | 12,914 | 28.09 h | 3.018 B | 5.126 M | 2.980 B | 38.064 M |
+| <img src="assets/model-icons/microsoft.svg" width="16" height="16" alt=""> Microsoft | MAI Code 2 | 6.22% | 36,343 | 89.15 h | 9.133 B | 13.821 M | 8.871 B | 0 |
+| <img src="assets/model-icons/gemini.svg" width="16" height="16" alt=""> Gemini | Gemini 4 Hydrogen | 1.27% | 2,116 | 4.17 h | 0.471 B | 1.376 M | 0.448 B | 0 |
+| <img src="assets/model-icons/openai.svg" width="16" height="16" alt=""> GPT | GPT-6.1-Terra | 1.04% | 2,508 | 5.14 h | 0.589 B | 0.876 M | 0.581 B | 7.688 M |
+| <img src="assets/model-icons/gemini.svg" width="16" height="16" alt=""> Gemini | Gemini 4 Neon | 1.04% | 297 | 1.12 h | 0.168 B | 0.170 M | 0.155 B | 0 |
+| <img src="assets/model-icons/openai.svg" width="16" height="16" alt=""> GPT | GPT-6.2-Astra | 0.85% | 464 | 1.49 h | 0.051 B | 0.309 M | 0.048 B | 2.132 M |
+| <img src="assets/model-icons/claude.svg" width="16" height="16" alt=""> Claude | Claude Sonnet 5.6 | 0.68% | 612 | 1.01 h | 0.272 B | 0.340 M | 0.269 B | 3.174 M |
+| <img src="assets/model-icons/microsoft.svg" width="16" height="16" alt=""> Microsoft | MAI Code 2.1 | 0.64% | 6,341 | 23.71 h | 1.292 B | 3.364 M | 1.268 B | 24.026 M |
+| <img src="assets/model-icons/other.svg" width="16" height="16" alt=""> Other | Other models | 0.86% | 3,672 | 8.27 h | 0.460 B | 2.170 M | 0.433 B | 9.628 M |
+| **Total** | | **100%** | **132,435** | **299.83 h** | **27.770 B** | **64.715 M** | **27.127 B** | **327.358 M** |
