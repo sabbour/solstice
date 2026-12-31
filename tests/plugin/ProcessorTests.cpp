@@ -289,10 +289,15 @@ TEST_CASE("plugin Quarter tones applies to new strikes and keeps held offsets")
 
     // An older project has no switch byte and restores it off.
     auto legacy = solstice::plugin::encodePluginState (decoded.state);
-    // Versions 3 to 5 store a 91-byte performance record without Arp start.
-    legacy.resize (legacy.size() - 14);
+    // Version 3 ends before Arp start, the tuning and clock settings, routes and gestures.
+    REQUIRE(legacy[4] == 10);
+    constexpr std::size_t routesAndGestures = 36 + 1;
+    legacy.resize (legacy.size() - routesAndGestures - 14);
     legacy[legacy.size() - 93] = 91;
     legacy[4] = 3;
+    const auto older = solstice::plugin::decodePluginState (legacy.data(), legacy.size());
+    REQUIRE(older.valid());
+    REQUIRE(older.version == 3);
     restored.setStateInformation (legacy.data(), static_cast<int> (legacy.size()));
     CHECK_FALSE(restored.quarterTones());
 }
