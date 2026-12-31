@@ -11250,6 +11250,32 @@ TEST_CASE("Keytracking mode edit combines curve 2 with the summed offset like Eq
     CHECK(routed (3, true) == doctest::Approx (fixed ("0.7")).epsilon (1e-5));
 }
 
+TEST_CASE("Equator 1 oscillators round stored Coarse to the nearest semitone")
+{
+    const Equator1Assets assets;
+    const auto render = [&] (const char* coarse)
+    {
+        const auto parsed = preset::parse (std::string (
+            "<EQUATOR_PRESET version=\"1.9.0\" uuid=\"00000000000000000000000000000049\" tags=\"fixture\">"
+            "<MODMATRIX><CONNECTION source=\"Amp Envelope:0\" dest=\"Oscillator Level:0\" weight=\"1\" mapping=\"0\"/></MODMATRIX>"
+            "<PARAM id=\"OSC 1Enabled\" value=\"1\"/>"
+            "<PARAM id=\"OSC 1Level\" value=\"0.8\"/>"
+            "<PARAM id=\"OSC 1Waveform\" value=\"7\"/>"
+            "<PARAM id=\"OSC 1Dry\" value=\"1\"/>"
+            "<PARAM id=\"OSC 1Coarse\" value=\"") + coarse + "\"/>"
+            "<PARAM id=\"PresetLevel\" value=\"0.8\"/>"
+            "</EQUATOR_PRESET>");
+        REQUIRE(parsed.document);
+        const auto compiled = compileRuntimePreset (*parsed.document, assets);
+        REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*parsed.document));
+        return renderLeft (*compiled.preset, 16);
+    };
+    const auto octaveDown = render ("-0.25");
+    CHECK(render ("-0.2559") == octaveDown);
+    CHECK(render ("-0.2411") == octaveDown);
+    CHECK(render ("-0.239") != octaveDown);
+}
+
 TEST_CASE("Equator 1 oscillator Keytracking ceilings cap the Amp Envelope level route")
 {
     const auto document = [] (const char* mode, const char* weight)
