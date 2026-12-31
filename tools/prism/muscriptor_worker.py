@@ -9,7 +9,6 @@ import math
 import os
 from pathlib import Path
 import sys
-import sysconfig
 import urllib.error
 import urllib.request
 from urllib.parse import urlsplit
@@ -130,6 +129,7 @@ def notes(events, duration):
 
 
 def load_model(weights):
+    import sysconfig
     from muscriptor import transcription_model
 
     if sysconfig.get_platform() != "win-arm64":
