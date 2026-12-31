@@ -54,7 +54,9 @@ Slide up to move the middle note E up an octave. Slide down to restore E. Even w
 
 Strike rolls the chord from low to high. A harder strike shortens the roll. Lift lets the melody ring briefly after release. A faster release gives a longer hold. A release cancels notes that have not started. With Chord Repeat, changes enter on the next hit. The gate and beat keep their timing. Stop clears the notes, pending attacks and held melody.
 
-The Dreamy example recalls the sound and these five switches together. It uses C Major triads with Add Bass off. Meet Solstice shows Dreamy between Sandstorm and PRISM.
+In the desktop app or Solstice VST3, choose **NEW → TEMPLATES → Dreamy → Create**. Dreamy layers `Rhodes - Sustain` with `VP330 - Strings` and adds Big Reverb. Both instruments must be installed for playback. The template is part of Solstice and stays available without a factory preset folder.
+
+Dreamy opens an editable MPE preset with a new UUID. It selects C Major triads, enables all five gestures and turns off Add Bass and the Arpeggiator. Cancel keeps the previous sound and settings. Other templates and presets keep the current performance settings. A DAW project saves the sound and switches together. An exported `.equatorpreset` contains the sound. Meet Solstice shows Dreamy between Sandstorm and PRISM.
 
 ### Play a multi-layer pattern
 
@@ -186,6 +188,7 @@ An invalid setting or unsupported edit identifies the affected control, route or
 
 19. Hold key 60 on two member channels with the Dreamy settings. After the roll, each channel plays 60, 64 and 67. Press on one channel adds 71. Slide replaces 64 with 76. Glide replaces 67 with 65 or 69. Check that 60 and the other channel keep their original attacks. Release during a roll and stop during Lift. No delayed note starts or stays on.
 20. At 48 kHz and 120 BPM, play Chord Repeat at Rate 8 Straight. Move right halfway through the first interval. The next hit replaces G with A at sample 12,000. Save and restore each switch independently. Older projects keep the original expression and timing.
+21. Open **NEW** in each player with an empty template folder. Select Dreamy, then cancel. Create it twice and compare UUIDs. Check both instrument references, the five switches and the first chord. Reopen the DAW project and play the chord again.
 
 ## Delivery
 
