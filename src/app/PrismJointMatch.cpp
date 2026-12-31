@@ -59,19 +59,24 @@ bool hashText(const std::string& value)
     });
 }
 
-bool scratchSchemaHash(std::string_view key, const std::string& value)
+bool scratchSchemaHashes(const juce::var& metadata)
 {
-    // The trainer hashes checkout bytes; both LF and Windows CRLF remain supported.
-    if (key == "schema_sha256")
-        return value == "dfc57be12d6d64747d76d764067cc0a176d2f85f80eb9c24e2bc5291f1a4ed35"
-            || value == "7afc88518c311ec357edaf89509c3ade34c1b6edc04d6929e3d481e51b3dd425";
-    if (key == "field_schema_sha256")
-        return value == "580fe263e3915ebf8ea438f8e12ce255d8e38877fb5eed0e774634d459708c29"
-            || value == "f28f4f503f3e195749d995195a144d6d3071c5ed76c754585fd5d9ecd4898bfe";
-    if (key == "vocabulary_sha256")
-        return value == "abefeb20d1ea73e5dcf25304c1c1e8f224adf518b781eeeb5ec256c3a65fc3c2"
-            || value == "e670a22ded073766d9de32add776a66d22d42336110ce1030ebfc535dc22ab49";
-    return false;
+    const auto vocabulary = text(metadata["vocabulary_sha256"]);
+    if (vocabulary != "abefeb20d1ea73e5dcf25304c1c1e8f224adf518b781eeeb5ec256c3a65fc3c2"
+        && vocabulary != "e670a22ded073766d9de32add776a66d22d42336110ce1030ebfc535dc22ab49")
+        return false;
+
+    // The trainer hashes checkout bytes. Keep LF and CRLF for each document and field pair.
+    const auto document = text(metadata["schema_sha256"]);
+    const auto fields = text(metadata["field_schema_sha256"]);
+    if (document == "dfc57be12d6d64747d76d764067cc0a176d2f85f80eb9c24e2bc5291f1a4ed35"
+        || document == "7afc88518c311ec357edaf89509c3ade34c1b6edc04d6929e3d481e51b3dd425")
+        return fields == "580fe263e3915ebf8ea438f8e12ce255d8e38877fb5eed0e774634d459708c29"
+            || fields == "f28f4f503f3e195749d995195a144d6d3071c5ed76c754585fd5d9ecd4898bfe";
+    return (document == "103be824703c5a459142cd4e57c1076c177823034730c243aa036c6c80361b83"
+            || document == "51369fa925393be7061c5999a6fbfb9adf1a640ad6919e3297d55209ca992706")
+        && (fields == "676af19cd242a140dfeb6d3ed3e99adfbb1008b5e0d8cf8edeaaf9e8d40d8107"
+            || fields == "07b407fe7634561036c35c896decf5816d5e9ce6dfe13bc87d3477dfe9641c3f");
 }
 
 std::string assetIdentity(const std::filesystem::path& path, const std::string& kind)
@@ -672,9 +677,7 @@ PrismJointModel ensurePrismScratchModel(
     if (metadata.getDynamicObject() == nullptr || tensors.getDynamicObject() == nullptr
         || text(metadata["version"]) != version || text(metadata["checkpoint_sha256"]) != checkpoint
         || text(metadata["schema_version"]) != "2.0.11"
-        || !scratchSchemaHash("schema_sha256", text(metadata["schema_sha256"]))
-        || !scratchSchemaHash("field_schema_sha256", text(metadata["field_schema_sha256"]))
-        || !scratchSchemaHash("vocabulary_sha256", text(metadata["vocabulary_sha256"]))
+        || !scratchSchemaHashes(metadata)
         || version != "prism-scratch-model-v2"
         || static_cast<int>(metadata["feature_frames"]) != 200
         || static_cast<int>(metadata["feature_bands"]) != 128

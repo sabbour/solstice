@@ -2948,6 +2948,14 @@ TEST_CASE("PRISM From scratch rejects unsupported schemas and a different ONNX g
     INFO(result.error);
     CHECK(result.onnx.empty());
     CHECK(result.error.find("ONNX tensor contract") != std::string::npos);
+    const auto bundled = juce::JSON::parse(juce::File((root / "tools" / "prism"
+        / "scratch-match-manifest.json").wstring().c_str()));
+    REQUIRE(bundled.hasProperty("schema_sha256"));
+    object->setProperty("schema_sha256", bundled["schema_sha256"]);
+    writePin();
+    result = app::ensurePrismScratchModel(pinPath);
+    CHECK(result.onnx.empty());
+    CHECK(result.error.find("metadata contract differs") != std::string::npos);
     object->setProperty("schema_sha256", juce::String(std::string(64, '0')));
     writePin();
     result = app::ensurePrismScratchModel(pinPath);
@@ -2956,16 +2964,14 @@ TEST_CASE("PRISM From scratch rejects unsupported schemas and a different ONNX g
     CHECK(result.error.find("metadata contract differs") != std::string::npos);
 }
 
-TEST_CASE("PRISM From scratch loads a real pilot delivery on the native CPU runtime")
+TEST_CASE("PRISM From scratch loads the bundled delivery on the native CPU runtime")
 {
     const auto* delivery = std::getenv("SOLSTICE_PRISM_SCRATCH_DELIVERY");
-    if (delivery == nullptr) {
-        MESSAGE("Set SOLSTICE_PRISM_SCRATCH_DELIVERY to a real scratch delivery folder.");
-        return;
-    }
-    const auto manifest = std::filesystem::path(delivery) / "scratch-match-model.json";
+    const auto folder = delivery && *delivery ? std::filesystem::path(delivery)
+        : std::filesystem::path(SOLSTICE_SOURCE_DIR) / "tools" / "prism";
+    const auto manifest = folder / "scratch-match-model.json";
     const auto model = app::ensurePrismScratchModel(manifest);
-    CHECK(model.error.empty());
+    CHECK_MESSAGE(model.error.empty(), model.error);
     CHECK(model.onnx == manifest.parent_path() / "scratch-model.onnx");
     CHECK(model.labels == manifest.parent_path() / "scratch-match-manifest.json");
 }

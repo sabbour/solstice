@@ -17,6 +17,11 @@ SCHEMA_FILES = {"schema_sha256": "preset-schema/2.0.11.document.json",
                 "field_schema_sha256": "preset-schema/2.0.11.field-values.json",
                 "vocabulary_sha256": "tools/prism/scratch-model.json"}
 ROOT = Path(__file__).resolve().parents[2]
+# The bundled model predates the effects routing and Voice Count edits. Neither is a model output.
+TRAINING_DOCUMENT = {"dfc57be12d6d64747d76d764067cc0a176d2f85f80eb9c24e2bc5291f1a4ed35",
+                     "7afc88518c311ec357edaf89509c3ade34c1b6edc04d6929e3d481e51b3dd425"}
+TRAINING_FIELDS = {"580fe263e3915ebf8ea438f8e12ce255d8e38877fb5eed0e774634d459708c29",
+                   "f28f4f503f3e195749d995195a144d6d3071c5ed76c754585fd5d9ecd4898bfe"}
 TENSORS = (("features", 1, (-1, 200, 2, 128)), ("valid_frames", 7, (-1,)),
            ("continuous", 1, (-1, 40)), ("categorical_logits", 1, (-1, 42)),
            ("topology_logits", 1, (-1, 20)), ("active_logits", 1, (-1, 58)))
@@ -132,9 +137,13 @@ def check_manifest(metadata):
     if not all(valid_hash(metadata.get(key)) for key in (
             "schema_sha256", "field_schema_sha256", "vocabulary_sha256", "checkpoint_sha256")):
         raise ValueError("The PRISM scratch model metadata hashes are invalid.")
-    for key, path in SCHEMA_FILES.items():
-        if metadata[key] not in supported_hashes(path):
-            raise ValueError("The PRISM scratch model schema or vocabulary is unsupported: " + key)
+    document, fields = metadata["schema_sha256"], metadata["field_schema_sha256"]
+    if not ((document in TRAINING_DOCUMENT and fields in TRAINING_FIELDS)
+            or (document in supported_hashes(SCHEMA_FILES["schema_sha256"])
+                and fields in supported_hashes(SCHEMA_FILES["field_schema_sha256"]))):
+        raise ValueError("The PRISM scratch model schema pair is unsupported.")
+    if metadata["vocabulary_sha256"] not in supported_hashes(SCHEMA_FILES["vocabulary_sha256"]):
+        raise ValueError("The PRISM scratch model vocabulary is unsupported.")
     vocabulary = json.loads((ROOT / SCHEMA_FILES["vocabulary_sha256"]).read_bytes())
     if metadata.get("version") != vocabulary["version"] or len(metadata.get("outputs", [])) != len(vocabulary["outputs"]):
         raise ValueError("The PRISM scratch model vocabulary differs.")
