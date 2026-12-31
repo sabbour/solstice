@@ -1,6 +1,12 @@
+<script setup>
+import LessonPlayer from '../.vitepress/theme/LessonPlayer.vue'
+</script>
+
 # Sound design tutorials
 
 Build two brass sounds from the same pair of sawtooth waves. Try a triangle wave for bass. Then turn a soft pad into a sound for fast patterns.
+
+Select **Play** in any lesson. Switch between the two sounds while the phrase plays. The notes and playback position stay the same.
 
 ## Start a patch
 
@@ -20,6 +26,8 @@ After each lesson, select [SAVE AS](/guide/find-and-save-presets#save-a-preset).
 
 ## Sunburst Brass
 
+<LessonPlayer clip="sunburst" before="One saw" after="Sunburst Brass" />
+
 1. Start with the single saw. Set Source 1 **Level** to **−9.5 dB**.
 2. Add **Sawtooth** on Source 2 at **−10 dB**. Set its **Fine** to **+7 cents**.
 3. Pan Source 1 **18% left** and Source 2 **18% right**. Hold G, B and D together.
@@ -31,6 +39,8 @@ After each lesson, select [SAVE AS](/guide/find-and-save-presets#save-a-preset).
 Play short chords, then hold one. The bright edge fades while most of the volume stays. Set the route amount to zero to hear the difference. Restore **+12%** before you save.
 
 ## Glass Arcade Bass
+
+<LessonPlayer clip="glass" before="Triangle" after="Glass Arcade Bass" />
 
 <figure class="sol-frame">
   <img src="/images/glass-fm.webp" loading="lazy" alt="Three waveforms in Glass Arcade Bass. Source 2 uses Source 3 for FM.">
@@ -51,6 +61,8 @@ Repeat the low B. Compare **Amount 1** at **0%** and **29%**. Listen for the ext
 
 ## Amber Brass
 
+<LessonPlayer clip="amber" before="One saw" after="Amber Brass" />
+
 1. Start a blank patch with **Sawtooth** on Sources 1 and 2. Set their levels to **−10.8 dB** and **−13.6 dB**.
 2. Pan the first **11% left** and the second **11% right**.
 3. Set Source 2 **Fine** to **+3.6 cents**. Hold a note. The pulses come more slowly than in Sunburst Brass.
@@ -62,6 +74,8 @@ Repeat the low B. Compare **Amount 1** at **0%** and **29%**. Listen for the ext
 Play a short chord and then a long one. Listen for the softer start and the rise in brightness just after the keys go down.
 
 ## Violet Horizon
+
+<LessonPlayer clip="violet" before="Slow attack" after="With pressure" />
 
 1. Start a blank patch with one **Sawtooth** at **−13 dB**. Turn on **FILTER 1**. Choose **LP24**.
 2. Lower **Cut** to **440 Hz**. Listen for the buzz to fade.
@@ -89,6 +103,8 @@ For a steady pulse instead of a gesture, connect **LFO 1** to **Cut** at **+30%*
 
 ## Violet Horizon Wide
 
+<LessonPlayer clip="wide" before="Violet Horizon" after="Wide" />
+
 1. Load **Violet Horizon**. Set the two saw levels to **−16.4 dB** and **−17.2 dB**.
 2. Pan them **42% left** and **42% right**. Add **Sine** on Source 3 at **−22.9 dB** with **Coarse** at **+12**.
 3. Set **Cut** to **295 Hz**. Raise the **Slide 1** route to **+25%**.
@@ -100,6 +116,8 @@ For a steady pulse instead of a gesture, connect **LFO 1** to **Cut** at **+30%*
 Toggle **EFFECTS BYPASS**. The wide pair of saws remains audible without effects. Turn bypass off to hear the room around the chord.
 
 ## Ember Cascade
+
+<LessonPlayer clip="ember" before="Wide" after="Ember Cascade" />
 
 <figure class="sol-frame">
   <img src="/images/ember.webp" loading="lazy" alt="Ember Cascade with a fast attack, a lower sustain level and notes lit on the piano.">

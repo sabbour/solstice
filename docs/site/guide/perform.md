@@ -1,3 +1,7 @@
+<script setup>
+import LessonPlayer from '../.vitepress/theme/LessonPlayer.vue'
+</script>
+
 # Perform
 
 **Perform** changes how you play a sound. **Smart Chords** can turn one note into a chord. The **Arpeggiator** plays the notes in a pattern. Macros and Audio Effects change the sound while you play.
@@ -35,6 +39,10 @@ If the pattern is silent, check that **Layer 1** has more than zero hits. If the
 
 ## Play a progression
 
+<LessonPlayer clip="arp" before="Triads" after="Triplets" />
+
+Listen to C and F with Smart Chords. Switch to **Triplets** to hear the same notes one at a time.
+
 <figure class="sol-frame">
   <img src="/images/perform-chord.webp" loading="lazy" alt="Smart Chords with three keys lit on the piano.">
   <figcaption>Hold one key. The piano shows all three notes of the triad.</figcaption>
@@ -50,6 +58,8 @@ If the pattern is silent, check that **Layer 1** has more than zero hits. If the
 8. Hold each key for two seconds. The notes of each chord now sound in sequence.
 
 ## Pulse a chord at 128 BPM
+
+<LessonPlayer clip="pulse" before="Held chord" after="Five pulses" />
 
 To hear the whole chord on every pulse, give each tone its own arpeggiator. One arpeggiator with three notes plays them in sequence.
 
@@ -69,6 +79,10 @@ Count sixteenth notes from **1** to **16**. The pulses start on **1, 4, 7, 10 an
 To change the voicing on pulse three, end D, F and A after pulse two. On step **7**, start F, A and the next higher D on the three tracks. Release them after the last three pulses. The chord stays D minor, but F is now the lowest note.
 
 ## Compare three maqam profiles
+
+<LessonPlayer clip="tuning" before="Standard" after="Rast" />
+
+Listen to the third note on the way up and the way down. In Rast, E sounds a quarter tone lower.
 
 <figure class="sol-frame">
   <img src="/images/perform-maqam.webp" loading="lazy" alt="Perform with Maqam tuning, pitch offsets and active notes on the piano.">
