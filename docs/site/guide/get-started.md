@@ -34,6 +34,11 @@ Next, [find a preset and save a copy](/guide/find-and-save-presets). To play fro
 
 ## Configure ROLI Studio Player
 
+<figure class="sol-frame">
+  <img src="/images/onboarding.png" loading="lazy" alt="ROLI Setup shows the player files and the folders for presets and Soundpacks.">
+  <figcaption>Use this screen for Studio Player. Solstice can play its own sounds without this step.</figcaption>
+</figure>
+
 ROLI Studio Player is optional. **ROLI Setup** prepares version 1.4.1 for the compatibility engine and installed Soundpacks.
 
 1. Open **ROLI Setup** from **INSTALL** or the app menu.
