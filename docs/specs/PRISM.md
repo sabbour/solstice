@@ -105,6 +105,8 @@ From scratch plays the detected notes with Source 1 Coarse at zero semitones. If
 
 When Envelope 2 modulates an enabled Filter 1 cutoff with a nonzero weight, **From scratch** starts Attack and Sustain at zero. This lets Decay control the full filter sweep. Pinned values take precedence.
 
+For an active Source 1 wavetable, PRISM uses the asset after pins to decide whether to refine Position. With `scratch-morph`, it starts from the predicted Position and refines it unless you pin Position. Other assets exclude Position from refinement.
+
 The open preset is not a starting candidate. Pinned controls keep their user-set values.
 An open candidate keeps structural edits when a new match is ready. Save or discard those edits before replacing it.
 
