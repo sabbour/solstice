@@ -9732,15 +9732,16 @@ TEST_CASE("Granular grain starts follow the Equator2 scan range")
             channel[i] = static_cast<float> (i) / static_cast<float> (channel.size());
     }
     // A ramp sample, so each output value shows the read position of the grain.
-    const auto play = [&] (const char* position, const char* scan, const char* depth, bool right = false)
+    const auto play = [&] (const char* position, const char* scan, const char* depth,
+                           bool right = false, const char* direction = "1", const char* pitch = "0")
     {
         const auto document = graphDocument (0x04U, "1", "1", "0", {
             {"Source 3 Granular Rate", "0.1515151560306549"}, {"Source 3 Granular Grain Size", "0"},
             {"Source 3 Granular Grain Tilt", "0"}, {"Source 3 Granular Grain Shape", "0"},
-            {"Source 3 Granular Grain Direction", "1"}, {"Source 3 Granular Position", position},
+            {"Source 3 Granular Grain Direction", direction}, {"Source 3 Granular Position", position},
             {"Source 3 Granular Scan Rate", scan},
             {"Source 3 Granular Start Position Random Depth", depth},
-            {"Source 3 Granular Pitch Random Depth", "0"}, {"Source 3 Granular Stereo Width", "1"}});
+            {"Source 3 Granular Pitch Random Depth", pitch}, {"Source 3 Granular Stereo Width", "1"}});
         const auto compiled = compileRuntimePreset (*document, assets);
         REQUIRE(compiled.preset);
         PresetProcessor processor (*compiled.preset, 48000.0);
@@ -9766,6 +9767,29 @@ TEST_CASE("Granular grain starts follow the Equator2 scan range")
         const auto randomEnd = play ("1", "0.5", "0.1", right);
         REQUIRE(end[1] > 0.0F);
         CHECK(randomEnd == end);
+        // The two ends of the ramp remove the window and output gains from each measurement.
+        const auto zero = play ("0", "0.5", "0", right);
+        const auto middle = play ("0.5", "0.5", "0.1", right);
+        const auto forward = play ("0", "0.5", "0.1", right);
+        const auto mixed = play ("0", "0.5", "0.1", right, "0.5");
+        const auto reverse = play ("0", "0.5", "0.1", right, "0");
+        const auto spread = play ("0", "0.5", "0.1", right, "1", "1");
+        const auto range = end[48] - zero[48];
+        REQUIRE(range > 0.0F);
+        CHECK((forward[48] - zero[48]) / range
+              == doctest::Approx (right ? 0.07935105 : 0.07312212).epsilon (0.00001));
+        CHECK(middle[48] == doctest::Approx (0.5 * (forward[48] + end[48])));
+        // At frame 48 the reverse reader has moved 48 frames from the 300-frame lead.
+        CHECK((reverse[48] - forward[48]) * 95699.0 / range == doctest::Approx (204.0).epsilon (0.0001));
+        const auto speed = 1.0 + (spread[48] - forward[48]) * 95699.0 / (48.0 * range);
+        CHECK(speed == doctest::Approx (right ? 1.046219 : 1.808130).epsilon (0.0005));
+        for (std::size_t pair = 0; pair < 6; ++pair)
+        {
+            const auto frame = 1 + 2999 * pair + 48;
+            const bool backward = pair == (right ? 5U : 4U);
+            REQUIRE(forward[frame] != reverse[frame]);
+            CHECK(mixed[frame] == (backward ? reverse[frame] : forward[frame]));
+        }
         const auto nearEnd = play ("0.99", "0.5", "0", right);
         REQUIRE(nearEnd[48] > 0.0F);
         for (const auto* scan : {"0", "0.03125", "0.375"})
