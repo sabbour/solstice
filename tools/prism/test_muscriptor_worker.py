@@ -1,5 +1,6 @@
 import hashlib
 import io
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -35,8 +36,7 @@ class MuScriptorTests(unittest.TestCase):
     def test_retry_after_interrupted_transfer_and_reuse_without_credentials(self):
         data = b"verified checkpoint"
         with TemporaryDirectory(dir=".") as folder, \
-                patch.object(worker, "SIZE", len(data)), \
-                patch.object(worker, "SHA256", hashlib.sha256(data).hexdigest()), \
+                patch.dict(worker.MODELS, small=("revision", len(data), hashlib.sha256(data).hexdigest(), {})), \
                 patch.object(worker, "read_token", return_value="test-value") as token, \
                 patch.object(worker.urllib.request, "build_opener") as build:
             weights = Path(folder) / "model.safetensors"
@@ -64,6 +64,36 @@ class MuScriptorTests(unittest.TestCase):
             weights.write_bytes(b"x" * len(data))
             with self.assertRaises(SystemExit):
                 worker.prepare(weights, True)
+            token.assert_not_called()
+            build.assert_not_called()
+
+    def test_switch_sizes_and_reuse_verified_weights_offline(self):
+        with TemporaryDirectory(dir=".") as folder, \
+                patch.dict(worker.MODELS), \
+                patch.object(worker, "read_token", return_value="test-value") as token, \
+                patch.object(worker.urllib.request, "build_opener") as build:
+            for variant, (revision, _, _, architecture) in worker.MODELS.items():
+                data = variant.encode().ljust(16)
+                worker.MODELS[variant] = revision, len(data), hashlib.sha256(data).hexdigest(), architecture
+                weights = Path(folder) / variant / "model.safetensors"
+                response = io.BytesIO(data)
+                response.status = 200
+                build.return_value.open.return_value = response
+                worker.prepare(weights, False, variant)
+                request = build.return_value.open.call_args.args[0]
+                self.assertIn(f"/muscriptor-{variant}/resolve/{revision}/", request.full_url)
+                config = json.loads(weights.with_name("config.json").read_bytes())
+                self.assertEqual(config, dict(model_type="muscriptor", variant=variant, **architecture))
+            self.assertEqual(build.return_value.open.call_count, 3)
+            token.reset_mock()
+            build.reset_mock()
+            for variant in worker.MODELS:
+                weights = Path(folder) / variant / "model.safetensors"
+                worker.prepare(weights, True, variant)
+                other = "medium" if variant == "small" else "small"
+                with self.assertRaises(SystemExit) as stopped:
+                    worker.prepare(weights, True, other)
+                self.assertEqual(stopped.exception.code, 3)
             token.assert_not_called()
             build.assert_not_called()
 

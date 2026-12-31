@@ -13,11 +13,17 @@ import urllib.request
 from urllib.parse import urlsplit
 
 
-REVISION = "8c127f603b807520fa465c838e9bfee8a91ada4e"
-CHECKPOINT = f"https://huggingface.co/MuScriptor/muscriptor-small/resolve/{REVISION}/model.safetensors"
-SHA256 = "bbd482c786b895cf7d8f44185073d951adae2ebb8a66f82ca84cd1f84569549c"
-SIZE = 411888600
-CONFIG = dict(model_type="muscriptor", variant="small", dim=768, num_heads=12, num_layers=14, card=1393)
+MODELS = {
+    "small": ("8c127f603b807520fa465c838e9bfee8a91ada4e", 411888600,
+              "bbd482c786b895cf7d8f44185073d951adae2ebb8a66f82ca84cd1f84569549c",
+              dict(dim=768, num_heads=12, num_layers=14, card=1393)),
+    "medium": ("f32236969308476e01fd3aae67357de5feb05a2d", 1228144472,
+               "ac80adbdf85d87231735fd948af7013441c0afced316c4e9067fd5d8a7fb97ec",
+               dict(dim=1024, num_heads=16, num_layers=24, card=1395)),
+    "large": ("8809fdfbed2affa7ade94a7059e746e3880720e7", 5465642136,
+              "ac4eb6ea87dfc26b6ca6b954c6b967ab87ad4c7d08e078b25214f13ed051f397",
+              dict(dim=1536, num_heads=24, num_layers=48, card=1395)),
+}
 
 
 def read_token():
@@ -48,15 +54,16 @@ class OfficialRedirect(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-def verified(path):
-    if not path.is_file() or path.stat().st_size != SIZE:
+def verified(path, size, digest):
+    if not path.is_file() or path.stat().st_size != size:
         return False
     with path.open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest() == SHA256
+        return hashlib.file_digest(stream, "sha256").hexdigest() == digest
 
 
-def prepare(weights, offline):
-    if not verified(weights):
+def prepare(weights, offline, variant="small"):
+    revision, size, digest, architecture = MODELS[variant]
+    if not verified(weights, size, digest):
         if offline:
             raise SystemExit(3)
         token = read_token()
@@ -65,9 +72,10 @@ def prepare(weights, offline):
         weights.parent.mkdir(parents=True, exist_ok=True)
         partial = weights.with_suffix(".partial")
         offset = partial.stat().st_size if partial.is_file() else 0
-        if offset >= SIZE:
+        if offset >= size:
             offset = 0
-        request = urllib.request.Request(CHECKPOINT)
+        request = urllib.request.Request(
+            f"https://huggingface.co/MuScriptor/muscriptor-{variant}/resolve/{revision}/model.safetensors")
         request.add_unredirected_header("Authorization", "Bearer " + token)
         if offset:
             request.add_header("Range", f"bytes={offset}-")
@@ -82,18 +90,19 @@ def prepare(weights, offline):
             with partial.open("ab" if offset else "wb") as stream:
                 while block := response.read(256 * 1024):
                     offset += len(block)
-                    if offset > SIZE:
+                    if offset > size:
                         raise SystemExit(3)
                     stream.write(block)
-        if not verified(partial):
-            if offset == SIZE:
+        if not verified(partial, size, digest):
+            if offset == size:
                 partial.unlink(missing_ok=True)
             raise SystemExit(3)
         partial.replace(weights)
     config = weights.with_name("config.json")
-    if not config.exists() or config.read_bytes() != json.dumps(CONFIG).encode():
+    contents = json.dumps(dict(model_type="muscriptor", variant=variant, **architecture)).encode()
+    if not config.exists() or config.read_bytes() != contents:
         staged = config.with_suffix(".partial")
-        staged.write_text(json.dumps(CONFIG), encoding="ascii")
+        staged.write_bytes(contents)
         staged.replace(config)
 
 
@@ -148,7 +157,7 @@ def transcribe(weights, stem):
 if __name__ == "__main__":
     weights, stem = map(Path, sys.argv[1:3])
     try:
-        prepare(weights, sys.argv[3] == "offline")
+        prepare(weights, sys.argv[3] == "offline", sys.argv[4] if len(sys.argv) > 4 else "small")
     except urllib.error.HTTPError as error:
         raise SystemExit(2 if error.code in (401, 403) else 3) from None
     except Exception:
