@@ -2088,9 +2088,12 @@ TEST_CASE("Room Reverb Dry Wet follows the sample mix law")
 namespace
 {
 template<std::size_t Frames>
-void settledModelDelay (const EffectRackConfig& config, LaneBuffer<Frames>& lanes, double rate = 48000.0)
+void settledModelDelay (const EffectRackConfig& config, LaneBuffer<Frames>& lanes, double rate = 48000.0,
+                        const std::array<float, 10>* controlUpdate = nullptr)
 {
     EffectRack rack (config, rate);
+    if (controlUpdate != nullptr)
+        rack.setModelDelay (0, *controlUpdate);
     LaneBuffer<64> silence;
     for (int block = 0; block < 512; ++block)
         rack.processBlock (silence.fx1Left.data(), silence.fx1Right.data(),
@@ -2157,6 +2160,35 @@ TEST_CASE("Model Delay uses the measured full-range transfer at 48 kHz")
     CHECK(lanes.fx1Left[1920] == doctest::Approx (0.0318756).epsilon (1.0e-5));
     CHECK(lanes.fx1Left[1921] == doctest::Approx (0.0732050).epsilon (1.0e-5));
     CHECK(lanes.fx1Right[1921] == doctest::Approx (-0.000275188).epsilon (1.0e-5));
+}
+
+TEST_CASE("Model Delay preserves its first echo when live controls keep their values")
+{
+    EffectRackConfig config;
+    config.routing = EffectRouting::Parallel;
+    auto& effect = config.slots[0];
+    effect.type = EffectType::ModelDelay;
+    effect.enabled = true;
+    effect.delay.length = {0.0, 0.0};
+    auto& delay = effect.modelDelay;
+    delay.lowPass = 1.0;
+    delay.highPass = delay.inputGain = delay.slew = delay.feedback = delay.crossover = delay.drive = 0.0;
+    delay.tone = 0.125;
+    delay.width = delay.wet = 1.0;
+    const std::array<float, 10> controls {1.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.125F, 1.0F, 1.0F, 0.0F};
+
+    for (const auto model : {0, 1})
+    {
+        CAPTURE(model);
+        delay.model = model;
+        LaneBuffer<384> baseline, updated;
+        std::fill_n (baseline.fx1Left.begin(), 16, 0.25F);
+        updated = baseline;
+        settledModelDelay (config, baseline);
+        settledModelDelay (config, updated, 48000.0, &controls);
+        REQUIRE(hasAudio (baseline.fx1Left));
+        CHECK(updated.fx1Left == baseline.fx1Left);
+    }
 }
 
 TEST_CASE("Model Delay Ping Pong returns the right channel after DC removal")
