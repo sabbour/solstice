@@ -283,6 +283,20 @@ TEST_CASE("LP12, LP24, HP12 and HP24 share the measured Drive stage")
     }
 }
 
+TEST_CASE("Equator 1 ladder filters soften loud inputs without a Drive control")
+{
+    for (const auto type : {FilterType::LP12, FilterType::LP24, FilterType::HP12, FilterType::HP24})
+    {
+        const auto hz = type == FilterType::LP12 || type == FilterType::LP24 ? 250.0 : 4000.0;
+        auto config = enabled (type);
+        const auto clean = response (config, hz, hz, 0.001);
+        config.legacyLadder = true;
+        CHECK(response (config, hz, hz, 0.001) == doctest::Approx (clean).epsilon (0.001));
+        // The fundamental at the cubic knee is three quarters of the linear response.
+        CHECK(response (config, hz, hz, 0.9) / clean == doctest::Approx (0.75).epsilon (0.001));
+    }
+}
+
 TEST_CASE("SV HP12 pass band rises with cutoff and damping as in Equator2")
 {
     // Equator2 passes SV HP12 far above cutoff at 1.0 for Cutoff 0. At 530 Hz it gives
