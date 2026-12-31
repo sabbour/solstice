@@ -930,6 +930,10 @@ TEST_CASE("The PRISM match mode row matches the committed snapshots on the full 
     model.canChooseMatchMode = true;
     model.matchMode = "scratch";
     model.canStartMatch = true;
+    model.listen.canPlay = true;
+    model.listen.canPlayStem = true;
+    model.notesState = ui::PrismNotesState::Ready;
+    model.notes = { { 69, 440.0, 12.1, 12.9 }, { 61, 277.18, 13.0, 13.7 } };
 
     for (const auto width : { 0, normalWidth, narrowWidth })
     {
@@ -953,7 +957,10 @@ TEST_CASE("The PRISM match mode row matches the committed snapshots on the full 
         pending.stems.clear();
         pending.selectedStem.clear();
         pending.pendingClips = 1;
-        pending.listen.canPlay = true;
+        pending.listen.canPlayStem = false;
+        pending.notesState = ui::PrismNotesState::None;
+        pending.notes.clear();
+        pending.canStartMatch = false;
         pending.state = ui::PrismImportState::Failed;
         pending.error = "Stem separation failed. DeFormer needs 18 GB of free memory, and this computer has "
                         "7 GB free. Close other apps or use HTDemucs.";
@@ -973,7 +980,8 @@ TEST_CASE("The PRISM match mode row matches the committed snapshots on the full 
         auto running = model;
         running.state = ui::PrismImportState::Importing;
         running.activity = "Matching active controls";
-        running.listen.canPlay = true;
+        running.activityDetail = "Solstice plays the notes offline. The editor preset does not change.";
+        running.canStartMatch = false;
         running.activityProgress = 0.4;
         running.activeMatchRun = 42;
         running.activeMatchSeconds = 300;
@@ -1009,12 +1017,17 @@ TEST_CASE("The PRISM match mode row matches the committed snapshots on the full 
         CHECK(first->getX() < last->getX());
         checkSnapshot(shell, "prism-match-live-" + (width == 0 ? juce::String("canvas") : juce::String(width)), update);
         running.matchPaused = true;
-        running.match.timeLimitNotice = "Time limit reached. Continue the search or keep the best sound.";
+        running.state = ui::PrismImportState::Idle;
+        running.match.timeLimitNotice = "Time limit reached. Select Continue +60 s to resume.";
         running.activity = "Time limit reached";
         running.match.state = ui::PrismMatchState::Improved;
         running.match.beforeScore = 34;
         running.match.afterScore = 81;
         running.match.scratch = true;
+        running.match.hasCandidate = true;
+        running.match.canOpen = true;
+        running.match.canSave = true;
+        running.match.canPlay = true;
         running.match.changes = { { "Filter 1 Cutoff", "Filter 1 Cutoff", "105 Hz", "1.5 kHz", "More highs.", true },
                                   { "Amp Envelope Release", "Amp Envelope Release", "8 ms", "0.39 s", "Longer fade.", false } };
         prism.setModel(running);
