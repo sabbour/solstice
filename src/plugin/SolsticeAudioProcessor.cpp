@@ -1243,6 +1243,8 @@ public:
     std::atomic<std::uint64_t> completedRevision_ {0};
     std::atomic<std::uint64_t> resetRevision_ {0};
     std::uint64_t appliedResetRevision_ = 0;
+    // Audio thread only. A fresh instance starts without the previous project's host tempo.
+    double lastHostTempoBpm = 120.0;
     std::atomic<int> mpeMode {
         static_cast<int> (synth::MidiChannelMode::Lower)};
     std::atomic<int> mpeMembers {15};
@@ -1647,21 +1649,20 @@ void SolsticeAudioProcessor::processBlock (
     for (std::size_t index = 0; index < parameters.size(); ++index)
         parameters[index] = static_cast<juce::AudioParameterFloat*> (
             getParameters()[static_cast<int> (index)]);
-    auto tempoBpm = 120.0;
     synth::PerformanceTransport transport;
     if (const auto* clock = getPlayHead())
         if (const auto position = clock->getPosition())
         {
             const auto bpm = position->getBpm();
-            if (bpm)
-                tempoBpm = *bpm;
+            const bool validTempo = bpm && std::isfinite (*bpm) && *bpm > 0.0;
+            if (validTempo)
+                impl_->lastHostTempoBpm = *bpm;
             // A DAW grid start needs a running transport, its beat position and a valid tempo.
             if (const auto ppq = position->getPpqPosition())
-                transport = {position->getIsPlaying() && bpm && std::isfinite (*bpm) && *bpm > 0.0
-                                 && std::isfinite (*ppq),
+                transport = {position->getIsPlaying() && validTempo && std::isfinite (*ppq),
                              *ppq};
         }
-    impl_->processBlock (buffer, midi, parameters, getSampleRate(), tempoBpm, transport);
+    impl_->processBlock (buffer, midi, parameters, getSampleRate(), impl_->lastHostTempoBpm, transport);
 }
 
 bool SolsticeAudioProcessor::hasEditor() const
