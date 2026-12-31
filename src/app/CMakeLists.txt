@@ -77,7 +77,10 @@ target_link_libraries(solstice_app PRIVATE solstice_app_covers)
 juce_add_gui_app(Solstice PRODUCT_NAME "Solstice")
 target_sources(Solstice PRIVATE Main.cpp)
 set(solstice_manifest "${CMAKE_CURRENT_SOURCE_DIR}/Solstice.manifest")
-target_link_options(Solstice PRIVATE "/MANIFESTINPUT:${solstice_manifest}")
+target_link_options(Solstice PRIVATE
+    "$<$<CONFIG:Debug>:/INCREMENTAL:NO>"
+    "$<$<CONFIG:Debug>:/MANIFEST:EMBED>"
+    "/MANIFESTINPUT:${solstice_manifest}")
 set_property(TARGET Solstice APPEND PROPERTY LINK_DEPENDS "${solstice_manifest}")
 
 # The build renders the app icon from the tracked SVG. The window and the taskbar use the first icon in the EXE.
