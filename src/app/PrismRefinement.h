@@ -19,6 +19,8 @@ struct PrismRefinementClip
     PrismPairMatchClip clip;
 };
 
+struct PrismRefinementSnapshot;
+
 /** An owned, selected initialization and one or two clips. No editor state is read. */
 struct PrismRefinementRequest
 {
@@ -36,6 +38,12 @@ struct PrismRefinementRequest
     /** Opt in a custom renderer that is safe to call on two workers at once. */
     bool rendererSupportsConcurrentCalls = false;
     PrismScoreProgress scored;
+    prism::PrismSearchProgress search;
+    /** The calling thread lends each complete draw, its render count and edits
+     * in draw order. Return promptly without throwing. Empty disables reports.
+     */
+    std::function<void(const PrismRefinementSnapshot&, std::size_t,
+                       const std::vector<PrismFieldChange>&)> evaluated;
 };
 
 /** A complete scored document and its exact, unaligned stereo renders and replay requests. */
