@@ -1090,6 +1090,17 @@ TEST_CASE("The PRISM panel shows the notes of the selected stem as readable stat
     model.waveform.assign(64, { -0.5f, 0.5f });
     model.stems = { { "bass", "Bass" }, { "other", "Other" } };
     model.selectedStem = "other";
+    model.noteModel = "MuScriptor Large";
+    model.notesState = PrismNotesState::Running;
+    panel.setModel(model);
+    CHECK(panel.notesCaption().getText() == "MuScriptor Large is finding notes in Other.");
+    model.activity = "Downloading MuScriptor Large";
+    panel.setModel(model);
+    CHECK(panel.notesCaption().getText() == "Downloading MuScriptor Large.");
+    model.activity.clear();
+    panel.setModel(model);
+    CHECK_FALSE(panel.noteLine(0).isVisible());
+
     model.notesState = PrismNotesState::Ready;
     model.notes = { { 69, 440.0, 12.1, 12.9 }, { 61, 277.18, 12.25, 13.0 } };
     panel.setModel(model);
@@ -1100,14 +1111,14 @@ TEST_CASE("The PRISM panel shows the notes of the selected stem as readable stat
     CHECK(panel.noteLine(0).getTitle() == panel.noteLine(0).getText());
     CHECK(panel.noteLine(0).createAccessibilityHandler()->getRole() == juce::AccessibilityRole::staticText);
     CHECK_FALSE(panel.noteLine(2).isVisible());
-    CHECK(panel.notesCaption().getText() == "2 notes in Other.");
+    CHECK(panel.notesCaption().getText() == "MuScriptor Large found 2 notes in Other.");
     CHECK_FALSE(panel.noNotesBanner().isVisible());
     CHECK(panel.noteLine(0).getY() > panel.stemChip(0).getBottom());
 
     model.notes.assign(static_cast<std::size_t>(PrismPanel::maximumNoteRows) + 2, { 60, 261.63, 12.0, 12.5 });
     panel.setModel(model);
     CHECK(panel.noteLine(static_cast<std::size_t>(PrismPanel::maximumNoteRows) - 1).isVisible());
-    CHECK(panel.notesCaption().getText() == "8 notes in Other. The first 6 show here.");
+    CHECK(panel.notesCaption().getText() == "MuScriptor Large found 8 notes in Other. The first 6 show here.");
     const auto footerTop = panel.getHeight() - tokens::space::xl - tokens::type::caption.lineHeight;
     CHECK(panel.noteLine(static_cast<std::size_t>(PrismPanel::maximumNoteRows) - 1).getBottom() <= footerTop);
 
@@ -1116,7 +1127,7 @@ TEST_CASE("The PRISM panel shows the notes of the selected stem as readable stat
     panel.setModel(model);
     CHECK(panel.noNotesBanner().isVisible());
     CHECK(panel.noNotesBanner().getHeight() == panel.noNotesBanner().wrappedHeight(panel.noNotesBanner().getWidth()));
-    CHECK(panel.noNotesBanner().getTitle() == "No notes found in Other. Mark another clip or select another stem.");
+    CHECK(panel.noNotesBanner().getTitle() == "MuScriptor Large found no notes in Other. Mark another clip or select another stem.");
     CHECK_FALSE(panel.notesCaption().isVisible());
     CHECK_FALSE(panel.noteLine(0).isVisible());
 
@@ -1124,6 +1135,12 @@ TEST_CASE("The PRISM panel shows the notes of the selected stem as readable stat
     panel.setModel(model);
     CHECK_FALSE(panel.noNotesBanner().isVisible());
     CHECK(panel.notesCaption().getText() == "Note analysis stopped. Select Other again to find the notes.");
+
+    model.notesState = PrismNotesState::Failed;
+    panel.setModel(model);
+    CHECK_FALSE(panel.noNotesBanner().isVisible());
+    CHECK(panel.notesCaption().getText()
+          == "MuScriptor Large did not find the notes in Other. Read the message, then select Other again.");
 
     // Notes show only for a selected stem of the open source.
     model.notesState = PrismNotesState::Ready;
@@ -1561,6 +1578,31 @@ TEST_CASE("PRISM uses the full waveform width and stacks setup and results on na
     CHECK(panel.waveformView().getY() > panel.changeSourceButton().getBottom());
     CHECK(panel.stemChip(0).getY() > panel.waveformView().getBottom());
     CHECK(panel.matchScoreLine().getY() > panel.noteLine(0).getBottom());
+}
+
+TEST_CASE("PRISM sends the NOTE MODEL size only while the controller allows a change")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    PrismPanel panel;
+    panel.setSize(600, tokens::canvas::height);
+    PrismPanelModel model;
+    panel.setModel(model);
+    CHECK_FALSE(panel.noteModelSelector().isVisible());
+    model.sourceId = "a1";
+    model.noteModelSize = "medium";
+    model.canChooseNoteModel = true;
+    std::vector<PrismAction> actions;
+    panel.setActionCallback([&](const auto& action) { actions.push_back(action); });
+    panel.setModel(model);
+    CHECK(panel.noteModelSelector().isVisible());
+    panel.noteModelSelector().keyPressed(juce::KeyPress(juce::KeyPress::rightKey));
+    REQUIRE(actions.size() == 1);
+    CHECK(actions.back().kind == PrismActionKind::SelectNoteModel);
+    CHECK(actions.back().value == "large");
+    model.canChooseNoteModel = false;
+    panel.setModel(model);
+    panel.noteModelSelector().keyPressed(juce::KeyPress(juce::KeyPress::leftKey));
+    CHECK(actions.size() == 1);
 }
 
 TEST_CASE("PRISM separates search mode, viewed result and ranked playback across the time limit")

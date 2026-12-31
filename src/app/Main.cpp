@@ -1079,7 +1079,6 @@ private:
                 parts->openCandidateSaveAs(std::move(request));
         },
         app::makePrismAuditionOutput(hostService_),
-        prismStemChooser(),
         {
             [this](std::shared_ptr<const preset::PresetDocument> document)
             { return editorController_.openCandidate(std::move(document)); },

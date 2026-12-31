@@ -18,7 +18,7 @@ If your version has no **Note model** menu, go to [Check the notes before you ma
 4. Select **Get a read token** to open [Access Tokens](https://huggingface.co/settings/tokens). Create a token with read access.
 5. Paste it into **Hugging Face read token** in Solstice. Select **Save token**, then **Done**.
 
-The first analysis downloads the selected model and its CPU runtime. Later analyses can use the same model offline. Solstice remembers your choice and stores the token in Windows Credential Manager.
+The first analysis downloads the selected model and its CPU runtime. Later analyses can use the same model offline. Solstice remembers your choice and stores the token in Windows Credential Manager. The **NOTE MODEL** row on the PRISM page shows the same choice, and you can change the size there too.
 
 ### Check the notes before you match
 
@@ -26,7 +26,7 @@ Choose a short phrase with a clear first note and a pause at the end. Mark it, s
 
 If the stem contains another instrument, select a clearer stem first. Check for extra notes as well as missing ones. A larger model can find more of a lead and still miss a bass line.
 
-To try another model, finish or cancel the current job. Save any candidate you want to keep. Changing the model clears the notes and matches for both clips, but keeps the marked ranges. Run the analysis again to compare the same phrase.
+To try another model, select **Small**, **Medium**, or **Large** in the **NOTE MODEL** row. Save any candidate you want to keep first. The change clears the notes and matches of both clips, but keeps the marked ranges and their stems. PRISM finds the notes of the selected stem again with the new model, without a new separation. If notes or a match of the selected stem are running, that job stops first.
 
 ## Match a lead and shorten its release
 
@@ -83,14 +83,13 @@ While the source plays, press Space at the start of the sound and press Space ag
 
 1. Mark a clip with clear notes and a short tail after the last note.
 2. Select **Separate stems**.
-3. Select **Play stem** to hear the suggested stem.
+3. Select the stem that holds the synth. Use **Play stem** to listen to it.
 4. If you hear the wrong instrument, select another stem.
-5. Listen to that stem.
-6. Read the pitches under **NOTES**.
+5. Read the pitches under **NOTES**.
 
-A stem is one part of the mix. Solstice suggests a stem from the pitches in the clip. Selecting a different stem updates the notes without starting a match. If the stem has no detected notes, choose another stem or mark a clip with a clearer pitch.
+A stem is one part of the mix. Solstice does not select a stem for you. When you select a stem, the selected MuScriptor model finds its notes. **NOTES** names the model while it runs and with the note count. Selecting a different stem updates the notes without starting a match. If the stem has no detected notes, choose another stem or mark a clip with a clearer pitch.
 
-The activity row shows the stage and elapsed time during separation, stem choice, note analysis, and matching. A moving segment means that the model has no progress count. When DeFormer reports progress, the bar fills from the left. If you leave PRISM, the **JOBS** tray shows the same progress.
+The activity row shows the stage and elapsed time during separation, note analysis, and matching. A moving segment means that the model has no progress count. When DeFormer reports progress, the bar fills from the left. If you leave PRISM, the **JOBS** tray shows the same progress.
 
 If you mark the clip again or change its separator, select **Separate stems** again. Select **Cancel** in the activity row or the **JOBS** tray to stop the job.
 

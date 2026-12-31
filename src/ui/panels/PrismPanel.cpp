@@ -18,6 +18,7 @@ constexpr int dropHeight { tokens::canvas::prism::dropHeight };
 constexpr int waveformHeight { tokens::canvas::prism::waveformHeight };
 // The SEPARATOR values in the order of the segments.
 constexpr const char* separatorIds[] { "htdemucs", "deformer" };
+constexpr const char* noteModelIds[] { "small", "medium", "large" };
 // The MATCH MODE values in the order of the segments.
 constexpr const char* matchModeIds[] { "factory", "scratch", "both" };
 const juce::String subtitleText { "Match a clip of a song to a preset candidate that you can play." };
@@ -97,12 +98,6 @@ juce::String stemText(const PrismPanelModel& model)
                                        [&model](const PrismStemRow& stem) { return stem.id == model.selectedStem; });
     if (selected == model.stems.end())
         return stemHint;
-    switch (model.stemChoice)
-    {
-        case PrismStemChoiceState::Measured: return "PRISM chose " + selected->name + ". It has the largest part of the energy at the clip pitches.";
-        case PrismStemChoiceState::Estimate: return "PRISM chose " + selected->name + " as an estimate. The clip has no stable pitch.";
-        case PrismStemChoiceState::None: break;
-    }
     const auto count = static_cast<int>(model.stems.size());
     return selected->name + " is selected. All " + (count == 6 ? juce::String("six") : juce::String(count))
            + " stems stay cached for this clip.";
@@ -215,7 +210,7 @@ juce::String nextText(const PrismPanelModel& model, bool busy)
     if (model.pendingClips > 0 && model.state == PrismImportState::Failed)
         return "Read the message above Separate stems, then try again.";
     if (model.pendingClips > 0)
-        return "Select Separate stems. Then listen to the suggested stem before you start matching.";
+        return "Select Separate stems. Then select the stem that holds the synth.";
     if (model.state == PrismImportState::Failed && model.error.isNotEmpty())
         return "Read the message, then try again or choose other audio.";
     const auto stem = selectedStemName(model);
@@ -1025,6 +1020,18 @@ PrismPanel::PrismPanel() : waveform_(std::make_unique<Waveform>()), searchMap_(s
     separatorCaption_.setText(separatorText);
     separatorCaption_.setMaximumLines(2);
     content_.addChildComponent(separatorCaption_);
+    noteModel_.setOptions({ "Small", "Medium", "Large" });
+    noteModel_.setEventCallback([this](const ControlEvent& event)
+    {
+        if (!model_.canChooseNoteModel || model_.sourceId.isEmpty())
+            return;
+        if (event.gesture != ControlGesture::Commit && event.gesture != ControlGesture::Reset)
+            return;
+        const juce::String id { noteModelIds[juce::jlimit(0, 2, juce::roundToInt(event.value))] };
+        if (id != model_.noteModelSize)
+            send({ PrismActionKind::SelectNoteModel, id });
+    });
+    content_.addChildComponent(noteModel_);
     matchMode_.setOptions({ "Factory", "From scratch", "Compare both" });
     matchMode_.setEventCallback([this](const ControlEvent& event)
     {
@@ -1384,6 +1391,18 @@ void PrismPanel::update()
     separator_.setVisible(hasSource && model_.canChooseSeparator);
     separatorCaption_.setVisible(separator_.isVisible());
 
+    ControlModel noteSize;
+    noteSize.id = "prism.noteModel";
+    noteSize.label = "NOTE MODEL";
+    noteSize.maximum = 2.0;
+    noteSize.defaultValue = 2.0;
+    noteSize.step = 1.0;
+    noteSize.value = model_.noteModelSize == "small" ? 0.0 : model_.noteModelSize == "medium" ? 1.0 : 2.0;
+    noteSize.enabled = model_.canChooseNoteModel;
+    noteSize.compact = true;
+    noteModel_.setModel(noteSize);
+    noteModel_.setVisible(hasSource);
+
     ControlModel matchMode;
     matchMode.id = "prism.matchMode";
     matchMode.label = "MATCH MODE";
@@ -1575,16 +1594,24 @@ void PrismPanel::updateNotes(bool shown)
     const auto name = stem == model_.stems.end() ? juce::String() : stem->name;
     const auto ready = shown && model_.notesState == PrismNotesState::Ready;
     const auto count = model_.notes.size();
+    const auto noteModel = model_.noteModel.isNotEmpty() ? model_.noteModel : juce::String("MuScriptor");
 
-    noNotes_.setMessage("No notes found in " + name + ". Mark another clip or select another stem.", StatusTone::Warning);
+    noNotes_.setMessage(noteModel + " found no notes in " + name + ". Mark another clip or select another stem.",
+                        StatusTone::Warning);
     noNotes_.setVisible(ready && count == 0);
 
     juce::String caption;
-    if (shown && model_.notesState == PrismNotesState::Stopped)
+    if (shown && model_.notesState == PrismNotesState::Running)
+        caption = model_.activity.isNotEmpty() ? model_.activity + "."
+                                               : noteModel + " is finding notes in " + name + ".";
+    else if (shown && model_.notesState == PrismNotesState::Stopped)
         caption = "Note analysis stopped. Select " + name + " again to find the notes.";
+    else if (shown && model_.notesState == PrismNotesState::Failed)
+        caption = noteModel + " did not find the notes in " + name + ". Read the message, then select " + name + " again.";
     else if (ready && count > 0)
     {
-        caption = juce::String(static_cast<int>(count)) + (count == 1 ? " note in " : " notes in ") + name + ".";
+        caption = noteModel + " found " + juce::String(static_cast<int>(count)) + (count == 1 ? " note in " : " notes in ")
+                  + name + ".";
         if (count > notes_.size())
             caption << " The first " << static_cast<int>(notes_.size()) << " show here.";
     }
@@ -1972,6 +1999,11 @@ void PrismPanel::layoutSettings(juce::Rectangle<int>& area)
         separator_.setBounds(area.removeFromTop(separator_.preferredHeight()).withWidth(width));
         const auto lines = textWidth(separatorText, tokens::type::caption) > static_cast<float>(area.getWidth()) ? 2 : 1;
         separatorCaption_.setBounds(area.removeFromTop(tokens::type::caption.lineHeight * lines));
+    }
+    if (noteModel_.isVisible())
+    {
+        area.removeFromTop(tokens::space::md);
+        noteModel_.setBounds(area.removeFromTop(noteModel_.preferredHeight()));
     }
     if (matchMode_.isVisible())
     {

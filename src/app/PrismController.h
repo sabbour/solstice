@@ -68,9 +68,9 @@ using PrismNoteAnalyzer = std::function<PrismNoteAnalysisResult(
 
 /**
  * Chooses the stem of one separated clip. A job worker calls it with the
- * controller cache, the clip, its stems in model order, and the job
- * cancellation. Tests can give a fake. The app gives
- * choosePrismStemForClip with the note analyzer.
+ * cache, the clip, its stems in model order, and the job cancellation.
+ * PrismHeadless gives choosePrismStemForClip with the note analyzer. The
+ * PRISM page does not choose a stem. The user selects one.
  */
 using PrismStemChooser = std::function<PrismStemChoice(
     PrismCache&, std::string_view sourceId, PrismSeparationClip, const std::vector<std::filesystem::path>& stems,
@@ -200,13 +200,12 @@ struct PrismCandidateEditor
  * saved sign-in on a worker and the cookies of the browser profile. Each
  * import gets the saved sign-in through PrismYouTubeAccount.
  *
- * After a separation, the controller runs the stem chooser on a heavy worker
- * with the same activity row, token, and Cancel. It selects the chosen stem,
- * shows the choice as measured or as an estimate, and starts the note
- * analysis. A chip selects another stem from the same cached stems, and that
- * choice replaces the automatic one. If the chooser is missing, fails, or is
- * cancelled, no stem is selected and the user selects one. A failure shows
- * its reason. Each clip slot keeps its own choice.
+ * After a separation, no stem is selected and no note analysis starts. A
+ * stem chip selects a stem of the selected clip and starts the note analysis
+ * with the selected MuScriptor model on a heavy worker with the same activity
+ * row, token, and Cancel. The panel names the model while it runs and with
+ * the note count. A result for a stem or clip that is no longer selected is
+ * dropped. A failure shows its reason. Each clip slot keeps its own stem.
  *
  * When the selected stem has notes, Start matching starts a local-model match
  * on a heavy worker. A missing model or unusable proposal shows an error. The
@@ -267,9 +266,8 @@ struct PrismCandidateEditor
  * so two passages never form one input. A mark starts no separation. It clears
  * the stems of the slot, and the new clip plays once when the source audio is
  * ready. SeparateClips separates each marked slot without stems, one after
- * another on heavy workers, with the selected slot last. Only the selected slot
- * goes on to the stem choice. Another slot chooses its stem when the user
- * selects it. A separator change of a separated slot clears its stems, so the
+ * another on heavy workers, with the selected slot last. The user then
+ * selects a stem for each slot. A separator change of a separated slot clears its stems, so the
  * next SeparateClips separates only that slot. Each slot keeps its own stems, notes,
  * match, candidate, and audio. A switch needs an idle panel, stops the audio,
  * and shows the saved results of the selected slot without a new job. A
@@ -338,7 +336,7 @@ struct PrismCandidateEditor
  * the source. A decline changes nothing. On confirm, the row goes away, and an
  * Interrupted row of that source loses Retry at once. The controller cancels
  * the active job when it belongs to the source: a reopen, a separation, a
- * stem choice, a note analysis, a match, a pair match, a note render, or a
+ * note analysis, a match, a pair match, a note render, or a
  * retry. If the source is open, the page closes it: the audio stops, and the
  * clips, the waiting separations, the stems, the notes, the match, and the
  * pair result go away. A candidate that is open in the editor stays there as
@@ -372,8 +370,7 @@ public:
      * a selected stem unchanged. An empty preset source or renderer starts no
      * match. The app gives the preset session and renderPrismNotes. An
      * empty saver hides Save As in MATCH. An audition output that is not
-     * ready hides Play Reference and Play Candidate. An empty chooser selects
-     * no stem after a separation. An empty candidate editor hides Open
+     * ready hides Play Reference and Play Candidate. An empty candidate editor hides Open
      * Candidate. owner names the process that owns the job records of this
      * controller. An unknown owner uses the current process. Tests can give a
      * process that exited. An empty separation model writes version 1 records
@@ -389,7 +386,7 @@ public:
                     PrismSeparator separator = {}, PrismNoteAnalyzer analyzer = {},
                     PrismPresetSource presetSource = {}, PrismCandidateRenderer renderer = {},
                     PrismCandidateSaver saver = {}, PrismAuditionOutput audition = {},
-                    PrismStemChooser chooser = {}, PrismCandidateEditor editor = {},
+                    PrismCandidateEditor editor = {},
                     PrismJobOwner owner = {}, PrismSeparationModelId separationModel = {},
                     PrismYouTubeHttpsTransport httpsTransport = {}, PrismYouTubeBrowser browser = {},
                     PrismSeparator deformerSeparator = {}, PrismSeparationModelId deformerModel = {},
@@ -409,10 +406,13 @@ public:
     /** Reads the desktop match limit and writes later changes to settings. The caller owns settings
      * through controller destruction. Call on the message thread. Invalid values use the default. */
     void useMatchSettings(juce::PropertySet& settings);
-    /** Settings reads these values on the message thread. A job locks the size through stem analysis. */
+    /** Settings and the PRISM page read these values on the message thread. A separation, import, or pair match
+     * locks the size. A notes or match job of the selected stem does not lock it. */
     PrismNoteModel noteModel() const noexcept { return noteModel_; }
-    bool noteModelLocked() const noexcept { return busy(); }
-    /** On the message thread, save the size and reset both clips. Ignore changes during a job or outside the menu. */
+    bool noteModelLocked() const noexcept;
+    /** On the message thread, save the size and drop the notes and matches of both clips. Each clip keeps its stems
+     * and selected stem, so no separation runs again. With a selected stem, notes start again with the new size. A
+     * running notes or match job stops first. A locked size or an invalid index does nothing. */
     void selectNoteModel(int index);
     /** The desktop owns the callback target through controller destruction.
      * Call on the message thread. An empty callback hides the settings link. */
@@ -455,7 +455,6 @@ private:
         Search,
         YouTube,
         Separate,
-        Choose,
         Analyze,
         Match,
         Pair,
@@ -475,7 +474,6 @@ private:
         bool deformer = false;
         std::vector<std::filesystem::path> stems;
         juce::String selectedStem;
-        ui::PrismStemChoiceState stemChoice = ui::PrismStemChoiceState::None;
         PrismNoteAnalysisResult noteAnalysis;
         ui::PrismNotesState notesState = ui::PrismNotesState::None;
         PrismFieldMatchResult match;
@@ -552,7 +550,6 @@ private:
     void selectSeparator(const juce::String& id);
     void selectMatchMode(const juce::String& id);
     void startRetry(const juce::String& name);
-    void startStemChoice();
     void selectStem(const juce::String& id);
     void startNoteAnalysis();
     void startMatch();
@@ -625,7 +622,6 @@ private:
     PrismCandidateRenderer renderer_;
     PrismCandidateSaver saver_;
     PrismAuditionOutput audition_;
-    PrismStemChooser stemChooser_;
     PrismCandidateEditor editor_;
     PrismSeparationModelId separationModel_;
     PrismSeparator deformerSeparator_;
@@ -737,14 +733,14 @@ private:
     juce::String jobDetail_;
     std::optional<std::chrono::steady_clock::time_point> modelJobStart_;
     bool jobCancelling_ = false;
-    // A stem chip that the user selected during the stem choice, the note analysis, or the match. The job stops,
+    // A stem chip that the user selected during the note analysis, or the match. The job stops,
     // and this stem then replaces it.
     juce::String pendingStem_;
     // A mode change cancelled the running match. Its late result never shows.
     bool rejectMatch_ { false };
     bool stemJob() const noexcept
     {
-        return activeKind_ == JobKind::Choose || activeKind_ == JobKind::Analyze || activeKind_ == JobKind::Match;
+        return activeKind_ == JobKind::Analyze || activeKind_ == JobKind::Match;
     }
     // The result of the last active job that ended. Only the outcome of the current token sets it.
     std::optional<ui::PrismJobRow> lastJob_;

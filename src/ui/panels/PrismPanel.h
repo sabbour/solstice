@@ -139,16 +139,20 @@ struct PrismNoteRow
 };
 
 /**
- * The note result of the selected stem. None shows no NOTES section. Ready
- * shows the notes, or a warning if the stem has no notes. Stopped tells the
- * user that the analysis stopped before it finished. Any thread can read it.
- * It cannot fail.
+ * The note result of the selected stem. None shows no NOTES section. Running
+ * tells the user that the note model looks for the notes. Ready shows the
+ * notes, or a warning if the stem has no notes. Stopped tells the user that
+ * the analysis stopped before it finished. Failed tells the user that the
+ * analysis failed, and the error banner gives the reason. Any thread can read
+ * it. It cannot fail.
  */
 enum class PrismNotesState
 {
     None,
+    Running,
     Ready,
-    Stopped
+    Stopped,
+    Failed
 };
 
 /**
@@ -300,15 +304,6 @@ struct PrismMatchModel
 };
 
 /**
- * How PRISM chose the selected stem. Measured means that PRISM chose the stem
- * because it has the most energy at the stable pitches of the clip. Estimate
- * means that the clip has no stable pitch, so PRISM chose Other as an
- * estimate. None means no automatic choice, or the user selected the stem with
- * a chip. Any thread can read it. It cannot fail.
- */
-enum class PrismStemChoiceState { None, Measured, Estimate };
-
-/**
  * The audio that the source transport plays. None plays nothing. Source plays
  * the whole source from the playhead. Clip plays the source frames of one
  * clip once. Stem plays the selected stem of the selected clip once. Any
@@ -351,9 +346,10 @@ struct PrismListenModel
  * range of source frames of the selected clip. Equal values mean no marked
  * clip. stems lists the cached stems of the selected clip, at most
  * PrismPanel::maximumStems, and selectedStem
- * has the ID of the selected stem. stemChoice tells how PRISM chose that
- * stem, and the stem caption shows it. notesState and notes give the note result
- * of the selected stem. match gives the bounded match of those notes. The
+ * has the ID of the selected stem. The user selects it. notesState and notes give the note result
+ * of the selected stem, and noteModel names the note model, for example "MuScriptor Large". noteModelSize is the
+ * MuScriptor size of the next note analysis: "small", "medium" or "large". With a source, the NOTE MODEL row shows
+ * Small, Medium and Large, and it is enabled with canChooseNoteModel. match gives the bounded match of those notes. The
  * stems and notes always belong to the selected clip. match belongs to the selected clip, or to both clips when
  * match.pair is true. canMatchBoth shows Match both clips. canSelectStem keeps
  * the stem chips on while a job runs that a stem chip can replace. With
@@ -388,8 +384,10 @@ struct PrismPanelModel
     std::uint64_t clipEnd { 0 };
     std::vector<PrismStemRow> stems;
     juce::String selectedStem;
-    PrismStemChoiceState stemChoice = PrismStemChoiceState::None;
     PrismNotesState notesState { PrismNotesState::None };
+    juce::String noteModel;
+    bool canChooseNoteModel { false };
+    juce::String noteModelSize { "large" };
     std::vector<PrismNoteRow> notes;
     PrismMatchModel match;
     bool canMatchBoth { false };
@@ -438,6 +436,7 @@ enum class PrismActionKind
     SelectStem,       // a stem chip. value has the stem ID.
     SelectSeparator,  // a SEPARATOR choice. value is "htdemucs" or "deformer".
     SelectMatchMode,  // a MATCH MODE choice. value is "factory", "scratch" or "both".
+    SelectNoteModel,  // a NOTE MODEL choice. value is "small", "medium" or "large".
     SelectResultMode, // View "factory" or "scratch" without changing the search.
     StartMatch,       // Match the notes of the selected stem.
     ContinueMatch,    // Continue the paused run for another minute.
@@ -651,6 +650,9 @@ public:
     TextLine& separatorCaption() noexcept { return separatorCaption_; }
     /** Returns the MATCH MODE selector. It shows with canChooseMatchMode and a source. The panel owns it. */
     SegmentedSelector& matchModeSelector() noexcept { return matchMode_; }
+    /** Returns the NOTE MODEL selector. It shows with a source and is enabled with canChooseNoteModel. The panel
+     * owns it. */
+    SegmentedSelector& noteModelSelector() noexcept { return noteModel_; }
     /** The panel owns the time limit editor. Call on the message thread. It cannot fail. */
     NumberEditor& matchTimeLimit() noexcept { return matchTimeLimit_; }
     /** Returns the caption below the MATCH MODE selector. It shows with the selector. The panel owns it. */
@@ -809,6 +811,7 @@ private:
     ActionButton playStem_ { "Play stem", ActionButton::Variant::Secondary };
     SegmentedSelector separator_;
     TextLine separatorCaption_ { tokens::type::caption };
+    SegmentedSelector noteModel_;
     SegmentedSelector matchMode_;
     SegmentedSelector resultMode_;
     NumberEditor matchTimeLimit_;

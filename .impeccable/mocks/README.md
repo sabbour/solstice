@@ -418,9 +418,9 @@ The image shows the search field, the results and the imported waveform from top
 - **Issue:** #68
 - **Spec:** [PRISM.md](../../docs/specs/PRISM.md#delivery)
 - **Regions:** SOURCE WAVEFORM with the clip hint, the marked clip and its caption, separation row with Cancel, STEMS chips with the selected stem and its caption, RECENT SOURCES
-- **States:** no clip, separating, stems ready with the automatic choice selected and its caption
+- **States:** no clip, separating, stems ready with the stem that the user selected and its caption
 
-The image puts the PRISM panel of three gallery renders side by side. Differences from mock 31: one clip, no clip numbers or **CLIPS** list, no playhead or **Loop**, no stage row or progress bar, and no note chips. The stems show as chips below the waveform after the separation ends. The third render shows the automatic choice: the chosen chip is selected, and the caption says that PRISM chose it by its energy at the clip pitches.
+The image puts the PRISM panel of three gallery renders side by side. Differences from mock 31: one clip, no clip numbers or **CLIPS** list, no playhead or **Loop**, no stage row or progress bar, and no note chips. The stems show as chips below the waveform after the separation ends. The third render shows the stem that the user selected and its caption. PRISM selects no stem after the separation. Note analysis starts only when the user selects a stem.
 
 <a id="prism-notes"></a>
 ## PRISM panel: notes of the selected stem
@@ -505,13 +505,13 @@ The image shows the PRISM panel of one gallery render. **Match both clips** show
 
 ![PRISM panel: mark clips](31-prism-clips.png)
 
-- **Goal:** Scrub the source waveform and mark clips of the same sound. Marking starts separation, stem choice, and note detection in the background.
+- **Goal:** Scrub the source waveform and mark clips of the same sound. Separation runs in the background. Note detection starts when the user selects a stem.
 - **Issue:** #68
 - **Spec:** [PRISM.md](../../docs/specs/PRISM.md#mark-clips-and-start-a-match)
-- **Regions:** source row with Change, overview strip and zoomed waveform, numbered clip regions 1-3, playhead and scrub, Loop, CLIPS list with start, end, length, stage row Separate, Notes, Match, inline progress and Cancel, Stem chip (auto) and other stems, Notes chips (note and Hz), dimmed match area, Stop, Save As, Discard
-- **States:** clips marked, separating, stem chosen automatically, notes found, match not started
+- **Regions:** source row with Change, overview strip and zoomed waveform, numbered clip regions 1-3, playhead and scrub, Loop, CLIPS list with start, end, length, stage row Separate, Notes, Match, inline progress and Cancel, selected Stem chip and other stems, Notes chips (note and Hz), dimmed match area, Stop, Save As, Discard
+- **States:** clips marked, separating, stem selected by the user, notes found, match not started
 
-You scrub the source waveform and drag across it to mark clips of the same sound. The clips have numbers, and the **CLIPS** list shows the start, end, and length of each one. When you mark a clip, PRISM starts the background work. It separates only those clips with HTDemucs 6s, chooses the stem, and detects the notes. The stage row and the progress bar show the current stage, and **Cancel** stops the job. The **Stem** chip shows the automatic choice: the stem with the largest part of the energy at the clip pitches. One click on another stem chip changes it. The **Notes** chips show the note and its frequency in Hz. The editor stays usable during the work.
+You scrub the source waveform and drag across it to mark clips of the same sound. The clips have numbers, and the **CLIPS** list shows the start, end, and length of each one. When you mark a clip, PRISM starts the background work. It separates only those clips with HTDemucs 6s. The stage row and the progress bar show the current stage, and **Cancel** stops the job. PRISM selects no stem. The user selects the **Stem** chip that holds the synth, and the selected MuScriptor model then detects the notes. One click on another stem chip changes it. The **Notes** chips show the note and its frequency in Hz. The editor stays usable during the work.
 
 <a id="prism-matching"></a>
 ## PRISM panel: matching in progress
@@ -567,7 +567,7 @@ The states sheet shows six states:
 - **Goal:** Tell the user that a clip has no detected notes and ask for a different clip or stem before matching starts.
 - **Issue:** #68
 - **Spec:** [PRISM.md](../../docs/specs/PRISM.md#mark-clips-and-start-a-match)
-- **Regions:** SYNTH page narrowed, unchanged, source row with Change, source waveform with clips 1-3, stage row with Notes warning, stopped progress bar, Stem chip (auto) and other stems, Notes chips for each clip, clip 3 none, amber message with Change clip and Change stem, dimmed match area, CHANGES empty, Stop, Save As, Discard
+- **Regions:** SYNTH page narrowed, unchanged, source row with Change, source waveform with clips 1-3, stage row with Notes warning, stopped progress bar, selected Stem chip and other stems, Notes chips for each clip, clip 3 none, amber message with Change clip and Change stem, dimmed match area, CHANGES empty, Stop, Save As, Discard
 - **States:** separation done, no notes in a clip, match not started
 
 Separation is done, but note detection found no notes in clip 3. The **Notes** stage shows an amber warning, and the clip 3 chip reads **none**. An amber message asks you to mark a different part of the song or select a different stem. **Change clip** and **Change stem** go to those controls. Matching starts when each clip has notes, so the match area stays dim and **CHANGES** is empty. The editor stays usable.
@@ -594,9 +594,9 @@ The PRISM panel is closed, and the **SYNTH** page uses the full width. The **PRI
 - **Issue:** #68
 - **Spec:** [PRISM.md](../../docs/specs/PRISM.md#delivery)
 - **Regions:** top bar PRISM entry with the running-job badge 1, **JOBS** tray header with the running count and close, current job row with **Cancel**, last result row
-- **States:** automatic stem choice, DeFormer download, match cancellation
+- **States:** note analysis with the model name, DeFormer download, match cancellation
 
-The tray sits below the top bar at the right edge of the editor. Each model job shows its stage and elapsed time beside **Cancel**. A segment moves along the track while MuScriptor finds pitches. The DeFormer download fills the track from the left as files arrive. During cancellation, **Cancelling** replaces elapsed time and **Cancel** becomes unavailable. The last row shows **Done**, **Stopped**, or **Failed** and the reason.
+The tray sits below the top bar at the right edge of the editor. Each model job shows its stage and elapsed time beside **Cancel**. A segment moves along the track while MuScriptor finds notes. The row names the stem and the model, and its detail gives the first-use download of that model. The DeFormer download fills the track from the left as files arrive. During cancellation, **Cancelling** replaces elapsed time and **Cancel** becomes unavailable. The last row shows **Done**, **Stopped**, or **Failed** and the reason.
 
 <a id="prism-open-candidate"></a>
 ## PRISM panel: open the candidate in the editor
@@ -693,13 +693,15 @@ The page shows in AppShell in place of PRISM. The browser view fills the page be
 
 ![PRISM: choose the separator](82-prism-separator.png)
 
-- **Goal:** Choose HTDemucs or DeFormer for each clip, choose the match mode, and see the stems and the progress of the DeFormer download.
+- **Goal:** Choose HTDemucs or DeFormer for each clip, choose the MuScriptor size, choose the match mode, and see the stems and the progress of the DeFormer download.
 - **Issue:** #495, #68, #918
 - **Spec:** [PRISM.md](../../docs/specs/PRISM.md#choose-the-separator)
-- **Regions:** waveform, transport, SEPARATOR, MATCH MODE, TIME LIMIT, STEMS, NOTES, VIEW RESULT, plots and playback
+- **Regions:** waveform, transport, SEPARATOR, NOTE MODEL, MATCH MODE, TIME LIMIT, STEMS, NOTES, VIEW RESULT, plots and playback
 - **States:** ready to match with DeFormer and From scratch, DeFormer download with measured progress, live comparison with elapsed time
 
-The **SEPARATOR** row sets the model for the selected clip. Select **Separate stems** to process a new clip. Listen to the suggested stem or choose another. **Start matching** uses the notes of the selected stem.
+The **SEPARATOR** row sets the model for the selected clip. Select **Separate stems** to process a new clip. Select the stem that holds the synth. **Start matching** uses the notes of the selected stem.
+
+The **NOTE MODEL** row shows the MuScriptor size from Settings: **Small**, **Medium**, or **Large**. A change finds the notes of the selected stem again with the new size and uses the saved stems.
 
 **Compare both** runs **Factory** and **From scratch** on one clock. **VIEW RESULT** switches the plots, ranked sounds and candidate actions without a new search. The **TIME LIMIT** starts at 300 seconds. A change applies to the next match.
 
