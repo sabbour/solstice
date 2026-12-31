@@ -6,11 +6,49 @@ Read the [CHANGELOG](https://github.com/sabbour/solstice/blob/main/CHANGELOG.md)
 
 The [signed Windows x64 installer](https://github.com/sabbour/solstice/releases/download/dev/Solstice-dev-windows-x64-setup.exe) contains the 0.1.0 development preview. The [Dev release](https://github.com/sabbour/solstice/releases/tag/dev) lists the source commit and includes a portable ZIP, checksums, and source.
 
-PRISM imports a WAV file or a permitted YouTube recording. Mark up to two clips in the same source. PRISM separates the stems, selects a stem, and finds its notes. Each clip keeps its own match. **Save As** writes the improved sound as a new preset.
+Read the [0.1.0 preview overview](/release-0.1.0) for the core features.
 
-The preview also includes Rast and Bayati tuning, five additional Smart Chord shapes, live modulation markers, and stored macro names in **PERFORM** and the preset browser. **INSTALL** can open the ROLI folder. The native engine plays more Equator 1 oscillator shapes and FM configurations. Read the [0.1.0 preview overview](/release-0.1.0) for the core features.
+### Play and perform
 
-### Recent additions
+- [Create Dreamy](/guide/find-and-save-presets#start-from-a-template) in the desktop app or Solstice VST3. Install **Rhodes - Sustain** and **VP330 - Strings** to play the template.
+- [Change one chord at a time](/guide/perform#play-a-melody-inside-a-dreamy-chord) with **Press**, **Glide**, **Slide**, **Strike** and **Lift**. Each switch works independently. The DAW project restores all five. Stop clears delayed attacks and held melody notes.
+- Select **5+12** to add a scale fifth and the same fifth an octave higher. Choose [Chord Repeat](/guide/perform#pulse-a-chord-at-128-bpm) on one layer to play the whole chord on each hit. Gesture changes enter on the next hit.
+- [Note Configuration](/guide/play-and-audition#set-midi-channels-and-pitch-bend) keeps MIDI channels and bend ranges across preset changes. Both MPE zones accept notes on channels 1 and 16.
+- In [GLOBAL](/guide/global-settings), save a limit of 2 to 16 Poly voices. Both mono modes ease into a glide and reach the target pitch. Mono Retrigger fades the old note for 1 ms before the next attack.
+- In Solstice VST3, [follow the DAW or set an internal tempo](/guide/global-settings#choose-a-clock). Each project saves the choice and internal tempo. If the DAW stops sending tempo, synced playback keeps the last valid rate.
+
+### Edit a sound
+
+- The Dusk palette separates signal, envelope and LFO traces. **SEABOARD** shows light lines on the sharp keys and dims them when the keys are inactive.
+- [Preview each source](/guide/sources#source-playback-pitch-and-level) before you play. During a note, each graph shows its own signal. On [ROUTING](/guide/routing#follow-a-send-through-release), live markers follow sends and lower workspace controls through release.
+- Set [effects routing](/guide/effects#series-parallel-and-feedback-paths) to **Mixed** or **Parallel**, with or without feedback. Both editors save the choice.
+- [Move Multi-mod nodes](/guide/modulation#edit-and-reuse-a-multi-mod-shape) in either graph size. Transfer one lane and its ten settings with a `.equatormultimod` file. Synced playback follows the selected beat division.
+- Choose [Add, Scale, Limit MAX or Limit MIN](/guide/modulation#change-the-keytracking-mode) for the selected Keytracking curve. Curves cover the full MIDI range. Scaling and limits apply to envelope modulation on each note.
+
+### Match recordings with PRISM
+
+- Open a WAV file or select **Import** on a YouTube result. Mark up to two clips. After separation, [select a stem](/guide/prism#separate-stems-and-choose-the-reference) to find its notes. **NOTES** shows the model and note count.
+- [MuScriptor Large](/guide/prism#choose-a-note-model) is the default (5.47 GB). Select **Medium** (1.23 GB) or **Small** (412 MB) for a smaller download. Accept the model terms and save a Hugging Face read token for the first download. Each size works offline after setup.
+- Save your matches before you change **NOTE MODEL**. PRISM clears both clips’ notes and matches, keeps the stems and analyzes the selected stem again.
+- Downloads show the file, size, percentage and speed. PRISM and **JOBS** show the stage and elapsed time. A moving bar marks activity until the model reports progress.
+- [Compare both](/guide/prism#start-a-match) starts by default when both searches are available. Both searches favor a clear lead pitch and compare attacks, decay and release. Silent trials no longer replace playable results for audible clips.
+- **From scratch** keeps detected notes in tune and compares cleaner mixes, short leads, sustained notes and Unison spread. It uses the predicted Noise level and `scratch-morph` Position. Envelope 2 Decay can drive the full Filter 1 sweep. Bypassed effects stay out of refinement. Pinned values stay fixed.
+- Saved Factory matches from older presets such as Multi Orchestra play again after you reopen them. PRISM handles long clip folders on Windows and loads MuScriptor directly on Windows ARM64.
+
+### Sound fixes
+
+- Built-in Pulse corrects phase and DC offset. Square reinforces Sawtooth in **Together Synth**. Sine keeps its attack and bass level after a reload. Unison corrects pitch and stereo placement as Detune and Spread change.
+- Sampler selects the transposed sample and holds middle C with Pitch Keytracking off. Granular Note mode uses the full-velocity layer on soft strikes. Random starts use the remaining sample range. Pitch changes keep reverse starts in place.
+- Ring Mod follows both source levels before pan. Noise still modulates the release after a fast Lift.
+- High Wavefolder Drive preserves the lead pitch. SV LP12 keeps the treble at high cutoff. Model Delay keeps its return filters during modulation.
+- Equator 1 rounds oscillator and sampler Coarse to semitones before playback. Transposed samplers select the correct region. Pulse phase, oscillator and sampler levels, Keytracking limits and loud ladder filter inputs follow the stored sound more closely.
+- Equator 1 Comb filters keep the dry signal and correct echo time. Changes to delay time produce less high-frequency noise. Room Reverb tails return in the FX chain. With Simple Delay Link off, the left and right echoes keep separate times.
+
+### Learn by ear
+
+The [tutorial library](/guide/tutorial-library) brings together captioned videos, six synth patches and listening exercises. Switch between two sounds during the same phrase in the [sound design](/guide/tutorials), [Perform](/guide/perform) and [PRISM](/guide/prism) lessons.
+
+### Earlier additions {#recent-additions}
 
 - **PRISM:** Match two clips together without replacing either clip's own result. PRISM compares spectrum and loudness over time to find one sound for both clips.
 - **PRISM playback:** [Compare up to three sounds with the reference](/guide/prism#compare-the-match) while the search runs or after it pauses. Loop the candidate or play individual notes.

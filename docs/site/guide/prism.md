@@ -10,23 +10,25 @@ PRISM listens to part of a recording and makes a preset that you can play. That 
 
 MuScriptor finds the notes in your recording. PRISM uses their pitch, start time and length to play each preset it tries. The note model is separate from the **Factory** and **From scratch** searches.
 
-If your version has no **Note model** menu, go to [Check the notes before you match](#check-the-notes-before-you-match).
-
 1. Open the app menu. Select **Audio and MIDI Settings…** > **PRISM settings**.
 2. Under **Note model**, Solstice selects **Large** (5.47 GB) by default. For a smaller download and lower memory use, choose **Medium** (1.23 GB) or **Small** (412 MB).
 3. Select **Review model license**. Sign in to Hugging Face and accept the terms for the selected model.
 4. Select **Get a read token** to open [Access Tokens](https://huggingface.co/settings/tokens). Create a token with read access.
 5. Paste it into **Hugging Face read token** in Solstice. Select **Save token**, then **Done**.
 
-The first analysis downloads the selected model and its CPU runtime. Later analyses can use the same model offline. Solstice remembers your choice and stores the token in Windows Credential Manager. The **NOTE MODEL** row on the PRISM page shows the same choice, and you can change the size there too.
+The first time you select a stem, PRISM downloads the selected model and its CPU runtime. The activity row shows each file, size, percentage and download speed. Note analysis starts after PRISM checks the files.
+
+Solstice remembers your choice and stores the token in Windows Credential Manager. The **NOTE MODEL** row on the PRISM page and **PRISM settings** control the same choice. Each size keeps its own files and notes for offline use. To replace or remove the token, open **PRISM settings**.
 
 ### Check the notes before you match
 
-Choose a short phrase with a clear first note and a pause at the end. Mark it, select **Separate stems**, then select **Play stem**. Follow the pitches under **NOTES**. Check that the first note appears and that a held note does not split into several notes.
+Choose a short phrase with a clear first note and a pause at the end. Mark the phrase and select **Separate stems**. Select the stem with your instrument to start note detection. Select **Play stem**. Follow the pitches under **NOTES**. Listen for a missing first note or a held note that splits into several notes.
 
 If the stem contains another instrument, select a clearer stem first. Check for extra notes as well as missing ones. A larger model can find more of a lead and still miss a bass line.
 
-To try another model, select **Small**, **Medium**, or **Large** in the **NOTE MODEL** row. Save any candidate you want to keep first. The change clears the notes and matches of both clips, but keeps the marked ranges and their stems. PRISM finds the notes of the selected stem again with the new model, without a new separation. If notes or a match of the selected stem are running, that job stops first.
+Save the candidate you want to keep before you change **NOTE MODEL**. A change stops the current single-stem job and clears the notes and matches for both clips. It keeps the marked ranges and stems.
+
+Choose **Small**, **Medium** or **Large**. PRISM finds the notes in the selected stem again without another separation. For the other clip, select its stem again. During import, separation or a two-clip match, wait for the job to finish before you change size.
 
 ## Match a lead and shorten its release
 
@@ -69,7 +71,7 @@ If the gap disappears with effects on, lower the delay wet levels or the reverb 
 
 Open **PRISM** and select **Open file**, or drop a WAV file on the panel. Start with a short recording of one clear synth sound. To return to earlier audio, select it under **RECENT SOURCES**.
 
-Under **YOUTUBE**, search for a recording or paste a video link. Select **Import** on the row for the recording you want. The first search or import downloads and checks the required tools automatically.
+Under **YOUTUBE**, search for a recording or paste a video link. Choose a recording of up to 10 minutes that you have permission to use. Select **Import** on its row to load the audio in one click. The first search or import downloads and checks the required tools automatically.
 
 ## Listen and mark clips
 
@@ -81,13 +83,15 @@ While the source plays, press Space at the start of the sound and press Space ag
 
 ## Separate stems and choose the reference
 
+Under **SEPARATOR**, start with **HTDemucs** (136 MB). If **Other** mixes the bass and keys together, try **DeFormer**. Its first download is about 330 MB. It uses about 18 GB of memory on the CPU. The [DeFormer license](https://huggingface.co/facebook/DeFormer) covers noncommercial use. Each clip keeps its own separator.
+
 1. Mark a clip with clear notes and a short tail after the last note.
 2. Select **Separate stems**.
 3. Select the stem that holds the synth. Use **Play stem** to listen to it.
 4. If you hear the wrong instrument, select another stem.
 5. Read the pitches under **NOTES**.
 
-A stem is one part of the mix. Solstice does not select a stem for you. When you select a stem, the selected MuScriptor model finds its notes. **NOTES** names the model while it runs and with the note count. Selecting a different stem updates the notes without starting a match. If the stem has no detected notes, choose another stem or mark a clip with a clearer pitch.
+A stem is one part of the mix. When you select a stem, MuScriptor finds its notes. **NOTES** shows the model name and note count. For the first six notes, it lists pitch, frequency, start time and end time. If you cancel analysis, select the stem again. If the count is zero, choose another stem or mark a clearer phrase.
 
 The activity row shows the stage and elapsed time during separation, note analysis, and matching. A moving segment means that the model has no progress count. When DeFormer reports progress, the bar fills from the left. If you leave PRISM, the **JOBS** tray shows the same progress.
 
@@ -95,11 +99,13 @@ If you mark the clip again or change its separator, select **Separate stems** ag
 
 ## Start a match
 
-Under **MATCH MODE**, choose how PRISM searches:
+When both searches are available, **MATCH MODE** starts at **Compare both**. The installer includes both search models. The time limit covers the search, not separation or note detection.
 
 - **Factory** starts with installed factory presets and edits copies.
 - **From scratch** starts with a new sound made from the audio.
 - **Compare both** runs both searches with the same reference notes and one time limit. Each mode keeps its own results.
+
+For a lead, **From scratch** starts Source 1 in tune with the detected notes. It tries short and sustained shapes for an unsynced amp envelope. With Unison on, it can also try a small pitch spread. With a wavetable and noise, it tries a cleaner mix. With **Effects Bypass** on, it keeps the effects and adjusts the active source controls instead.
 
 Set **TIME LIMIT** in seconds. Then select **Start matching**. If that button is not available, wait for notes to appear under **NOTES**. If no notes appear, select a clearer stem or clip.
 
@@ -155,7 +161,7 @@ For example, follow **Attack** and **Cutoff** across the same columns. A shorter
 
 ## What a score means
 
-PRISM adjusts the timing and level of the render for comparison. It compares the energy at different frequencies, the balance across groups of frequencies, and the rise and fall of the volume. A missing attack and a noisy sustained note can lower the score for different reasons.
+PRISM adjusts the timing and level of the render for comparison. It compares the energy at different frequencies and the rise and fall of the volume. Noise that masks the lead pitch lowers the score. For distinct attacks, both searches compare repeated notes at each pitch and try shorter decay and release separately. If the reference contains sound, a silent trial cannot replace a playable result.
 
 PRISM calls the combined difference the *loss*. It divides 100 by one plus the loss and rounds down. A loss of 0.25 gives 80. A loss of 0.11 gives 90. A score of 100 means that the comparison found zero difference in the features it measures. Different presets can produce the same sound on a short phrase.
 
