@@ -11147,6 +11147,48 @@ TEST_CASE("Randomise and Flip Flop reset deterministically and survive block spl
     CHECK(std::abs (chord.right[192]) > 0.001F);
 }
 
+TEST_CASE("Multi-mod playback follows only the stored nodes of the lane routed to Source Pan")
+{
+    const GeneratedAssets assets;
+    const auto base = graphDocument (0x01U, "1", "0", "0", {{"Source 1 Pan", "0"}});
+    const auto render = [&] (const preset::PresetDocument& document)
+    {
+        const auto compiled = compileRuntimePreset (document, assets);
+        REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (document));
+        return renderGraph (*compiled.preset);
+    };
+    for (std::size_t lane = 0; lane < 2; ++lane)
+    {
+        CAPTURE(lane);
+        const auto routed = withRoute (
+            *base, "Multi-mod " + std::to_string (lane + 1) + ":0", "Source 1:3");
+        const auto triangle = render (*routed);
+        REQUIRE(hasAudio (triangle.right));
+        CHECK(rms (triangle.right) > rms (triangle.left));
+
+        // Change only the middle Y of one stored triangle in each copy.
+        const auto& curves = routed->multiModCurves();
+        REQUIRE(curves.size() == 2);
+        const auto flatten = [&] (std::size_t index)
+        {
+            REQUIRE(curves[index].instance == index + 1);
+            REQUIRE(curves[index].points.size() == 3);
+            const auto span = curves[index].points[1].y.valueSpan;
+            auto bytes = *routed->bytes();
+            bytes.replace (span.start, span.end - span.start, "0.0");
+            const auto reopened = preset::parse (std::move (bytes));
+            REQUIRE(reopened.valid());
+            return render (*reopened.document);
+        };
+        const auto flat = flatten (lane);
+        REQUIRE(hasAudio (flat.left));
+        CHECK(flat.left == flat.right);
+        const auto other = flatten (1 - lane);
+        CHECK(other.left == triangle.left);
+        CHECK(other.right == triangle.right);
+    }
+}
+
 TEST_CASE("Multi-mod advances one shared lane and keeps phase on adoption")
 {
     const GeneratedAssets assets;
