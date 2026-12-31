@@ -1791,6 +1791,54 @@ TEST_CASE("The PRISM render gives the same audio bytes for the same document and
     CHECK(sameAudio(lowFirst, app::renderPrismNotes(*parsed.document, low, {})));
 }
 
+TEST_CASE("PRISM reopens an edited legacy Factory candidate with a silent Amp Envelope self-route")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    TestDirectory directory;
+    auto bytes = *filterPreset(0.25)->bytes();
+    bytes.replace(bytes.find("2.0.11"), 6, "2.0.6");
+    const std::string route =
+        R"(<CONNECTION source="Amp Envelope:0" dest="Amp Envelope:0" weight="0.0" unknown="keep">)"
+        R"(<CURVE_STATE><NODE x="0" y="0" coef="0"/><NODE x="1" y="1"/></CURVE_STATE></CONNECTION>)";
+    bytes.insert(bytes.find("<CONNECTION "), route);
+    const auto original = preset::parse(bytes);
+    REQUIRE(original.document);
+    const auto upgraded = preset::upgradeTo2011(*original.document);
+    REQUIRE(upgraded.valid());
+    const auto edit = preset::planParamValue(*upgraded.document, "Filter 1 Cutoff", "0.65");
+    REQUIRE(edit.valid());
+    const auto edited = preset::apply(*upgraded.document, edit.plan);
+    REQUIRE(edited.valid());
+    const auto& candidate = edited.document;
+    REQUIRE_FALSE(candidate->connections().empty());
+    REQUIRE(candidate->connections().front().inherited);
+    const app::PrismRenderRequest request { { { 0.10, 0.45, 60, 261.6256, 0.95F } }, 0, 48000, 24000 };
+    const auto preview = app::renderPrismNotes(*candidate, request, {});
+    REQUIRE_MESSAGE(preview.ok(), preview.error);
+    const auto before = app::renderPrismNotes(*upgraded.document, request, {});
+    REQUIRE_MESSAGE(before.ok(), before.error);
+    CHECK_FALSE(sameAudio(preview, before));
+    const auto direct = preset::parse(*candidate->bytes());
+    REQUIRE(direct.valid());
+    CHECK(sameAudio(preview, app::renderPrismNotes(*direct.document, request, {})));
+
+    const auto target = directory.path() / "My presets" / "Legacy PRISM.equatorpreset";
+    const auto saved = app::saveCandidateAs(candidate, directory.path() / "Factory", target,
+                                             { candidate->tags().value, candidate->description().value });
+    REQUIRE_MESSAGE(saved.ok, saved.error);
+    const auto reopened = preset::parse(fileBytes(target));
+    REQUIRE(reopened.valid());
+    CHECK(reopened.document->version().value == "2.0.11");
+    CHECK(reopened.document->uuid().value != candidate->uuid().value);
+    CHECK(reopened.document->bytes()->find(route) != std::string::npos);
+    REQUIRE_FALSE(reopened.document->connections().empty());
+    CHECK_FALSE(reopened.document->connections().front().inherited);
+    CHECK(*original.document->bytes() == bytes);
+    const auto replay = app::renderPrismNotes(*reopened.document, request, {});
+    REQUIRE_MESSAGE(replay.ok(), replay.error);
+    CHECK(sameAudio(preview, replay));
+}
+
 TEST_CASE("PRISM scratch probe seeds Noise but production keeps its fixed stream")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;

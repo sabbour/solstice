@@ -1452,6 +1452,10 @@ std::string rejectedRouteField (
                 return {};
         }
     }
+    // A saved Factory copy loses its inherited flag. Keep this silent self-route at the base setting.
+    if (source == "Amp Envelope:0" && connection.destination == source
+        && preset::parseStoredNumber (connection.weight.value) == 0.0)
+        return {};
     if (known && connection.inherited)
         return {};
     return known ? "pair" : "source";
