@@ -52,7 +52,10 @@ In **Compare both**, select **Factory** under **VIEW RESULT** to see the name. T
 Each time PRISM plays the detected notes through a trial preset, it makes a short recording called a render. The two graphs answer different questions about those trials.
 
 <figure class="sol-frame">
-  <img src="/images/prism-search.png" alt="Score History beside a map of trial presets. A star marks the best result.">
+  <a href="../images/prism-search.png">
+    <img src="/images/prism-search.png" width="1461" height="972" loading="lazy" alt="PRISM searches from scratch with two notes from the Keys stem. Score History and Search Map show the same search.">
+  </a>
+  <figcaption>Play 1, Play 2, and Play 3 let you compare three trials with the reference while the search continues.</figcaption>
 </figure>
 
 **SCORE HISTORY** shows whether the sound gets closer to the reference. Read from left to right as the render count rises. The thin line follows **Current**. The cyan steps track **Best**. In the example, the latest trial scored 75. The best still scores 81. Select **Play 1** to hear the leader.
@@ -77,6 +80,13 @@ If the dots move but **Best** stays flat, listen to the leading result. Small im
 
 Select **Show heatmap**. Read one row from left to right to follow one control through the generations. Each column represents the best trial in that batch. A later column can have a lower score than an earlier one.
 
+<figure class="sol-frame">
+  <a href="../images/prism-heatmap.png">
+    <img src="/images/prism-heatmap.png" width="1461" height="972" loading="lazy" alt="Factory start: Glass Horizon. The heatmap shows eight generations of envelope, filter, and source settings beside the selected trial values.">
+  </a>
+  <figcaption>Factory started with Glass Horizon. Under Changes, the filter cutoff rose from 105 Hz to 1.5 kHz.</figcaption>
+</figure>
+
 **Selected** shows the settings of the trial you chose on the map. A value of 0 means the bottom of the control range. A value of 1 means the top. For example, 0.5 means halfway across the range, not half a second.
 
 For example, follow **Attack** and **Cutoff** across the same columns. A shorter attack brings the note in sooner. A higher low-pass cutoff lets more of the bright start through. Compare these changes in the [listening lab](/guide/sound-design#give-the-attack-and-the-sustain-different-colors).
@@ -96,7 +106,7 @@ Use the score to rank trials on the same passage. To check the notes, compare **
 3. If you chose **Compare both**, use **VIEW RESULT** to switch between **Factory** and **From scratch**.
 4. Listen to that mode's ranked results.
 
-PRISM shows up to three distinct previews for each mode. Each button shows a score out of 100. Listen for the start of each note, its brightness, and how long it lasts after release. If you hear no preview, try the [test tone](/guide/get-started#if-you-hear-nothing).
+Each mode keeps up to three distinct previews in score order. You can hear them during the search and after it pauses. **Stop audio** ends playback and leaves the search running. Listen for the start of each note, its brightness, and how long it lasts after release. If you hear no preview, try the [test tone](/guide/get-started#if-you-hear-nothing).
 
 At the time limit, PRISM pauses the search. Select **Continue +60 s** to resume the same search for one more minute. Select **Stop and keep** to end the search and keep the best completed candidate.
 
