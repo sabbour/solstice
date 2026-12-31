@@ -527,7 +527,7 @@ PrismHeadlessResult runPrismHeadless(
     set(object, "stage", "match");
     const bool timedOut = interrupted && deadlineHit && !external;
     set(object, "status", text(timedOut ? "deadline_exceeded" : statusName(interrupted ? PrismFieldMatchStatus::Cancelled : match->status)));
-    set(object, "scoreVersion", 2);
+    set(object, "scoreVersion", 3);
     set(object, "beforeLoss", match->before.loss);
     set(object, "loss", match->after.loss);
     set(object, "beforeScore", match->before.score);

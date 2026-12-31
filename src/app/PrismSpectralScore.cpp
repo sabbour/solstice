@@ -70,7 +70,28 @@ struct SpectralLoss {
     double convergence = 0.0;
     double logMagnitude = 0.0;
     double powerDifference = 0.0;
+    double missingPitch = 0.0;
 };
+
+double missingPitchPower(const Magnitudes& expected, const Magnitudes& actual,
+                         double referencePower, double candidatePower)
+{
+    const auto first = expected.buffer.begin();
+    const auto peak = std::max_element(first, first + expected.size / 2 + 1);
+    const auto bin = static_cast<std::size_t>(peak - first);
+    // Ignore diffuse frames, DC and sub-bass. One adjacent bin allows for detuning.
+    if (bin < 4 || bin >= static_cast<std::size_t>(expected.size / 2)
+        || static_cast<double>(*peak) * *peak < 0.05 * referencePower)
+        return 0.0;
+    double target = 0.0, rendered = 0.0;
+    for (auto i = bin - 1; i <= bin + 1; ++i) {
+        target += static_cast<double>(expected.buffer[i]) * expected.buffer[i];
+        rendered += static_cast<double>(actual.buffer[i]) * actual.buffer[i];
+    }
+    // Compare the share of frame energy, not the level of the two renders.
+    const auto share = candidatePower > 0.0 ? rendered / candidatePower : 0.0;
+    return std::max(0.0, target - referencePower * share);
+}
 
 SpectralLoss spectralLoss(const PrismRenderAudio& reference,
                           const PrismRenderAudio& candidate)
@@ -82,6 +103,7 @@ SpectralLoss spectralLoss(const PrismRenderAudio& reference,
         Magnitudes expected(size), actual(size);
         double convergence = 0.0, logDifference = 0.0, weight = 0.0;
         double powerDifference = 0.0, power = 0.0;
+        double missing = 0.0, referenceTotal = 0.0, candidateTotal = 0.0;
         std::size_t frames = 0;
         // Center the first frame on sample zero and keep the last real frame.
         for (std::int64_t start = -size / 2;
@@ -107,6 +129,11 @@ SpectralLoss spectralLoss(const PrismRenderAudio& reference,
                                                           - std::log(b + kSpectralEpsilon));
                 }
                 power += referencePower + candidatePower;
+                if (order == kOrders.back()) {
+                    missing += missingPitchPower(expected, actual, referencePower, candidatePower);
+                    referenceTotal += referencePower;
+                    candidateTotal += candidatePower;
+                }
                 convergence += std::sqrt(difference)
                     / std::max({std::sqrt(referencePower),
                                 std::sqrt(candidatePower), kSpectralEpsilon});
@@ -117,10 +144,12 @@ SpectralLoss spectralLoss(const PrismRenderAudio& reference,
         total.logMagnitude += logDifference / std::max(weight, kSpectralEpsilon);
         // Keep the power of each attack relative to the whole clip, not just its frame.
         total.powerDifference += powerDifference / std::max(power, kSpectralEpsilon * kSpectralEpsilon);
+        if (referenceTotal > kSpectralEpsilon && candidateTotal > kSpectralEpsilon)
+            total.missingPitch = missing / referenceTotal;
     }
     return {total.convergence / kOrders.size(),
             total.logMagnitude / kOrders.size(),
-            total.powerDifference / kOrders.size()};
+            total.powerDifference / kOrders.size(), total.missingPitch};
 }
 
 std::vector<std::vector<std::pair<std::size_t, double>>> melBank()
@@ -248,7 +277,8 @@ PrismAudioScore scorePrismFullClip(const PrismRenderAudio& reference,
             * (spectral.powerDifference
                + (spectral.convergence + spectral.logMagnitude / kLogScale) / 2.0)
         + kMelWeight * melLoss(reference, candidate) / kLogScale
-        + kEnvelopeWeight * envelopeLoss(reference, candidate);
+        + kEnvelopeWeight * envelopeLoss(reference, candidate)
+        + spectral.missingPitch;
     return mapped(loss);
 }
 
