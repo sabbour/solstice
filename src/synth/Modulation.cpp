@@ -468,6 +468,12 @@ float evaluateModulationCurve (
     return curve.points[curve.pointCount - 1].y;
 }
 
+float RuntimeKeytracking::amount (int note) const noexcept
+{
+    const auto position = std::clamp (static_cast<float> (note + noteShift) / 127.0F, 0.0F, 1.0F);
+    return std::clamp (evaluateModulationCurve (curve, position), 0.0F, 1.0F);
+}
+
 float evaluateModulationRoute (
     const ModulationCurve& curve, const float weight, const float value) noexcept
 {
