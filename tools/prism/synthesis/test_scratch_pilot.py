@@ -9,6 +9,12 @@ import scratch_pilot as pilot
 
 
 class ScratchPilotTests(unittest.TestCase):
+    def test_all_overloads_count_as_a_missing_result_without_replay(self):
+        with patch.object(pilot, "render", return_value=np.full((4, 2), 1.1)) as render:
+            result = pilot.compare(None, Path("test"), [1, 2, 3, 4], "fit", "replay", [None, None])
+        self.assertEqual(result, {"winner": None, "rejected": 4})
+        self.assertEqual(render.call_count, 4)
+
     def test_reopen_uses_the_best_safe_fit_before_new_notes(self):
         clips = [np.full((4, 2), value) for value in (1.2, .5, .2, .5, .7)]
         with patch.object(pilot, "render", side_effect=clips) as render, \
