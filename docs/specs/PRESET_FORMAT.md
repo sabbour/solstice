@@ -254,6 +254,8 @@ Equator2 VST3 2.5.2 for Windows x64 writes `.equatormultimod` as UTF-8 XML. The 
 
 The `MM_INSTANCE1`, `MM_INSTANCE2`, and `MULTI_MOD` blocks belong to the full instrument preset. The library load path passes the parameter records and curve state to separate routines for the selected lane.
 
+In [three Equator2 2.5.1 transfers](https://github.com/sabbour/solstice/issues/720#issuecomment-8252397403), Save As on lane 1 and a second save from lane 2 differed only in root UUID. The browser applied the selection immediately and kept it on close. Both lanes wrote version `2.0.11`, kinds 216–225 and subindex 0. Loop and Sustain kept the same edited triangle. Its middle X was `0.5714285969734192`. Sustain Position stayed at `0.5` or `1.0`, independent of that node.
+
 All 31 installed Factory Library files have ten parameters with `pSubIndex="0"`. The instrument adds `Multi-mod 1 ` or `Multi-mod 2 ` before each standalone ID. The two layouts reuse kind numbers for different settings. For example, kind 216 means Frequency in `2.0.9` and Mode in `2.0.10`.
 
 | Standalone `id` | `pKind` in 2.0.7 and 2.0.9 | `pKind` in 2.0.10 and 2.0.11 | [Instrument default](FIELD_VALUES.md#lfos-and-multi-mod) | Files at default |
