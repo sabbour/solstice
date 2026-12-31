@@ -342,6 +342,8 @@ The effect chain accepts the effect types that the preset schema defines. It use
 
 Slots 1 to 6 process FX 1, and slots 7 to 12 process FX 2. Empty slots and powered-off slots pass audio unchanged. The output VCAs apply to FX 1, FX 2, and Dry before the lanes. Dry bypasses the effect rack.
 
+Equator 1 presets use Mixed routing. Room Reverb in slot 7 receives the output of the FX chain even when the separate Reverb send is zero.
+
 The Mixed modes add processed FX 1 to FX 2 and clear the direct FX 1 return. The Parallel modes keep both lane returns separate. The feedback modes return the processed FX 1 signal through an independent stereo 2.9 ms delay. Each returned channel has its own level envelope. The signal passes through slots 1 to 6 again before the lane output.
 
 `FX Routing Gain:0` changes feedback live in Mixed Feedback and Parallel Feedback. In Mixed and Parallel, the route keeps the stored gain and adds no offset. Rack bypass also keeps the stored gain.
