@@ -90,7 +90,7 @@ double missingPitchPower(const Magnitudes& expected, const Magnitudes& actual,
     }
     // Compare the share of frame energy, not the level of the two renders.
     const auto share = candidatePower > 0.0 ? rendered / candidatePower : 0.0;
-    return std::max(0.0, target - referencePower * share);
+    return referencePower * std::max(0.0, 1.0 - share / (target / referencePower));
 }
 
 SpectralLoss spectralLoss(const PrismRenderAudio& reference,
