@@ -2,6 +2,8 @@
 
 Hold one note. Does it start bright and turn dark, pulse while you hold it, or leave a sound after release? Each part of the note gives you a place to start an edit.
 
+[Browse videos and patch exercises in the tutorial library](/guide/tutorial-library).
+
 ## Set up one clear note
 
 Use the Solstice engine. Select **NEW** > **Blank preset** (`init MPE`) > **Create**. On **SYNTH**, leave Source 1 on with **Sine** selected. Turn off Sources 2 through 6. Click **1** to open Source 1. Set **Unison** to **1**, **Detune** to **0%** and **Spread** to **0%**. Leave **Coarse** and **Fine** at zero.

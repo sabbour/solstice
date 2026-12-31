@@ -53,6 +53,8 @@ Each row shows a type icon. The blue icon marks an `MPE` preset, and the orange 
 
 ## Keep favorites and playlists
 
+[Find the playlist video and downloads in the tutorial library](/guide/tutorial-library#playlists).
+
 <GuideVideo clip="playlists" title="Put three presets in concert order" />
 
 Click the heart on a row to add the preset to your favorites. Solstice keeps favorites in its local data folder. Solstice reads the factory and user playlists. You can create, rename, reorder, edit, and delete user playlists.

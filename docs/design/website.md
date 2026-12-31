@@ -20,6 +20,12 @@ To avoid both problems, the website lives as a self-contained VitePress project 
 
 Because GitHub Pages serves the repository site under a subpath, `config.mts` sets `base: '/solstice/'`. Every asset reference, stylesheet, and search index path resolves relative to `/solstice/`. Build output stays under `docs/site/.vitepress/dist/` and remains excluded from git.
 
+## Tutorial library
+
+The library uses guide headings so readers can search for an effect or jump to a group on a phone. Each lesson shows what to listen for before the reader opens its player. The written exercises stay on their original pages so existing links still work.
+
+GitHub serves release files as attachments. The library uses the guide player for playback and separate links for downloads. The player reads English captions from `docs/site/public/captions/` because the browser restricts tracks from another site. For each new effect video, copy its matching VTT file into that folder with the same file name.
+
 ## Theme aligned with DESIGN.md tokens
 
 Default VitePress light styling and blue accents do not match the Solstice studio control-room interface. Showing a bright marketing template around dark studio screenshots also breaks visual continuity between the website and the desktop app.

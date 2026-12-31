@@ -8,6 +8,8 @@ A modulation route changes a control while a note plays. The source makes the ch
 
 Modulation carries control values, not sound. Use [Routing](/guide/routing) to send audio to a filter. Use **MOD MATRIX** to make its cutoff move.
 
+[Watch the macro, Math and Multi-mod videos in the tutorial library](/guide/tutorial-library#modulation).
+
 ## Connect Macro 1 to filter cutoff
 
 Start with the [filter exercise](/guide/edit-sounds#make-one-note-darker). Leave **FILTER 1** on and **Cut** near 450 Hz.
