@@ -103,6 +103,8 @@ The enabled choice for a source, filter, or effect owns its Type choice. The sep
 
 From scratch plays the detected notes with Source 1 Coarse at zero semitones. If you pin Source 1 Coarse, PRISM keeps your tuning.
 
+When Envelope 2 modulates an enabled Filter 1 cutoff with a nonzero weight, **From scratch** starts Attack and Sustain at zero. This lets Decay control the full filter sweep. Pinned values take precedence.
+
 The open preset is not a starting candidate. Pinned controls keep their user-set values.
 An open candidate keeps structural edits when a new match is ready. Save or discard those edits before replacing it.
 

@@ -2354,12 +2354,16 @@ ScratchHead scratchHead(const std::string& id)
     const auto data = juce::JSON::parse(bytes);
     const auto* outputs = data["outputs"].getArray();
     REQUIRE(outputs);
-    int categorical = 0, topology = 0;
+    int categorical = 0, topology = 0, continuous = 0;
     for (int index = 0; index < outputs->size(); ++index) {
         const auto& output = (*outputs)[index];
         const auto kind = output["kind"].toString().toStdString();
-        if (kind == "continuous")
+        if (kind == "continuous") {
+            if (output["id"].toString().toStdString() == id)
+                return { index, continuous, 1 };
+            ++continuous;
             continue;
+        }
         const auto width = output["choices"].getArray()->size();
         if (output["id"].toString().toStdString() == id)
             return { index, kind == "categorical" ? categorical : topology, width };
@@ -2478,6 +2482,46 @@ TEST_CASE("PRISM From scratch enabled parents own type choices even when their a
     REQUIRE(pinned.document);
     CHECK(value(*pinned.document, "Source 2 Type") == "0.0");
     CHECK(value(*pinned.document, "Source 2 Enabled") == "1.0");
+}
+
+TEST_CASE("PRISM From scratch uses the training envelope for active Filter 1 sweeps and keeps pins")
+{
+    const auto vocabulary = std::filesystem::path(SOLSTICE_SOURCE_DIR) / "tools" / "prism" / "scratch-model.json";
+    auto prediction = scratchFixture();
+    const auto weight = scratchHead("Envelope 2:0->Filter 1:0");
+    const auto decay = scratchHead("Envelope 2 Decay");
+    prediction.continuous[weight.offset] = 0.375F;
+    prediction.continuous[decay.offset] = 0.25F;
+    prediction.active[decay.active] = 10.0F;
+    const auto scaffold = parseFixture();
+    const auto unchanged = [&] {
+        const auto decoded = app::decodePrismScratchPrediction(vocabulary, prediction);
+        REQUIRE(decoded.document);
+        for (const auto* id : {"Envelope 2 Attack", "Envelope 2 Sustain"})
+            CHECK(value(*decoded.document, id) == value(*scaffold, id));
+    };
+    unchanged();
+    scratchSelect(prediction.topology, "route:enabled:Envelope 2:0->Filter 1:0", 1);
+    const auto decoded = app::decodePrismScratchPrediction(vocabulary, prediction);
+    REQUIRE(decoded.document);
+    CHECK(std::stod(value(*decoded.document, "Envelope 2 Attack")) == 0.0);
+    CHECK(std::stod(value(*decoded.document, "Envelope 2 Sustain")) == 0.0);
+    CHECK(std::stod(value(*decoded.document, "Envelope 2 Decay")) == 0.25);
+    const auto pins = setValue(setValue(scaffold, "Envelope 2 Attack", "0.125"), "Envelope 2 Sustain", "0.6");
+    const auto attack = app::decodePrismScratchPrediction(vocabulary, prediction, pins, {"Envelope 2 Attack"});
+    REQUIRE(attack.document);
+    CHECK(value(*attack.document, "Envelope 2 Attack") == "0.125");
+    CHECK(std::stod(value(*attack.document, "Envelope 2 Sustain")) == 0.0);
+    const auto pinned = app::decodePrismScratchPrediction(vocabulary, prediction, pins,
+        {"Envelope 2 Attack", "Envelope 2 Sustain"});
+    REQUIRE(pinned.document);
+    CHECK(value(*pinned.document, "Envelope 2 Attack") == "0.125");
+    CHECK(value(*pinned.document, "Envelope 2 Sustain") == "0.6");
+    scratchSelect(prediction.topology, "Filter 1 Enabled", 0);
+    unchanged();
+    scratchSelect(prediction.topology, "Filter 1 Enabled", 1);
+    prediction.continuous[weight.offset] = 0.5F;
+    unchanged();
 }
 
 TEST_CASE("PRISM From scratch route topology owns the weight and rejects malformed predictions")
