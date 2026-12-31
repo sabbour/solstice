@@ -2373,6 +2373,13 @@ std::shared_ptr<const preset::PresetDocument> withExpressionCurve (
 
 constexpr MidiEvent graphNote {MidiEvent::Type::NoteOn, 16, 60, 127};
 
+std::unique_ptr<RuntimePreset> compileGraph(const preset::PresetDocument& document, const GeneratedAssets& assets)
+{
+    auto result = compileRuntimePreset(document, assets);
+    REQUIRE_MESSAGE(result.preset, result.errorMessage(document));
+    return std::make_unique<RuntimePreset>(std::move(*result.preset));
+}
+
 StereoBlock renderGraph (const solstice::synth::RuntimePreset& preset)
 {
     PresetProcessor processor (preset, 48000.0);
@@ -3275,16 +3282,10 @@ TEST_CASE("shared effect mix feedback uses the applied value through release and
     base = graphEffect(*base, 1, preset::EffectType::BigReverb);
     base = graphEdit(*base, "Effect 1 Big Reverb Dry / Wet", "0");
     const auto routed = withRoute(*base, "Slide 1:0", "Effect 1:57");
-    const auto compile = [&] (const preset::PresetDocument& document)
-    {
-        auto result = compileRuntimePreset(document, assets);
-        REQUIRE_MESSAGE(result.preset, result.errorMessage(document));
-        return std::make_unique<RuntimePreset>(std::move(*result.preset));
-    };
-    const auto compiled = compile(*routed);
-    const auto fixed = compile(*graphEdit(*base, "Effect 1 Big Reverb Dry / Wet", "1"));
-    const auto inactive = compile(*graphEdit(*routed, "Effect 1 Enabled", "0"));
-    const auto mismatched = compile(*graphEffect(*routed, 1, preset::EffectType::Bitcrusher));
+    const auto compiled = compileGraph(*routed, assets);
+    const auto fixed = compileGraph(*graphEdit(*base, "Effect 1 Big Reverb Dry / Wet", "1"), assets);
+    const auto inactive = compileGraph(*graphEdit(*routed, "Effect 1 Enabled", "0"), assets);
+    const auto mismatched = compileGraph(*graphEffect(*routed, 1, preset::EffectType::Bitcrusher), assets);
 
     constexpr MidiEvent slide {
         MidiEvent::Type::ControlChange, 0, 0, 0, 1, 74, 127};
@@ -8578,13 +8579,12 @@ TEST_CASE("filter Resonance and Drive publish displayed applied positions withou
     bytes.insert(bytes.find("</MODMATRIX>"), routes);
     const auto parsed = preset::parse(std::move(bytes));
     REQUIRE(parsed.valid());
-    const auto compiled = compileRuntimePreset(*parsed.document, assets);
-    REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage(*parsed.document));
+    const auto compiled = compileGraph(*parsed.document, assets);
 
     constexpr MidiEvent note {MidiEvent::Type::NoteOn, 0, 60, 100, 2};
     constexpr MidiEvent off {MidiEvent::Type::NoteOff, 0, 60, 0, 2};
-    PresetProcessor processor(*compiled.preset, 48000.0);
-    PresetProcessor reference(*compiled.preset, 48000.0);
+    auto processor = std::make_unique<PresetProcessor>(*compiled, 48000.0);
+    auto reference = std::make_unique<PresetProcessor>(*compiled, 48000.0);
     std::array<std::optional<float>, 16> held {}, released {};
     std::size_t sourceResonanceReads = 0;
     std::size_t sourceDriveReads = 0;
@@ -8594,11 +8594,11 @@ TEST_CASE("filter Resonance and Drive publish displayed applied positions withou
         StereoBlock output, untapped;
         allocationCount = 0;
         countAllocations = true;
-        processor.processBlock(output, event, event != nullptr ? 1 : 0);
-        const auto destination = processor.liveDestination();
+        processor->processBlock(output, event, event != nullptr ? 1 : 0);
+        const auto destination = processor->liveDestination();
         countAllocations = false;
         CHECK(allocationCount == 0);
-        reference.processBlock(untapped, event, event != nullptr ? 1 : 0);
+        reference->processBlock(untapped, event, event != nullptr ? 1 : 0);
         CHECK(output.left == untapped.left);
         const std::array values {
             destination.filter1Resonance, destination.filter1Drive,
@@ -8624,9 +8624,9 @@ TEST_CASE("filter Resonance and Drive publish displayed applied positions withou
             if (block == 23)
                 released[index] = values[index];
         }
-        CHECK(processor.liveSourceResonanceReadsForTesting()
+        CHECK(processor->liveSourceResonanceReadsForTesting()
               == sourceResonanceReads + publishedSources);
-        CHECK(processor.liveSourceDriveReadsForTesting()
+        CHECK(processor->liveSourceDriveReadsForTesting()
               == sourceDriveReads + publishedSources);
         sourceResonanceReads += publishedSources;
         sourceDriveReads += publishedSources;
@@ -8651,27 +8651,25 @@ TEST_CASE("filter Resonance and Drive publish displayed applied positions withou
     bytes.insert(bytes.find("</MODMATRIX>"), routes);
     const auto disabledParsed = preset::parse(std::move(bytes));
     REQUIRE(disabledParsed.valid());
-    const auto disabled = compileRuntimePreset(*disabledParsed.document, assets);
-    REQUIRE_MESSAGE(disabled.preset, disabled.errorMessage(*disabledParsed.document));
-    PresetProcessor disabledProcessor(*disabled.preset, 48000.0);
+    const auto disabled = compileGraph(*disabledParsed.document, assets);
+    auto disabledProcessor = std::make_unique<PresetProcessor>(*disabled, 48000.0);
     StereoBlock disabledOutput;
-    disabledProcessor.processBlock(disabledOutput, &note, 1);
-    CHECK(disabledProcessor.liveSourceResonanceReadsForTesting() == 5);
-    CHECK(disabledProcessor.liveSourceDriveReadsForTesting() == 5);
-    CHECK_FALSE(disabledProcessor.liveDestination().sourceFilterResonances[5].has_value());
-    CHECK_FALSE(disabledProcessor.liveDestination().sourceFilterDrives[5].has_value());
+    disabledProcessor->processBlock(disabledOutput, &note, 1);
+    CHECK(disabledProcessor->liveSourceResonanceReadsForTesting() == 5);
+    CHECK(disabledProcessor->liveSourceDriveReadsForTesting() == 5);
+    CHECK_FALSE(disabledProcessor->liveDestination().sourceFilterResonances[5].has_value());
+    CHECK_FALSE(disabledProcessor->liveDestination().sourceFilterDrives[5].has_value());
 
     const auto unroutedParsed = preset::parse(std::move(*document->bytes()));
     REQUIRE(unroutedParsed.valid());
-    const auto unrouted = compileRuntimePreset(*unroutedParsed.document, assets);
-    REQUIRE_MESSAGE(unrouted.preset, unrouted.errorMessage(*unroutedParsed.document));
-    PresetProcessor unroutedProcessor(*unrouted.preset, 48000.0);
+    const auto unrouted = compileGraph(*unroutedParsed.document, assets);
+    auto unroutedProcessor = std::make_unique<PresetProcessor>(*unrouted, 48000.0);
     StereoBlock unroutedOutput;
-    unroutedProcessor.processBlock(unroutedOutput, &note, 1);
-    CHECK(unroutedProcessor.liveSourceResonanceReadsForTesting() == 0);
-    CHECK(unroutedProcessor.liveSourceDriveReadsForTesting() == 0);
-    CHECK_FALSE(unroutedProcessor.liveDestination().filter1Resonance.has_value());
-    CHECK_FALSE(unroutedProcessor.liveDestination().sourceFilterDrives[0].has_value());
+    unroutedProcessor->processBlock(unroutedOutput, &note, 1);
+    CHECK(unroutedProcessor->liveSourceResonanceReadsForTesting() == 0);
+    CHECK(unroutedProcessor->liveSourceDriveReadsForTesting() == 0);
+    CHECK_FALSE(unroutedProcessor->liveDestination().filter1Resonance.has_value());
+    CHECK_FALSE(unroutedProcessor->liveDestination().sourceFilterDrives[0].has_value());
 }
 
 TEST_CASE("source Level and Pan publish their resolved envelope and macro positions without allocations")
