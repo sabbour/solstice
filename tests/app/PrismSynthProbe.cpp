@@ -76,7 +76,7 @@ std::string separate(const juce::var& request, std::string& stemFolder)
     return {};
 }
 
-// Finds the notes of one stem with the app's Basic Pitch path and prints them as JSON.
+// Finds the notes of one stem with the app's MuScriptor Small path and prints them as JSON.
 std::string notes(const juce::var& request, std::string& json)
 {
     solstice::app::PrismCache cache(request["cache"].toString().toStdString());

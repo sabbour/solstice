@@ -203,7 +203,9 @@ Other tools use their own local roots. The isolated transfer campaigns write und
 
 PRISM keeps audio on the computer, and it must work without a network after its models download. Spec acceptance 10 asks for proof of both rules. `tools\prism\offline-check.ps1` gives that proof with the opt-in smoke test `PRISM separates, finds notes, matches, and plays a local file from the cached models` in `solstice_tests_prism_note_analysis_smoke`.
 
-The script runs the test twice. The first run can use the network. It downloads HTDemucs and Basic Pitch to a model cache, and the script lists the remote TCP addresses of the test process. Each PRISM model and tool download is an HTTPS GET without a request body, so no request can contain audio or stems. The second run copies only the models to a new cache and runs the same test in Windows Sandbox with networking disabled. That run imports a local WAV file, separates it, chooses the stem, finds the notes, matches, and plays the reference and the candidate. The test also checks that the source file and the starting preset keep their bytes. Windows Sandbox must be on, and the run folder stays under `%USERPROFILE%\SolsticeLocal\prism-offline`.
+Accept the [MuScriptor Small terms](https://huggingface.co/MuScriptor/muscriptor-small) and save a Hugging Face read token in Settings. Enable Windows Sandbox. The first run downloads HTDemucs and MuScriptor Small. The script lists the remote TCP addresses of the test process and its worker. Each download uses an HTTPS GET without a request body.
+
+The script copies the models and CPU runtime to a new cache. It runs the test again in Windows Sandbox with networking disabled. That run imports a local WAV file, separates it, chooses the stem, finds the notes, matches, and plays the reference and candidate. The test also checks that the source file and the starting preset keep their bytes. The run folder stays under `%USERPROFILE%\SolsticeLocal\prism-offline`.
 
 ```powershell
 .\tools\prism\offline-check.ps1 -Preset x64-release

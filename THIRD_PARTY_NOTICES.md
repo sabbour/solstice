@@ -50,12 +50,11 @@ Python uses the PSF License. PyTorch, NumPy, and the other packages use permissi
 Solstice does not include these files in the release or the installer. They stay in the local Solstice cache. Solstice does not upload audio or stems.
 `prism/deformer_worker.py` is Solstice code under the MIT License.
 
-## Basic Pitch
+## MuScriptor Small
 
-PRISM downloads the official Spotify Basic Pitch `nmp.onnx` model on first note analysis.
-Spotify provides Basic Pitch under the Apache License 2.0.
-The release contains the full license in the `licenses` folder.
-The model stays in the local Solstice cache. Solstice does not upload audio or stems.
+Accept the [MuScriptor Small model terms](https://huggingface.co/MuScriptor/muscriptor-small) before the first analysis.
+PRISM downloads the official checkpoint, [inference code](https://github.com/muscriptor/muscriptor/tree/7f213afecf23bd6a1b8672aa223690ee9807cefb), Python 3.12, PyTorch CPU, and their dependencies.
+The files stay in the Solstice cache. `prism/muscriptor_worker.py` is Solstice code under the MIT License.
 
 ## Red Hat Display
 

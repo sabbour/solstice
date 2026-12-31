@@ -287,6 +287,10 @@ public:
           editorController_(editorEngine_, makePlatform(), &log)
     {
         configureSettings();
+        prism_.useTokenSettings([this] {
+            audioSettings_.show();
+            audioSettings_.panel().showPrismSettings();
+        });
         if (auto* settings = settings_.getUserSettings())
             prism_.useMatchSettings(*settings);
         setUsingNativeTitleBar(true);
@@ -1058,7 +1062,8 @@ private:
         [this](const std::string& message) { showMessage(message); }
     };
     app::DesktopAudioSettings audioSettings_ {
-        shell_, hostService_, [this](const std::string& message) { showMessage(message); }
+        shell_, hostService_, [this](const std::string& message) { showMessage(message); },
+        [this] { prism_.refreshTokenSettings(); }
     };
     editor::EditorController editorController_;
     editor::PresetSession& session_ { editorController_.session() };

@@ -16,6 +16,14 @@
 
 namespace solstice::app {
 
+/** Installs the private Python runtime for note analysis. The worker borrows
+ * the cache and cancellation callback until return. On success modelPath
+ * gives the runtime folder. Missing files, failed checks and cancellation
+ * return an error status without activating an incomplete runtime. */
+[[nodiscard]] PrismSeparationResult ensurePrismNoteRuntime(
+    PrismCache& cache, const std::filesystem::path& manifestPath,
+    const std::function<bool()>& cancellation, PrismModelDownload download);
+
 /** The display name of the DeFormer separator. Any thread can read it. */
 inline constexpr std::string_view prismDeFormerName { "DeFormer" };
 

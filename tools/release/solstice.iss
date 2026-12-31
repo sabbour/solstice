@@ -56,6 +56,7 @@ Source: "{#StageDir}\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StageDir}\THIRD_PARTY_NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StageDir}\prism\youtube-tools.json"; DestDir: "{app}\prism"; Flags: ignoreversion
 Source: "{#StageDir}\prism\note-model.json"; DestDir: "{app}\prism"; Flags: ignoreversion
+Source: "{#StageDir}\prism\muscriptor_worker.py"; DestDir: "{app}\prism"; Flags: ignoreversion
 Source: "{#StageDir}\prism\factory-match-model.json"; DestDir: "{app}\prism"; Flags: ignoreversion
 Source: "{#StageDir}\prism\factory-match-labels.json"; DestDir: "{app}\prism"; Flags: ignoreversion
 Source: "{#StageDir}\prism\model.onnx"; DestDir: "{app}\prism"; Flags: ignoreversion

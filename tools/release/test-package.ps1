@@ -98,6 +98,7 @@ $installerRequirements = @(
     'Source: "{#StageDir}\vcruntime140.dll"; DestDir: "{app}"'
     'Source: "{#StageDir}\vcruntime140_1.dll"; DestDir: "{app}"'
     'Source: "{#StageDir}\prism\note-model.json"; DestDir: "{app}\prism"'
+    'Source: "{#StageDir}\prism\muscriptor_worker.py"; DestDir: "{app}\prism"'
     'Source: "{#StageDir}\prism\factory-match-model.json"; DestDir: "{app}\prism"'
     'Source: "{#StageDir}\prism\factory-match-labels.json"; DestDir: "{app}\prism"'
     'Source: "{#StageDir}\prism\model.onnx"; DestDir: "{app}\prism"'
