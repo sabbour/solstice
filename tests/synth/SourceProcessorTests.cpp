@@ -4680,6 +4680,30 @@ TEST_CASE("a level route resolves a silent wavetable before the first macro chan
     CHECK_FALSE(hasAudio (block.left));
 }
 
+TEST_CASE("Granular Note mode selects the velocity 127 region even on a soft strike")
+{
+    GeneratedAssets assets;
+    auto soft = assets.audio;
+    for (auto& channel : soft.channels)
+        std::fill (channel.begin(), channel.end(), -0.25F);
+    const SampleRegion quiet {&soft, 60, 60, 60, 0, 120};
+    const SampleRegion loud {&assets.audio, 60, 60, 60, 121, 127};
+    const SampleRegion alternate {&soft, 60, 60, 60, 121, 127};
+    const auto play = [] (const std::vector<SampleRegion>& regions)
+    {
+        SourceProcessorConfig config;
+        config.source = SourceType::Granular;
+        config.sampleRegions = regions.data();
+        config.sampleRegionCount = regions.size();
+        config.granularSamplerIndex = 1.0F;
+        return render (config, {{MidiEvent::Type::NoteOn, 0, 60, 35}}, 2048).left;
+    };
+    const auto expected = play ({assets.region});
+    REQUIRE(rms (expected) > 0.0);
+    CHECK(play ({quiet, loud, alternate}) == expected);
+    CHECK(play ({loud, alternate, quiet}) == expected);
+}
+
 TEST_CASE("Granular Index selects the first, middle and last sample independently of the played note")
 {
     GeneratedAssets assets;
