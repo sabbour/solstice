@@ -19,7 +19,7 @@ constexpr int bannerHeight { tokens::size::controlHeight + tokens::space::sm };
 // The SEPARATOR values in the order of the segments.
 constexpr const char* separatorIds[] { "htdemucs", "deformer" };
 // The MATCH MODE values in the order of the segments.
-constexpr const char* matchModeIds[] { "factory", "scratch" };
+constexpr const char* matchModeIds[] { "factory", "scratch", "both" };
 const juce::String subtitleText { "Match a clip of a song to a preset candidate that you can play." };
 const juce::String dropCaption { "WAV files only. Audio stays on this computer." };
 const juce::String emptyRecentText { "Sources that you open show here. They open again without a new import." };
@@ -172,13 +172,12 @@ juce::String selectionText(const PrismPanelModel& model)
 juce::String nextMatchText(const PrismPanelModel& model, const juce::String& stem)
 {
     const auto& match = model.match;
-    const auto again = match.pair ? juce::String("Select Match both clips again")
-                                  : "Select " + (stem.isNotEmpty() ? stem : juce::String("the stem")) + " again";
+    const auto again = match.pair ? juce::String("Select Match both clips again") : juce::String("Select Start matching");
     switch (match.state)
     {
         case PrismMatchState::NoImprovement:
             if (!match.hasCandidate)
-                return "Mark another clip or select another stem. PRISM then matches again.";
+                return "Mark another clip or select another stem, then select Start matching.";
             [[fallthrough]];
         case PrismMatchState::Improved:
         {
@@ -188,7 +187,7 @@ juce::String nextMatchText(const PrismPanelModel& model, const juce::String& ste
             if (match.canPlay)
                 text << "Compare Play Reference with Play Candidate. ";
             if (match.canOpen)
-                text << "Select Open Candidate to play it in the editor, or Save As to keep it in My presets.";
+                text << "Select Load Candidate to play it in the editor, or Save As to keep it in My presets.";
             else if (match.canSave)
                 text << "Select Save As to keep the candidate as a new preset in My presets.";
             return text.isNotEmpty() ? text.trimEnd() : juce::String("Mark another clip to match again.");
@@ -200,7 +199,7 @@ juce::String nextMatchText(const PrismPanelModel& model, const juce::String& ste
                                                                                    : "select " + stem) + " again.";
         case PrismMatchState::Stopped: return again + " to match.";
         case PrismMatchState::Stale: return again + " to match the current editor preset.";
-        case PrismMatchState::None: break;
+        case PrismMatchState::None: return "Listen to " + stem + " with Play stem. Choose a mode and select Start matching.";
     }
     return again + " to match.";
 }
@@ -208,13 +207,16 @@ juce::String nextMatchText(const PrismPanelModel& model, const juce::String& ste
 // The next action for the user. A running job asks the user to wait, and each stage names its own action.
 juce::String nextText(const PrismPanelModel& model, bool busy)
 {
+    if (model.matchPaused)
+        return "Compare the sounds. Select Continue +60 s to resume, or Stop and keep to finish.";
+    if (model.activeMatchRun != 0)
+        return "Compare the reference with the best sounds, or select Stop and keep to finish.";
     if (busy)
         return "Wait for this step, or select Cancel. You can edit the preset while it runs.";
     if (model.pendingClips > 0 && model.state == PrismImportState::Failed)
-        return "Read the message above Start analysis, then try again.";
+        return "Read the message above Separate stems, then try again.";
     if (model.pendingClips > 0)
-        return model.pendingClips == 1 ? "Select Start analysis to separate the clip, find notes and match the sound."
-                                       : "Select Start analysis to separate both clips and match the selected clip.";
+        return "Select Separate stems. Then listen to the suggested stem before you start matching.";
     if (model.state == PrismImportState::Failed && model.error.isNotEmpty())
         return "Read the message, then try again or choose other audio.";
     const auto stem = selectedStemName(model);
@@ -609,20 +611,28 @@ PrismPanel::PrismPanel() : waveform_(std::make_unique<Waveform>())
     setTitle(titleText);
     setFocusContainerType(FocusContainerType::focusContainer);
     setWantsKeyboardFocus(false);
+    changeSource_.setCompact(true);
+    changeSource_.onClick = [this]
+    {
+        choosingSource_ = !choosingSource_;
+        scroll_.setViewPosition(0, 0);
+        update();
+    };
+    content_.addChildComponent(changeSource_);
 
     for (auto* line : { &stageLine_, &selectionLine_, &nextStep_ })
-        addAndMakeVisible(*line);
+        content_.addAndMakeVisible(*line);
 
     open_.onClick = [this] { send({ PrismActionKind::OpenFile, {} }); };
     cancel_.setCompact(true);
     cancel_.onClick = [this] { send({ PrismActionKind::Cancel, {} }); };
 
-    addAndMakeVisible(open_);
-    addChildComponent(activity_);
-    addChildComponent(activityProgress_);
-    addChildComponent(cancel_);
-    addChildComponent(error_);
-    addChildComponent(*waveform_);
+    content_.addAndMakeVisible(open_);
+    content_.addChildComponent(activity_);
+    content_.addChildComponent(activityProgress_);
+    content_.addChildComponent(cancel_);
+    content_.addChildComponent(error_);
+    content_.addChildComponent(*waveform_);
 
     search_.setEventCallback([this](const TextEvent& event)
     {
@@ -634,8 +644,8 @@ PrismPanel::PrismPanel() : waveform_(std::make_unique<Waveform>())
         if (search_.text().trim().isNotEmpty())
             send({ PrismActionKind::Search, search_.text().trim() });
     };
-    addChildComponent(search_);
-    addChildComponent(searchButton_);
+    content_.addChildComponent(search_);
+    content_.addChildComponent(searchButton_);
     for (int index = 0; index < maximumSearchRows; ++index)
     {
         auto row = std::make_unique<ListRow>();
@@ -644,10 +654,10 @@ PrismPanel::PrismPanel() : waveform_(std::make_unique<Waveform>())
             if (event.gesture == ItemGesture::Select)
                 send({ PrismActionKind::SelectResult, event.id });
         });
-        addChildComponent(*row);
+        content_.addChildComponent(*row);
         results_.push_back(std::move(row));
         auto thumbnail = std::make_unique<Thumbnail>();
-        addChildComponent(*thumbnail);
+        content_.addChildComponent(*thumbnail);
         thumbnails_.push_back(std::move(thumbnail));
         auto import = std::make_unique<ActionButton>("Import", ActionButton::Variant::Secondary);
         import->setCompact(true);
@@ -656,7 +666,7 @@ PrismPanel::PrismPanel() : waveform_(std::make_unique<Waveform>())
             if (static_cast<std::size_t>(index) < model_.youtube.results.size())
                 send({ PrismActionKind::ImportResult, model_.youtube.results[static_cast<std::size_t>(index)].id });
         };
-        addChildComponent(*import);
+        content_.addChildComponent(*import);
         imports_.push_back(std::move(import));
     }
     permission_.setEventCallback([this](const ControlEvent& event)
@@ -664,8 +674,8 @@ PrismPanel::PrismPanel() : waveform_(std::make_unique<Waveform>())
         if (event.gesture == ControlGesture::Commit || event.gesture == ControlGesture::Reset)
             send({ PrismActionKind::SetPermission, event.value >= 0.5 ? "1" : "0" });
     });
-    addChildComponent(permission_);
-    addChildComponent(accountLine_);
+    content_.addChildComponent(permission_);
+    content_.addChildComponent(accountLine_);
     accountButton_.setCompact(true);
     accountButton_.onClick = [this]
     {
@@ -673,7 +683,7 @@ PrismPanel::PrismPanel() : waveform_(std::make_unique<Waveform>())
         const auto signOut = youtube.account == PrismYouTubeAccountState::SignedIn && !youtube.signInNeeded;
         send({ signOut ? PrismActionKind::SignOut : PrismActionKind::SignIn, {} });
     };
-    addChildComponent(accountButton_);
+    content_.addChildComponent(accountButton_);
     waveform_->onCommit = [this](std::uint64_t start, std::uint64_t end)
     {
         send({ PrismActionKind::MarkClip, juce::String(static_cast<juce::int64>(start)) + "-" + juce::String(static_cast<juce::int64>(end)) });
@@ -692,7 +702,7 @@ PrismPanel::PrismPanel() : waveform_(std::make_unique<Waveform>())
                 waveform_->grabKeyboardFocus();
             send({ kind, value ? value() : juce::String() });
         };
-        addChildComponent(button);
+        content_.addChildComponent(button);
     };
     playSource_.setTitle("Play or pause the source");
     transport(playSource_, PrismActionKind::PlaySource, {});
@@ -700,9 +710,11 @@ PrismPanel::PrismPanel() : waveform_(std::make_unique<Waveform>())
     transport(playClip_, PrismActionKind::PlayClip, [this] { return juce::String(static_cast<int>(model_.selectedClip)); });
     playStem_.setTitle("Play the selected stem of the selected clip");
     transport(playStem_, PrismActionKind::PlayStem, {});
-    separate_.setTitle("Start analysis");
+    separate_.setTitle("Separate stems");
     separate_.onClick = [this] { send({ PrismActionKind::SeparateClips, {} }); };
-    addChildComponent(separate_);
+    content_.addChildComponent(separate_);
+    startMatch_.onClick = [this] { send({ PrismActionKind::StartMatch, {} }); };
+    content_.addChildComponent(startMatch_);
     for (int index = 0; index < maximumClips; ++index)
     {
         auto chip = std::make_unique<Chip>("Clip " + juce::String(index + 1));
@@ -712,17 +724,17 @@ PrismPanel::PrismPanel() : waveform_(std::make_unique<Waveform>())
             if (static_cast<std::size_t>(index) < model_.clips.size())
                 send({ PrismActionKind::SelectClip, juce::String(index) });
         });
-        addChildComponent(*chip);
+        content_.addChildComponent(*chip);
         clipChips_.push_back(std::move(chip));
     }
     addClip_.setCompact(true);
     addClip_.setTitle("Add a second clip of this source");
     addClip_.onClick = [this] { send({ PrismActionKind::AddClip, {} }); };
-    addChildComponent(addClip_);
+    content_.addChildComponent(addClip_);
     matchBoth_.setCompact(true);
     matchBoth_.setTitle("Match one candidate to both clips");
     matchBoth_.onClick = [this] { send({ PrismActionKind::MatchBothClips, {} }); };
-    addChildComponent(matchBoth_);
+    content_.addChildComponent(matchBoth_);
     separator_.setOptions({ "HTDemucs", "DeFormer" });
     separator_.setEventCallback([this](const ControlEvent& event)
     {
@@ -734,48 +746,66 @@ PrismPanel::PrismPanel() : waveform_(std::make_unique<Waveform>())
         if (id != model_.separator)
             send({ PrismActionKind::SelectSeparator, id });
     });
-    addChildComponent(separator_);
+    content_.addChildComponent(separator_);
     separatorCaption_.setText(separatorText);
     separatorCaption_.setMaximumLines(2);
-    addChildComponent(separatorCaption_);
-    matchMode_.setOptions({ "Factory", "From scratch" });
+    content_.addChildComponent(separatorCaption_);
+    matchMode_.setOptions({ "Factory", "From scratch", "Compare both" });
     matchMode_.setEventCallback([this](const ControlEvent& event)
     {
         if (!model_.canChooseMatchMode)
             return;
         if (event.gesture != ControlGesture::Commit && event.gesture != ControlGesture::Reset)
             return;
-        const juce::String id { matchModeIds[event.value >= 0.5 ? 1 : 0] };
+        const juce::String id { matchModeIds[juce::jlimit(0, 2, juce::roundToInt(event.value))] };
         if (id != model_.matchMode)
             send({ PrismActionKind::SelectMatchMode, id });
     });
-    addChildComponent(matchMode_);
+    content_.addChildComponent(matchMode_);
+    resultMode_.setOptions({ "Factory", "From scratch" });
+    resultMode_.setEventCallback([this](const ControlEvent& event)
+    {
+        if (model_.canSwitchResult && (event.gesture == ControlGesture::Commit || event.gesture == ControlGesture::Reset))
+        {
+            const juce::String id { matchModeIds[event.value >= 0.5 ? 1 : 0] };
+            if (id != model_.resultMode)
+                send({ PrismActionKind::SelectResultMode, id });
+        }
+    });
+    content_.addChildComponent(resultMode_);
     matchTimeLimit_.setEventCallback([this](const ControlEvent& event)
     {
         if (event.gesture == ControlGesture::Commit || event.gesture == ControlGesture::Reset)
             send({ PrismActionKind::SetMatchSeconds, {}, static_cast<int>(event.value) });
     });
-    addChildComponent(matchTimeLimit_);
-    extendMatch_.setTitle("Add 60 seconds to this match");
-    extendMatch_.onClick = [this] { send({ PrismActionKind::ExtendMatch, {}, 0, model_.activeMatchRun }); };
+    content_.addChildComponent(matchTimeLimit_);
+    extendMatch_.onClick = [this] {
+        send({ model_.matchPaused ? PrismActionKind::ContinueMatch : PrismActionKind::ExtendMatch,
+               {}, 0, model_.activeMatchRun });
+    };
     stopAndKeep_.onClick = [this] { send({ PrismActionKind::StopAndKeep, {}, 0, model_.activeMatchRun }); };
-    stopPreview_.onClick = [this] { send({ PrismActionKind::PreviewImprovement, {}, 0, model_.activeMatchRun }); };
+    stopPreview_.onClick = [this] {
+        if (model_.playingRender != 0)
+            send({ PrismActionKind::PreviewImprovement, model_.resultMode, 0, model_.activeMatchRun });
+        else
+            send({ PrismActionKind::StopPlayback, {} });
+    };
     for (auto* button : { &extendMatch_, &stopAndKeep_, &stopPreview_ })
     {
         button->setCompact(true);
-        addChildComponent(*button);
+        content_.addChildComponent(*button);
     }
     for (std::size_t i = 0; i < previews_.size(); ++i)
     {
         previews_[i].setCompact(true);
         previews_[i].onClick = [this, i] {
             if (i < model_.previews.size())
-                send({ PrismActionKind::PreviewImprovement, {}, 0, model_.activeMatchRun, model_.previews[i].renders });
+                send({ PrismActionKind::PreviewImprovement, model_.resultMode, 0, model_.activeMatchRun, model_.previews[i].renders });
         };
-        addChildComponent(previews_[i]);
+        content_.addChildComponent(previews_[i]);
     }
     matchModeCaption_.setMaximumLines(2);
-    addChildComponent(matchModeCaption_);
+    content_.addChildComponent(matchModeCaption_);
     for (int index = 0; index < maximumStems; ++index)
     {
         auto chip = std::make_unique<Chip>(juce::String());
@@ -787,21 +817,21 @@ PrismPanel::PrismPanel() : waveform_(std::make_unique<Waveform>())
             if (position < model_.stems.size())
                 send({ PrismActionKind::SelectStem, model_.stems[position].id });
         });
-        addChildComponent(*chip);
+        content_.addChildComponent(*chip);
         stems_.push_back(std::move(chip));
     }
     for (int index = 0; index < maximumNoteRows; ++index)
     {
         auto line = std::make_unique<TextLine>(tokens::type::detail);
-        addChildComponent(*line);
+        content_.addChildComponent(*line);
         notes_.push_back(std::move(line));
     }
-    addChildComponent(notesCaption_);
-    addChildComponent(noNotes_);
-    addChildComponent(matchScore_);
-    addChildComponent(matchHelp_);
+    content_.addChildComponent(notesCaption_);
+    content_.addChildComponent(noNotes_);
+    content_.addChildComponent(matchScore_);
+    content_.addChildComponent(matchHelp_);
     matchHelp_.setMaximumLines(2);
-    addChildComponent(matchChange_);
+    content_.addChildComponent(matchChange_);
     for (int index = 0; index < maximumChangeRows; ++index)
     {
         auto row = std::make_unique<ListRow>();
@@ -810,21 +840,21 @@ PrismPanel::PrismPanel() : waveform_(std::make_unique<Waveform>())
             if (event.gesture == ItemGesture::Select)
                 send({ PrismActionKind::HighlightControl, event.id });
         });
-        addChildComponent(*row);
+        content_.addChildComponent(*row);
         changes_.push_back(std::move(row));
     }
-    addChildComponent(matchClipScores_);
-    addChildComponent(matchCaption_);
+    content_.addChildComponent(matchClipScores_);
+    content_.addChildComponent(matchCaption_);
     matchCaption_.setMaximumLines(2);
     saveCandidate_.setTitle("Save the candidate as a new preset in My presets. The editor preset does not change.");
     saveCandidate_.onClick = [this] { send({ PrismActionKind::SaveCandidate, {} }); };
-    addChildComponent(saveCandidate_);
-    openCandidate_.setTitle("Open the candidate in the editor as an unsaved preset");
+    content_.addChildComponent(saveCandidate_);
+    openCandidate_.setTitle("Load the candidate in the editor as an unsaved preset");
     openCandidate_.onClick = [this] { send({ PrismActionKind::OpenCandidate, {} }); };
-    addChildComponent(openCandidate_);
+    content_.addChildComponent(openCandidate_);
     discardCandidate_.setTitle("Discard the candidate and open the preset from before again");
     discardCandidate_.onClick = [this] { send({ PrismActionKind::DiscardCandidate, {} }); };
-    addChildComponent(discardCandidate_);
+    content_.addChildComponent(discardCandidate_);
     playReference_.setTitle("Play the reference stem");
     playReference_.onClick = [this] { send({ PrismActionKind::PlayReference, {} }); };
     playCandidate_.setTitle("Play the candidate preset");
@@ -834,14 +864,14 @@ PrismPanel::PrismPanel() : waveform_(std::make_unique<Waveform>())
     for (auto* button : { &playReference_, &playCandidate_, &stopPlayback_ })
     {
         button->setCompact(true);
-        addChildComponent(*button);
+        content_.addChildComponent(*button);
     }
     loop_.setEventCallback([this](const ControlEvent& event)
     {
         if (event.gesture == ControlGesture::Commit || event.gesture == ControlGesture::Reset)
             send({ PrismActionKind::SetLoop, event.value >= 0.5 ? "1" : "0" });
     });
-    addChildComponent(loop_);
+    content_.addChildComponent(loop_);
     static const char* const noteTitles[] { "Play the candidate at the root note",
                                             "Play the candidate four semitones above the root note",
                                             "Play the candidate seven semitones above the root note",
@@ -852,7 +882,7 @@ PrismPanel::PrismPanel() : waveform_(std::make_unique<Waveform>())
         button.setTitle(noteTitles[index]);
         button.setCompact(true);
         button.onClick = [this, index] { send({ PrismActionKind::PlayNote, juce::String(prismNoteOffsets[index]) }); };
-        addChildComponent(button);
+        content_.addChildComponent(button);
     }
     for (int index = 0; index < maximumRecentRows; ++index)
     {
@@ -862,7 +892,7 @@ PrismPanel::PrismPanel() : waveform_(std::make_unique<Waveform>())
             if (event.gesture == ItemGesture::Select)
                 send({ PrismActionKind::SelectSource, event.id });
         });
-        addChildComponent(*row);
+        content_.addChildComponent(*row);
         recent_.push_back(std::move(row));
         auto remove = std::make_unique<IconButton>();
         remove->setEventCallback([this, index](const ItemEvent&)
@@ -870,9 +900,10 @@ PrismPanel::PrismPanel() : waveform_(std::make_unique<Waveform>())
             if (static_cast<std::size_t>(index) < model_.recent.size())
                 send({ PrismActionKind::RemoveSource, model_.recent[static_cast<std::size_t>(index)].id });
         });
-        addChildComponent(*remove);
+        content_.addChildComponent(*remove);
         recentRemove_.push_back(std::move(remove));
     }
+    addAndMakeVisible(scroll_);
     update();
 }
 
@@ -884,11 +915,18 @@ void PrismPanel::setScores(const std::vector<PrismMatchModel::ScorePoint>& score
     model_.match.scores = scores;
     if (resize)
         resized();
-    repaint(scoreGraph_);
+    content_.repaint(scoreGraph_);
 }
 
 void PrismPanel::setModel(PrismPanelModel model)
 {
+    if (model.sourceId != model_.sourceId)
+    {
+        choosingSource_ = false;
+        scroll_.setViewPosition(0, 0);
+    }
+    if (model.youtube.signInNeeded && !model_.youtube.signInNeeded)
+        choosingSource_ = true;
     model_ = std::move(model);
     update();
 }
@@ -900,7 +938,7 @@ void PrismPanel::setPlayhead(std::uint64_t frame)
     model_.listen.playhead = frame;
     waveform_->setPlayhead(frame, model_.listen.marking, model_.listen.markIn);
     if (!transportTime_.isEmpty())
-        repaint(transportTime_);
+        content_.repaint(transportTime_);
 }
 
 juce::String PrismPanel::timeText() const
@@ -981,9 +1019,12 @@ void PrismPanel::update()
     error_.setMessage(model_.error, StatusTone::Error);
     error_.setVisible(model_.state == PrismImportState::Failed && model_.error.isNotEmpty());
 
-    updateYouTube(importing);
-
     const auto hasSource = model_.sourceId.isNotEmpty();
+    changeSource_.setVisible(hasSource);
+    changeSource_.setButtonText(choosingSource_ ? "Hide sources" : "Change source");
+    changeSource_.setTitle(changeSource_.getButtonText());
+    open_.setVisible(!hasSource || choosingSource_);
+    updateYouTube(importing);
     waveform_->setPeaks(model_.waveform, model_.sourceName + ", " + clockText(model_.durationSeconds) + ". " + clipText(model_));
     waveform_->setSource(model_.sampleRate, model_.frameCount, model_.clipStart, model_.clipEnd, hasSource, hasSource && !importing);
     waveform_->setPlayhead(model_.listen.playhead, model_.listen.marking, model_.listen.markIn);
@@ -1008,6 +1049,8 @@ void PrismPanel::update()
     matchBoth_.setEnabled(!importing);
     separate_.setVisible(hasSource && model_.pendingClips > 0);
     separate_.setEnabled(!importing);
+    startMatch_.setVisible(hasSource && model_.pendingClips == 0 && !model_.stems.empty() && model_.activeMatchRun == 0);
+    startMatch_.setEnabled(model_.canStartMatch && !importing);
 
     const auto& listen = model_.listen;
     const auto playingSource = listen.playing == PrismListenState::Source && !listen.paused;
@@ -1042,12 +1085,19 @@ void PrismPanel::update()
     matchMode.id = "prism.matchMode";
     matchMode.label = "MATCH MODE";
     matchMode.minimum = 0.0;
-    matchMode.maximum = 1.0;
+    matchMode.maximum = 2.0;
     matchMode.step = 1.0;
-    matchMode.value = model_.matchMode == matchModeIds[1] ? 1.0 : 0.0;
+    matchMode.value = model_.matchMode == "both" ? 2.0 : model_.matchMode == "scratch" ? 1.0 : 0.0;
     matchMode.compact = true;
     matchMode_.setModel(matchMode);
     matchMode_.setVisible(hasSource && model_.canChooseMatchMode);
+    auto result = matchMode;
+    result.id = "prism.resultMode";
+    result.label = "VIEW RESULT";
+    result.maximum = 1.0;
+    result.value = model_.resultMode == "scratch" ? 1.0 : 0.0;
+    resultMode_.setModel(result);
+    resultMode_.setVisible(hasSource && model_.canSwitchResult);
     ControlModel limit;
     limit.id = "prism.matchSeconds";
     limit.label = "TIME LIMIT";
@@ -1061,10 +1111,13 @@ void PrismPanel::update()
     matchTimeLimit_.setModel(limit);
     matchTimeLimit_.setVisible(matchMode_.isVisible());
     extendMatch_.setVisible(hasSource && model_.activeMatchRun != 0);
+    extendMatch_.setButtonText(model_.matchPaused ? "Continue +60 s" : "+60 s");
+    extendMatch_.setTitle(model_.matchPaused ? "Continue matching for 60 seconds" : "Add 60 seconds to this match");
+    extendMatch_.setVariant(model_.matchPaused ? ActionButton::Variant::Primary : ActionButton::Variant::Secondary);
     extendMatch_.setEnabled(model_.activeMatchSeconds < PrismPanelModel::maximumMatchSeconds);
     stopAndKeep_.setVisible(extendMatch_.isVisible());
-    stopPreview_.setVisible(extendMatch_.isVisible() && !model_.previews.empty());
-    stopPreview_.setEnabled(model_.playingRender != 0);
+    stopPreview_.setVisible(hasSource && (!model_.previews.empty() || model_.canPlayReference));
+    stopPreview_.setEnabled(model_.playingRender != 0 || model_.match.playing != PrismAuditionState::None);
     for (std::size_t i = 0; i < previews_.size(); ++i)
     {
         auto& button = previews_[i];
@@ -1073,8 +1126,9 @@ void PrismPanel::update()
             continue;
         const auto& point = model_.previews[i];
         const juce::String render(static_cast<juce::int64>(point.renders));
-        button.setButtonText("Play #" + render + " (" + juce::String(point.best) + ")");
-        button.setTitle("Play render " + render + ", score " + juce::String(point.best) + " out of 100");
+        const auto rank = juce::String(static_cast<int>(i + 1));
+        button.setButtonText("Play " + rank + "  " + juce::String(point.current) + "/100");
+        button.setTitle("Play match " + rank + ", render " + render + ", score " + juce::String(point.current) + " out of 100");
         button.setVariant(point.renders == model_.playingRender ? ActionButton::Variant::Primary
                                                                : ActionButton::Variant::Secondary);
     }
@@ -1105,7 +1159,7 @@ void PrismPanel::update()
     {
         auto& row = *recent_[index];
         auto& remove = *recentRemove_[index];
-        if (index >= model_.recent.size())
+        if (!open_.isVisible() || index >= model_.recent.size())
         {
             row.setVisible(false);
             remove.setVisible(false);
@@ -1133,7 +1187,7 @@ void PrismPanel::update()
 void PrismPanel::updateStatus(bool busy)
 {
     const auto stage = model_.pendingClips > 0 ? 2 : stageIndex(model_);
-    const auto name = stage == 2 && model_.stems.empty() ? "ANALYZE CLIPS" : stageNames[stage];
+    const auto name = stage == 2 && model_.stems.empty() ? "SEPARATE STEMS" : stageNames[stage];
     juce::String text { "STEP " + juce::String(stage + 1) + " OF " + juce::String(stageCount) + ": " + name };
     if (busy && model_.activity.isNotEmpty())
         text << ", " << model_.activity.toUpperCase();
@@ -1145,7 +1199,7 @@ void PrismPanel::updateStatus(bool busy)
 void PrismPanel::updateYouTube(bool busy)
 {
     const auto& youtube = model_.youtube;
-    const auto ready = youtube.state == PrismYouTubeState::Ready;
+    const auto ready = open_.isVisible() && youtube.state == PrismYouTubeState::Ready;
 
     TextModel search;
     search.id = "prism.youtube.search";
@@ -1306,11 +1360,11 @@ void PrismPanel::updateMatch(bool shown, bool busy)
     }
     else if (shown && match.state == PrismMatchState::Stopped)
     {
-        caption = "Matching stopped. Select " + name + " again to match.";
+        caption = "Matching stopped. Select Start matching to try again.";
     }
     else if (shown && match.state == PrismMatchState::Stale)
     {
-        caption = "The editor preset changed, so the result is old. Select " + name + " again to match it.";
+        caption = "The editor preset changed. Select Start matching to match it again.";
     }
     else if (shown && match.state == PrismMatchState::Opened)
     {
@@ -1383,6 +1437,7 @@ void PrismPanel::updateMatch(bool shown, bool busy)
         const auto& line = match.changes[index];
         ListRowModel rowModel;
         rowModel.id = line.fieldId;
+        rowModel.compact = true;
         rowModel.title = line.control + " " + line.before + " " + arrow + " " + line.after;
         rowModel.detail = line.reason;
         rowModel.statusText = line.clear ? "clear" : "estimate";
@@ -1398,6 +1453,8 @@ void PrismPanel::updateMatch(bool shown, bool busy)
         row.setModel(std::move(rowModel));
         row.setVisible(true);
     }
+    if (stopPreview_.isVisible() && match.playError.isNotEmpty())
+        caption = match.playError;
     matchCaption_.setText(caption);
     matchCaption_.setVisible(caption.isNotEmpty());
     const auto candidateState = match.state == PrismMatchState::Improved
@@ -1413,11 +1470,12 @@ void PrismPanel::updateMatch(bool shown, bool busy)
     };
     playReference_.setVariant(style(PrismAuditionState::Reference));
     playCandidate_.setVariant(style(PrismAuditionState::Candidate));
-    playReference_.setEnabled(!busy);
+    playReference_.setEnabled(model_.canPlayReference || (playable && !busy));
     playCandidate_.setEnabled(!busy);
     stopPlayback_.setEnabled(match.playing != PrismAuditionState::None);
     for (auto* button : { &playReference_, &playCandidate_, &stopPlayback_ })
         button->setVisible(playable);
+    playReference_.setVisible(playable || (stopPreview_.isVisible() && model_.canPlayReference));
     ControlModel loop;
     loop.id = "prism.match.loop";
     loop.label = "Loop";
@@ -1489,15 +1547,38 @@ void PrismPanel::layoutYouTube(juce::Rectangle<int>& area)
 
 void PrismPanel::layoutSource(juce::Rectangle<int>& area)
 {
-    const auto compact = getWidth() - margin * 2 < tokens::size::workflowNarrowWidth
-                         && (separate_.isVisible() || extendMatch_.isVisible() || !model_.match.scores.empty());
-    const auto openWidth = open_.preferredWidth(tokens::space::xl);
-    drop_ = compact ? juce::Rectangle<int>() : area.removeFromTop(dropHeight);
-    if (compact)
-        open_.setBounds(title_.removeFromRight(openWidth).withHeight(open_.preferredHeight()));
-    else
+    drop_ = {};
+    recentTitle_ = {};
+    emptyRecent_ = {};
+    youtubeTitle_ = {};
+    youtubeMessage_ = {};
+    if (open_.isVisible())
+    {
+        auto source = area;
+        const auto split = area.getWidth() >= tokens::size::workflowNarrowWidth;
+        if (split)
+        {
+            source = area.removeFromLeft(sourceColumnWidth);
+            area.removeFromLeft(tokens::space::xxl);
+        }
+        drop_ = source.removeFromTop(dropHeight);
+        const auto openWidth = open_.preferredWidth(tokens::space::xl);
         open_.setBounds(juce::Rectangle<int>(openWidth, open_.preferredHeight())
                             .withCentre({ drop_.getCentreX(), drop_.getY() + tokens::canvas::prism::dropButtonCentre }));
+        if (split)
+        {
+            layoutRecent(source);
+            layoutYouTube(area);
+            area.setTop(juce::jmax(area.getY(), source.getY()));
+            area.setLeft(margin);
+        }
+        else
+        {
+            layoutYouTube(source);
+            layoutRecent(source);
+            area = source;
+        }
+    }
     if (activity_.isVisible())
     {
         area.removeFromTop(tokens::space::md);
@@ -1512,15 +1593,14 @@ void PrismPanel::layoutSource(juce::Rectangle<int>& area)
     if (error_.isVisible() && !separate_.isVisible())
     {
         area.removeFromTop(tokens::space::md);
-        error_.setBounds(area.removeFromTop(bannerHeight));
+        error_.setBounds(area.removeFromTop(error_.wrappedHeight(area.getWidth())));
     }
-    if (!compact)
-        layoutYouTube(area);
 }
 
 void PrismPanel::layoutWaveform(juce::Rectangle<int>& area)
 {
     scoreGraph_ = {};
+    searchGraph_ = {};
     waveformTitle_ = takeSection(area);
     sourceLines_ = {};
     axis_ = {};
@@ -1560,7 +1640,8 @@ void PrismPanel::layoutWaveform(juce::Rectangle<int>& area)
             line.removeFromLeft(tokens::space::xs);
         }
         line.removeFromLeft(tokens::space::sm);
-        transportHint_ = line;
+        transportHint_ = line.getWidth() < tokens::canvas::prism::setupMinimumWidth
+            ? area.removeFromTop(tokens::type::caption.lineHeight) : line;
         area.removeFromTop(tokens::space::xs);
     }
     clipCaption_ = area.removeFromTop(tokens::type::caption.lineHeight);
@@ -1601,15 +1682,11 @@ void PrismPanel::layoutSettings(juce::Rectangle<int>& area)
     if (matchMode_.isVisible())
     {
         area.removeFromTop(tokens::space::md);
-        const auto option = static_cast<int>(std::ceil(juce::jmax(textWidth("Factory", tokens::type::compactButton),
-                                                                  textWidth("From scratch", tokens::type::compactButton))));
-        const auto width = juce::jmin(area.getWidth(), (option + tokens::space::lg * 2) * 2);
-        auto row = area.removeFromTop(juce::jmax(matchMode_.preferredHeight(), matchTimeLimit_.preferredHeight()));
-        matchMode_.setBounds(row.removeFromLeft(width));
-        row.removeFromLeft(tokens::space::lg);
-        matchTimeLimit_.setBounds(row.removeFromLeft(tokens::canvas::prism::timeLimitWidth));
+        matchMode_.setBounds(area.removeFromTop(matchMode_.preferredHeight()));
         const auto lines = textWidth(matchModeCaption_.getText(), tokens::type::caption) > static_cast<float>(area.getWidth()) ? 2 : 1;
         matchModeCaption_.setBounds(area.removeFromTop(tokens::type::caption.lineHeight * lines));
+        area.removeFromTop(tokens::space::sm);
+        matchTimeLimit_.setBounds(area.removeFromTop(matchTimeLimit_.preferredHeight()).withWidth(tokens::canvas::prism::timeLimitWidth));
     }
     if (separate_.isVisible())
     {
@@ -1626,20 +1703,35 @@ void PrismPanel::layoutSettings(juce::Rectangle<int>& area)
 
 void PrismPanel::layoutScores(juce::Rectangle<int>& area)
 {
-    if (model_.match.scores.empty() && !extendMatch_.isVisible())
-        return;
     area.removeFromTop(tokens::space::md);
-    scoreGraph_ = area.removeFromTop(tokens::canvas::prism::scoreGraphHeight);
-    if (!extendMatch_.isVisible())
-        return;
-    auto row = area.removeFromTop(extendMatch_.preferredHeight());
-    extendMatch_.setBounds(row.removeFromLeft(extendMatch_.preferredWidth(tokens::space::md)));
-    row.removeFromLeft(tokens::space::xs);
-    stopAndKeep_.setBounds(row.removeFromLeft(stopAndKeep_.preferredWidth(tokens::space::md)));
+    if (startMatch_.isVisible() || extendMatch_.isVisible() || resultMode_.isVisible())
+    {
+        const auto height = resultMode_.isVisible() ? resultMode_.preferredHeight() : startMatch_.preferredHeight();
+        auto actions = area.removeFromTop(height);
+        if (resultMode_.isVisible())
+            resultMode_.setBounds(actions.removeFromRight(tokens::canvas::prism::resultSelectorWidth));
+        for (auto* button : { &startMatch_, &extendMatch_, &stopAndKeep_ })
+        {
+            if (!button->isVisible())
+                continue;
+            const auto width = button->preferredWidth(tokens::space::md);
+            button->setBounds(actions.removeFromLeft(width).withHeight(button->preferredHeight())
+                                  .withY(actions.getBottom() - button->preferredHeight()));
+            actions.removeFromLeft(tokens::space::sm);
+        }
+        area.removeFromTop(tokens::space::sm);
+    }
+    if (!model_.match.scores.empty() || extendMatch_.isVisible() || !model_.match.search.samples.empty())
+    {
+        auto plots = area.removeFromTop(tokens::canvas::prism::scoreGraphHeight);
+        scoreGraph_ = plots.removeFromLeft((plots.getWidth() - tokens::space::lg) / 2);
+        plots.removeFromLeft(tokens::space::lg);
+        searchGraph_ = plots;
+    }
     if (!stopPreview_.isVisible())
         return;
-    area.removeFromTop(tokens::space::xs);
-    row = area.removeFromTop(stopPreview_.preferredHeight());
+    area.removeFromTop(tokens::space::sm);
+    auto row = area.removeFromTop(stopPreview_.preferredHeight());
     const auto place = [&](ActionButton& button)
     {
         const auto width = button.preferredWidth(tokens::space::sm);
@@ -1651,6 +1743,8 @@ void PrismPanel::layoutScores(juce::Rectangle<int>& area)
         button.setBounds(row.removeFromLeft(width));
         row.removeFromLeft(tokens::space::xs);
     };
+    if (playReference_.isVisible())
+        place(playReference_);
     for (auto& button : previews_)
         if (button.isVisible())
             place(button);
@@ -1679,7 +1773,7 @@ void PrismPanel::layoutStems(juce::Rectangle<int>& area)
             line.removeFromLeft(tokens::space::xs);
         }
         area.removeFromTop(tokens::space::xs);
-        stemCaption_ = area.removeFromTop(tokens::type::caption.lineHeight);
+        stemCaption_ = area.removeFromTop(tokens::type::caption.lineHeight * 2);
     }
     notesTitle_ = {};
     if (noNotes_.isVisible() || notesCaption_.isVisible())
@@ -1707,7 +1801,7 @@ void PrismPanel::layoutMatch(juce::Rectangle<int>& area)
     if (saveCandidate_.isVisible() || openCandidate_.isVisible() || discardCandidate_.isVisible())
     {
         auto line = area.removeFromTop(juce::jmax(tokens::type::itemTitle.lineHeight, saveCandidate_.preferredHeight()));
-        // The score line keeps the candidate actions at its right end, in the order Open Candidate, Save As, Discard.
+        // The score line keeps the candidate actions at its right end.
         for (auto* button : { &discardCandidate_, &saveCandidate_, &openCandidate_ })
         {
             if (!button->isVisible())
@@ -1732,12 +1826,14 @@ void PrismPanel::layoutMatch(juce::Rectangle<int>& area)
     }
     if (matchChange_.isVisible())
         matchChange_.setBounds(area.removeFromTop(tokens::type::detail.lineHeight));
-    if (playReference_.isVisible())
+    if (playCandidate_.isVisible())
     {
         area.removeFromTop(tokens::space::xs);
         auto line = area.removeFromTop(juce::jmax(playReference_.preferredHeight(), loop_.preferredHeight()));
         for (auto* button : { &playReference_, &playCandidate_, &stopPlayback_ })
         {
+            if (button == &playReference_ && stopPreview_.isVisible())
+                continue;
             const auto width = button->preferredWidth(tokens::space::md);
             button->setBounds(line.removeFromLeft(width).withSizeKeepingCentre(width, button->preferredHeight()));
             line.removeFromLeft(tokens::space::xs);
@@ -1771,15 +1867,13 @@ void PrismPanel::layoutMatch(juce::Rectangle<int>& area)
 void PrismPanel::layoutRecent(juce::Rectangle<int>& area)
 {
     recentTitle_ = takeSection(area);
-    emptyRecent_ = model_.recent.empty() ? area.withHeight(tokens::type::caption.lineHeight * 2) : juce::Rectangle<int>();
-    // Rows that do not fit above the bottom of the column stay hidden.
-    const auto limit = area.getBottom();
+    emptyRecent_ = model_.recent.empty() ? area.removeFromTop(tokens::type::caption.lineHeight * 2) : juce::Rectangle<int>();
     for (std::size_t index = 0; index < recent_.size() && index < model_.recent.size(); ++index)
     {
         auto& row = *recent_[index];
         const auto bounds = area.removeFromTop(row.preferredHeight());
         row.setBounds(bounds);
-        row.setVisible(bounds.getBottom() <= limit);
+        row.setVisible(true);
         auto& remove = *recentRemove_[index];
         const auto size = remove.preferredSize();
         remove.setBounds(bounds.withTrimmedRight(tokens::space::md).removeFromRight(size).withSizeKeepingCentre(size, size));
@@ -1799,12 +1893,25 @@ void PrismPanel::layoutStatus(juce::Rectangle<int>& area)
 
 void PrismPanel::resized()
 {
-    auto area = getLocalBounds().reduced(margin, 0);
+    scroll_.setBounds(getLocalBounds());
+    scroll_.relayout();
+}
+
+int PrismPanel::layoutPage(int width)
+{
+    // Measure the complete page before clipping it to the visible height.
+    auto area = getLocalBounds().withWidth(width).reduced(margin, 0).withHeight(tokens::canvas::height * 3);
     area.removeFromTop(tokens::space::lg);
     const auto narrow = area.getWidth() < tokens::size::workflowNarrowWidth;
     const auto top = area.getY();
     title_ = area.removeFromTop(tokens::type::pageTitle.lineHeight);
     subtitle_ = area.removeFromTop(tokens::type::pageSubtitle.lineHeight);
+    if (changeSource_.isVisible())
+    {
+        const auto changeWidth = changeSource_.preferredWidth(tokens::space::md);
+        changeSource_.setBounds(title_.withWidth(juce::jmin(sourceColumnWidth, title_.getWidth())).removeFromRight(changeWidth)
+                                    .withHeight(changeSource_.preferredHeight()));
+    }
     if (narrow)
     {
         area.removeFromTop(tokens::space::md);
@@ -1818,69 +1925,57 @@ void PrismPanel::resized()
         area.setTop(juce::jmax(area.getY(), status.getY()));
     }
     area.removeFromTop(tokens::space::lg);
-    area.removeFromBottom(tokens::space::lg);
-    footer_ = area.removeFromBottom(tokens::type::caption.lineHeight);
-    area.removeFromBottom(tokens::space::md);
-
     divider_ = {};
-    if (area.getWidth() < tokens::size::workflowNarrowWidth)
+    layoutSource(area);
+    layoutWaveform(area);
+    if (narrow)
     {
-        // A narrow page shows one column in the order of the work.
-        const auto scores = !model_.match.scores.empty() || extendMatch_.isVisible();
-        layoutSource(area);
-        layoutWaveform(area);
-        layoutSettings(area);
-        if (!scores)
+        const auto hasPlots = extendMatch_.isVisible() || !model_.match.scores.empty();
+        if (!hasPlots)
+        {
+            layoutSettings(area);
             layoutStems(area);
+        }
         layoutScores(area);
         layoutMatch(area);
-        if (scores)
+        if (hasPlots)
+        {
+            layoutSettings(area);
             layoutStems(area);
-        if (drop_.isEmpty())
-            layoutYouTube(area);
-        layoutRecent(area);
-        return;
+        }
     }
-
-    // The source column gets the audio. The work area beside it shows the waveform over the stems and notes on the
-    // left and the match on the right. The first section title of the work area aligns with the drop target.
-    auto source = area.removeFromLeft(sourceColumnWidth);
-    const auto gap = area.removeFromLeft(tokens::space::xxl * 2);
-    divider_ = gap.withSizeKeepingCentre(static_cast<int>(tokens::size::hairline), gap.getHeight());
-    layoutSource(source);
-    layoutRecent(source);
-    area.setTop(area.getY() - tokens::space::xl);
-    layoutWaveform(area);
-    const auto split = area.getWidth() >= sourceColumnWidth * 2 + tokens::space::xxl
-                       && (!model_.match.scores.empty() || extendMatch_.isVisible());
-    if (!split)
+    else
     {
-        layoutSettings(area);
+        auto setup = area.removeFromLeft(juce::jmax(tokens::canvas::prism::setupMinimumWidth, area.getWidth() * 3 / 10));
+        auto gap = area.removeFromLeft(tokens::space::xxl);
+        layoutSettings(setup);
+        layoutStems(setup);
         layoutScores(area);
+        layoutMatch(area);
+        area.setTop(juce::jmax(setup.getY(), area.getY()));
+        gap.setBottom(area.getY());
+        if (waveform_->isVisible())
+            divider_ = gap.withTrimmedTop(tokens::space::md).withSizeKeepingCentre(
+                static_cast<int>(tokens::size::hairline), juce::jmax(0, gap.getHeight() - tokens::space::md));
     }
-    auto stems = area.removeFromLeft((area.getWidth() - tokens::space::xxl) / 2);
-    area.removeFromLeft(tokens::space::xxl);
-    if (split)
-    {
-        layoutSettings(stems);
-        layoutScores(area);
-    }
-    layoutStems(stems);
-    layoutMatch(area);
+    const auto height = juce::jmax(getHeight(), area.getY() + tokens::space::xxl + tokens::type::caption.lineHeight);
+    footer_ = getLocalBounds().withWidth(width).reduced(margin, 0).withHeight(tokens::type::caption.lineHeight)
+                  .withY(height - tokens::space::lg - tokens::type::caption.lineHeight);
+    return height;
 }
 
 juce::Point<float> PrismPanel::scorePosition(const PrismMatchModel::ScorePoint& point) const
 {
     auto graph = scoreGraph_;
-    graph.removeFromTop(tokens::type::caption.lineHeight);
+    graph.removeFromTop(tokens::type::caption.lineHeight * 2);
     graph.removeFromBottom(tokens::type::caption.lineHeight);
     const auto plot = graph.reduced(tokens::space::xs).toFloat();
-    const auto renders = static_cast<float>(model_.match.scores.back().renders);
+    const auto renders = juce::jmax(1.0f, static_cast<float>(model_.match.scores.back().renders));
     return { plot.getX() + plot.getWidth() * static_cast<float>(point.renders) / renders,
-             plot.getBottom() - plot.getHeight() * static_cast<float>(point.best) / 100.0f };
+             plot.getBottom() - plot.getHeight() * static_cast<float>(point.current) / 100.0f };
 }
 
-void PrismPanel::mouseDown(const juce::MouseEvent& event)
+void PrismPanel::playClosest(const juce::MouseEvent& event)
 {
     if (!stopPreview_.isVisible() || model_.match.scores.empty() || !scoreGraph_.contains(event.getPosition()))
         return;
@@ -1896,10 +1991,76 @@ void PrismPanel::mouseDown(const juce::MouseEvent& event)
         }
     }
     if (render)
-        send({ PrismActionKind::PreviewImprovement, {}, 0, model_.activeMatchRun, render });
+        send({ PrismActionKind::PreviewImprovement, model_.resultMode, 0, model_.activeMatchRun, render });
 }
 
-void PrismPanel::paint(juce::Graphics& graphics)
+void PrismPanel::paintSearch(juce::Graphics& graphics) const
+{
+    if (searchGraph_.isEmpty())
+        return;
+    auto graph = searchGraph_;
+    const auto& search = model_.match.search;
+    auto header = graph.removeFromTop(tokens::type::sectionTitle.lineHeight);
+    drawText(graphics, "CMA-ES SEARCH", header, tokens::type::sectionTitle);
+    if (!search.samples.empty())
+        drawText(graphics, "Generation " + juce::String(static_cast<juce::int64>(search.generation)), header,
+                 tokens::type::caption, juce::Justification::centredRight);
+    auto key = graph.removeFromTop(tokens::type::caption.lineHeight);
+    auto axes = graph.removeFromBottom(tokens::type::caption.lineHeight);
+    graphics.setColour(colour(tokens::colour::display));
+    graphics.fillRoundedRectangle(graph.toFloat(), tokens::size::insetRadius);
+    if (search.samples.empty())
+    {
+        drawText(graphics, "No search samples yet", graph, tokens::type::caption, juce::Justification::centred);
+        return;
+    }
+    const auto legend = [&](const juce::String& name, std::uint32_t ink)
+    {
+        const auto width = juce::roundToInt(textWidth(name, tokens::type::caption)) + tokens::space::md;
+        drawText(graphics, name, key.removeFromLeft(width), tokens::type::caption, colour(ink));
+    };
+    legend("Current", tokens::colour::press);
+    legend("Previous", tokens::colour::caption);
+    legend("Spread", tokens::colour::secondaryInk);
+    legend("Best", tokens::colour::glide);
+    drawText(graphics, "X: " + search.xLabel, axes.removeFromLeft(axes.getWidth() / 2), tokens::type::caption);
+    drawText(graphics, "Y: " + search.yLabel, axes, tokens::type::caption, juce::Justification::centredRight);
+    juce::Graphics::ScopedSaveState state(graphics);
+    graphics.reduceClipRegion(graph);
+    const auto plot = graph.reduced(tokens::space::sm).toFloat();
+    const auto position = [plot](PrismSearchPoint point)
+    {
+        return juce::Point<float> { plot.getX() + static_cast<float>(point.x) * plot.getWidth(),
+                                    plot.getBottom() - static_cast<float>(point.y) * plot.getHeight() };
+    };
+    if (search.majorRadius > 0 && search.minorRadius > 0)
+    {
+        // Rotate in normalized coordinates before stretching the two axes to the plot.
+        juce::Path ellipse;
+        const auto a = static_cast<float>(search.majorRadius);
+        const auto b = static_cast<float>(search.minorRadius);
+        ellipse.addEllipse(-a, -b, a * 2, b * 2);
+        const auto center = position(search.center);
+        const auto transform = juce::AffineTransform::rotation(static_cast<float>(search.angleRadians))
+                                   .scaled(plot.getWidth(), -plot.getHeight()).translated(center.x, center.y);
+        ellipse.applyTransform(transform);
+        graphics.setColour(colour(tokens::colour::secondaryInk));
+        graphics.strokePath(ellipse, juce::PathStrokeType(tokens::size::hairline));
+    }
+    const auto diameter = tokens::size::graphNodeDiameter;
+    const juce::Rectangle<float> dot(diameter, diameter);
+    graphics.setColour(colour(tokens::colour::caption));
+    for (const auto& point : search.previous)
+        graphics.drawEllipse(dot.withCentre(position(point)), tokens::size::hairline);
+    graphics.setColour(colour(tokens::colour::press));
+    for (const auto& point : search.samples)
+        graphics.fillEllipse(dot.withCentre(position(point)));
+    graphics.setColour(colour(tokens::colour::glide));
+    graphics.drawRect(dot.withCentre(position(search.best)).expanded(tokens::size::focusRingWidth),
+                      tokens::size::focusRingWidth);
+}
+
+void PrismPanel::paintPage(juce::Graphics& graphics)
 {
     graphics.fillAll(colour(tokens::colour::window));
     drawText(graphics, titleText, title_, tokens::type::pageTitle);
@@ -1942,10 +2103,14 @@ void PrismPanel::paint(juce::Graphics& graphics)
     }
 
     drawText(graphics, "SOURCE WAVEFORM", waveformTitle_, tokens::type::sectionTitle);
+    paintSearch(graphics);
+    if (!scoreGraph_.isEmpty())
+        drawText(graphics, "SCORE HISTORY", scoreGraph_.withHeight(tokens::type::sectionTitle.lineHeight),
+                 tokens::type::sectionTitle);
     if (!scoreGraph_.isEmpty() && model_.match.scores.empty())
     {
         auto header = scoreGraph_.withHeight(tokens::type::caption.lineHeight);
-        drawText(graphics, "Waiting for the first score", header, tokens::type::caption);
+        drawText(graphics, "Waiting for the first score", scoreGraph_, tokens::type::caption, juce::Justification::centred);
         drawText(graphics, "Limit " + juce::String(model_.activeMatchSeconds) + " s", header,
                  tokens::type::caption, juce::Justification::centredRight);
     }
@@ -1956,8 +2121,11 @@ void PrismPanel::paint(juce::Graphics& graphics)
         auto header = graph.removeFromTop(tokens::type::caption.lineHeight);
         const auto& scores = model_.match.scores;
         const auto& last = scores.back();
-        drawText(graphics, "Best " + juce::String(last.best) + "/100     Current " + juce::String(last.current)
-                 + "/100", header, tokens::type::compactButton);
+        auto key = graph.removeFromTop(tokens::type::caption.lineHeight);
+        drawText(graphics, "Current " + juce::String(last.current) + "/100",
+                 key.removeFromLeft(key.getWidth() / 2), tokens::type::compactButton, colour(tokens::colour::secondaryInk));
+        drawText(graphics, "Best " + juce::String(last.best) + "/100", key, tokens::type::compactButton,
+                 colour(tokens::colour::press));
         const auto limit = active ? " / " + juce::String(model_.activeMatchSeconds) : juce::String();
         drawText(graphics, juce::String(last.seconds, 1) + limit + " s", header, tokens::type::caption,
                  juce::Justification::centredRight);
@@ -1968,19 +2136,29 @@ void PrismPanel::paint(juce::Graphics& graphics)
         graphics.setColour(colour(tokens::colour::display));
         graphics.fillRoundedRectangle(graph.toFloat(), tokens::size::insetRadius);
         juce::Path trace;
+        juce::Path current;
         juce::Point<float> end;
         for (const auto& score : scores)
         {
-            const auto position = scorePosition(score);
+            const auto value = scorePosition(score);
+            auto best = score;
+            best.current = score.best;
+            const auto position = scorePosition(best);
             if (&score == &scores.front())
+            {
+                current.startNewSubPath(value);
                 trace.startNewSubPath(position);
+            }
             else
             {
+                current.lineTo(value);
                 trace.lineTo(position.x, end.y);
                 trace.lineTo(position);
             }
             end = position;
         }
+        graphics.setColour(colour(tokens::colour::secondaryInk));
+        graphics.strokePath(current, juce::PathStrokeType(tokens::size::hairline));
         graphics.setColour(colour(tokens::colour::press));
         graphics.strokePath(trace, juce::PathStrokeType(tokens::size::graphTraceWidth));
         constexpr auto diameter = tokens::size::graphNodeDiameter;
@@ -2021,7 +2199,9 @@ void PrismPanel::paint(juce::Graphics& graphics)
     if (!stemTitle_.isEmpty())
     {
         drawText(graphics, "STEMS", stemTitle_, tokens::type::sectionTitle);
-        drawText(graphics, stemText(model_), stemCaption_, tokens::type::caption);
+        graphics.setFont(font(tokens::type::caption));
+        graphics.setColour(colour(tokens::colour::secondaryInk));
+        graphics.drawFittedText(stemText(model_), stemCaption_, juce::Justification::topLeft, 2, 1.0f);
     }
 
     if (!notesTitle_.isEmpty())
