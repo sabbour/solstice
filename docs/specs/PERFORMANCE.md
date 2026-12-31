@@ -46,7 +46,7 @@ When you release a key, its tones take the release velocity for Lift. Two chords
 
 ### Play a melody inside a chord
 
-Smart Chords has five independent switches. Each starts off, including in older projects. A switch adds a response to a chord, not to an `Off` degree or a key outside the scale. Each MPE finger controls its own chord.
+Smart Chords has five independent switches below the degree faders in the desktop app and VST3. Each starts off, including in older projects. A switch adds a response to a chord, not to an `Off` degree or a key outside the scale. Each MPE finger controls its own chord.
 
 Hold C in C Major with `Triad` selected. Press adds the scale seventh, B. Ease the pressure to remove B. Glide changes the original melody note G to F on the left or A on the right. Return to the center for G. Small movements give vibrato. A larger movement selects a note without bending the whole chord. A small reversal near a boundary keeps the current note.
 

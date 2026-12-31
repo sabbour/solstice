@@ -22,6 +22,10 @@ Compare the new pitches with the direct tones. Keep the serial and deadline of e
 
 Strike uses the existing Strum deadline. At zero Strum, velocity sets a delay of up to 30 ms between notes. With a manual Strum, velocity scales its time and keeps its direction. Lift delays the direct melody release by up to 200 ms according to release velocity. Store its deadline with the tone. A restrike replaces a pending release. The Arpeggiator keeps its own gate. Reset clears all deadlines. Fixed storage keeps this work off the allocator.
 
+## Show the gestures in Smart Chords
+
+The desktop app and VST3 share one row of switches below the degree faders. Press, Glide, Slide, Strike and Lift each have a short help message. The row leaves the held degree marks visible. Add Bass, Auto Invert and Strum keep their positions.
+
 ## Build order
 
 Branch `feature/1063-chord-gestures` adds `SmartChordConfig::gestures` with five booleans: `press`, `glide`, `slide`, `strike` and `lift`. `synth::dreamySmartChords()` returns the example settings. The editor copies the switches both ways. Project state appends the switches after the [pattern routes](phase-1059-pattern-routes.md). Missing fields in earlier versions mean off.
