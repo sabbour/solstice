@@ -1015,11 +1015,11 @@ TEST_CASE("The PRISM match mode row matches the committed snapshots on the full 
         map.minorRadius = 0.16;
         map.angleRadians = 0.68;
         map.previous = { { 0.24, 0.19, 0.46 }, { 0.35, 0.24, 0.51 }, { 0.36, 0.46, 0.34 }, { 0.40, 0.78, 0.39 },
-                         { 0.50, 0.33, 0.31 }, { 0.53, 0.71, 0.38 }, { 0.57, 0.58, 0.24 }, { 0.61, 0.21, 0.42 },
-                         { 0.65, 0.41, 0.36 }, { 0.71, 0.70, 0.33 } };
-        map.samples = { { 0.43, 0.42, 0.40 }, { 0.50, 0.57, 0.32 }, { 0.68, 0.69, 0.19 }, { 0.55, 0.29, 0.44 },
-                        { 0.61, 0.72, 0.29 }, { 0.63, 0.46, 0.22 }, { 0.73, 0.36, 0.39 }, { 0.78, 0.81, 0.37 },
-                        { 0.88, 0.61, 0.45 }, { 0.76, 0.55, 0.25 } };
+                         { 0.50, 0.33, 0.41 }, { 0.53, 0.71, 0.31 }, { 0.57, 0.58, 0.38 }, { 0.61, 0.21, 0.42 },
+                         { 0.65, 0.41, 0.36 }, { 0.71, 0.70, 0.43 } };
+        map.samples = { { 0.43, 0.42, 0.40 }, { 0.50, 0.57, 0.42 }, { 0.68, 0.69, 0.23 }, { 0.55, 0.29, 0.44 },
+                        { 0.61, 0.72, 0.35 }, { 0.63, 0.46, 0.34 }, { 0.73, 0.36, 0.39 }, { 0.78, 0.81, 0.37 },
+                        { 0.88, 0.61, 0.45 }, { 0.76, 0.55, 0.33 } };
         for (auto* points : { &map.previous, &map.samples })
         {
             const auto generation = points == &map.samples ? map.generation : map.generation - 1;
@@ -1030,7 +1030,7 @@ TEST_CASE("The PRISM match mode row matches the committed snapshots on the full 
                 point.draw = i;
                 point.render = (generation - 1) * points->size() + i + 2;
                 point.values = map.heatmap[generation - 1];
-                if (point.render != 74 && point.render != 68)
+                if (point.render != 74 && point.render != 67)
                 {
                     point.values[2] = point.x;
                     point.values[3] = point.y;
@@ -1038,7 +1038,7 @@ TEST_CASE("The PRISM match mode row matches the committed snapshots on the full 
             }
         }
         map.best = map.samples[2];
-        running.previews = { running.match.scores[8], running.match.scores[7], running.match.scores[5] };
+        running.previews = { running.match.scores[8], running.match.scores[7], running.match.scores[9] };
         running.playingRender = 67;
         prism.setModel(running);
         auto& page = *prism.waveformView().getParentComponent();
@@ -1093,9 +1093,7 @@ TEST_CASE("The PRISM match mode row matches the committed snapshots on the full 
         toggle->onClick();
         auto* viewport = prism.waveformView().findParentComponentOfClass<juce::Viewport>();
         REQUIRE(viewport != nullptr);
-        auto* plot = page.findChildWithID("prism.searchMap");
-        REQUIRE(plot != nullptr);
-        viewport->setViewPosition(0, plot->getY() - ui::tokens::space::xxl * 2);
+        viewport->setViewPosition(0, prism.resultModeSelector().getY() - ui::tokens::space::md);
         checkSnapshot(shell, "prism-match-heatmap-" + (width == 0 ? juce::String("canvas") : juce::String(width)), update);
         shell.setPage(nullptr, {});
     }
