@@ -11,9 +11,9 @@ Download the [signed Windows x64 Dev installer](https://github.com/sabbour/solst
 
 [![Watch the Solstice sound design tour](docs/site/public/images/hero-synth.png)](https://github.com/sabbour/solstice/releases/download/sound-design-tour/Solstice.mp4)
 
-[Watch the video (7:10)](https://github.com/sabbour/solstice/releases/download/sound-design-tour/Solstice.mp4) · [English captions](https://github.com/sabbour/solstice/releases/download/sound-design-tour/Solstice.srt)
+[Watch the video (3:06)](https://github.com/sabbour/solstice/releases/download/sound-design-tour/Solstice.mp4) · [English captions](https://github.com/sabbour/solstice/releases/download/sound-design-tour/Solstice.srt)
 
-Build a brass sound and bend one note of a chord on the Seaboard. Set Unison to five voices on a PRISM lead and build a dotted rhythm. Compare Rast and Bayati, then layer organ and bass on two Solstice VST3 tracks.
+Hear how detuning changes a brass sound and how FM sharpens a bass line. Follow PRISM from a four-second recording to a playable lead. Listen to the organ, bass and lead from Veridis Quo on their own, then together. The tour ends with Smart Chords, MPE and two Maqam tunings.
 
 ## What Solstice does
 
