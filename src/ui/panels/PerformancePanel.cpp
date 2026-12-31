@@ -13,6 +13,19 @@ namespace
 constexpr int macroX { 3 };
 constexpr int macroY { 4 };
 constexpr int degreeCount { 7 };
+struct ChordGesture
+{
+    const char* label;
+    bool PerformanceSettings::* setting;
+    const char* help;
+};
+constexpr std::array<ChordGesture, 5> chordGestures {{
+    { "Press", &PerformanceSettings::chordPress, "Press harder to add the scale seventh." },
+    { "Glide", &PerformanceSettings::chordGlide, "Move left or right to play the next lower or higher scale note in the melody." },
+    { "Slide", &PerformanceSettings::chordSlide, "Slide up to raise the inner note by one octave." },
+    { "Strike", &PerformanceSettings::chordStrike, "Strike harder to roll the chord faster." },
+    { "Lift", &PerformanceSettings::chordLift, "Release faster to let the melody ring longer." }
+}};
 constexpr std::array<const char*, 3> moduleNames { "Smart Chords", "Arpeggiator", "Audio Effects" };
 // Fader order matches the stable ChordShape IDs.
 constexpr std::array<const char*, 9> shapeNames { "Off", "5th", "Triad", "Sus4", "6th", "7th", "9th", "11th", "5+12" };
@@ -406,6 +419,7 @@ public:
 
     ModuleTile chords { moduleNames[0] };
     std::array<VerticalSlider, degreeCount> shapes;
+    std::array<Toggle, chordGestures.size()> gestures;
     Toggle bass { Toggle::Style::Checkbox };
     Toggle invert { Toggle::Style::Checkbox };
     HorizontalSlider strum;
@@ -565,6 +579,16 @@ PerformancePanel::PerformancePanel() : parts_(std::make_unique<Parts>())
             send(settings);
         });
         p.chords.addAndMakeVisible(shape);
+    }
+    for (std::size_t i = 0; i < chordGestures.size(); ++i)
+    {
+        p.gestures[i].setEventCallback([this, field = chordGestures[i].setting](const ControlEvent& event)
+        {
+            auto settings = model_.settings;
+            settings.*field = event.value > 0.5;
+            send(settings);
+        });
+        p.chords.addAndMakeVisible(p.gestures[i]);
     }
     p.bass.setEventCallback([this](const ControlEvent& event)
     {
@@ -932,6 +956,13 @@ void PerformancePanel::update()
             valueModel("perform.shape." + juce::String(degree + 1), degreeName(s, degree), shape, 0.0, lastShape,
                        shapeNames[static_cast<std::size_t>(juce::jlimit(0, lastShape, shape))]));
     }
+    for (std::size_t i = 0; i < chordGestures.size(); ++i)
+    {
+        const auto& gesture = chordGestures[i];
+        auto control = switchModel("perform.chord." + juce::String(gesture.label).toLowerCase(), gesture.label, s.*gesture.setting);
+        control.help = HelpModel { control.id, control.label, gesture.help };
+        p.gestures[i].setModel(std::move(control));
+    }
     p.bass.setModel(switchModel("perform.bass", "Add Bass", s.bass));
     p.invert.setModel(switchModel("perform.invert", "Auto Invert", s.invert));
     auto strum = valueModel("perform.strum", "Strum", s.strum, -100.0, 100.0);
@@ -1208,6 +1239,10 @@ void PerformancePanel::resized()
         p.strum.setBounds(footer);
         p.bass.setBounds(options.removeFromLeft(tokens::size::controlColumn * 3 / 2));
         p.invert.setBounds(options.removeFromLeft(tokens::size::controlColumn * 3 / 2));
+        auto gestures = body.removeFromBottom(tokens::size::controlHeight);
+        const auto gestureWidth = gestures.getWidth() / static_cast<int>(p.gestures.size());
+        for (auto& gesture : p.gestures)
+            gesture.setBounds(gestures.removeFromLeft(gestureWidth));
         auto faders = body.withSizeKeepingCentre(body.getWidth(), p.shapes[0].preferredHeight());
         const auto faderWidth = faders.getWidth() / degreeCount;
         for (auto& shape : p.shapes)

@@ -245,6 +245,44 @@ TEST_CASE("PERFORM ends a pad contact when a press releases without a move")
     CHECK_FALSE(panel.model().settings.pads[0].contact);
 }
 
+TEST_CASE("PERFORM changes each Smart Chord gesture independently and restores the switches without an edit")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    PerformancePanel panel;
+    panel.setSize(tokens::canvas::width, tokens::canvas::height - tokens::size::topBarHeight);
+    auto model = basicModel();
+    model.settings.chords = true;
+    model.settings.strum = -32;
+    panel.setModel(model);
+    std::vector<PerformancePanelAction> actions;
+    panel.setActionCallback([&actions](const auto& action) { actions.push_back(action); });
+
+    auto* tile = panel.shape(0).getParentComponent();
+    REQUIRE(tile != nullptr);
+    const auto check = [&](const char* id, bool PerformanceSettings::* field)
+    {
+        INFO(id);
+        auto* gesture = dynamic_cast<Toggle*>(tile->findChildWithID(id));
+        REQUIRE(gesture != nullptr);
+        CHECK_FALSE(gesture->isOn());
+        CHECK(gesture->keyPressed(key(juce::KeyPress::spaceKey)));
+        REQUIRE(actions.size() == 1);
+        auto expected = model.settings;
+        expected.*field = true;
+        CHECK(std::get<PerformanceSettingsChange>(actions.front()).settings == expected);
+        CHECK(gesture->isOn());
+        panel.setModel(model);
+        CHECK_FALSE(gesture->isOn());
+        CHECK(actions.size() == 1);
+        actions.clear();
+    };
+    check("perform.chord.press", &PerformanceSettings::chordPress);
+    check("perform.chord.glide", &PerformanceSettings::chordGlide);
+    check("perform.chord.slide", &PerformanceSettings::chordSlide);
+    check("perform.chord.strike", &PerformanceSettings::chordStrike);
+    check("perform.chord.lift", &PerformanceSettings::chordLift);
+}
+
 TEST_CASE("PERFORM degree faders step through every chord shape in stored ID order")
 {
     const juce::ScopedJuceInitialiser_GUI juce;
@@ -439,7 +477,8 @@ TEST_CASE("PERFORM reaches each setting by keyboard and names it")
             reached.push_back(control->getTitle());
         }
     }
-    for (const auto* title : { "BPM", "Free beat", "Arp start", "Pattern Hold", "Reverb Hold", "Swing", "Gate", "Strum" })
+    for (const auto* title : { "BPM", "Free beat", "Arp start", "Pattern Hold", "Reverb Hold", "Swing", "Gate", "Strum",
+                               "Press", "Glide", "Slide", "Strike", "Lift" })
     {
         INFO(title);
         CHECK(std::find(reached.begin(), reached.end(), juce::String(title)) != reached.end());

@@ -38,6 +38,9 @@ ui::PerformancePanelModel fixtureModel(PerformanceView view)
     settings.pads[3].x = settings.pads[3].y = 0.5f;
     if (view == PerformanceView::Multi)
     {
+        settings.chordPress = true;
+        settings.chordGlide = true;
+        settings.chordLift = true;
         // Degrees that no key holds show the added shapes: C Sus4, E 7th, F 11th and G 9th.
         settings.shapes[2] = 3;
         settings.shapes[4] = 5;
