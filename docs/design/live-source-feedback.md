@@ -32,7 +32,7 @@ The static span must use the same rule, or the marker can leave the range that t
 
 This marker is the route sum, not the value that the consumer applies. It does not include the clamp of the consumer or the Keytracking modes. The 48 applied positions and the effect mixes stay on their exact path, and the route sum does not replace them. The engine stamp, the stale limit, and the page rules of the live destination design apply to both.
 
-The editor finds the knobs on the shown page. It walks the `SYNTH` or `EFFECTS` page and the lower workspace for visible knobs with a static span. A tick does not rebuild a model or run layout, and `Knob::setModulationCurrent()` does nothing for an equal value.
+The editor finds the knobs on the shown page. It checks `SYNTH`, `ROUTING`, or `EFFECTS` and the lower workspace for visible knobs with a static span. A page change clears the old markers. A tick does not rebuild a model or run layout, and `Knob::setModulationCurrent()` does nothing for an equal value.
 
 ## Build order
 
