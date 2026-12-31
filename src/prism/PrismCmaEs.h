@@ -10,6 +10,33 @@
 namespace solstice::prism
 {
 
+/** Owned coordinates on the first two control ranges, each from zero to one. */
+struct PrismSearchPoint
+{
+    double x = 0.0;
+    double y = 0.0;
+};
+
+/** One completed generation. The ellipse spans one population standard deviation.
+ * The major axis angle increases counterclockwise from positive X, with Y up.
+ * Each list holds at most 64 draws. The best point includes the baseline.
+ */
+struct PrismSearchGeneration
+{
+    std::size_t generation = 0;
+    std::string xLabel, yLabel;
+    std::vector<PrismSearchPoint> samples, previous;
+    PrismSearchPoint best, center;
+    double majorRadius = 0.0;
+    double minorRadius = 0.0;
+    double angleRadians = 0.0;
+};
+
+/** The calling thread lends one snapshot after each complete generation with
+ * two or more controls. Return promptly without throwing. Empty disables reports.
+ */
+using PrismSearchProgress = std::function<void(const PrismSearchGeneration&)>;
+
 /** One active, unpinned continuous control. The caller owns its ID and values. */
 struct PrismCmaEsControl
 {
@@ -34,6 +61,7 @@ struct PrismCmaEsRequest
     /** Zero selects 4 + floor(3 * log(number of controls)). */
     std::size_t population = 0;
     std::uint64_t seed = 0;
+    PrismSearchProgress search;
 };
 
 /** Completed, cancelled, and failed searches own their best completed candidate. */

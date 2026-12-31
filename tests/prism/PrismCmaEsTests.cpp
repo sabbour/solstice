@@ -37,6 +37,8 @@ TEST_CASE("CMA-ES counts a full population for each generation and is repeatable
         return quadratic(point);
     });
     std::vector<std::vector<double>> second;
+    std::vector<PrismSearchGeneration> plots;
+    input.search = [&](const auto& plot) { plots.push_back(plot); };
     const auto b = runPrismCmaEs(input, [&](const auto& point) {
         second.push_back(point);
         return quadratic(point);
@@ -51,7 +53,41 @@ TEST_CASE("CMA-ES counts a full population for each generation and is repeatable
     CHECK(b.bestValues == a.bestValues);
     CHECK(b.bestLosses == a.bestLosses);
     CHECK(first == second);
+    REQUIRE(plots.size() == a.generations);
+    CHECK(plots.front().previous.empty());
+    CHECK(plots.back().best.x == doctest::Approx((a.bestValues[0] + 3.0) / 5.0));
+    CHECK(plots.back().best.y == doctest::Approx((a.bestValues[1] - 10.0) / 10.0));
+    for (std::size_t generation = 0; generation < 2; ++generation) {
+        const auto& plot = plots[generation];
+        CHECK(plot.generation == generation + 1);
+        CHECK(plot.xLabel == "x");
+        CHECK(plot.yLabel == "y");
+        REQUIRE(plot.samples.size() == a.population);
+        double x = 0.0, y = 0.0, spread = 0.0, cross = 0.0;
+        for (std::size_t i = 0; i < a.population; ++i) {
+            const auto& raw = first[1 + generation * a.population + i];
+            const auto& point = plot.samples[i];
+            CHECK(point.x == doctest::Approx((raw[0] + 3.0) / 5.0));
+            CHECK(point.y == doctest::Approx((raw[1] - 10.0) / 10.0));
+            x += point.x;
+            y += point.y;
+            const auto dx = point.x - plot.center.x, dy = point.y - plot.center.y;
+            spread += dx * dx + dy * dy;
+            cross += dx * dy;
+        }
+        CHECK(plot.center.x == doctest::Approx(x / a.population));
+        CHECK(plot.center.y == doctest::Approx(y / a.population));
+        const auto major = plot.majorRadius * plot.majorRadius;
+        const auto minor = plot.minorRadius * plot.minorRadius;
+        CHECK(major >= minor);
+        CHECK(major + minor == doctest::Approx(spread / a.population));
+        CHECK((major - minor) * std::sin(2.0 * plot.angleRadians) == doctest::Approx(2.0 * cross / a.population));
+    }
+    REQUIRE(plots[1].previous.size() == a.population);
+    CHECK(plots[1].previous.front().x == plots[0].samples.front().x);
+    CHECK(plots[1].previous.back().y == plots[0].samples.back().y);
 
+    input.search = {};
     input.seed = 9;
     std::vector<double> other;
     std::size_t otherCalls = 0;
@@ -79,6 +115,7 @@ TEST_CASE("CMA-ES reflects out-of-range proposals and retains boundary optima")
     auto input = request();
     input.controls = {{"x", -2.0, 2.0, -2.0, 1.0}};
     input.population = 6;
+    input.search = [](const auto&) { FAIL("One control cannot define two search axes."); };
     std::size_t calls = 0;
     const auto result = runPrismCmaEs(input, [&](const auto& point) {
         ++calls;
@@ -126,6 +163,7 @@ TEST_CASE("CMA-ES does not accept a later paired result after cancellation")
 {
     auto input = request();
     input.initialLosses = {10.0};
+    input.search = [](const auto&) { FAIL("A partial generation has no plot."); };
     bool stopped = false, secondRecorded = false;
     const auto result = runPrismCmaEs(input, quadratic, [&] { return stopped; },
         [&](const auto&, const auto&) {
