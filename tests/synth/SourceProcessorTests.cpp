@@ -3768,40 +3768,6 @@ TEST_CASE("mono Voice Mode plays the last held key on one voice")
     CHECK(hasAudio (moved.left));
 }
 
-TEST_CASE("Mono Legato keeps the first chord key after a short release")
-{
-    const GeneratedAssets assets;
-    const auto setup = graphDocument (0x01U, "1", "0", "0", {
-        {"Voice Mode", "2"}, {"Source 1 Pitch Keytracking Enabled", "1"},
-        {"Amp Envelope Sustain", "1"}, {"Amp Envelope Release", "0.009"},
-        {"Output to Dry Mixer Gain", "0"}});
-    const auto document = withAmpEnvelopeOutput (*setup);
-    const auto compiled = compileRuntimePreset (*document, assets);
-    REQUIRE(compiled.preset);
-
-    const auto renderChord = [&] (std::size_t gap, bool chord)
-    {
-        constexpr std::size_t release = 2400;
-        const auto start = release + gap;
-        std::vector<MidiEvent> events {
-            {MidiEvent::Type::NoteOn, 16, 48, 100},
-            {MidiEvent::Type::NoteOff, release, 48, 0},
-            {MidiEvent::Type::NoteOn, start, 60, 100},
-        };
-        if (chord)
-        {
-            events.push_back ({MidiEvent::Type::NoteOn, start, 64, 100});
-            events.push_back ({MidiEvent::Type::NoteOn, start, 67, 100});
-        }
-        return routeTimeline (*compiled.preset, start + 2048, events).left;
-    };
-    const auto firstKey = renderChord (4800, false);
-    REQUIRE(std::any_of (firstKey.end() - 1024, firstKey.end(),
-                         [] (float sample) { return std::abs (sample) > 0.001F; }));
-    CHECK(renderChord (4800, true) == firstKey);
-    CHECK(renderChord (12000, true) != renderChord (12000, false));
-}
-
 TEST_CASE("Portamento Duration changes mono legato pitch motion")
 {
     const GeneratedAssets assets;

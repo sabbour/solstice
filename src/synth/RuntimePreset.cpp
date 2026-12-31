@@ -5223,7 +5223,6 @@ void PresetProcessor::adoptVoicesFrom (PresetProcessor& previous) noexcept
         monoVoice = previous.monoVoice;
         monoSounding = previous.monoSounding;
         monoLegatoHoldUntil = previous.monoLegatoHoldUntil;
-        monoReleaseUntil = previous.monoReleaseUntil;
     }
     releaseGates = previous.releaseGates;
     freeMultiMod = previous.freeMultiMod;
@@ -5790,7 +5789,6 @@ void PresetProcessor::reset() noexcept
     monoHeldCount = 0;
     monoVoice = -1;
     monoLegatoHoldUntil = 0;
-    monoReleaseUntil = 0;
     releaseGates = {};
     stagedDestination = {};
     liveSourceCutoffReads_ = 0;
@@ -5942,11 +5940,6 @@ void PresetProcessor::processBlock (
         if (event.type == MidiEvent::Type::AllNotesOff || event.type == MidiEvent::Type::AllSoundOff
             || event.type == MidiEvent::Type::Reset)
             monoHeldCount = 0;
-        if (event.type == MidiEvent::Type::AllSoundOff || event.type == MidiEvent::Type::Reset)
-        {
-            monoLegatoHoldUntil = 0;
-            monoReleaseUntil = 0;
-        }
         if ((! noteOn && ! noteOff) || event.note < 0 || event.note > 127
             || event.velocity < 0 || event.velocity > 127)
         {
@@ -5997,11 +5990,9 @@ void PresetProcessor::processBlock (
             }
             // Mono plays one voice, so a new key after a release starts that voice again.
             if (legatoMode && monoVoice >= 0
-                && (eventFrame < monoReleaseUntil
-                    || noteModulation[static_cast<std::size_t> (monoVoice)].active))
+                && noteModulation[static_cast<std::size_t> (monoVoice)].active)
                 monoLegatoHoldUntil = eventFrame
                     + static_cast<std::uint64_t> (std::lround (48.0 * rate / 48000.0));
-            monoReleaseUntil = 0;
             play (event, false);
             return;
         }
@@ -6019,10 +6010,6 @@ void PresetProcessor::processBlock (
             play (monoHeld[monoHeldCount - 1], legatoMode);
             return;
         }
-        // A short release can stop producing audio before it stops affecting legato key changes.
-        if (legatoMode)
-            monoReleaseUntil = eventFrame + 1
-                + static_cast<std::uint64_t> (std::lround (0.1 * rate));
         dispatchMidi (event);
     };    midiTransformer.beginBlock (rate, performance.tempoBpm, performance.config, performance.transport,
                                 performanceFrame, processMidi);
