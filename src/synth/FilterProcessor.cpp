@@ -144,9 +144,8 @@ double ladderDrive (double drive) noexcept
 }
 
 // The Drive stage is a cubic soft clip. Its output stops at 2/3 of driveClip.
-double ladderClip (double input) noexcept
+double ladderClip (double input, double driveClip) noexcept
 {
-    constexpr double driveClip = 0.659;
     const double z = std::clamp (input / driveClip, -1.0, 1.0);
     return driveClip * (z - z * z * z / 3.0);
 }
@@ -156,7 +155,8 @@ double ladderClip (double input) noexcept
 struct FilterProcessor::State
 {
     State (const FilterConfig& config, double rate)
-        : type (config.type), toneEnabled (config.toneEnabled), tonePost (config.tonePost),
+        : type (config.type), legacyLadder (config.legacyLadder),
+          toneEnabled (config.toneEnabled), tonePost (config.tonePost),
           sampleRate (rate)
     {
         baseDrive = bounded (config.drive, 0.0, 1.0, 0.0);
@@ -462,10 +462,12 @@ struct FilterProcessor::State
         }
         else
         {
-            if (driveGain != 1.0)
-                value = ladderClip (driveGain * value);
             if (ladder.feedback != 0.0)
+            {
+                if (legacyLadder || driveGain != 1.0)
+                    value = ladderClip (driveGain * value, legacyLadder ? 0.9 : 0.659);
                 value = ladder.process (type, value, channel.ladder);
+            }
             else if (stateVariable)
             {
                 value = sv.process (response, value, channel.sv[0]);
@@ -596,6 +598,7 @@ private:
     }
 
     FilterType type;
+    bool legacyLadder;
     bool toneEnabled, tonePost;
     double sampleRate, cutoff = 0.0, q = butterworth, keytracking = 0.0;
     int keytrackingShift = 0;

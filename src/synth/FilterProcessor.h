@@ -24,6 +24,7 @@ struct FilterConfig
     // Semitones that Octave Shift and Transpose add to the played note before keytracking.
     int keytrackingShift = 0;
     double drive = 0.0;
+    bool legacyLadder = false; // Equator 1 keeps a fixed soft clip without a Drive control.
     double combDelaySeconds = 0.005;
     double combMix = 0.0;
     double combFeedback = 0.0;
