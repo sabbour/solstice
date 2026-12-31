@@ -129,12 +129,21 @@ class ScratchDeliveryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "vocabulary differs"):
             delivery.check_manifest(changed)
 
+    def test_accepts_bundled_model_but_rejects_mixed_schema_revisions(self):
+        folder = ROOT / "tools" / "prism"
+        delivery.verify(folder)
+        data = json.loads((folder / delivery.MANIFEST).read_bytes())
+        for key in ("schema_sha256", "field_schema_sha256"):
+            mixed = dict(data, **{key: delivery.digest(ROOT / delivery.SCHEMA_FILES[key])})
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, "unsupported"):
+                delivery.check_manifest(mixed)
+
     def test_native_contract_keeps_both_checkout_hashes_and_vocabulary_order(self):
         native = (ROOT / "src" / "app" / "PrismJointMatch.cpp").read_text()
-        helper = native.split("bool scratchSchemaHash", 1)[1].split("std::string assetIdentity", 1)[0]
+        helper = native.split("bool scratchSchemaHashes", 1)[1].split("std::string assetIdentity", 1)[0]
         actual = set(re.findall(r"[0-9a-f]{64}", helper))
-        self.assertEqual(actual, set().union(*(delivery.supported_hashes(path)
-                                               for path in delivery.SCHEMA_FILES.values())))
+        current = set().union(*(delivery.supported_hashes(path) for path in delivery.SCHEMA_FILES.values()))
+        self.assertEqual(actual, current | delivery.TRAINING_DOCUMENT | delivery.TRAINING_FIELDS)
         array = native.split("std::array<std::pair<std::string_view, int>, 58>", 1)[1].split("}};", 1)[0]
         actual = [(key, int(width)) for key, width in re.findall(r'\{"([^"]+)", (\d+)\}', array)]
         vocabulary = json.loads((ROOT / "tools" / "prism" / "scratch-model.json").read_bytes())
