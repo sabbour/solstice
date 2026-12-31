@@ -458,7 +458,7 @@ void EditorController::attach(EditorView& view)
                 const auto result = engine_.setPerformanceConfig(editor::performanceConfig(change->settings));
                 if (!result.ok())
                 {
-                    showMessage(result.error);
+                    attachment_->parts.showMessage(result.error);
                     refresh();
                 }
             }
@@ -1176,11 +1176,7 @@ void EditorController::timerCallback()
     view.perform().setPianoFeedback(feedback);
     {
         // The engine reports what the note tools play. The view draws it at the timer rate and keeps no clock.
-        const auto activity = engine_.performanceActivity();
-        ui::PerformancePlayback playback;
-        playback.steps = activity.steps;
-        for (std::size_t note = 0; note < 128; ++note)
-            playback.generated.set(note, ((activity.notes[note / 64] >> (note % 64)) & 1U) != 0);
+        auto playback = performancePlayback(engine_.performanceActivity());
         for (std::size_t index = 0; index < engineFeedback.noteCount; ++index)
             if (engineFeedback.notes[index].active)
                 playback.held.push_back(engineFeedback.notes[index].note);

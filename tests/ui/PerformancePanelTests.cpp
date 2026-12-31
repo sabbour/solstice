@@ -101,6 +101,82 @@ TEST_CASE("PERFORM marks a changed pattern with a star and reads the Hits of the
     CHECK(accessibleValue(panel.ring()) == "Layer 2 Hits, 12");
 }
 
+TEST_CASE("PERFORM edits each pattern route on its own layer and keeps playback out of the base")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    PerformancePanel panel;
+    panel.setBounds(0, 0, tokens::canvas::width, tokens::canvas::height - tokens::size::topBarHeight);
+    auto model = basicModel();
+    model.settings.arpeggiator = true;
+    panel.setModel(model);
+    int edits = 0;
+    panel.setActionCallback([&](const PerformancePanelAction& action)
+    {
+        REQUIRE(std::holds_alternative<PerformanceSettingsChange>(action));
+        CHECK(std::get<PerformanceSettingsChange>(action).settings == panel.model().settings);
+        ++edits;
+    });
+    REQUIRE(panel.routesView().keyPressed(key(juce::KeyPress::spaceKey)));
+    CHECK_FALSE(panel.ring().isVisible());
+    auto* tile = panel.routesView().getParentComponent();
+    const std::array<const char*, 4> names { "rate", "gate", "hits", "offset" };
+    const std::array<int, 4> sources { 1, 5, 10, 12 };
+    for (std::size_t i = 0; i < names.size(); ++i)
+    {
+        const auto id = "perform.route." + juce::String(names[i]);
+        auto* source = dynamic_cast<ComboBox*>(tile->findChildWithID(id + ".source"));
+        auto* amount = dynamic_cast<Stepper*>(tile->findChildWithID(id + ".amount"));
+        auto* bypass = dynamic_cast<Toggle*>(tile->findChildWithID(id + ".bypass"));
+        REQUIRE(source != nullptr);
+        REQUIRE(amount != nullptr);
+        REQUIRE(bypass != nullptr);
+        CHECK(source->isVisible());
+        CHECK_FALSE(amount->model().enabled);
+        for (int n = 0; n < sources[i]; ++n)
+            REQUIRE(source->keyPressed(key(juce::KeyPress::downKey)));
+        REQUIRE(amount->keyPressed(key(juce::KeyPress::leftKey)));
+        CHECK(source->model().note.contains("Unavailable"));
+        REQUIRE(bypass->keyPressed(key(juce::KeyPress::spaceKey)));
+        const auto& route = panel.model().settings.routes[0][i];
+        CHECK(route.source == sources[i]);
+        CHECK(route.amount == -1);
+        CHECK(route.bypassed);
+        panel.selectLayer(2);
+        CHECK(source->shownText() == "None");
+        panel.selectLayer(0);
+        CHECK(bypass->isOn());
+        REQUIRE(bypass->keyPressed(key(juce::KeyPress::spaceKey)));
+        REQUIRE(source->keyPressed(key(juce::KeyPress::downKey)));
+        CHECK(route.amount == -1);
+        CHECK(route.source == sources[i] + 1);
+        REQUIRE(source->keyPressed(key(juce::KeyPress::deleteKey)));
+        CHECK(route.source == 0);
+        CHECK(route.amount == 0);
+        CHECK_FALSE(route.bypassed);
+    }
+    CHECK(panel.model().settings == model.settings);
+    const auto before = edits;
+    model.settings.routes[0][2] = { 12, -24 };
+    panel.setModel(model);
+    PerformancePlayback playback;
+    playback.availableSources = 1U << 12;
+    playback.steps[0] = 0;
+    playback.effective[0].hits = 0;
+    panel.setPlayback(playback);
+    auto* source = dynamic_cast<ComboBox*>(tile->findChildWithID("perform.route.hits.source"));
+    REQUIRE(source != nullptr);
+    CHECK(source->model().note.contains("Active. Base 24. Now 0"));
+    REQUIRE(panel.routesView().keyPressed(key(juce::KeyPress::spaceKey)));
+    CHECK(accessibleValue(panel.ring()) == "Layer 1 Hits, 0, silent");
+    playback.effective[0].hits = 12;
+    panel.setPlayback(playback);
+    CHECK(accessibleValue(panel.ring()) == "Layer 1 Hits, 12");
+    panel.setPlayback({});
+    CHECK(accessibleValue(panel.ring()) == "Layer 1 Hits, 24");
+    CHECK(panel.model().settings == model.settings);
+    CHECK(edits == before);
+}
+
 TEST_CASE("PERFORM draws 16 positions for a Straight layer and 24 for a Triplet layer")
 {
     PerformanceLayerSettings layer;

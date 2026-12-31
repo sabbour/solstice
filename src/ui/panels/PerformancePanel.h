@@ -177,6 +177,8 @@ struct PerformancePlayback
     std::array<int, performanceLayerCount> steps { -1, -1, -1 };
     std::bitset<128> generated;
     std::vector<int> held;
+    std::array<PerformanceLayerSettings, performanceLayerCount> effective {}; // Valid at steps >= 0.
+    unsigned availableSources {}; // Bit index is the source ID.
 };
 
 bool operator==(const PerformancePlayback& a, const PerformancePlayback& b) noexcept;
@@ -233,6 +235,7 @@ public:
     /** Returns the piano at the bottom of the view. The panel owns it. */
     PianoKeyboard& piano() noexcept;
     TabButton& layerTab(int layer) noexcept;
+    Toggle& routesView() noexcept;
     Knob& hits() noexcept;
     ComboBox& pattern() noexcept;
     Toggle& patternHold() noexcept;
@@ -262,11 +265,13 @@ private:
 
     void send(PerformanceSettings settings);
     void update();
+    void updatePlayback();
 
     PerformancePanelModel model_;
     PerformancePanelCallback callback_;
     int selectedLayer_ { 0 };
     bool collapsed_ { false };
+    bool routesShown_ { false };
     bool single_ { false };
     int selectedEffect_ { 0 };
     PerformancePlayback playback_;

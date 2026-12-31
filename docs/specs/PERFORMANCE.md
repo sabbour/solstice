@@ -96,6 +96,8 @@ A tempo change keeps the elapsed fraction of the step. A change to timing, gate 
 
 ### Modulate a pattern
 
+Select a layer and turn on **Routes** in the Arpeggiator header. Each row shows the source, signed amount, bypass switch and route state. **Base** shows the saved value. **Now** shows the value at the last step start. To clear a route, select **Remove** in its source menu. Turn off **Routes** to see the ring and edit the base values.
+
 Each layer has one route for each of Rate, Gate, Hits and Offset. Select MATH 1–4, LFO 1–5, Multi-mod 1–2 or Press 1–4 from the playing preset. Set a signed amount in the units below. To change a route, select another source or edit its amount. Bypass keeps both settings. Remove clears the route. A bypassed, unavailable or zero-amount route gives the base value.
 
 At each step, Solstice multiplies the [source output](MODULATION_SOURCES.md#drive-a-pattern-from-the-input-keys) by the amount. It rounds the result to the nearest integer, with ties away from zero. It adds that change to the base and limits the result:

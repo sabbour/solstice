@@ -36,6 +36,8 @@ constexpr std::array<const char*, 9> orderNames { "As played", "Up", "Down", "Up
                                                   "Down Down Up", "Random", "Chord Repeat" };
 // Plain rates first, then the fine divisions.
 constexpr int rateChoiceCount { static_cast<int>(performanceRates.size()) + performanceDivisionCount };
+constexpr std::array<const char*, 4> destinations { "Rate", "Gate", "Hits", "Offset" };
+constexpr std::array<int, 4> routeLimits { 16, 99, 32, 32 };
 // Numerator and denominator in beats, in the order of synth::performanceDivisions.
 constexpr std::array<std::array<int, 2>, performanceDivisionCount> divisions {
     { { 1, 128 }, { 1, 96 }, { 1, 64 }, { 1, 48 }, { 1, 32 }, { 1, 24 }, { 1, 16 }, { 1, 12 }, { 1, 8 },
@@ -247,7 +249,7 @@ public:
             graphics.setColour(colour(selected ? tokens::colour::activeTrack : tokens::colour::hairline));
             graphics.drawEllipse(juce::Rectangle<float>(radius * 2.0f, radius * 2.0f).withCentre(centre),
                                  selected ? tokens::size::indicatorWidth : tokens::size::hairline);
-            if (pattern.hits == 0)
+            if (pattern.hits == 0 && steps_[static_cast<std::size_t>(layer)] < 0)
                 continue;
 
             for (int position = 0; position < positions; ++position)
@@ -429,6 +431,16 @@ public:
     ComboBox pattern;
     IconButton collapse;
     LayerTabs layerTabs;
+    Toggle routesView;
+    struct RouteRow
+    {
+        ComboBox source;
+        Stepper amount;
+        Toggle bypass;
+        juce::Rectangle<int> readout;
+        juce::String state, base, current;
+    };
+    std::array<RouteRow, destinations.size()> routes;
     Knob hits;
     Knob offset;
     Knob rate;
@@ -648,6 +660,40 @@ PerformancePanel::PerformancePanel() : parts_(std::make_unique<Parts>())
     for (int layer = 0; layer < performanceLayerCount; ++layer)
         p.layerTabs.tabs[static_cast<std::size_t>(layer)].setEventCallback([this, layer](const ItemEvent&) { selectLayer(layer); });
 
+    p.arp.addAndMakeVisible(p.routesView);
+    p.routesView.setEventCallback([this](const ControlEvent& event)
+    {
+        routesShown_ = event.value > 0.5;
+        update();
+    });
+    for (std::size_t i = 0; i < p.routes.size(); ++i)
+    {
+        auto& row = p.routes[i];
+        p.arp.addChildComponent(row.source);
+        p.arp.addChildComponent(row.amount);
+        p.arp.addChildComponent(row.bypass);
+        const auto edit = [this, i](auto change)
+        {
+            return [this, i, change](const ControlEvent& event)
+            {
+                auto settings = model_.settings;
+                change(settings.routes[static_cast<std::size_t>(selectedLayer_)][i], static_cast<int>(event.value));
+                send(settings);
+            };
+        };
+        row.source.setEventCallback(edit([](PerformanceRouteSettings& route, int source)
+        {
+            route.source = source;
+            if (source == 0)
+            {
+                route.amount = 0;
+                route.bypassed = false;
+            }
+        }));
+        row.amount.setEventCallback(edit([](PerformanceRouteSettings& route, int amount) { route.amount = amount; }));
+        row.bypass.setEventCallback(edit([](PerformanceRouteSettings& route, int bypass) { route.bypassed = bypass != 0; }));
+    }
+
     const auto editLayer = [this](std::function<void(PerformanceLayerSettings&, int)> change)
     {
         return [this, change](const ControlEvent& event)
@@ -786,7 +832,42 @@ void PerformancePanel::setPianoFeedback(std::vector<PianoNoteFeedback> feedback)
 
 bool operator==(const PerformancePlayback& a, const PerformancePlayback& b) noexcept
 {
-    return a.steps == b.steps && a.generated == b.generated && a.held == b.held;
+    return a.steps == b.steps && a.generated == b.generated && a.held == b.held
+        && a.effective == b.effective && a.availableSources == b.availableSources;
+}
+
+void PerformancePanel::updatePlayback()
+{
+    auto shown = model_.settings;
+    for (std::size_t i = 0; i < shown.layers.size(); ++i)
+        if (playback_.steps[i] >= 0)
+            shown.layers[i] = playback_.effective[i];
+    parts_->ring.set(shown, selectedLayer_);
+    parts_->ring.setSteps(playback_.steps);
+
+    const auto index = static_cast<std::size_t>(selectedLayer_);
+    const auto values = [](const PerformanceLayerSettings& layer)
+    {
+        return std::array<juce::String, 4> { rateText(rateChoice(layer)), juce::String(layer.gate) + "%",
+                                             juce::String(layer.hits), juce::String(layer.offset) };
+    };
+    const auto base = values(model_.settings.layers[index]);
+    const auto current = values(shown.layers[index]);
+    for (std::size_t i = 0; i < parts_->routes.size(); ++i)
+    {
+        auto& row = parts_->routes[i];
+        const auto& route = shown.routes[index][i];
+        row.state = route.source == 0 ? "No route" : route.bypassed ? "Bypassed"
+                  : (playback_.availableSources & (1U << route.source)) == 0 ? "Unavailable"
+                  : route.amount == 0 ? "Zero amount" : "Active";
+        row.base = "Base " + base[i];
+        row.current = "Now " + current[i];
+        auto source = row.source.model();
+        source.note = row.state + ". " + row.base + ". " + row.current;
+        if (source.note != row.source.model().note)
+            row.source.setModel(std::move(source));
+    }
+    repaint();
 }
 
 void PerformancePanel::setPlayback(const PerformancePlayback& playback)
@@ -794,15 +875,13 @@ void PerformancePanel::setPlayback(const PerformancePlayback& playback)
     if (playback == playback_)
         return;
     playback_ = playback;
-    parts_->ring.setSteps(playback_.steps);
-    // Only the piano model depends on the report. update() builds the same highlights when another value changes.
+    updatePlayback();
     auto piano = parts_->piano.model();
     piano.highlightedNotes.clear();
     for (int note = 0; note < 128; ++note)
         if (playback_.generated.test(static_cast<std::size_t>(note)))
             piano.highlightedNotes.push_back(note);
     parts_->piano.setModel(std::move(piano));
-    repaint();
 }
 
 void PerformancePanel::selectLayer(int layer)
@@ -839,6 +918,7 @@ TuningButton& PerformancePanel::tuningButton() noexcept { return parts_->tuning;
 
 PianoKeyboard& PerformancePanel::piano() noexcept { return parts_->piano; }
 TabButton& PerformancePanel::layerTab(int layer) noexcept { return parts_->layerTabs.tabs[static_cast<std::size_t>(juce::jlimit(0, 2, layer))]; }
+Toggle& PerformancePanel::routesView() noexcept { return parts_->routesView; }
 Knob& PerformancePanel::hits() noexcept { return parts_->hits; }
 ComboBox& PerformancePanel::pattern() noexcept { return parts_->pattern; }
 Toggle& PerformancePanel::patternHold() noexcept { return parts_->hold; }
@@ -1007,12 +1087,38 @@ void PerformancePanel::update()
     swing.unit = "%";
     p.swing.setModel(swing);
     p.hold.setModel(switchModel("perform.hold", "Pattern Hold", s.hold));
-    p.ring.set(s, selectedLayer_);
-
-    const auto expanded = !collapsed_;
-    for (auto* control : std::initializer_list<juce::Component*> { &p.pattern, &p.layerTabs, &p.hits, &p.offset, &p.rate, &p.octave,
+    p.routesView.setModel(switchModel("perform.routes", "Routes", routesShown_));
+    p.routesView.setVisible(!collapsed_);
+    p.pattern.setVisible(!collapsed_);
+    p.layerTabs.setVisible(!collapsed_);
+    for (auto* control : std::initializer_list<juce::Component*> { &p.hits, &p.offset, &p.rate, &p.octave,
                                                                    &p.ring, &p.feel, &p.order, &p.gate, &p.swing, &p.hold })
-        control->setVisible(expanded);
+        control->setVisible(!collapsed_ && !routesShown_);
+    for (std::size_t i = 0; i < p.routes.size(); ++i)
+    {
+        auto& row = p.routes[i];
+        const auto& route = s.routes[static_cast<std::size_t>(selectedLayer_)][i];
+        const auto assigned = route.source != 0;
+        const auto name = juce::String(destinations[i]);
+        const auto id = "perform.route." + name.toLowerCase();
+        row.source.setOptions({ assigned ? "Remove" : "None", "MATH 1", "MATH 2", "MATH 3", "MATH 4",
+                                "LFO 1", "LFO 2", "LFO 3", "LFO 4", "LFO 5", "Multi-mod 1", "Multi-mod 2",
+                                "Press 1", "Press 2", "Press 3", "Press 4" });
+        row.source.setModel(choiceModel(id + ".source", name + " source", route.source, 16));
+        auto amount = valueModel(id + ".amount", name + " amount", route.amount, -routeLimits[i], routeLimits[i],
+                                 (route.amount > 0 ? "+" : "") + juce::String(route.amount));
+        amount.enabled = assigned;
+        amount.compact = true;
+        amount.defaultValue = 0;
+        row.amount.setModel(amount);
+        auto bypass = switchModel(id + ".bypass", "Bypass", route.bypassed);
+        bypass.enabled = assigned;
+        bypass.note = name;
+        row.bypass.setModel(bypass);
+        for (auto* control : std::initializer_list<juce::Component*> { &row.source, &row.amount, &row.bypass })
+            control->setVisible(!collapsed_ && routesShown_);
+    }
+    updatePlayback();
 
     p.effects.setActive(s.effects);
     p.effectsView.setModel(choiceModel("perform.effects.view", "View", single_ ? 0 : 1, 2));
@@ -1098,6 +1204,16 @@ void PerformancePanel::paintOverChildren(juce::Graphics& graphics)
             drawStatusDot(graphics, area.removeFromLeft(tokens::space::md).toFloat().getCentre(), StatusTone::Success);
             area.removeFromLeft(tokens::space::xs);
             drawText(graphics, "Playing", area, tokens::type::status);
+        }
+    }
+    else if (routesShown_)
+    {
+        for (const auto& row : p.routes)
+        {
+            auto area = row.readout + p.arp.getPosition();
+            drawText(graphics, row.state, area.removeFromTop(tokens::type::controlLabel.lineHeight), tokens::type::controlLabel);
+            drawText(graphics, row.base, area.removeFromTop(tokens::type::detail.lineHeight), tokens::type::detail);
+            drawText(graphics, row.current, area, tokens::type::controlValue);
         }
     }
 
@@ -1255,14 +1371,32 @@ void PerformancePanel::resized()
         header.removeFromRight(ModuleTile::powerWidth() + tokens::space::sm);
         p.collapse.setBounds(header.removeFromRight(tokens::editor::headerButton)
                                  .withSizeKeepingCentre(tokens::editor::headerButton, tokens::editor::headerButton));
+        header.removeFromRight(tokens::space::sm);
+        p.routesView.setBounds(header.removeFromRight(ModuleTile::powerWidth()));
         auto title = p.arp.headerArea();
         title.removeFromLeft(static_cast<int>(std::ceil(textWidth("ARPEGGIATOR", tokens::type::sectionTitle))) + tokens::space::xl);
         const auto patternTop = title.getY() - tokens::type::controlLabel.lineHeight - tokens::space::xs;
-        p.pattern.setBounds(title.getX(), patternTop, tokens::size::controlColumn * 2, p.pattern.preferredHeight());
+        p.pattern.setBounds(title.getX(), patternTop, header.getRight() - title.getX() - tokens::space::md, p.pattern.preferredHeight());
 
         auto body = p.arp.body();
         p.layerTabs.setBounds(body.removeFromTop(p.layerTabs.tabs[0].preferredHeight()));
         body.removeFromTop(tokens::space::lg);
+        auto rows = body;
+        const auto rowHeight = rows.getHeight() / static_cast<int>(p.routes.size());
+        for (auto& row : p.routes)
+        {
+            auto cells = rows.removeFromTop(rowHeight);
+            cells = cells.withSizeKeepingCentre(cells.getWidth(), row.amount.preferredHeight());
+            row.source.setBounds(cells.removeFromLeft(tokens::size::controlColumn + tokens::space::xxl));
+            cells.removeFromLeft(tokens::space::md);
+            row.amount.setBounds(cells.removeFromLeft(tokens::size::controlColumn + tokens::space::xl));
+            cells.removeFromLeft(tokens::space::md);
+            const auto bypass = cells.removeFromLeft(tokens::size::controlColumn);
+            row.bypass.setBounds(bypass.withTrimmedTop(bypass.getHeight() - row.bypass.preferredHeight()));
+            cells.removeFromLeft(tokens::space::md);
+            row.readout = cells.withSizeKeepingCentre(cells.getWidth(), tokens::type::controlLabel.lineHeight
+                + tokens::type::detail.lineHeight + tokens::type::controlValue.lineHeight);
+        }
         auto footer = body.removeFromBottom(p.gate.preferredHeight());
         body.removeFromBottom(tokens::space::lg);
         const auto footerColumn = (footer.getWidth() - tokens::space::xl * 2) / 3;

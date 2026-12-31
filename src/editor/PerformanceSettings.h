@@ -12,6 +12,8 @@ namespace solstice::editor
 [[nodiscard]] ui::PerformanceSettings performanceSettings(const synth::PerformanceConfig& config);
 /** Converts the view settings. Values outside the native range stay as they are, so validation can refuse them. */
 [[nodiscard]] synth::PerformanceConfig performanceConfig(const ui::PerformanceSettings& settings);
+/** Copies the clock and note report for the panel. Any thread can call it. It owns no state and cannot fail. */
+[[nodiscard]] ui::PerformancePlayback performancePlayback(const synth::PerformanceActivity& activity);
 /** Returns the PERFORM view model for the engine settings, the live macros, and the piano state. */
 [[nodiscard]] ui::PerformancePanelModel performanceModel(const synth::PerformanceConfig& config,
                                                          const ui::LiveMacros& live,

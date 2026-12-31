@@ -31,6 +31,11 @@ ui::PerformancePanelModel fixtureModel(PerformanceView view)
     settings.chords = !collapsed;
     settings.arpeggiator = true;
     settings.effects = !collapsed;
+    if (view == PerformanceView::Routes)
+    {
+        settings.layers[0] = { 16, 0, 16, -1, 0, 1, 0, 50 };
+        settings.routes[0] = {{ { 10, 1 }, { 10, 25 }, { 12, -4, true }, { 1, 2 } }};
+    }
     settings.pads[0].x = 0.62f;
     settings.pads[0].y = 0.35f;
     settings.pads[1] = { true, 0.7f, 0.55f, true, false };
@@ -124,6 +129,7 @@ const std::vector<PerformanceViewEntry>& performanceViews()
 {
     static const std::vector<PerformanceViewEntry> views { { "perform-seaboard", PerformanceView::Seaboard },
                                                            { "perform-multi", PerformanceView::Multi },
+                                                           { "perform-routes", PerformanceView::Routes },
                                                            { "perform-single", PerformanceView::Single },
                                                            { "perform-collapsed", PerformanceView::Collapsed },
                                                            { "perform-compact", PerformanceView::Compact },
@@ -216,6 +222,14 @@ PerformanceFixture::PerformanceFixture(PerformanceView view) : strip_(std::make_
     // A fixed engine report: the key A3 is held, Layer 1 is on step 6, and the step sounds E4. Single adds Layer 2.
     ui::PerformancePlayback playback;
     playback.steps = { 6, view == PerformanceView::Single ? 9 : -1, -1 };
+    playback.effective = perform_.model().settings.layers;
+    if (view == PerformanceView::Routes)
+    {
+        playback.availableSources = (1U << 10) | (1U << 12);
+        playback.effective[0].rate = 8;
+        playback.effective[0].gate = 75;
+        perform_.routesView().keyPressed(juce::KeyPress(juce::KeyPress::spaceKey));
+    }
     playback.generated.set(64);
     playback.held = { 57 };
     perform_.setPlayback(playback);
