@@ -3768,6 +3768,45 @@ TEST_CASE("mono Voice Mode plays the last held key on one voice")
     CHECK(hasAudio (moved.left));
 }
 
+TEST_CASE("Mono Retrigger fades the held voice across a block before restarting")
+{
+    const GeneratedAssets assets;
+    const auto document = graphDocument (0x01U, "1", "0", "0", {
+        {"Voice Mode", "1"}, {"Source 1 Pitch Keytracking Enabled", "1"},
+        {"Amp Envelope Attack", "0"}, {"Portamento Duration", "0.25"}});
+    const auto compiled = compileRuntimePreset (*document, assets);
+    REQUIRE(compiled.preset);
+    constexpr std::size_t change = 4080;
+    const MidiEvent first {MidiEvent::Type::NoteOn, 0, 60, 100, 2};
+    const MidiEvent second {MidiEvent::Type::NoteOn, change, 72, 100, 3};
+    const auto held = routeTimeline (*compiled.preset, 4608, {first});
+    const auto moved = routeTimeline (*compiled.preset, 4608, {first, second});
+    auto shifted = first;
+    shifted.sampleOffset = 256;
+    const auto other = routeTimeline (*compiled.preset, 4608, {shifted, second});
+    REQUIRE(moved.left[change] != other.left[change]);
+    for (std::size_t i = 0; i < 48; ++i)
+    {
+        const auto gain = static_cast<float> (48 - i) / 48.0F;
+        CHECK(moved.left[change + i] == doctest::Approx (held.left[change + i] * gain).epsilon (0.00001));
+    }
+    CHECK(std::equal (moved.left.begin() + change + 48, moved.left.end(),
+                      other.left.begin() + change + 48));
+    CHECK(std::any_of (moved.left.begin() + change + 48, moved.left.end(),
+                       [] (float sample) { return std::abs (sample) > 0.001F; }));
+
+    const auto last = routeTimeline (*compiled.preset, 4608, {
+        first, {MidiEvent::Type::NoteOn, change, 67, 100, 4},
+        {MidiEvent::Type::NoteOn, change + 20, 72, 100, 3}});
+    CHECK(last.left == moved.left);
+
+    const auto released = routeTimeline (*compiled.preset, 4608, {
+        first, second, {MidiEvent::Type::NoteOff, change + 10, 60, 0, 2},
+        {MidiEvent::Type::NoteOff, change + 20, 72, 0, 3}});
+    CHECK(std::all_of (released.left.begin() + change + 48, released.left.end(),
+                       [] (float sample) { return sample == 0.0F; }));
+}
+
 TEST_CASE("Portamento Duration changes mono legato pitch motion")
 {
     const GeneratedAssets assets;
