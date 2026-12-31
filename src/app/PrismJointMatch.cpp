@@ -2381,6 +2381,9 @@ PrismScratchDecoded scratchDecode(const std::filesystem::path& vocabulary, const
         if (! enabled(prefix + "Enabled"))
             continue;
         const auto type = selected(prefix + "Type") == "2" ? preset::SourceType::Noise : preset::SourceType::Wavetable;
+        // A masked Noise level would leave the scaffold value outside refinement.
+        if (type == preset::SourceType::Noise)
+            active[prefix + "Level"] = true;
         document = applyPlan(document, preset::planSourceType(*document, slot, type));
         if (! document)
             return invalid("The PRISM From scratch source type cannot be written: " + prefix + "Type");

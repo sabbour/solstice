@@ -2462,6 +2462,29 @@ TEST_CASE("PRISM From scratch enabled parents own type choices even when their a
     CHECK(value(*pinned.document, "Source 2 Enabled") == "1.0");
 }
 
+TEST_CASE("PRISM From scratch refines masked Noise levels and respects source pins")
+{
+    const auto vocabulary = std::filesystem::path(SOLSTICE_SOURCE_DIR) / "tools" / "prism" / "scratch-model.json";
+    auto prediction = scratchFixture();
+    scratchSelect(prediction.topology, "Source 2 Enabled", 1);
+    scratchSelect(prediction.categorical, "Source 2 Type", 1);
+    const std::string level = "Source 2 Level";
+    const auto decoded = app::decodePrismScratchPrediction(vocabulary, prediction);
+    REQUIRE(decoded.document);
+    CHECK(value(*decoded.document, level) == "0.5");
+    CHECK(std::find(decoded.controls.begin(), decoded.controls.end(), level) != decoded.controls.end());
+    const auto pin = setValue(parseFixture(), level, "0.25");
+    const auto pinned = app::decodePrismScratchPrediction(vocabulary, prediction, pin, {level});
+    REQUIRE(pinned.document);
+    CHECK(value(*pinned.document, level) == "0.25");
+    for (const auto& parent : {"Source 2 Enabled", "Source 2 Type"}) {
+        const auto changed = app::decodePrismScratchPrediction(vocabulary, prediction,
+            setValue(pin, parent, "0.0"), {parent});
+        REQUIRE(changed.document);
+        CHECK(std::find(changed.controls.begin(), changed.controls.end(), level) == changed.controls.end());
+    }
+}
+
 TEST_CASE("PRISM From scratch route topology owns the weight and rejects malformed predictions")
 {
     const auto vocabulary = std::filesystem::path(SOLSTICE_SOURCE_DIR) / "tools" / "prism" / "scratch-model.json";
