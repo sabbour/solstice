@@ -18,7 +18,9 @@ For an unsynced envelope, two proposals replace random draws. One adjusts the at
 
 When a long release fills a rest, the reference can sound like a held note. A fixed cut in note length can also shorten a real chord. The search keeps the detected times and compares the sound of each envelope change instead.
 
-A short search can end after one generation. Both modes reserve the third draw for attack alone. They use the last two draws of the eight-draw population to compare decay alone and release alone. This keeps the earlier random draws available for a search that stops partway through the generation. Each comparison uses the same timing as the tight envelope and keeps the starting mix. The attack evidence and active controls determine which comparisons apply.
+A short search can end after one generation. Both modes reserve the third draw for attack alone. They use the last two draws of the eight-draw population to compare decay alone and release alone. This keeps the earlier random draws available for a search that stops partway through the generation. The attack evidence and active controls determine which comparisons apply.
+
+Decay alone uses the same time as the tight envelope. In the keyboard test, the same short release reduced total loss but made the attacks less accurate. The separate release comparison uses the geometric mean of the tight release and the starting release. PRISM caps the starting time at one median note for this calculation so a long tail cannot dominate the comparison.
 
 ### Model training
 

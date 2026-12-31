@@ -563,6 +563,7 @@ void proposeAttacks(prism::PrismCmaEsRequest& search, double duration)
     };
     // Scale with the median note, but keep these proposals percussive for slower phrases.
     const auto attack = time(std::clamp(duration / 48.0, 0.002, 0.012));
+    const auto tightRelease = std::clamp(duration / 18.0, 0.01, 0.035);
     std::vector<double> values, initial;
     std::size_t changes = 0;
     for (const auto& control : search.controls) {
@@ -576,7 +577,7 @@ void proposeAttacks(prism::PrismCmaEsRequest& search, double duration)
         else if (id == "Amp Envelope Sustain")
             value = 0.28;
         else if (id == "Amp Envelope Release")
-            value = time(std::clamp(duration / 18.0, 0.01, 0.035), 0.005);
+            value = time(tightRelease, 0.005);
         else if (prefix(id, "Effect ") && id.find(" Delay ") != std::string::npos
                  && id.compare(id.size() - 4, 4, " Wet") == 0)
             value = control.minimum;
@@ -600,7 +601,14 @@ void proposeAttacks(prism::PrismCmaEsRequest& search, double duration)
                    && (search.population == 0 || slot < search.population)) {
             auto& single = search.proposals[{0, slot++}];
             single = initial;
-            single[i] = values[i];
+            if (id == "Amp Envelope Release") {
+                // Use the midpoint on a log time scale. Limit long tails to one note before interpolation.
+                const auto original = 0.005 + (32.0 - 0.005) * initial[i] * initial[i];
+                const auto bounded = std::clamp(duration, tightRelease, original);
+                single[i] = time(std::sqrt(tightRelease * bounded), 0.005);
+            } else {
+                single[i] = values[i];
+            }
         }
     }
     if (changes != 0)

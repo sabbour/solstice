@@ -674,6 +674,10 @@ TEST_CASE("PRISM articulation keeps the attack draw ahead of the other stages in
             CHECK(edits[6].front().fieldId == "Amp Envelope Decay");
             REQUIRE(edits[7].size() == 1);
             CHECK(edits[7].front().fieldId == "Amp Envelope Release");
+            const auto raw = edits[7].front().value;
+            const auto release = 0.005 + (32.0 - 0.005) * raw * raw;
+            CHECK(release > 0.02);
+            CHECK(release < 0.2);
         }
     }
 }
