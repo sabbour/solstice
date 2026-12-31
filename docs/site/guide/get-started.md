@@ -1,6 +1,6 @@
 # Get started
 
-Solstice runs on Windows 10 or 11 x64. It plays and edits presets with its own engine, so you do not need ROLI software. On the first launch, Solstice opens `SYNTH` with the built-in `init MPE` preset. Play a note to hear it. ROLI Studio Player 1.4.1 is optional. If you use it, prepare it later from **ROLI Setup**.
+Solstice runs on Windows 10 or 11 x64. It makes sound on its own. You can play your first note with a mouse and headphones or speakers.
 
 ## Install Solstice
 
@@ -10,26 +10,37 @@ Solstice runs on Windows 10 or 11 x64. It plays and edits presets with its own e
 
 For a portable copy, download the [Windows x64 ZIP](https://github.com/sabbour/solstice/releases/download/dev/Solstice-dev-windows-x64.zip). Compare its hash with the [ZIP checksum](https://github.com/sabbour/solstice/releases/download/dev/Solstice-dev-windows-x64.zip.sha256). Extract the ZIP to a folder that you own and start `Solstice.exe`.
 
+## Hear your first note
+
+1. Connect headphones or speakers.
+2. Set their volume low.
+3. Select **SYNTH**.
+4. Wait for `Solstice Ready` in the top bar.
+5. Click and hold a white key on the **KEYTRACKING** piano at the bottom of the editor.
+6. Release the key.
+
+On the first launch, the top bar shows `init MPE`. The key shows a mark while you hold it. You hear a steady synth note. The note ends after you release the key.
+
+## If you hear nothing
+
+1. Open the app menu.
+2. Select **Audio and MIDI Settings…**.
+3. Select the **Output device** that connects to your headphones or speakers.
+4. Select **Play Test Tone**.
+
+If the test tone is silent, try a different audio driver or output device. If the tone plays, close the settings and raise **MASTER** a little. If the piano is still silent, use [No sound](/guide/troubleshoot#no-sound).
+
+Next, [find a preset and save a copy](/guide/find-and-save-presets). To play from a physical keyboard, see [Connect a controller](/guide/play-and-audition#connect-a-controller).
+
 ## Configure ROLI Studio Player
 
-<figure class="sol-frame">
-  <img src="/images/onboarding.png" alt="The setup page with the two ROLI Studio Player files and the preset and Soundpack folders">
-  <span class="sol-pin sol-badge" style="--x: 11%; --y: 31%;">1</span>
-  <span class="sol-pin sol-badge" style="--x: 11%; --y: 61%;">2</span>
-  <span class="sol-pin sol-badge" style="--x: 52%; --y: 31%;">3</span>
-  <span class="sol-pin sol-badge" style="--x: 75%; --y: 72%;">4</span>
-</figure>
+ROLI Studio Player is optional. **ROLI Setup** prepares version 1.4.1 for the compatibility engine and installed Soundpacks.
 
-<ol class="sol-legend">
-  <li><span class="sol-badge">1</span><div><strong>EXE and VST3 status:</strong> shows whether <code>ROLI Studio Player.exe</code> and <code>ROLI Studio Player.vst3</code> are <code>missing</code>, <code>original</code>, <code>patched</code> (configured to load presets and soundpacks from Solstice), <code>unsupported</code>, <code>busy</code>, or <code>unreadable</code>.</div></li>
-  <li><span class="sol-badge">2</span><div><strong>Check Again / setup button:</strong> runs a fresh file scan or starts the administrator setup helper.</div></li>
-  <li><span class="sol-badge">3</span><div><strong>Preset and Soundpack folders:</strong> sets the preset folder and the Soundpack install folder.</div></li>
-  <li><span class="sol-badge">4</span><div><strong>Continue to Synth Editor:</strong> opens the editor after both files are configured to load presets and soundpacks from Solstice and both folders are ready.</div></li>
-</ol>
-
-1. Close ROLI Studio Player and each DAW that has the VST3 loaded.
-2. Select **Patch (administrator needed)**.
-3. Approve the Windows Administrator prompt.
+1. Open **ROLI Setup** from **INSTALL** or the app menu.
+2. Close ROLI Studio Player and each DAW that has the VST3 loaded.
+3. Select **Patch (administrator needed)**.
+4. Approve the Windows Administrator prompt.
+5. Select **Return to Editor**.
 
 The setup helper checks the SHA-256 hash of both files before it writes a byte. It keeps a `.before-equator2-presets.bak` backup of each original file. If one file fails, the helper restores both files.
 

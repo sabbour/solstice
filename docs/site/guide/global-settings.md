@@ -37,13 +37,14 @@ Portamento changes pitch between notes. Voice mode controls whether the envelope
 
 In `Absolute` slide mode, the position of your finger sets the starting Slide value. A touch near the top starts higher than a touch near the bottom. In `Relative`, each touch starts from the midpoint. Movement from the initial contact position raises or lowers the value. Relative mode gives two notes the same starting Slide value even when you touch them at different heights.
 
-## Control access in 0.1.0
+## Control access
 
 `GLOBAL` opens `GLOBAL PRESET SETTINGS`. Escape closes the panel.
 
-- **Editable:** `VOICE MODE`, whole-preset tuning and level, and `PRESET SLIDE MODE`. In a mono mode, `PORTAMENTO DURATION` and `TIME SYNC` are also editable.
-- **Read-only:** Polyphonic voice count and `FX MOD`, which shows which active notes drive shared effect modulation.
-- **Disabled:** `CLOCK`, `TEMPO`, and `TAP`. In `Poly`, portamento controls are also disabled.
+- **Editable:** `VOICE MODE`, whole-preset tuning and level, `FX MOD`, and `PRESET SLIDE MODE`.
+- **Mono modes:** `PORTAMENTO DURATION` and `TIME SYNC` are available.
+- **Read-only:** Polyphonic voice count.
+- **Standalone Solstice engine:** `TEMPO` and `TAP` set the internal clock. The VST3 uses host tempo.
 
 ## Examples
 

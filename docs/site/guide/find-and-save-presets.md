@@ -1,6 +1,25 @@
 # Find and save presets
 
-Select the preset name in the top bar to open the preset browser. The browser has filters, the preset list, playlists, preset details, and an audition piano.
+A preset is a saved sound. Use the preset browser to listen to sounds before you change them. Use **SAVE AS** to keep the original sound.
+
+## Listen and save your first copy
+
+1. Select the preset name in the top bar.
+2. Clear the search box if the list is empty.
+3. Select a preset in the list.
+4. Wait for `Solstice Ready`.
+5. Play a note on the piano in the browser.
+6. Press Escape to close the browser.
+7. Select **SAVE AS**.
+8. Enter a new name, such as `My first sound`.
+9. Read the target file path before you save.
+10. Select **Save As** in the dialog.
+
+The copy appears under **User** in the preset browser. If the dialog shows **Update**, that name already exists. Enter a different name to keep both files.
+
+If the list has no sounds, close the browser. Select **NEW**. Select **Blank preset**, which shows `init MPE`, then select **Create**. Play a note. Then save your first copy.
+
+## Read the browser
 
 <figure class="sol-frame">
   <img src="/images/presets-browser.png" alt="The preset browser with filters, search, the preset list, and preset details">
@@ -65,4 +84,6 @@ You can also double-click a `.equatorpreset` file in File Explorer. The Solstice
 
 A full Soundpack keeps its manifest and its folder structure. Copy the complete pack folder, unchanged, into `ROLI\Soundpacks` in your Public Documents folder.
 
-A preset does not contain its samples or wavetables. It refers to them by name or ID. If a preset uses a factory or Soundpack sample or wavetable, install the matching licensed ROLI content separately. Otherwise, Solstice shows `Asset unavailable` for that source. Solstice does not copy or import files for you.
+A preset points to its samples or wavetables. It does not contain those audio files. If a source shows `Asset unavailable`, install the matching licensed ROLI content or try a different preset. The built-in `init MPE` preset plays without these files.
+
+Next, [follow the sound through the synth](/guide/edit-sounds).

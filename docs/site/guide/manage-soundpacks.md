@@ -1,6 +1,6 @@
 # Manage Soundpacks
 
-Select `INSTALL` in the top bar to open the Soundpack library. Solstice keeps each pack as a saved draft with its own copies of presets and cover art. Drafts stay after a restart.
+A Soundpack groups presets under one name and cover. Build one from a sound that you saved in [My presets](/guide/find-and-save-presets). **Save Pack** keeps the draft in Solstice. **Install Selected** copies the pack into the ROLI Soundpacks folder.
 
 <figure class="sol-frame">
   <img src="/images/soundpacks-install.png" alt="The INSTALL page with the pack list, pack details, cover art, preset list, package preview, and Install Selected button">
@@ -23,12 +23,14 @@ Select `INSTALL` in the top bar to open the Soundpack library. Solstice keeps ea
 
 ## Build a pack
 
-1. Create a pack. Solstice gives it one of 12 original default covers.
-2. Set the Pack ID, the version, the author, and the description.
-3. Select presets from My presets or with `Add From File`.
-4. Set `MPE` or `Standard` for each preset.
-5. Select **Select Image** to use your own cover, then select **Crop** to frame it.
-6. Select `Save Pack`.
+1. Select **INSTALL** in the top bar.
+2. Select **New pack**.
+3. Enter a pack name and Pack ID.
+4. Add a preset from **My presets** or select **Add From File**.
+5. Set **MPE** or **Standard** for the preset.
+6. Select **Save Pack**.
+
+The pack list shows the saved draft. The package preview shows the folders and files that Solstice will install. To use your own cover, select **Select Image**. Select **Crop** to frame it.
 
 <figure class="sol-frame">
   <img src="/images/cover-crop.png" alt="The cover crop dialog with the crop frame, the zoom slider, and the previews">
@@ -42,9 +44,11 @@ Select `INSTALL` in the top bar to open the Soundpack library. Solstice keeps ea
 
 1. Check the packs to install.
 2. Select `Install Selected`. Solstice validates unique UUIDs and pack names across the selected packs.
-3. Confirm the install. Each replacement of an installed pack needs its own approval.
+3. Read the destination and confirm the install. Each replacement of an installed pack needs its own approval.
 
 Solstice installs each pack to `%PUBLIC%\Documents\ROLI\Soundpacks`. It keeps a backup of each replaced pack in `ROLI\.solstice-soundpacks`. If Solstice stops during an install, the next start restores or completes each interrupted pack. Restart ROLI Studio Player to see the new packs.
+
+If the pack is missing, check its install status and open the ROLI folder to see the installed copy. If a preset in the pack is silent, try it in Solstice first. If a source reports `Asset unavailable`, install the content that the preset uses.
 
 ## Open the ROLI folder
 

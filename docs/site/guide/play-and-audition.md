@@ -40,10 +40,16 @@ Read [Modulation and expression](/guide/modulation) to see how MPE gestures, exp
   <img src="/images/audio-midi-settings.png" alt="Audio and MIDI Settings with the audio device, the test tone, and the MIDI inputs">
 </figure>
 
-1. Open the menu and select `Audio and MIDI Settings…`.
-2. Select the audio driver, the device, the sample rate, and the buffer size.
-3. Play the test tone to check the output.
-4. Turn on your MIDI inputs and set the MPE layout.
+MIDI sends notes and gestures from a controller to Solstice. It does not carry sound from the controller.
+
+1. Connect the controller to Windows.
+2. Open the app menu.
+3. Select **Audio and MIDI Settings…**.
+4. Under **MIDI INPUTS**, turn on the input that names your controller.
+5. If the controller sends MPE, match the MPE zone and member channels to the controller.
+6. Close the settings and play one note on the controller.
+
+The piano shows the note that Solstice receives. If the controller sends standard MIDI, turn **MPE** off. If the mouse plays the piano but the controller shows no note, check the input and MPE settings. If both inputs are silent, [test the audio output](/guide/get-started#if-you-hear-nothing).
 
 ## Play with Maqam tuning
 
@@ -57,12 +63,10 @@ Select **Quarter-tone keys** to play the quarter-tone layout on screen. Select *
 
 ## Play Smart Chords and arpeggios
 
-Open **PERFORM**. In **Smart Chords**, choose a scale and set the chord shape on each degree fader. **Off** plays the held key unchanged. **5th**, **Triad**, **Sus4**, **6th**, **7th**, **9th**, and **11th** add notes from the scale. **Auto Invert** changes Triad voicings. The other shapes keep their root-position voicings.
-
-Use the **Arpeggiator** to play held notes as a pattern. Set the rate, gate, and order for the layer that you want to hear.
+Open **SEABOARD** and select **Perform**. Start with [the chord and pattern exercises](/guide/perform).
 
 With **Arp start** set to **Key press**, the pattern starts with the first key press. In the VST3, select **DAW grid** to start on the next grid step at or after that key press. Turn **Sync** on and start the DAW transport to use the grid. Free mode, stopped transport, and standalone playback use key-press timing.
 
 ## Use the macros
 
-The five macros move the sound live. The preset file keeps its bytes. **PERFORM** and the preset browser show the macro names stored in the preset. `MASTER` sets the output level. The MIDI reset button stops all sounding notes.
+The five macros move connected controls as you play. Macro moves affect playback and leave the preset file unchanged. **Perform** and the preset browser show the macro names from the preset. [Connect a macro to a filter](/guide/modulation#connect-macro-1-to-filter-cutoff) to hear how a macro works.

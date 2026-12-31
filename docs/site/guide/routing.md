@@ -1,6 +1,19 @@
 # Routing
 
-Routing determines where audio splits and where it comes back together. A source can feed several branches at once. The send into each branch sets how much of the source that branch receives.
+Routing sends audio from one part of the synth to another. A send controls how much audio goes into one path. One source can feed several paths at once.
+
+## Trace a silent sound
+
+Start at the source and move one step at a time:
+
+1. Select **ROUTING**.
+2. Check that a source is on and its **M** button is off.
+3. Check that at least one of its send knobs is above minimum.
+4. If the send goes to a filter, check the filter output sends too.
+5. Check that the destination lane has output level while you hold a note.
+6. Check **MASTER** in the top bar.
+
+In `init MPE`, Source 1 feeds Filter 1. Filter 1 feeds **FX 1**. The amp envelope opens the **FX 1** output while you play. If a change causes silence, undo that change before you test another part.
 
 <figure class="sol-frame">
   <img src="/images/routing.png" alt="The ROUTING page with source sends, filter configuration, and output VCAs">
@@ -34,22 +47,21 @@ A VCA (voltage-controlled amplifier) multiplies audio by a level that can change
 
 Send gains set the blend between paths. VCA gains control the output of those paths as the note plays. Audio that already entered a delay or reverb can continue as an effect tail after the voice stops feeding it.
 
-## Control access in 0.1.0
+## Control access
 
-Supported sends and VCA levels are **Editable**. `FILTER CONFIGURATION` and the final `Dry` gain are **Read-only**. The final gain is separate from the `Dry` VCA. In `SERIAL`, direct sends into Filter 2 are **Disabled**. An inactive source or filter also dims its sends.
+You can edit supported sends, VCA levels, and **FILTER CONFIGURATION**. In **SERIAL**, direct sends into Filter 2 are disabled. An inactive source or filter dims its sends.
 
 ## Examples
 
 ### Example: Hear what the filter adds
 
-1. Select `NEW` and create `init MPE`. Wait for `Solstice Ready`.
-2. On `SYNTH`, turn on `FILTER 1`. Select `LP24`. Set `Cut` near `450 Hz`.
-3. Open `ROUTING`. Leave `OUTPUTS (VCAS)` at the stored values.
-4. Play a note through the stored Source 1 `Filter 1` send. Listen to the dark tone.
-5. Set the Source 1 `Filter 1` send to minimum. Set the Source 1 `FX 1` send near `0 dB`.
-6. Play the same note. Listen for the upper harmonics that the filter removed.
-7. Raise the Source 1 `Filter 1` send partway. Lower the Source 1 `FX 1` send to balance the paths.
-8. Save the blend with `SAVE AS`.
+1. Follow [Make one note darker](/guide/edit-sounds#make-one-note-darker). Leave **Cut** near 450 Hz.
+2. Open `ROUTING`. Leave `OUTPUTS (VCAS)` at the stored values.
+3. Play a note through the stored Source 1 `Filter 1` send. Listen to the dark tone.
+4. Set the Source 1 `Filter 1` send to minimum. Set the Source 1 `FX 1` send near `0 dB`.
+5. Play the same note. Listen for the high frequencies that the filter removed.
+6. Raise the Source 1 `Filter 1` send partway. Lower the Source 1 `FX 1` send to balance the paths.
+7. Save the blend with `SAVE AS`.
 
 ### Example: Find why a note keeps sounding
 

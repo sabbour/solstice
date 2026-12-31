@@ -1,6 +1,39 @@
 # Edit sounds
 
-Use the tabs in the top bar to switch between `SYNTH`, `ROUTING`, and `EFFECTS`. Select `GLOBAL` to open the global preset settings.
+A key press tells Solstice to play a note. The source makes the audio. Routing sends it to a filter, an effect lane, or the dry path. The paths meet at the output. **MASTER** sets the final level.
+
+| Part | What it does | What you can hear |
+| --- | --- | --- |
+| [Source](/guide/sources) | Makes the audio from a waveform, a sample, or noise. | A change in pitch or the basic tone. |
+| [Filter](/guide/filters) | Reduces part of the sound. | A low-pass filter removes high frequencies and makes the sound darker. |
+| [Routing](/guide/routing) | Splits audio between paths and sets each path's level. | More filtered sound, more dry sound, or silence if every path is closed. |
+| [Effects](/guide/effects) | Changes audio on an effect lane. | Echoes, a room-like tail, or changes in color and level. |
+
+An envelope changes a value over the life of a note. The **AMP ENV** helps open the output when you press a key and close it after release. That is why the source can stay on without a continuous sound.
+
+## Make one note darker
+
+1. Select **NEW**.
+2. Select **Blank preset**, which shows `init MPE`.
+3. Select **Create**.
+4. Select **SYNTH**.
+5. Select the **Sine** content name in Source 1.
+6. Choose **Sawtooth** from **Single Cycle** in the content browser.
+7. Close the content browser.
+8. Turn on **FILTER 1**.
+9. Select **LP24**, a low-pass filter.
+10. Set **Cut** near 450 Hz.
+11. Play a note.
+12. Raise **Cut**.
+13. Play the same note.
+
+Sawtooth contains high frequencies that the filter can remove. A higher **Cut** lets more of them through. If the tone stays the same, open **ROUTING** and check that Source 1 feeds **Filter 1**.
+
+Use [SAVE AS](/guide/find-and-save-presets#save-a-preset) to keep the result. Next, [make the cutoff move while a note plays](/guide/modulation#connect-macro-1-to-filter-cutoff).
+
+## Find your way around
+
+Use the top bar to switch between **SYNTH**, **ROUTING**, and **EFFECTS**. Select **GLOBAL** to see settings that apply to the whole preset.
 
 <figure class="sol-frame">
   <img src="/images/hero-synth.png" alt="The Solstice SYNTH page with top bar, six source rows, center panel, filters, and lower workspace">
@@ -27,7 +60,7 @@ Use the tabs in the top bar to switch between `SYNTH`, `ROUTING`, and `EFFECTS`.
 - A Noise source shows the noise type, `Width`, and `Density`.
 - A Sampler or Granular source shows its sample set and the common source controls. The Solstice engine plays the samples from your ROLI installation.
 
-Click the number of the selected source again to show the `WAVEFORM` and `SPECTRUM` analyzer. `FILTER 1` and `FILTER 2` run under the three columns. Read [Sources](/guide/sources) and [Filters](/guide/filters) for details on every control and its 0.1.0 access.
+Click the selected source number again to show the **WAVEFORM** and **SPECTRUM**. The waveform shows the sound over time. The spectrum shows which frequencies it contains. Read [Sources](/guide/sources) and [Filters](/guide/filters) for the controls.
 
 ## ROUTING
 
