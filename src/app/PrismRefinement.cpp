@@ -584,22 +584,23 @@ void proposeAttacks(prism::PrismCmaEsRequest& search, double duration)
         if (values.back() != control.initial)
             ++changes;
     }
-    // A short search can stop before the later mix comparisons. Keep each stage independent.
-    if (changes > 1) {
-        std::size_t slot = 2;
-        for (std::size_t i = 0; i < search.controls.size(); ++i) {
-            const auto& id = search.controls[i].id;
-            if (values[i] >= initial[i] || (id != "Amp Envelope Attack" && id != "Amp Envelope Decay"
-                && id != "Amp Envelope Release"))
-                continue;
-            if (search.population != 0 && slot >= search.population && id != "Amp Envelope Attack")
-                break;
-            auto single = initial;
+    // Reserve the original attack slot even when the caller lists other controls first.
+    // Automatic populations with two or more controls have at least six draws.
+    std::size_t slot = search.population >= 5 ? search.population - 2 : 3;
+    for (std::size_t i = 0; i < search.controls.size(); ++i) {
+        const auto& id = search.controls[i].id;
+        if (values[i] >= initial[i])
+            continue;
+        if (id == "Amp Envelope Attack") {
+            const auto position = search.population == 2 ? std::make_pair(1, 0) : std::make_pair(0, 2);
+            auto& fast = search.proposals[position];
+            fast = initial;
+            fast[i] = values[i];
+        } else if (changes > 1 && (id == "Amp Envelope Decay" || id == "Amp Envelope Release")
+                   && (search.population == 0 || slot < search.population)) {
+            auto& single = search.proposals[{0, slot++}];
+            single = initial;
             single[i] = values[i];
-            if (search.population == 2)
-                search.proposals[{1, 0}] = std::move(single);
-            else
-                search.proposals[{0, slot++}] = std::move(single);
         }
     }
     if (changes != 0)
