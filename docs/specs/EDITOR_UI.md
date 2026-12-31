@@ -308,7 +308,7 @@ The selected effect has separate Load and Save controls in the desktop and plug-
 
 Cancellation, a different effect type, or an invalid file leaves the preset unchanged. A host restore cancels a pending Save and blocks new file actions until the editor shows the restored preset. See the [single-effect format](PRESET_FORMAT.md#single-effect-preset) and [codec design](../design/phase-710-effect-codec.md).
 
-The `CONFIGURATION` selector shows the stored routing choice but does not accept edits. [#713](https://github.com/sabbour/solstice/issues/713) tracks selection and playback of the proven choices. A change must survive save and reopen and preserve unrelated preset data.
+In both editors, `CONFIGURATION` offers Mixed, Parallel, Mixed with Feedback, and Parallel with Feedback, in that order. The selector changes `Effect Routing Type` to `0`, `1`, `2`, or `3`, respectively. The sound follows the selected route. Save and reopen keep the choice and all unrelated preset bytes. A read-only preset shows the stored choice and disables the selector.
 
 To change the order of the effects, drag a loaded slot to another position in either lane. The drop highlight shows the destination. A drop on an empty slot moves the effect. A drop on a loaded slot swaps the two effects. The slot menu gives the same move from the keyboard. After the move, the selection and the keyboard focus follow the effect.
 
