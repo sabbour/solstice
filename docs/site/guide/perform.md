@@ -106,6 +106,38 @@ For a one-finger version, turn on **Smart Chords**. Choose C Major and set the D
 
 To return to ordinary keyboard input, turn off **Smart Chords** and the **Arpeggiator**. Loading another preset keeps the current performance settings.
 
+## Play six short hits and a long seventh
+
+Use one Multi-mod curve to change both the time between hits and the length of each note. This exercise works in the desktop Solstice engine and Solstice VST3.
+
+1. Save [SixPlusOne.equatormultimod](https://raw.githubusercontent.com/sabbour/solstice/main/examples/SixPlusOne.equatormultimod) under its original name.
+2. Open an editable sound with a short release. In **SYNTH**, select **MULTI-MOD 1**. Select [Load Multi-mod](/guide/modulation#edit-and-reuse-a-multi-mod-shape) and open the file.
+3. Open **SEABOARD** > **Perform**. Turn off **Smart Chords** and **Hold**. Turn on the **Arpeggiator** and **Sync**.
+4. Set **Swing** to **0%**. Set **Hits** to **0** on Layers 2 and 3.
+5. Select **Layer 1**. Set **Rate** to **16**, feel to **Straight** and **Gate** to **50%**. Set **Hits** to **16** and **Offset** to **0**.
+6. Turn on **Routes** in the Arpeggiator header. In the **Rate** row, select **Multi-mod 1** and set the amount to **+1**.
+7. In the **Gate** row, select **Multi-mod 1** and set the amount to **+25**. Leave **Hits** and **Offset** without routes.
+8. Hold one key. Compare **Base** with **Now** on the seventh hit.
+
+The first six hits use sixteenth notes at 50% gate. On hit seven, **Rate** moves one position to **8** and **Gate** rises to **75%**. The note lasts three times as long. The loop starts again after two beats. Try [bypassing one route at a time](/guide/tutorials#hear-the-difference-between-rate-and-gate).
+
+### Read and change a route
+
+Each layer has one route per row. Choose **MATH 1–4**, **LFO 1–5**, **Multi-mod 1–2** or **Press 1–4** from the current preset. Set a positive or negative amount:
+
+| Row | Amount | What changes |
+| --- | --- | --- |
+| **Rate** | −16 to +16 positions | Positive amounts lengthen the step. |
+| **Gate** | −99 to +99 percentage points | The note sounds for 1% to 100% of the step. |
+| **Hits** | −32 to +32 positions | The number of hits changes from 0 to 32. |
+| **Offset** | −32 to +32 positions | The pattern shifts around the ring. |
+
+**Base** shows the saved value. **Now** shows the result at the start of the latest step. Each step checks the sources before it plays, even at zero hits. A change affects the next step and leaves the current note length intact.
+
+**Bypass** keeps the source and amount. To clear a route, select **Remove** in its source menu. A bypassed route, an unavailable source or a zero amount gives the base value. Turn off **Routes** to see the ring and edit the base values.
+
+The DAW project saves the routes as performance settings. A preset change keeps the lane numbers. If the next preset lacks a lane, its route stays unavailable until you load a compatible sound.
+
 ## Compare three maqam profiles
 
 <LessonPlayer clip="tuning" before="Standard" after="Rast" />

@@ -134,6 +134,17 @@ Toggle **EFFECTS BYPASS**. The wide pair of saws remains audible without effects
 
 Play several short notes. Listen for a clear start on each one above the echoes. Save **Ember Cascade**. Try [the same progression as chords and as a pattern](/guide/perform#play-a-progression).
 
+## Hear the difference between Rate and Gate
+
+Start with [six short hits and a long seventh](/guide/perform#play-six-short-hits-and-a-long-seventh). **Rate** sets the time until the next hit. **Gate** sets how much of that time the note sounds.
+
+1. In **Perform**, select **Layer 1**. Turn on **Routes** in the Arpeggiator header.
+2. Check that **Multi-mod 1** controls **Rate** at **+1** and **Gate** at **+25**.
+3. Hold one key. On the seventh hit, watch **Now** change to **8** and **75%**.
+4. Bypass **Gate**. The seventh step still lasts an eighth note, but the sound stops halfway through it.
+5. Restore **Gate**. Turn on **Smart Chords** and choose a triad. Turn off **Routes** and select **Chord Repeat**.
+6. Hold the root. Listen for all three notes to lengthen together on hit seven.
+
 ## Turn a recording into a playable part
 
 Record four seconds of one instrument. Leave a gap after the last note. In PRISM, [choose a note model](/guide/prism#choose-a-note-model). Mark the phrase and select **Separate stems**. Select the stem with your instrument to start note detection. Compare **Play stem** with **NOTES** before you start the search.
