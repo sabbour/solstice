@@ -118,6 +118,8 @@ Shared filters and source filters add the Comb return to the dry signal in both 
 
 The delay increases linearly from 0.2 to 20 ms, plus one sample for the return path. At 48 kHz, a stored delay of 0.25 gives the first echo at frame 248. A Macro offset of 0.5 moves it to frame 723, as does a stored delay of 0.75.
 
+When modulation moves the delay between samples, the Comb filter reads the two samples around the new delay. It uses the previous return on each channel to calculate the fractional delay. This keeps a steady input steady as the delay moves and prevents high-frequency noise.
+
 Drive acts only on the LP12, LP24, HP12 and HP24 filters. In Equator2 renders of noise, Drive from 0 to 1 does not change the level of the BP, NOTCH, COMB or state-variable filters, so the engine leaves them unchanged. All four types use one Drive stage before the filter: a gain from the measured curve, then a cubic soft clip. Equator2 sine sweeps through LP12 and LP24 give the same level within 0.1 dB at each Drive and input level. The small-signal gain is 2.75 at Drive 0.5, 6.23 at 0.75, 9.94 at 0.9 and 13.28 at 1. The clip is `c × (z − z³/3)` with `z = x / c`, limited to ±1, and `c = 0.659`, so the output stops at 0.439. This model fits the Equator2 sine waveforms within 2 percent RMS residual at three input levels. In a low-level wavetable test, HP24 at Drive `0.2012` increased RMS by a factor of `1.148`. LP24 at Drive `0.232` increased RMS by a factor of `1.244`. Each comparison uses the same filter at zero Drive.
 
 Equator 1 has no Drive control. Its LP12, LP24, HP12 and HP24 source and shared filters still apply the cubic soft clip before the filter. They use unity gain and `c = 0.9`, so the peak input to the filter stays within ±0.6.

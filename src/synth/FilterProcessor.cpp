@@ -424,23 +424,19 @@ struct FilterProcessor::State
         {
             const auto tap = write >= delayFrames ? write - delayFrames : write + delay.size() - delayFrames;
             const double past = validFrames >= delayFrames ? delay[tap][index] : 0.0;
+            const auto older = tap == 0 ? delay.size() - 1 : tap - 1;
+            const double earlier = validFrames > delayFrames ? delay[older][index] : 0.0;
             if (additiveComb)
             {
-                double delayed = past;
-                if (delayFraction == 0.0)
-                    channel.combPrevious = 0.0; // A unity allpass would alternate the old state forever.
-                else
-                {
-                    delayed = combAllpass * past + channel.combPrevious;
-                    channel.combPrevious = past - combAllpass * delayed;
-                }
+                // Read both taps at the current delay. The old coefficient is invalid when the tap moves.
+                const double delayed = delayFraction == 0.0 ? past
+                    : earlier + combAllpass * (past - channel.combPrevious);
+                channel.combPrevious = delayed;
                 delay[write][index] = clean (value + feedback * delayed);
                 value += combMix * delayed;
             }
             else
             {
-                const auto older = tap == 0 ? delay.size() - 1 : tap - 1;
-                const double earlier = validFrames > delayFrames ? delay[older][index] : 0.0;
                 const double delayed = past + delayFraction * (earlier - past);
                 delay[write][index] = clean (value + feedback * delayed);
                 const double combWet = 0.5 + 0.5 * combMix;
