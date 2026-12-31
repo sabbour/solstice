@@ -285,6 +285,22 @@ TEST_CASE("PRISM cache publishes and reads production-shaped long LocalAppData p
     CHECK(value == "keep");
 }
 
+TEST_CASE("PRISM publishes a stem in a 248-character directory below the file path limit")
+{
+    TestDirectory directory;
+    app::PrismCache cache(directory.path());
+    const auto clip = std::filesystem::path("clips") / "0-8-AAAAAAAAAAAA-v1";
+    const auto baseLength = (directory.path() / clip).native().size();
+    REQUIRE(baseLength + 1 < 248);
+    const auto folder = std::filesystem::path(std::wstring(248 - baseLength - 1, L's')) / clip;
+    const auto stem = folder / "other.wav";
+    REQUIRE((directory.path() / stem).native().size() == 258);
+    const auto result = cache.publish(stem, "stem");
+    REQUIRE_MESSAGE(result.state == app::PrismCacheWrite::Published, result.error);
+    CHECK(cache.read(stem).found);
+    CHECK(cache.removeStagingFiles() == 0);
+}
+
 TEST_CASE("PRISM cache publication failures preserve the native operation, error, and paths")
 {
     TestDirectory directory;

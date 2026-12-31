@@ -66,7 +66,8 @@ PrismCacheWriteResult PrismCache::publish(
 
     const auto target = path(relativePath);
     std::error_code error;
-    std::filesystem::create_directories(target.parent_path(), error);
+    // Windows can reject a 248-character directory even when its file fits MAX_PATH.
+    std::filesystem::create_directories(win::extendedPath(target.parent_path(), true), error);
     if (error)
         return { PrismCacheWrite::IoError, target,
                  pathFailure("create_directories", target.parent_path(), error.value(), error.message())
