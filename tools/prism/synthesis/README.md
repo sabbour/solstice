@@ -403,7 +403,8 @@ waveforms with the predicted controls. The test rejects overloads before
 ranking. It saves each candidate and reopens the one with the lowest
 spectral error. Playback must match exactly before the test plays new notes.
 Each distance pair gives spectral convergence and mid/side log-mel error.
-Check `replay_peak` for overloads on the new notes.
+Check `replay_peak` for overloads on the new notes. If all four starts
+overload, `winner` is null. Count that case as a missing result.
 
 For a bounded Pulse trial, pass `--cap-pulse --max-steps 2500` to
 `scratch_model.py` with a verified combined transfer. The seed selects whole

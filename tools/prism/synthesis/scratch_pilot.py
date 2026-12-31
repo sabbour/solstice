@@ -83,7 +83,7 @@ def compare(renderer, folder, candidates, fit, replay, refs):
         if peak <= 1:
             scores.append((joint.distances(refs[0], audio), index, path, audio, peak))
     if not scores:
-        raise ValueError("all starts overload")
+        return dict(winner=None, rejected=len(candidates))
     distance, index, path, fitted, peak = min(scores, key=lambda item: item[0][0])
     if not np.array_equal(fitted, render(renderer, fit, [], preset=path)):
         raise ValueError("saved winner changed on reopen")
