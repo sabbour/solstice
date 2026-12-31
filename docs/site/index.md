@@ -121,7 +121,7 @@ Listen to the stem and compare up to three sounds while PRISM searches. Select a
 [Match audio with PRISM](/guide/prism)
 </div>
 <figure class="sol-frame">
-  <a href="/images/prism-search.png">
+  <a href="./images/prism-search.png">
     <img src="/images/prism-search.png" width="1461" height="972" loading="lazy" alt="PRISM matches two notes from the Keys stem. The search map and score history appear beside three ranked previews.">
   </a>
   <figcaption>Compare the same phrase with Play Reference and Play 1. The star marks the best score so far.</figcaption>

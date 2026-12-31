@@ -4,7 +4,7 @@ Read the [CHANGELOG](https://github.com/sabbour/solstice/blob/main/CHANGELOG.md)
 
 ## Public Dev build
 
-The [signed Windows x64 installer](https://github.com/sabbour/solstice/releases/download/dev/Solstice-dev-windows-x64-setup.exe) contains the 0.1.0 development preview from `f291b6e2`. The [Dev release](https://github.com/sabbour/solstice/releases/tag/dev) also has a portable ZIP, checksums, and source.
+The [signed Windows x64 installer](https://github.com/sabbour/solstice/releases/download/dev/Solstice-dev-windows-x64-setup.exe) contains the 0.1.0 development preview. The [Dev release](https://github.com/sabbour/solstice/releases/tag/dev) lists the source commit and includes a portable ZIP, checksums, and source.
 
 PRISM imports a WAV file or a permitted YouTube recording. Mark up to two clips in the same source. PRISM separates the stems, selects a stem, and finds its notes. Each clip keeps its own match. **Save As** writes the improved sound as a new preset.
 
@@ -13,9 +13,10 @@ The preview also includes Rast and Bayati tuning, five additional Smart Chord sh
 ### Recent additions
 
 - **PRISM:** Match two clips together without replacing either clip's own result. PRISM compares spectrum and loudness over time to find one sound for both clips.
-- **PRISM playback:** Reference and Candidate playback at the same position and level, clip looping, and four note audition buttons.
+- **PRISM playback:** [Compare up to three sounds with the reference](/guide/prism#compare-the-match) while the search runs or after it pauses. Loop the candidate or play individual notes.
+- **PRISM search:** Select a dot on the [search map](/guide/prism#read-the-search-map) to hear a trial. Expand the heatmap to follow each control across generations. **Factory start** names the original preset behind the edited copy.
 - **PRISM jobs:** If Solstice closes during clip separation, the job tray shows **Interrupted** when Solstice reopens. Completed stems stay available.
-- **Edit a PRISM candidate:** **Open Candidate** opens the match as a draft. Save the draft as a new file or discard it to return to the previous preset and its edits.
+- **Edit a PRISM candidate:** **Load Candidate** opens the match as a draft. Save the draft as a new file or discard it to return to the previous preset and its edits.
 - **Arp start:** Start on the key press, or wait for the next step on the DAW grid in the VST3 when Sync is on and transport is running.
 - **LFO rate:** Edit the rate in beat divisions with **SYNC** on or in Hz with **SYNC** off.
 - **Sound:** Wavetable and Sampler sources keep their envelope tails after a fast key release. Noise with an Amp Envelope output route no longer gets a second gain change from note velocity.
