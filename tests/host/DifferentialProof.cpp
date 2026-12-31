@@ -5,6 +5,7 @@
 #include "DifferentialCampaign.h"
 #include "DifferentialMetrics.h"
 #include "EffectDifferentialCases.h"
+#include "Equator2ReferenceState.h"
 #include "LiveAudioEngine.h"
 #include "LocalAssetResolver.h"
 #include "PerformanceParameters.h"
@@ -60,7 +61,6 @@ constexpr auto referencePath = LR"(C:\Program Files\Common Files\VST3\Equator2.v
 constexpr auto studioPlayerPath = LR"(C:\Program Files\Common Files\VST3\ROLI Studio Player.vst3)";
 constexpr auto uuid = "2c1d99b1f8d047889d08e2efb5d5f237";
 constexpr auto pinkPresetHash = "68C0BE0BCA26BCE954B297420459A1000255E7773D44654219483DA96AB14163";
-constexpr auto coreMarker = 0xFF470020U;
 constexpr std::uint32_t renderRate = 48000;
 constexpr std::size_t blockSize = 512;
 using differential::preRollFrames;
@@ -302,12 +302,6 @@ struct PerformanceReadback
     bool masterAvailable = false;
     std::int64_t masterParameterId = 0;
     std::string masterParameterName;
-};
-
-struct ReferenceState
-{
-    std::unique_ptr<juce::XmlElement> wrapper;
-    juce::ValueTree core;
 };
 
 struct ReferencePlugin
@@ -915,31 +909,6 @@ ReferencePlugin inspectReferencePlugin (
     return {path, hash.sha256, version, {}, studioPlayer};
 }
 
-ValueResult<ReferenceState> readReferenceState (HostSession& session)
-{
-    const auto state = session.getState();
-    if (! state.ok())
-        return {{}, state.error};
-    auto wrapper = juce::AudioProcessor::getXmlFromBinary (
-        state.bytes.data(), static_cast<int> (state.bytes.size()));
-    if (wrapper == nullptr)
-        return {{}, "The Equator2 state wrapper is invalid."};
-    const auto* component = wrapper->getChildByName ("IComponent");
-    if (component == nullptr)
-        return {{}, "The Equator2 state has no IComponent."};
-    juce::MemoryBlock data;
-    if (! data.fromBase64Encoding (component->getAllSubText()) || data.getSize() <= 4)
-        return {{}, "The Equator2 component payload is invalid."};
-    juce::MemoryInputStream stream (data, false);
-    if (static_cast<std::uint32_t> (stream.readInt()) != coreMarker)
-        return {{}, "Equator2 VST3 component state has an unknown layout."};
-    stream.readString();
-    auto core = juce::ValueTree::readFromStream (stream);
-    if (! core.hasType ("Eq2CoreState"))
-        return {{}, "The Equator2 core state type changed."};
-    return {ReferenceState {std::move (wrapper), std::move (core)}, {}};
-}
-
 std::vector<std::array<juce::String, 3>> referenceRoutes (
     const juce::ValueTree& presetValue)
 {
@@ -967,45 +936,25 @@ std::map<juce::String, juce::String> referenceParameters (
 ValueResult<ReferenceReadback> applyReferencePreset (
     HostSession& session, const preset::PresetDocument& document, int slot = 1)
 {
-    auto state = readReferenceState (session);
-    if (! state.ok())
-        return {{}, state.error};
+    differential::Equator2ReferenceState state;
+    if (auto error = state.read (session); ! error.empty())
+        return {{}, error};
     const auto xml = juce::XmlDocument::parse (juce::String (*document.bytes()));
     if (xml == nullptr)
         return {{}, "The generated preset does not parse as Equator2 XML."};
     const auto requested = juce::ValueTree::fromXml (*xml);
-    const auto previous = state.value->core.getChildWithName ("EQUATOR_PRESET");
-    if (! previous.isValid())
-        return {{}, "The Equator2 state has no preset."};
-    const auto index = state.value->core.indexOf (previous);
-    state.value->core.removeChild (index, nullptr);
-    state.value->core.addChild (requested, index, nullptr);
-    state.value->core.setProperty ("modified", false, nullptr);
-    juce::MemoryOutputStream component;
-    component.writeInt (static_cast<int> (coreMarker));
-    component.writeString (requested.getProperty ("uuid").toString());
-    state.value->core.writeToStream (component);
-    auto* node = state.value->wrapper->getChildByName ("IComponent");
-    node->deleteAllChildElements();
-    node->addTextElement (component.getMemoryBlock().toBase64Encoding());
-    juce::MemoryBlock wrapped;
-    juce::AudioProcessor::copyXmlToBinary (*state.value->wrapper, wrapped);
-    solstice::host::PluginStateBlob blob;
-    const auto* start = static_cast<const std::byte*> (wrapped.getData());
-    blob.bytes.assign (start, start + wrapped.getSize());
-    const auto loaded = session.setState (blob);
-    if (! loaded.ok())
-        return {{}, loaded.error};
+    if (auto error = state.apply (session, requested); ! error.empty())
+        return {{}, error};
 
     const auto typeId = "Source " + juce::String (slot) + " Type";
     juce::ValueTree readback;
     for (int attempt = 0; attempt < 20; ++attempt)
     {
         solstice::host::pumpMessages (50);
-        auto current = readReferenceState (session);
-        if (! current.ok())
-            return {{}, current.error};
-        readback = current.value->core.getChildWithName ("EQUATOR_PRESET");
+        differential::Equator2ReferenceState current;
+        if (auto error = current.read (session); ! error.empty())
+            return {{}, error};
+        readback = current.core.getChildWithName ("EQUATOR_PRESET");
         juce::String requestedType, readbackType;
         for (const auto item : requested)
             if (item.hasType ("PARAM") && item["id"] == typeId)
