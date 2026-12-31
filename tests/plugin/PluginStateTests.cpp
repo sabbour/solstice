@@ -5,7 +5,37 @@
 #include <algorithm>
 #include <string>
 
-constexpr std::size_t routeBytes = 36;
+constexpr std::size_t routesAndGestures = 36 + 1;
+
+TEST_CASE("project state keeps each Smart Chord gesture and opens version 9 with all gestures off")
+{
+    using namespace solstice::plugin;
+    using namespace solstice::synth;
+    PluginState state;
+    state.performanceConfig.chords = dreamySmartChords();
+    state.performanceConfig.routes[0][1] = {ArpSource::Press1, -24, true};
+    for (const auto field : {&ChordGestures::press, &ChordGestures::glide, &ChordGestures::slide,
+                             &ChordGestures::strike, &ChordGestures::lift})
+    {
+        auto& gestures = state.performanceConfig.chords.gestures;
+        gestures = {};
+        gestures.*field = true;
+        auto bytes = encodePluginState (state);
+        REQUIRE_FALSE(bytes.empty());
+        const auto decoded = decodePluginState (bytes.data(), bytes.size());
+        REQUIRE(decoded.valid());
+        CHECK(samePerformanceConfig (state.performanceConfig, decoded.state.performanceConfig));
+        bytes.back() |= 0x20;
+        CHECK_FALSE(decodePluginState (bytes.data(), bytes.size()).valid());
+        bytes.pop_back();
+        CHECK_FALSE(decodePluginState (bytes.data(), bytes.size()).valid());
+        bytes[4] = 9;
+        const auto legacy = decodePluginState (bytes.data(), bytes.size());
+        REQUIRE(legacy.valid());
+        gestures = {};
+        CHECK(samePerformanceConfig (state.performanceConfig, legacy.state.performanceConfig));
+    }
+}
 
 TEST_CASE("plugin state round trips exact preset bytes and controls")
 {
@@ -71,7 +101,7 @@ TEST_CASE("pattern routes reject invalid source IDs, signed amounts, bypass flag
     const auto rejects = [&] (std::size_t offset, std::uint8_t value)
     {
         auto bad = bytes;
-        bad[bad.size() - routeBytes + offset] = value;
+        bad[bad.size() - routesAndGestures + offset] = value;
         CHECK(decodePluginState (bad.data(), bad.size()).status == PluginStateDecode::Status::Corrupt);
     };
     rejects (0, 16);
@@ -79,7 +109,7 @@ TEST_CASE("pattern routes reject invalid source IDs, signed amounts, bypass flag
     rejects (1, 17);
     rejects (1, 239); // -17
     rejects (2, 2);
-    rejects (routeBytes - 1, 1); // An empty route cannot have bypass on.
+    rejects (35, 1); // An empty route cannot have bypass on.
     auto extra = bytes;
     extra.push_back (0);
     CHECK_FALSE(decodePluginState (extra.data(), extra.size()).valid());
@@ -142,7 +172,7 @@ TEST_CASE("plugin state round trips the editor document")
         solstice::plugin::decodePluginState (bytes.data(), bytes.size());
 
     REQUIRE(decoded.valid());
-    CHECK(decoded.version == 9);
+    CHECK(decoded.version == 10);
     CHECK(decoded.state.document.path == state.document.path);
     CHECK(
         decoded.state.document.source
@@ -152,7 +182,7 @@ TEST_CASE("plugin state round trips the editor document")
     CHECK(solstice::plugin::encodePluginState (decoded.state) == bytes);
 
     auto changed = bytes;
-    changed[changed.size() - routeBytes - 108] = 'g';
+    changed[changed.size() - routesAndGestures - 108] = 'g';
     CHECK_FALSE(
         solstice::plugin::decodePluginState (
             changed.data(), changed.size()).valid());
@@ -282,16 +312,16 @@ TEST_CASE("plugin state restores all performance settings without pad contacts")
         pad.contact = false;
     CHECK(solstice::synth::samePerformanceConfig (decoded.state.performanceConfig, saved));
     // The 92-byte performance record precedes the 13 tuning, clock and MIDI bytes.
-    const auto record = bytes.size() - 13 - 92;
+    const auto record = bytes.size() - routesAndGestures - 13 - 92;
     CHECK(bytes[record + 3] == 8);
     CHECK(bytes[record + 27] == 7);
     CHECK(bytes[record + 35] == 8);
     CHECK(solstice::plugin::encodePluginState (decoded.state) == bytes);
     auto bad = bytes;
-    bad[bad.size() - routeBytes - 11] = 12;
+    bad[bad.size() - routesAndGestures - 11] = 12;
     CHECK_FALSE(solstice::plugin::decodePluginState (bad.data(), bad.size()).valid());
     bad = bytes;
-    bad[bad.size() - routeBytes - 107] = 0;
+    bad[bad.size() - routesAndGestures - 107] = 0;
     CHECK_FALSE(solstice::plugin::decodePluginState (bad.data(), bad.size()).valid());
     bad = bytes;
     bad.pop_back();
@@ -316,12 +346,12 @@ TEST_CASE("plugin state rejects invalid clocks and restores version 6 with the D
     REQUIRE(decoded.valid());
     CHECK_FALSE(decoded.state.clock.external);
     CHECK(decoded.state.clock.userBpm == 101.75F);
-    bytes[bytes.size() - routeBytes - 10] = 2;
+    bytes[bytes.size() - routesAndGestures - 10] = 2;
     CHECK_FALSE(decodePluginState (bytes.data(), bytes.size()).valid());
-    bytes[bytes.size() - routeBytes - 10] = 1;
-    bytes[bytes.size() - routeBytes - 6] = 0;
+    bytes[bytes.size() - routesAndGestures - 10] = 1;
+    bytes[bytes.size() - routesAndGestures - 6] = 0;
     CHECK_FALSE(decodePluginState (bytes.data(), bytes.size()).valid());
-    bytes.resize (bytes.size() - routeBytes - 10);
+    bytes.resize (bytes.size() - routesAndGestures - 10);
     bytes[4] = 6;
     const auto older = decodePluginState (bytes.data(), bytes.size());
     REQUIRE(older.valid());
@@ -329,10 +359,10 @@ TEST_CASE("plugin state rejects invalid clocks and restores version 6 with the D
     CHECK(older.state.clock.userBpm == 120.0F);
 }
 
-// Remove routes, note settings, clock and Arp start to restore the 91-byte record of versions 3 to 5.
+// Remove gestures, routes, note settings, clock and Arp start to restore the 91-byte record of versions 3 to 5.
 std::vector<std::uint8_t> versionFiveFrame (std::vector<std::uint8_t> bytes)
 {
-    bytes.resize (bytes.size() - routeBytes - 10);
+    bytes.resize (bytes.size() - routesAndGestures - 10);
     bytes.erase (bytes.end() - 4);
     bytes[bytes.size() - 96] = 91;
     bytes[4] = 5;
@@ -361,7 +391,7 @@ TEST_CASE("project versions 1 through 8 restore empty pattern routes")
             bytes.resize (bytes.size() - (version == 3 ? 3 : version == 4 ? 2 : 0));
         }
         else
-            bytes.resize (bytes.size() - routeBytes - (version == 6 ? 10 : version == 7 ? 5 : 0));
+            bytes.resize (bytes.size() - routesAndGestures - (version == 6 ? 10 : version == 7 ? 5 : 0));
         bytes[4] = version;
         const auto decoded = decodePluginState (bytes.data(), bytes.size());
         REQUIRE(decoded.valid());
@@ -394,7 +424,7 @@ TEST_CASE("plugin version 2 restores default performance settings")
     state.requestedPreset = "requested";
     state.acceptedPreset = "accepted";
     auto bytes = solstice::plugin::encodePluginState (state);
-    bytes.resize (bytes.size() - routeBytes - 107);
+    bytes.resize (bytes.size() - routesAndGestures - 107);
     bytes[4] = 2;
     const auto decoded = solstice::plugin::decodePluginState (bytes.data(), bytes.size());
     REQUIRE(decoded.valid());
@@ -408,11 +438,11 @@ TEST_CASE("plugin state stores tuning and migrates version 4 Quarter tones")
     state.acceptedPreset = "<preset>accepted</preset>";
     state.quarterTones = true;
     auto bytes = solstice::plugin::encodePluginState (state);
-    REQUIRE(bytes[4] == 9);
-    REQUIRE(bytes[bytes.size() - routeBytes - 13] == 1);
+    REQUIRE(bytes[4] == 10);
+    REQUIRE(bytes[bytes.size() - routesAndGestures - 13] == 1);
     const auto decoded = solstice::plugin::decodePluginState (bytes.data(), bytes.size());
     REQUIRE(decoded.valid());
-    CHECK(decoded.version == 9);
+    CHECK(decoded.version == 10);
     CHECK(decoded.state.quarterTones);
     CHECK(decoded.state.requestedPreset == state.requestedPreset);
     CHECK(decoded.state.acceptedPreset == state.acceptedPreset);
@@ -438,7 +468,7 @@ TEST_CASE("plugin state stores tuning and migrates version 4 Quarter tones")
     CHECK(standard.state.tuningMode == solstice::synth::TuningMode::Standard);
 
     auto invalid = bytes;
-    invalid[invalid.size() - routeBytes - 11] = 12;
+    invalid[invalid.size() - routesAndGestures - 11] = 12;
     CHECK(solstice::plugin::decodePluginState (invalid.data(), invalid.size()).status
           == solstice::plugin::PluginStateDecode::Status::Corrupt);
     auto missing = bytes;
@@ -492,7 +522,7 @@ TEST_CASE("plugin state stores every new Maqam profile and rejects an unknown ID
     }
 
     auto invalid = solstice::plugin::encodePluginState (state);
-    invalid[invalid.size() - routeBytes - 12] = 6;
+    invalid[invalid.size() - routesAndGestures - 12] = 6;
     CHECK(solstice::plugin::decodePluginState (
               invalid.data(), invalid.size()).status
           == solstice::plugin::PluginStateDecode::Status::Corrupt);
@@ -506,8 +536,8 @@ TEST_CASE("plugin state stores Arp start and older states restore Key press")
     state.performanceConfig.arpeggiator = true;
     state.performanceConfig.arpStart = solstice::synth::ArpStart::DawGrid;
     const auto bytes = solstice::plugin::encodePluginState (state);
-    REQUIRE(bytes[4] == 9);
-    REQUIRE(bytes[bytes.size() - routeBytes - 14] == 1);
+    REQUIRE(bytes[4] == 10);
+    REQUIRE(bytes[bytes.size() - routesAndGestures - 14] == 1);
     const auto decoded = solstice::plugin::decodePluginState (bytes.data(), bytes.size());
     REQUIRE(decoded.valid());
     CHECK(decoded.state.performanceConfig.arpStart == solstice::synth::ArpStart::DawGrid);
@@ -523,7 +553,7 @@ TEST_CASE("plugin state stores Arp start and older states restore Key press")
     CHECK(older.state.requestedPreset == state.requestedPreset);
 
     auto invalid = bytes;
-    invalid[invalid.size() - routeBytes - 14] = 2;
+    invalid[invalid.size() - routesAndGestures - 14] = 2;
     CHECK(solstice::plugin::decodePluginState (invalid.data(), invalid.size()).status
           == solstice::plugin::PluginStateDecode::Status::Corrupt);
     auto mixed = legacy;
@@ -541,9 +571,9 @@ TEST_CASE("plugin state rejects unknown bend choices and opens version 7 with no
     REQUIRE(decoded.valid());
     CHECK(decoded.state.mpe.standardUpperZone);
     CHECK(decoded.state.mpe.notes.standardChannel == 16);
-    bytes[bytes.size() - routeBytes - 2] = 13;
+    bytes[bytes.size() - routesAndGestures - 2] = 13;
     CHECK_FALSE(decodePluginState (bytes.data(), bytes.size()).valid());
-    bytes.resize (bytes.size() - routeBytes - 5);
+    bytes.resize (bytes.size() - routesAndGestures - 5);
     bytes[4] = 7;
     decoded = decodePluginState (bytes.data(), bytes.size());
     REQUIRE(decoded.valid());

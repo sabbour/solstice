@@ -254,7 +254,7 @@ std::vector<std::uint8_t> encodePluginState (const PluginState& state)
     std::vector<std::uint8_t> bytes;
     bytes.reserve (
         fixedHeaderSize + requestedSize + acceptedSize + documentHeaderSize
-        + document.path.size() + document.savedDigest.size() + 10 + performanceSize + clockSize + patternRoutesSize);
+        + document.path.size() + document.savedDigest.size() + 11 + performanceSize + clockSize + patternRoutesSize);
     bytes.insert (bytes.end(), magic.begin(), magic.end());
     appendUint32 (bytes, stateFormatVersion);
     appendUint64 (bytes, requestedSize);
@@ -303,6 +303,9 @@ std::vector<std::uint8_t> encodePluginState (const PluginState& state)
             bytes.push_back (static_cast<std::uint8_t> (route.amount));
             bytes.push_back (route.bypassed);
         }
+    const auto& gestures = state.performanceConfig.chords.gestures;
+    bytes.push_back (static_cast<std::uint8_t> ((gestures.press ? 1 : 0) | (gestures.glide << 1)
+        | (gestures.slide << 2) | (gestures.strike << 3) | (gestures.lift << 4)));
     return bytes;
 }
 
@@ -384,7 +387,7 @@ PluginStateDecode decodePluginState (
         const std::size_t tailSize = 2 + recordSize
             + (version >= 5 ? 3 : version == 4 ? 1 : 0)
             + (version >= 7 ? clockSize : 0) + (version >= 8 ? 5 : 0)
-            + (version >= 9 ? patternRoutesSize : 0);
+            + (version >= 9 ? patternRoutesSize : 0) + (version >= 10 ? 1 : 0);
         if (size - documentEnd != tailSize || readUint16 (bytes + documentEnd) != recordSize
             || ! readPerformance (bytes + documentEnd + 2, recordSize, state.performanceConfig))
             return corrupt ("The Solstice performance settings are not valid.");
@@ -439,6 +442,14 @@ PluginStateDecode decodePluginState (
                     route.bypassed = slot[2] != 0;
                     slot += 3;
                 }
+            if (version >= 10)
+            {
+                const auto flags = *slot;
+                if (flags > 31)
+                    return corrupt ("The Smart Chord gesture settings are not valid.");
+                state.performanceConfig.chords.gestures = {(flags & 1) != 0, (flags & 2) != 0,
+                    (flags & 4) != 0, (flags & 8) != 0, (flags & 16) != 0};
+            }
         }
         if (! synth::validPerformanceConfig (state.performanceConfig))
             return corrupt ("The Solstice performance settings are not valid.");

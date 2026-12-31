@@ -1670,6 +1670,9 @@ TEST_CASE("Performance settings convert to the view and back without loss")
     config.pads[2] = { solstice::synth::PerformanceEffect::None, 0.25F, 0.75F, true, false };
 
     const auto settings = editor::performanceSettings(config);
+    auto changed = settings;
+    changed.chordGlide = true;
+    CHECK_FALSE(changed == settings);
     CHECK(settings.scale == 0);
     CHECK(settings.shapes[0] == 2);
     CHECK(settings.layers[1].fineSubdivision == 3);

@@ -11,7 +11,7 @@
 
 namespace solstice::plugin
 {
-inline constexpr std::uint32_t stateFormatVersion = 9;
+inline constexpr std::uint32_t stateFormatVersion = 10;
 
 inline constexpr std::array<const char*, 6> performanceParameterIds {
     "solstice.performance.macro1",
@@ -122,7 +122,7 @@ struct PluginStateDecode
 /**
  * Decodes an untrusted state. A corrupt value reports Corrupt. A document path
  * that is not valid UTF-8 or that contains a NUL byte is corrupt.
- * Versions 1 to 7 decode. A framed state with another version
+ * Versions 1 to 10 decode. A framed state with another version
  * reports UnsupportedVersion and keeps the exact input in opaque for a
  * byte-identical next save.
  */
