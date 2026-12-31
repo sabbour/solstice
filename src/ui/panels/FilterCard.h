@@ -81,6 +81,8 @@ public:
     void setModel(FilterCardModel model);
     /** Returns the last model. The reference is valid until the next setModel. */
     const FilterCardModel& model() const noexcept { return model_; }
+    /** Returns true if the stored power switch is off. */
+    bool poweredOff() const;
     /** Sets the one callback for all control events. An empty callback drops each event. */
     void setActionCallback(ControlEventCallback callback);
     /** Returns the field control or its LabelClip for a schema ID, or nullptr. */
@@ -106,10 +108,11 @@ public:
     void resized() override;
     /** Draws the strip surface and the title. JUCE calls it on the message thread. */
     void paint(juce::Graphics&) override;
+    /** Dims all strip controls when power is off. JUCE calls it on the message thread. */
+    void paintOverChildren(juce::Graphics&) override;
 
 private:
     juce::String field(const juce::String& suffix) const { return prefix_ + suffix; }
-    bool poweredOff() const;
     std::vector<juce::Component*> shownKnobs() const;
     void send(const ControlEvent& event);
 

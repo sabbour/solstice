@@ -645,13 +645,12 @@ void SourcePanel::paint(juce::Graphics& graphics)
 {
     graphics.fillAll(colour(tokens::colour::window));
 
-    // A powered-off source draws its groups as one dimmed unit: the well surface and the disabled ink.
     const auto off = isPoweredOff();
-    const auto ink = colour(model_.enabled && !off ? tokens::colour::secondaryInk : tokens::colour::disabledInk);
+    const auto ink = colour(model_.enabled ? tokens::colour::secondaryInk : tokens::colour::disabledInk);
     const auto surface = [&graphics, off](const juce::Component& group)
     {
         const auto area = group.getBounds().toFloat();
-        graphics.setColour(colour(off ? tokens::colour::controlWell : tokens::colour::panel));
+        graphics.setColour(colour(off ? tokens::colour::inactivePanel : tokens::colour::panel));
         graphics.fillRoundedRectangle(area, tokens::size::tileRadius);
         graphics.setColour(colour(tokens::colour::hairline));
         graphics.drawRoundedRectangle(area.reduced(tokens::size::hairline * 0.5f), tokens::size::tileRadius,
@@ -733,6 +732,18 @@ juce::Range<double> SourcePanel::grainWindow() const
 }
 
 void SourcePanel::paintOverChildren(juce::Graphics& graphics)
+{
+    paintSampleRange(graphics);
+    if (isPoweredOff())
+    {
+        // The local filter draws its own veil when both power switches are off.
+        if (!moreOpen_ && filter_.poweredOff())
+            graphics.excludeClipRegion(filter_.getBounds());
+        graphics.fillAll(colour(tokens::colour::inactiveVeil));
+    }
+}
+
+void SourcePanel::paintSampleRange(juce::Graphics& graphics)
 {
     if (!sample_.isVisible() || !sampleDisplay_.isVisible())
         return;

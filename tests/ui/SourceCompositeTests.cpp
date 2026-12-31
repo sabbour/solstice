@@ -31,7 +31,7 @@ void checkInactivePanel(const juce::Image& on, const juce::Image& off)
 {
     const juce::Colour panel(tokens::colour::panel);
     const auto captionBrightness = juce::Colour(tokens::colour::caption).getBrightness();
-    int surface = 0, darker = 0, ink = 0, readable = 0;
+    int surface = 0, darker = 0, ink = 0, dimmedInk = 0;
     for (int y = 0; y < on.getHeight(); ++y)
         for (int x = 0; x < on.getWidth(); ++x)
         {
@@ -45,13 +45,14 @@ void checkInactivePanel(const juce::Image& on, const juce::Image& off)
             if (active.getBrightness() >= captionBrightness)
             {
                 ++ink;
-                readable += inactive.getBrightness() >= active.getBrightness() * 0.9f;
+                const auto ratio = inactive.getBrightness() / active.getBrightness();
+                dimmedInk += ratio > 0.60f && ratio < 0.80f;
             }
         }
     REQUIRE(surface > 0);
     REQUIRE(ink > 0);
     CHECK(darker > surface * 0.75);
-    CHECK(readable > ink * 0.75);
+    CHECK(dimmedInk > ink * 0.75);
 }
 
 // A value control of the source composites: a generated primitive, a selector, or a glyph button.
@@ -338,7 +339,7 @@ TEST_CASE("A source row sends control events, content steps, and source clicks")
     CHECK(actions.size() == 5);
 }
 
-TEST_CASE("A source row has one header line and dims a powered-off row except for its power switch")
+TEST_CASE("A source row has one header line and dims all controls when power is off")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
     SolsticeLookAndFeel look;
@@ -371,7 +372,32 @@ TEST_CASE("A source row has one header line and dims a powered-off row except fo
     const auto switchArea = row.getLocalArea(power, power->getLocalBounds());
     const auto inRow = row.createComponentSnapshot(switchArea, false);
     // The off switch puts its thumb at the left end of the track.
-    CHECK(inRow.getPixelAt(tokens::size::switchHeight / 2, inRow.getHeight() / 2).getARGB() == tokens::colour::caption);
+    const auto thumb = inRow.getPixelAt(tokens::size::switchHeight / 2, inRow.getHeight() / 2).getBrightness();
+    const auto caption = juce::Colour(tokens::colour::caption).getBrightness();
+    CHECK(thumb > caption * 0.60f);
+    CHECK(thumb < caption * 0.80f);
+}
+
+TEST_CASE("Turning off the expanded source dims its settings but does not dim its off filter twice")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    SolsticeLookAndFeel look;
+    SourcePanel panel(1);
+    panel.setLookAndFeel(&look);
+    panel.setSize(tokens::canvas::synthCenter.width, tokens::canvas::synthCenter.height);
+    SourcePanelModel model;
+    model.values = { { "Source 1 Type", 0.0 }, { "Source 1 Enabled", 1.0 }, { "Source 1 Filter Enabled", 0.0 } };
+    panel.setModel(model);
+    const auto settings = panel.fmGroup().getBounds();
+    auto* power = panel.filter().control("Source 1 Filter Enabled");
+    REQUIRE(power != nullptr);
+    const auto thumb = panel.getLocalPoint(power, juce::Point<int>(tokens::size::switchHeight / 2, power->getHeight() / 2));
+    const auto on = panel.createComponentSnapshot(panel.getLocalBounds());
+    model.values["Source 1 Enabled"] = 0.0;
+    panel.setModel(model);
+    const auto off = panel.createComponentSnapshot(panel.getLocalBounds());
+    checkInactivePanel(on.getClippedImage(settings), off.getClippedImage(settings));
+    CHECK(on.getPixelAt(thumb.x, thumb.y) == off.getPixelAt(thumb.x, thumb.y));
 }
 
 TEST_CASE("A Noise source row has no content arrows and no pitch controls")

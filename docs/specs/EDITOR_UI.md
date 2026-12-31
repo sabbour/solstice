@@ -92,7 +92,7 @@ Controls accept the following gestures throughout the editor. Value text uses [F
 
 Alt+click on an editable Solstice knob resets the value to its default, as in Equator2. A double-click keeps the value. Equator2 knobs do not take keyboard focus. Solstice keeps keyboard focus and arrow steps on knobs for accessibility. A focus ring shows the control that gets the next action. A powered-off module stays visible and dim. The controls of a powered-off source still accept edits that the preset supports.
 
-On `SYNTH` and `ROUTING`, a powered-off source row or filter strip uses the darker `inactivePanel` surface. Labels, stored values, and power switches keep their contrast. On `PERFORM`, the same surface darkens the body of an inactive module and leaves its header clear.
+On `SYNTH` and `ROUTING`, powered-off sources and filter strips use the darker `inactivePanel` surface. The `inactiveVeil` dims the entire panel, including buttons, labels, graphs, values, and the power switch. An expanded source and its local filter do not dim twice when both are off. Inactive modules on `PERFORM` use the same veil over their header and controls.
 
 Controls that edit stored values still accept input. A dependent route or asset control that cannot work stays dim and rejects input. The source can still be selected, turned on, and edited where its stored value remains valid.
 

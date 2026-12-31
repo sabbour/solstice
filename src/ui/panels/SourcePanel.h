@@ -170,12 +170,13 @@ public:
     void resized() override;
     /** Draws the group surfaces and titles. JUCE calls it on the message thread. */
     void paint(juce::Graphics&) override;
-    /** Draws the grain window and the Start Offset line over the sample display. JUCE calls it on the message thread. */
+    /** Draws sample markers and dims the controls of a powered-off source. JUCE calls it on the message thread. */
     void paintOverChildren(juce::Graphics&) override;
 
 private:
     class MoreArea;
 
+    void paintSampleRange(juce::Graphics&);
     void send(const ControlEvent& event);
     void updateKind();
     void setMoreOpen(bool open);
