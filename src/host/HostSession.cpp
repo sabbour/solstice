@@ -61,8 +61,8 @@ std::string exceptionMessage (const std::string& operation)
 }
 } // namespace
 
-HostSession::HostSession (std::unique_ptr<Impl> implIn)
-    : impl (std::move (implIn))
+HostSession::HostSession (std::unique_ptr<Impl> implIn, int offlineFrames)
+    : impl (std::move (implIn)), offlineBlockSize (offlineFrames)
 {
 }
 
@@ -71,20 +71,22 @@ HostSession& HostSession::operator= (HostSession&&) noexcept = default;
 HostSession::~HostSession() = default;
 
 HostSession::LoadResult HostSession::load (
-    const std::filesystem::path& pluginPath)
+    const std::filesystem::path& pluginPath, const int offlineFrames)
 {
-    return loadInstrument (pluginPath, studioPlayerName);
+    if (offlineFrames != 128 && offlineFrames != 256 && offlineFrames != blockSize)
+        return {nullptr, "Offline block size must be 128, 256 or 512 frames."};
+    return loadInstrument (pluginPath, studioPlayerName, offlineFrames);
 }
 
 HostSession::LoadResult HostSession::loadEquator2Reference (
     const std::filesystem::path& pluginPath)
 {
-    return loadInstrument (pluginPath, "Equator2");
+    return loadInstrument (pluginPath, "Equator2", blockSize);
 }
 
 HostSession::LoadResult HostSession::loadInstrument (
     const std::filesystem::path& pluginPath,
-    const std::string_view expectedName)
+    const std::string_view expectedName, const int offlineFrames)
 {
     try
     {
@@ -105,7 +107,7 @@ HostSession::LoadResult HostSession::loadInstrument (
         juce::String error;
         // The package exposes one instrument description for the supported VST3 path.
         auto instance = format.createInstanceFromDescription (
-            *descriptions[0], sampleRate, blockSize, error);
+            *descriptions[0], sampleRate, offlineFrames, error);
         if (instance == nullptr)
             return {nullptr, "VST3 load failed: " + error.toStdString()};
 
@@ -113,9 +115,9 @@ HostSession::LoadResult HostSession::loadInstrument (
             return {nullptr, "VST3 plugin has no output channel."};
 
         // Prepare before state and offline processing. Later calls use these fixed format values.
-        instance->prepareToPlay (sampleRate, blockSize);
+        instance->prepareToPlay (sampleRate, offlineFrames);
         return {std::unique_ptr<HostSession> (
-                    new HostSession (std::make_unique<Impl> (std::move (instance)))),
+                    new HostSession (std::make_unique<Impl> (std::move (instance)), offlineFrames)),
                 {}};
     }
     catch (const std::exception& exception)
@@ -434,7 +436,7 @@ RenderResult HostSession::renderBlocks (
         const auto channels = static_cast<std::size_t> (
             std::max (1, impl->instance->getTotalNumOutputChannels()));
         juce::AudioBuffer<float> buffer (
-            static_cast<int> (channels), blockSize);
+            static_cast<int> (channels), offlineBlockSize);
         RenderResult result;
         result.sampleRate = static_cast<std::uint32_t> (sampleRate);
         result.channels = channels;
@@ -458,16 +460,12 @@ RenderResult HostSession::renderBlocks (
                     started + std::chrono::duration_cast<std::chrono::steady_clock::duration> (
                         std::chrono::duration<double> (static_cast<double> (position) / sampleRate)));
             const auto blockFrames = std::min (
-                static_cast<std::size_t> (blockSize), frames - position);
+                static_cast<std::size_t> (offlineBlockSize), frames - position);
             buffer.clear();
             juce::MidiBuffer midi;
 
             for (const auto& event : events)
-                if (event.sampleOffset >= position
-                    && event.sampleOffset < position + blockFrames)
-                    midi.addEvent (
-                        event.message,
-                        static_cast<int> (event.sampleOffset - position));
+                event.addToBlock (midi, position, blockFrames);
 
             if (timeline != nullptr)
                 timeline->frame = position;

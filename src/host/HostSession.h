@@ -86,6 +86,14 @@ struct MidiRenderEvent
 {
     std::size_t sampleOffset = 0;
     juce::MidiMessage message;
+
+    // Render thread. Copies this event into the caller's buffer if it falls in this block.
+    // The caller supplies a valid render range. Events outside the block leave the buffer unchanged.
+    void addToBlock (juce::MidiBuffer& midi, std::size_t start, std::size_t frames) const
+    {
+        if (sampleOffset >= start && sampleOffset - start < frames)
+            midi.addEvent (message, static_cast<int> (sampleOffset - start));
+    }
 };
 
 /**
@@ -131,7 +139,9 @@ public:
     HostSession& operator= (const HostSession&) = delete;
 
     // Message thread. Returns a prepared session or a null session with an error.
-    [[nodiscard]] static LoadResult load (const std::filesystem::path& pluginPath);
+    // Offline probes can select 128, 256 or 512 frames. Other sizes return a load error.
+    [[nodiscard]] static LoadResult load (const std::filesystem::path& pluginPath,
+                                          int offlineFrames = blockSize);
 
     // Message thread. Opens Equator2 for offline comparison.
     // The result owns the prepared session or contains a load error.
@@ -197,14 +207,15 @@ private:
     friend class HostSessionEngine;
 
     class Impl;
-    explicit HostSession (std::unique_ptr<Impl>);
+    HostSession (std::unique_ptr<Impl>, int offlineFrames);
     static LoadResult loadInstrument (const std::filesystem::path&,
-                                      std::string_view expectedName);
+                                      std::string_view expectedName, int offlineFrames);
     RenderResult renderBlocks (const std::vector<MidiRenderEvent>& events,
                                std::size_t frames, bool silentFirstBlock,
                                juce::AudioPlayHead* playHead, bool realTime = false);
     juce::AudioProcessor* audioProcessor() const noexcept;
     void setLive (bool live) noexcept;
     std::unique_ptr<Impl> impl;
+    int offlineBlockSize;
 };
 } // namespace solstice::host

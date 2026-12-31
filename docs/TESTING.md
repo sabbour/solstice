@@ -130,6 +130,8 @@ Readback writes the minimum, the maximum, a legal interior value, and each choic
 
 ### Measure hosted portamento
 
+`solstice-vst3-probe` uses 512 frames per block by default. To compare callback sizes, run the same command with `--block-size 128`, `--block-size 256` and `--block-size 512`. Use separate state and WAV paths for each run. Keep the preset, tempo and absolute `--note` frames fixed. The block size applies to all loads in one process. `--render-frames` sets the total WAV length.
+
 Run `python tools\vst3-probe\global_controls.py --work <new-folder>` with the Release probe. Use a folder outside the repository. The probe checks both mono modes with overlapping notes 60 and 72. A positive tempo sets a stopped playhead. By default, each case starts a new process.
 
 Add `--clock-sequence` to measure tempo changes in one Studio Player instance after the voice checks. Each step reloads the same Mono Legato settings with a new UUID. The first step has no playhead and expects 120 BPM. The probe supplies 93.5 BPM, removes the playhead, supplies 145.25 BPM, removes the playhead again and restores 93.5 BPM. Each step without a playhead after a valid tempo must keep the previous rate.
