@@ -432,6 +432,12 @@ void EditorController::attach(EditorView& view)
     view.effects().setControlCallback(control);
     view.global().setControlCallback(control);
     view.global().setClockCallback([this](const ui::GlobalClockEvent& event) { changeClock(event); });
+    view.workspace().setNoteCallback([this](const MpeLayout& input)
+    {
+        if (const auto result = engine_.setMpe(input); !result.ok())
+            showMessage(result.error);
+        refresh();
+    });
     view.workspace().setMacroCallback(
         [this, &view](const ui::MacroAction& action)
         {
@@ -678,6 +684,7 @@ void EditorController::detach() noexcept
     // The top bar registration set the status callback with references to the parts.
     engine_.setStatusCallback({});
     attachment_->view.global().setClockCallback({});
+    attachment_->view.workspace().setNoteCallback({});
     attachment_->view.perform().setActionCallback({});
     attachment_->view.seaboard().setPerformCallback({});
     attachment_->view.seaboard().tuningButton().setActionCallback({});
@@ -825,7 +832,8 @@ void EditorController::refresh()
             ? juce::String(plugin ? "Engine unavailable" : "VST3 unavailable")
             : juce::String(plugin ? "Waiting for engine..." : "Waiting for VST3...");
     view.synth().setModel({ state_.values, state_.synth, true });
-    view.workspace().setModel({ state_.values, state_.synth, true, live, pianoReady, pianoStatus });
+    view.workspace().setModel({ state_.values, state_.synth, true, live, pianoReady, pianoStatus,
+                                engine_.mpe(), engine_.engineChoice() == EngineChoice::Solstice });
     auto seaboard = view.seaboard().model();
     seaboard.pianoEnabled = pianoReady;
     seaboard.pianoStatus = pianoStatus;
@@ -1107,7 +1115,8 @@ void EditorController::timerCallback()
         return;
     }
     // The settings card changes the tuning and the engine choice outside the editor, so the tick shows the change.
-    if (keyTuning_ != keyTuning())
+    if (keyTuning_ != keyTuning()
+        || (view.workspace().view().noteConfiguration && view.workspace().model().input != engine_.mpe()))
         refresh();
     // Each setter returns at once when the value did not change, so an idle tick does no UI work.
     // The workspace piano, the browser audition piano, and the Seaboard Block play one engine, so all show the same notes.

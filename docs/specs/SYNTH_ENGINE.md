@@ -136,7 +136,9 @@ x = cc <= 64 ? cc × 128 : 8192 + (cc - 64) × 8191 / 63
 
 For a strike origin `s` and current value `x`, relative Slide is `+1` when `x = 16383`, `0` when `x = s`, and `(x - s) / (x < s ? s : 16383 - s)` otherwise. Thus a note that starts at CC 74 value 127 starts at `+1`. The engine applies the selected Slide Expression curve after this calculation for each lane.
 
-Glide (`Glidetracking:0` to `Source N:1`) bends source pitch over a 48-semitone range. Strike 1 changes the level of the Amp Envelope (`Amp Envelope:4`) or Envelope 2 (`Envelope 2:4`). Each note starts its own Envelope 2 through 5. The envelopes use their stored repeat, sync and slopes. At note-off, Release starts from the current value and does not stop the voice.
+Glide (`Glidetracking:0` to `Source N:1`) bends source pitch over the member range in [Note Configuration](EDITOR_UI.md#first-row). The default is 48 semitones. The global wheel adds a separate pitch change to each member. In Standard mode the wheel uses the Standard range on the input channel. A range of zero disables that pitch change. A change to the channel layout stops held notes so the new filter cannot drop a release.
+
+Strike 1 changes the level of the Amp Envelope (`Amp Envelope:4`) or Envelope 2 (`Envelope 2:4`). Each note starts its own Envelope 2 through 5. The envelopes use their stored repeat, sync and slopes. At note-off, Release starts from the current value and does not stop the voice.
 
 Envelope 2 through 5 accept live Attack, Decay, Sustain, Release, Level, Pluck Off Level and Pluck Off Width inputs. Each numbered envelope owns its settings and stage. A route leaves the other envelopes unchanged. The native compiler accepts independent gesture, macro and note-source inputs for these controls.
 

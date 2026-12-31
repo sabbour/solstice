@@ -3432,6 +3432,8 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
         else if (connection.source == "Glidetracking:0" && targetSource)
         {
             source = RuntimeModulationSource::Glide;
+            // The dedicated pitch path owns tracking. Lane 0 would also add a 48-semitone Coarse route.
+            sourceTarget = 4;
             destination = RuntimeModulationDestination::SourceCoarse;
             target = *targetSource;
         }
@@ -4408,7 +4410,7 @@ MidiEvent PresetProcessor::annotateModulationEvent (const MidiEvent& event) noex
         return annotated;
     if (event.type == MidiEvent::Type::PitchBend)
     {
-        if (event.value < 0 || event.value > 16383)
+        if (event.globalBend || event.value < 0 || event.value > 16383)
             return annotated;
         const auto glide = static_cast<float> (event.value - 8192) / 8192.0F;
         if (event.performanceSerial == 0)
@@ -5816,6 +5818,7 @@ PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate
                          && modulation.destination == RuntimeModulationDestination::GranularPitchRandom)
                     config.mpe.pressPitchRandom = {modulation.curve, modulation.weight};
                 else if (modulation.source == RuntimeModulationSource::Glide
+                         && modulation.sourceTarget == 4
                          && modulation.destination
                              == RuntimeModulationDestination::SourceCoarse
                          && modulation.target == i)
@@ -5965,7 +5968,8 @@ void PresetProcessor::processBlock (
         if (sourceActive (source))
         {
             activeSources[sourceCount++] = source;
-            sources[source].beginPresetBlock (performanceValues, performance.tempoBpm);
+            sources[source].beginPresetBlock (performanceValues, performance.tempoBpm,
+                performance.bendRange, performance.globalBendRange);
         }
     for (auto& bus : outputBuses)
         bus = {};

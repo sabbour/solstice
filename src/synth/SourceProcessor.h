@@ -373,6 +373,7 @@ struct MidiEvent
     bool legato = false;
     // Frames already spent fading the outgoing Mono Retrigger voice.
     std::uint16_t monoFadeFrames = 0;
+    bool globalBend = false; // MPE master wheel, independent of the member Glide gesture.
 };
 
 /**
@@ -452,7 +453,8 @@ private:
     friend class PresetProcessor;
 
     // Audio thread. Copies performance values and updates active voice pitches. Cannot fail.
-    void beginPresetBlock (const std::array<float, 5>& performance, double tempoBpm) noexcept;
+    void beginPresetBlock (const std::array<float, 5>& performance, double tempoBpm,
+                           int bendRange = -1, int globalBendRange = 12) noexcept;
 
     // Audio thread. Applies one event annotated by PresetProcessor. It cannot fail or allocate.
     void processPresetEvent (const MidiEvent& event, bool hasRoutes, bool routedAttack) noexcept;

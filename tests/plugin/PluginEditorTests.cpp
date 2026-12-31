@@ -15,6 +15,7 @@
 #include "SolsticeAudioProcessorEditor.h"
 #include "Win.h"
 #include "components/CurveGraph.h"
+#include "components/ComboBox.h"
 #include "panels/AppMenu.h"
 #include "panels/MidiSettingsPanel.h"
 #include "theme/Tokens.h"
@@ -410,6 +411,38 @@ TEST_CASE ("Keytracking mode edit restores curve 2 in a fresh plug-in instance")
     Processor restored;
     restored.setStateInformation (state.getData(), static_cast<int> (state.getSize()));
     CHECK (*restored.editorController().session().document()->bytes() == bytes);
+}
+
+TEST_CASE ("Note Configuration in the shared editor restores Standard input without editing the preset")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    Processor processor;
+    processor.setMpeLayout ({solstice::plugin::PluginMpeMode::Standard, 8, {3, 12, 96, 24}, true});
+    const auto before = processor.requestedPresetBytes();
+    juce::MemoryBlock saved;
+    {
+        auto window = openWindow (processor);
+        auto& workspace = window->view().workspace();
+        auto view = workspace.view();
+        view.noteConfiguration = true;
+        workspace.setView (view);
+        auto* selector = dynamic_cast<solstice::ui::ComboBox*> (workspace.findControl ("workspace.notes.1"));
+        REQUIRE (selector != nullptr);
+        REQUIRE (selector->shownText() == "12");
+        selector->keyPressed (juce::KeyPress (juce::KeyPress::downKey));
+        REQUIRE (processor.mpeLayout().notes.standardBend == 24);
+        processor.getStateInformation (saved);
+    }
+    Processor restored;
+    restored.setStateInformation (saved.getData(), static_cast<int> (saved.getSize()));
+    auto window = openWindow (restored);
+    const auto input = window->view().workspace().model().input;
+    CHECK_FALSE (input.enabled);
+    CHECK (input.upperZone);
+    CHECK (input.notes.standardChannel == 3);
+    CHECK (input.notes.standardBend == 24);
+    CHECK (input.notes.memberBend == 96);
+    CHECK (restored.requestedPresetBytes() == before);
 }
 
 TEST_CASE ("The plug-in editor sets performance parameters and plays the piano through the processor")
@@ -991,7 +1024,7 @@ TEST_CASE ("A version 2 state set before the first window opens shows its docume
     state.document.source = solstice::plugin::PluginDocumentSource::UserFile;
     state.document.editorScale = 0.9F;
     auto bytes = solstice::plugin::encodePluginState (state);
-    bytes.resize (bytes.size() - 102);
+    bytes.resize (bytes.size() - 107);
     bytes[4] = 2;
 
     Processor restored;

@@ -1073,10 +1073,14 @@ TEST_CASE("the MPE layout is stored and written to the plugin MPE parameters")
     REQUIRE(service.performanceParameters().has_value());
 
     writes.clear();
-    REQUIRE(service.setMpeLayout({ true, true, 8 }).ok());
+    REQUIRE(service.setMpeLayout({ true, true, 8, {16, 3, 36, 24} }).ok());
     const auto stored = service.mpeLayout();
     CHECK(stored.upperZone);
     CHECK(stored.memberChannels == 8);
+    CHECK(stored.notes.standardChannel == 16);
+    CHECK(stored.notes.standardBend == 3);
+    CHECK(stored.notes.memberBend == 36);
+    CHECK(stored.notes.globalBend == 24);
 
     const auto value = [&writes](std::int64_t id)
     {

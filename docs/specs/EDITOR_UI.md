@@ -356,7 +356,9 @@ The gear opens `NOTE CONFIGURATION`. The panel has these controls:
 
 Select `MPE` for a global channel of 1 or 16 and 1 to 15 adjacent member channels. A member bend affects that channel. A global bend adds the same pitch change to each member. Select `STANDARD` for all channels or one channel from 1 to 16. Each accepted channel has its own bend. Each range is in semitones. Select 0 through 12, then 24, 36, 48, 60, 72, 84 or 96.
 
-The desktop saves the settings with its MIDI layout. Each plug-in instance saves them with the DAW project. Changing presets leaves the settings in place. These controls do not edit preset bytes or mark a preset as changed.
+The desktop saves the settings with its MIDI layout. Each plug-in instance saves them with the DAW project. Changing presets leaves the settings in place. These controls do not edit preset bytes or mark a preset as changed. The card is read-only with Studio Player because it controls the Solstice engine.
+
+The [Equator2 manual](https://roli.com/uk/manuals/equator2) describes the channel and pitch controls under Note Configuration. The [synth spec](SYNTH_ENGINE.md) explains how the Solstice engine applies the bend ranges.
 
 [Equator2 2.5.1 comparisons](https://github.com/sabbour/solstice/issues/715#issuecomment-8252628771) found no numeric selector changes in saved presets apart from the new preset ID. Standard channel 1 and range 3 stayed in effect across preset switches. Reset returned to MPE channel 1, 15 members and ranges 48 and 12. The Standard baseline was All and 2. Switching modes also changed tags and four Slide curves in the reference copy. The rule for custom curves is unknown. Solstice changes MIDI input mode without rewriting those fields.
 

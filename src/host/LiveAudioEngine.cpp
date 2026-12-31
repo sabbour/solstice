@@ -402,12 +402,12 @@ public:
         }
         const auto packed = layout.load (std::memory_order_acquire);
         adapter->processBlock (buffer, midi, performance,
-            {static_cast<synth::MidiChannelMode> (packed / 16), packed % 16}, local, count);
+            synth::MidiChannelLayout::unpack (packed), local, count);
     }
 
     void setMidiLayout (const synth::MidiChannelLayout& value) noexcept override
     {
-        layout.store (static_cast<int> (value.mode) * 16 + value.members(), std::memory_order_release);
+        layout.store (value.pack(), std::memory_order_release);
     }
 
     bool setTuning (const synth::TuningSettings& settings) noexcept override
@@ -481,7 +481,7 @@ private:
     std::atomic<double> tempo { 120.0 };
     std::atomic<bool> tempoSet { false };
     synth::TuningSettingsBuffer tuning;
-    std::atomic<int> layout {static_cast<int> (synth::MidiChannelMode::Standard) * 16 + 15};
+    std::atomic<std::uint32_t> layout {synth::MidiChannelLayout {}.pack()};
 };
 
 LiveAudioEngineResult compileWithResolver (

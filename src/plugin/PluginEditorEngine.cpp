@@ -15,7 +15,6 @@ namespace solstice::plugin
 {
 namespace
 {
-constexpr int pianoBendRange = 48;
 constexpr std::uint8_t noteOff = 0x80;
 constexpr int defaultReleaseVelocity = 64;
 constexpr std::uint8_t noteOn = 0x90;
@@ -283,8 +282,9 @@ editor::CommitResult PluginEditorEngine::pianoGesture (
         return {};
     }
 
-    const auto bend = static_cast<int> (std::lround (
-        8192.0 + action.glide / pianoBendRange * 8192.0));
+    const auto range = pitchBendRange();
+    const auto bend = range == 0 ? 8192 : static_cast<int> (std::lround (
+        8192.0 + action.glide / range * 8192.0));
     const auto clampedBend = std::clamp (bend, 0, 16383);
     auto sent = sendLocal (
         status (pitchBend), clampedBend & 0x7F, clampedBend >> 7);
@@ -454,8 +454,8 @@ editor::MpeLayout PluginEditorEngine::mpe() const
     const auto layout = processor_.mpeLayout();
     return {
         layout.mode != PluginMpeMode::Standard,
-        layout.mode == PluginMpeMode::Upper,
-        layout.memberChannels};
+        layout.mode == PluginMpeMode::Upper || (layout.mode == PluginMpeMode::Standard && layout.standardUpperZone),
+        layout.memberChannels, layout.notes};
 }
 
 editor::CommitResult PluginEditorEngine::setMpe (
@@ -466,6 +466,8 @@ editor::CommitResult PluginEditorEngine::setMpe (
         : layout.upperZone        ? PluginMpeMode::Upper
                                   : PluginMpeMode::Lower;
     value.memberChannels = std::clamp (layout.memberChannels, 1, 15);
+    value.notes = layout.notes;
+    value.standardUpperZone = ! layout.enabled && layout.upperZone;
     processor_.setMpeLayout (value);
     return {};
 }

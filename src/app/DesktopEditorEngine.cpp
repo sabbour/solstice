@@ -342,14 +342,14 @@ synth::LiveOutputSnapshot DesktopEditorEngine::output() const
 solstice::editor::MpeLayout DesktopEditorEngine::mpe() const
 {
     const auto source = host_.mpeLayout();
-    return { source.enabled, source.upperZone, source.memberChannels };
+    return { source.enabled, source.upperZone, source.memberChannels, source.notes };
 }
 
 solstice::editor::CommitResult DesktopEditorEngine::setMpe(
     const solstice::editor::MpeLayout& layout)
 {
     return commit(host_.setMpeLayout({
-        layout.enabled, layout.upperZone, layout.memberChannels }));
+        layout.enabled, layout.upperZone, layout.memberChannels, layout.notes }));
 }
 
 std::uint64_t DesktopEditorEngine::generation() const noexcept
@@ -375,7 +375,8 @@ bool DesktopEditorEngine::pianoReady() const
 
 int DesktopEditorEngine::pitchBendRange() const
 {
-    return host::HostMidiRouter::pitchBendRange();
+    return engineChoice() == solstice::editor::EngineChoice::Solstice
+        ? EditorEngine::pitchBendRange() : host::HostMidiRouter::pitchBendRange();
 }
 
 solstice::synth::TuningSettings DesktopEditorEngine::tuning() const

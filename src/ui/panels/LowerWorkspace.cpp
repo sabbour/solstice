@@ -1916,7 +1916,7 @@ bool operator==(const WorkspaceView& left, const WorkspaceView& right) noexcept
 {
     return left.macros == right.macros && left.modulation == right.modulation && left.bank == right.bank
         && left.math == right.math && left.noteConfiguration == right.noteConfiguration
-        && left.noteMode == right.noteMode && left.keytrackingCurve == right.keytrackingCurve
+        && left.keytrackingCurve == right.keytrackingCurve
         && left.expressionCurve == right.expressionCurve
         && left.matrixCurve == right.matrixCurve;
 }
@@ -2515,12 +2515,6 @@ LowerWorkspace::Parts::Parts(LowerWorkspace& workspace)
     // NOTE CONFIGURATION opens over the first workspace row.
     root.addChildComponent(noteCard);
     root.place(noteCard, rect(geometry::noteCard));
-    noteCard.caption("NOTE CONFIGURATION", rect(geometry::noteTitle), tokens::type::sectionTitle);
-    const std::array<const char*, 4> noteLabels { "GLOBAL CHANNEL", "NUMBER OF CHANNELS", "PER NOTE PITCHBEND RANGE",
-                                                  "GLOBAL PITCHBEND RANGE" };
-    for (int row = 0; row < static_cast<int>(noteLabels.size()); ++row)
-        noteCard.caption(noteLabels[static_cast<std::size_t>(row)], repeat(geometry::noteLabel, row, 0, geometry::noteSettingStep),
-                         tokens::type::status);
     const auto page = juce::String("Note configuration");
     noteModeRegion.setRegion("Mode", "Center", dash(), page);
     noteChannels.setRegion("Channel settings", "Center", dash(), page);
@@ -2535,50 +2529,39 @@ LowerWorkspace::Parts::Parts(LowerWorkspace& workspace)
     setChildren(noteModeRegion, { &noteMpe, &noteStandard });
     noteModeRegion.place(noteMpe, rect(geometry::noteMpe));
     noteModeRegion.place(noteStandard, rect(geometry::noteStandard));
-    noteMpe.onClick = [&workspace]
+    const auto mode = [&workspace](bool enabled)
     {
-        auto view = workspace.view_;
-        view.noteMode = ExpressionBank::Mpe;
-        workspace.changeView(view);
-    };
-    noteStandard.onClick = [&workspace]
-    {
-        auto view = workspace.view_;
-        view.noteMode = ExpressionBank::Standard;
-        workspace.changeView(view);
-    };
-    {
-        // The note configuration is in the structural block that Solstice does not read yet. The selectors show the
-        // Equator2 MPE defaults and take no input.
-        struct Setting
+        auto input = workspace.model_.input;
+        if (workspace.noteCallback_ && workspace.model_.nativeInput && input.enabled != enabled)
         {
-            const char* label;
-            juce::StringArray options;
-            int value;
-        };
-        const std::array<Setting, 4> settings { { { "GLOBAL CHANNEL", { "1" }, 0 },
-                                                  { "NUMBER OF CHANNELS", { "15" }, 0 },
-                                                  { "PER NOTE PITCHBEND RANGE", { "48" }, 0 },
-                                                  { "GLOBAL PITCHBEND RANGE", { "2" }, 0 } } };
-        const std::array<const char*, 4> noteHelp { "workspace.notes.global-channel", "workspace.notes.channel-count",
-                                                    "workspace.notes.note-bend", "workspace.notes.global-bend" };
-        for (std::size_t index = 0; index < settings.size(); ++index)
-        {
-            auto& selector = noteSelectors[index].control;
-            ControlModel model;
-            model.id = "workspace.notes." + juce::String(static_cast<int>(index));
-            model.label = settings[index].label;
-            model.value = settings[index].value;
-            model.maximum = settings[index].options.size() - 1;
-            model.compact = true;
-            model.readOnly = true;
-            model.help = workspaceHelp(noteHelp[index],
-                                       { unsupported("Solstice does not read the note configuration from the preset. "
-                                                     "The selector shows the Equator2 MPE default.",
-                                                     "Open the preset in Equator2 to change the note configuration.") });
-            selector.setOptions(settings[index].options);
-            selector.setModel(std::move(model));
+            input.enabled = enabled;
+            workspace.noteCallback_(input);
         }
+    };
+    noteMpe.onClick = [mode] { mode(true); };
+    noteStandard.onClick = [mode] { mode(false); };
+    for (std::size_t row = 0; row < noteSelectors.size(); ++row)
+    {
+        noteSelectors[row].control.setEventCallback([&workspace, row](const ControlEvent& event)
+        {
+            if (!workspace.noteCallback_ || !workspace.model_.nativeInput)
+                return;
+            auto input = workspace.model_.input;
+            const auto index = juce::roundToInt(event.value);
+            if (row == 0 && input.enabled)
+                input.upperZone = index == 1;
+            else if (row == 0)
+                input.notes.standardChannel = index;
+            else if (row == 1 && input.enabled)
+                input.memberChannels = index + 1;
+            else if (index >= 0 && index < static_cast<int>(midi::bendRanges.size()))
+            {
+                auto& range = !input.enabled ? input.notes.standardBend
+                    : row == 2 ? input.notes.memberBend : input.notes.globalBend;
+                range = midi::bendRanges[static_cast<std::size_t>(index)];
+            }
+            workspace.noteCallback_(input);
+        });
     }
     setChildren(noteChannels, { &noteSelectors[0], &noteSelectors[1] });
     setChildren(noteBends, { &noteSelectors[2], &noteSelectors[3] });
@@ -3293,10 +3276,54 @@ void LowerWorkspace::Parts::update(const LowerWorkspaceModel& model, const Edito
     updateKeytracking(model, state, view);
 
     noteCard.setVisible(view.noteConfiguration);
-    noteMpe.setState(view.noteMode == ExpressionBank::Mpe);
-    noteStandard.setState(view.noteMode == ExpressionBank::Standard);
-    noteChannels.setVisible(view.noteMode == ExpressionBank::Mpe);
-    noteBends.setVisible(view.noteMode == ExpressionBank::Mpe);
+    const auto& input = model.input;
+    noteMpe.setState(input.enabled);
+    noteStandard.setState(!input.enabled);
+    noteMpe.setEnabled(model.nativeInput);
+    noteStandard.setEnabled(model.nativeInput);
+    noteBends.setVisible(input.enabled);
+    noteCard.clearCaptions();
+    noteCard.caption("NOTE CONFIGURATION", rect(geometry::noteTitle), tokens::type::sectionTitle);
+    const auto setting = [&](int row, const char* label, const char* help, const juce::StringArray& options, int value)
+    {
+        noteCard.caption(label, repeat(geometry::noteLabel, row, 0, geometry::noteSettingStep), tokens::type::status);
+        auto& selector = noteSelectors[static_cast<std::size_t>(row)].control;
+        ControlModel choice;
+        choice.id = "workspace.notes." + juce::String(row);
+        choice.label = label;
+        choice.value = value;
+        choice.maximum = options.size() - 1;
+        choice.compact = true;
+        choice.readOnly = !model.nativeInput;
+        choice.help = model.nativeInput ? workspaceHelp(help)
+            : workspaceHelp(help, { unsupported("Studio Player uses its own MIDI settings.",
+                                               "Select the Solstice engine to edit these settings.") });
+        if (selector.model().label != label)
+            selector.setOptions(options);
+        selector.setModel(std::move(choice));
+    };
+    juce::StringArray bends, channels;
+    for (int range : midi::bendRanges)
+        bends.add(juce::String(range));
+    if (!input.enabled)
+        channels.add("All");
+    for (int channel = 1; channel <= (input.enabled ? 15 : 16); ++channel)
+        channels.add(juce::String(channel));
+    if (input.enabled)
+    {
+        setting(0, "GLOBAL CHANNEL", "workspace.notes.global-channel", { "1", "16" }, input.upperZone ? 1 : 0);
+        setting(1, "NUMBER OF CHANNELS", "workspace.notes.channel-count", channels, input.memberChannels - 1);
+        setting(2, "PER NOTE PITCHBEND RANGE", "workspace.notes.note-bend", bends,
+                bends.indexOf(juce::String(input.notes.memberBend)));
+        setting(3, "GLOBAL PITCHBEND RANGE", "workspace.notes.global-bend", bends,
+                bends.indexOf(juce::String(input.notes.globalBend)));
+    }
+    else
+    {
+        setting(0, "MIDI CHANNEL", "workspace.notes.standard-channel", channels, input.notes.standardChannel);
+        setting(1, "PITCHBEND RANGE", "workspace.notes.standard-bend", bends,
+                bends.indexOf(juce::String(input.notes.standardBend)));
+    }
 }
 
 LowerWorkspace::LowerWorkspace() : parts_(std::make_unique<Parts>(*this))
@@ -3357,6 +3384,11 @@ void LowerWorkspace::setPianoCallback(PianoGestureCallback callback)
 void LowerWorkspace::setMacroCallback(MacroActionCallback callback)
 {
     macroCallback_ = std::move(callback);
+}
+
+void LowerWorkspace::setNoteCallback(std::function<void(midi::NoteConfiguration)> callback)
+{
+    noteCallback_ = std::move(callback);
 }
 
 void LowerWorkspace::setPianoFeedback(std::vector<PianoNoteFeedback> feedback)

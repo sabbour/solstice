@@ -1724,14 +1724,14 @@
     {
       "id": "workspace.notes.mpe",
       "title": "MPE",
-      "summary": "Shows the note settings for MPE input.",
-      "detail": "MPE sends each note on its own channel, so each note gets its own pitch bend, pressure, and Slide."
+      "summary": "Selects MPE input.",
+      "detail": "Each member channel has its own bend, pressure and Slide. This choice does not change preset tags or Slide curves."
     },
     {
       "id": "workspace.notes.standard",
       "title": "STANDARD",
-      "summary": "Shows the note settings for standard MIDI input.",
-      "detail": "Standard MIDI sends all notes on one channel. Pitch bend and pressure then move all notes together."
+      "summary": "Selects standard MIDI input.",
+      "detail": "Notes on the same channel share bend and pressure. This choice does not change preset tags or Slide curves."
     },
     {
       "id": "workspace.notes.global-channel",
@@ -1756,6 +1756,18 @@
       "title": "GLOBAL PITCHBEND RANGE",
       "summary": "Shows the pitch bend range of the global channel in semitones.",
       "detail": "A pitch bend wheel uses this range. It moves all notes together."
+    },
+    {
+      "id": "workspace.notes.standard-channel",
+      "title": "MIDI CHANNEL",
+      "summary": "Selects which MIDI channel plays notes.",
+      "detail": "Select All to play notes from any of the 16 channels."
+    },
+    {
+      "id": "workspace.notes.standard-bend",
+      "title": "PITCHBEND RANGE",
+      "summary": "Sets the pitch bend range in semitones.",
+      "detail": "The wheel changes pitch on its MIDI channel."
     },
     {
       "id": "workspace.notes.close",

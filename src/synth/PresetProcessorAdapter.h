@@ -1,6 +1,7 @@
 #pragma once
 
 #include "RuntimePreset.h"
+#include "../midi/NoteConfiguration.h"
 
 #include <juce_audio_basics/juce_audio_basics.h>
 
@@ -25,6 +26,12 @@ struct MidiChannelLayout
 {
     MidiChannelMode mode = MidiChannelMode::Standard;
     int memberChannels = 15;
+    midi::NoteSettings notes;
+
+    // Any thread. Publish one coherent audio snapshot. Invalid note settings use defaults.
+    [[nodiscard]] std::uint32_t pack() const noexcept;
+    // Any thread. Decodes a snapshot returned by pack without failure.
+    [[nodiscard]] static MidiChannelLayout unpack (std::uint32_t value) noexcept;
 
     [[nodiscard]] int members() const noexcept;
     [[nodiscard]] int masterChannel() const noexcept;
@@ -91,7 +98,7 @@ private:
     static constexpr std::size_t maximumExpandedMidiEvents =
         maximumRawMidiEvents * maximumMpeExpansion;
     static constexpr std::size_t maximumChunkMidiEvents =
-        maximumExpandedMidiEvents * 2;
+        maximumExpandedMidiEvents * 2 + 1; // Reserve one channel-layout reset.
 
     PresetProcessor& processor_;
     StereoBlock block_ {};
@@ -101,5 +108,7 @@ private:
     // A copy for chunks after the first, with the transport moved to the chunk start.
     PerformanceSnapshot chunkPerformance_ {};
     ProcessedMidiEventCounts eventCounts_ {};
+    MidiChannelLayout previousLayout_ {};
+    bool hasLayout_ = false;
 };
 } // namespace solstice::synth

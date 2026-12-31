@@ -290,7 +290,7 @@ TEST_CASE("plugin Quarter tones applies to new strikes and keeps held offsets")
     // An older project has no switch byte and restores it off.
     auto legacy = solstice::plugin::encodePluginState (decoded.state);
     // Versions 3 to 5 store a 91-byte performance record without Arp start.
-    legacy.resize (legacy.size() - 9);
+    legacy.resize (legacy.size() - 14);
     legacy[legacy.size() - 93] = 91;
     legacy[4] = 3;
     restored.setStateInformation (legacy.data(), static_cast<int> (legacy.size()));
@@ -644,7 +644,7 @@ TEST_CASE("plugin state preserves exact bytes, controls, and MPE layout")
         processor.getParameters()[static_cast<int> (index)]
             ->setValueNotifyingHost (values[index]);
     processor.setMpeLayout (
-        {solstice::plugin::PluginMpeMode::Upper, 6});
+        {solstice::plugin::PluginMpeMode::Upper, 6, {9, 36, 72, 24}});
 
     juce::MemoryBlock state;
     processor.getStateInformation (state);
@@ -662,6 +662,10 @@ TEST_CASE("plugin state preserves exact bytes, controls, and MPE layout")
         decoded.state.mpe.mode
         == solstice::plugin::PluginMpeMode::Upper);
     CHECK(decoded.state.mpe.memberChannels == 6);
+    CHECK(restored.mpeLayout().notes.standardChannel == 9);
+    CHECK(restored.mpeLayout().notes.standardBend == 36);
+    CHECK(restored.mpeLayout().notes.memberBend == 72);
+    CHECK(restored.mpeLayout().notes.globalBend == 24);
     CHECK(restoredState.getSize() == state.getSize());
     CHECK(
         std::memcmp (
@@ -875,6 +879,51 @@ TEST_CASE("plugin applies Lower, Upper, and Standard MIDI layouts")
     CHECK(
         render (solstice::plugin::PluginMpeMode::Standard, 15, 1)
         > 0.000001);
+}
+
+TEST_CASE("Note Configuration filters Standard channels and adds global bend to the member bend")
+{
+    using namespace solstice::plugin;
+    Processor processor;
+    processor.prepareToPlay (48000.0, 8192);
+    const auto sine = test::assetFreeSinePreset (processor.requestedPresetBytes());
+    REQUIRE(processor.loadPresetBytes (sine));
+    waitForCandidate (processor);
+    const auto render = [&](PluginMpeLayout layout, int channel, int wheel, int master)
+    {
+        processor.setMpeLayout (layout);
+        juce::MidiBuffer midi;
+        midi.addEvent (juce::MidiMessage::allSoundOff (channel), 0);
+        if (master)
+            midi.addEvent (juce::MidiMessage::pitchWheel (master, 12288), 0);
+        midi.addEvent (juce::MidiMessage::pitchWheel (wheel, 12288), 0);
+        midi.addEvent (juce::MidiMessage::noteOn (channel, 69, 1.0F), 0);
+        juce::AudioBuffer<float> output (2, 8192);
+        processor.processBlock (output, midi);
+        return frequency (output.getReadPointer (0, 4096), 4096);
+    };
+    PluginMpeLayout layout {PluginMpeMode::Standard, 2, {5, 24, 12, 12}};
+    CHECK(render (layout, 4, 4, 0) == 0.0);
+    CHECK(render (layout, 5, 5, 0) == doctest::Approx (880.0).epsilon (0.002));
+    layout.notes.standardBend = 0;
+    CHECK(render (layout, 5, 5, 0) == doctest::Approx (440.0).epsilon (0.002));
+    layout.mode = PluginMpeMode::Lower;
+    CHECK(render (layout, 2, 3, 1) == doctest::Approx (622.25).epsilon (0.002));
+    layout.mode = PluginMpeMode::Upper;
+    CHECK(render (layout, 15, 15, 16) == doctest::Approx (880.0).epsilon (0.002));
+    layout.notes.globalBend = 0;
+    layout.notes.memberBend = 96;
+    processor.setMpeLayout (layout);
+    juce::AudioBuffer<float> held (2, 8192);
+    juce::MidiBuffer change;
+    change.addEvent (juce::MidiMessage::pitchWheel (15, 7168), 0);
+    processor.processBlock (held, change);
+    CHECK(frequency (held.getReadPointer (0, 4096), 4096) == doctest::Approx (220.0).epsilon (0.002));
+    layout.mode = PluginMpeMode::Standard;
+    processor.setMpeLayout (layout);
+    processor.processBlock (held, change);
+    CHECK(rms (held) == 0.0);
+    CHECK(processor.requestedPresetBytes() == sine);
 }
 
 TEST_CASE("plugin keeps accepted audio after a blocked preset")
