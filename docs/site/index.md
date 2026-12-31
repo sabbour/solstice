@@ -45,13 +45,13 @@ const performance = [
   },
   {
     name: 'Smart Chords',
-    text: 'Each key can play a different chord in the selected scale. Strum spreads the notes out in time.',
+    text: 'Try Dreamy to play a melody inside a chord. Press adds a seventh. Slide raises an inner note by an octave.',
     image: 'perform-chord.webp',
     alt: 'Smart Chords with chord shapes assigned to individual keys'
   },
   {
     name: 'Arpeggiator',
-    text: 'Held notes become rhythmic patterns with controls for tempo, note order, gate, and feel.',
+    text: 'Play notes in sequence or choose Chord Repeat to strike the whole chord on each hit. Set the order for each layer.',
     image: 'perform-pulse.webp',
     alt: 'Arpeggiator timing controls and active notes on the piano'
   },
@@ -93,7 +93,7 @@ const performance = [
   </a>
   <div>
     <h2>From a recording to a playable preset</h2>
-    <p>PRISM isolates an instrument in a WAV file or YouTube clip, detects the notes, and searches for a matching synth sound on your computer.</p>
+    <p>Separate a WAV file or YouTube clip into stems. Select your instrument to detect its notes. PRISM compares two searches for a matching sound on your computer.</p>
     <p>It can adapt a factory preset or build a patch from scratch. You can edit the result and play your own melody.</p>
     <a href="./guide/prism">How PRISM works</a>
   </div>
