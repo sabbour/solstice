@@ -642,12 +642,12 @@ The image shows the top right of the gallery render. The row of mock 77 adds **R
 ![PRISM full page](79-prism-full-page.png)
 
 - **Goal:** Open PRISM as a full page from the top bar, so the editor pages keep their full width. The header tells the goal, the current step, the selected clip and stem, and the next action.
-- **Issue:** #561, #694
+- **Issue:** #561, #694, #918
 - **Spec:** [PRISM.md](../../docs/specs/PRISM.md#open-prism-and-choose-audio)
-- **Regions:** top bar PRISM entry (selected), PRISM title and goal, step, selection, and next action lines, source column with drop target and RECENT SOURCES, SOURCE WAVEFORM with the marked clip, STEMS, NOTES, MATCH with the score help, CHANGES, audio stays local note
-- **States:** full canvas with a match at step 4 of 4, narrow page in one column at step 2 of 4
+- **Regions:** Change source, waveform, transport, clip selection, setup, notes, score history, search samples and playback
+- **States:** paused comparison on the full canvas and live search at 600 px
 
-The image puts two gallery renders side by side. On the full canvas, the source column sits at the left, and the waveform, stems, notes, and match use the rest of the width. The page has no close button, because the top bar tabs, **INSTALL**, and the preset name leave it. Below the narrow breakpoint, the page shows one column: the drop target, the waveform, and then the recent sources. The preset banner does not show on the PRISM page. Below the title, one line tells the goal. On the full canvas, the status block sits above the work area. It shows the step, such as **STEP 4 OF 4: MATCH**, the selected clip, stem, and source, and a **Next:** line with the next action. On the narrow page, the status block is below the goal line. Below the score, a caption tells that the reference is the selected stem of the clip, the candidate is a preset copy with the proposed changes, and the score from 0 to 100 shows how close the two sound. When another page shows, the **JOBS** tray shows the PRISM jobs as in mock 75. Differences from mocks 30 and 39: no side panel or close button, and the editor pages keep their width.
+After import, **Change source** opens the file, YouTube and recent source controls. The waveform and transport use the full width. The setup column holds the separator, mode, time limit, stem chips and notes. The wider result column keeps the reference and ranked sounds beside the search. On a narrow page, the search moves above setup so the user can reach playback first.
 
 <a id="prism-youtube-sign-in-needed"></a>
 ## PRISM: YouTube asks for a sign-in
@@ -680,16 +680,16 @@ The page shows in AppShell in place of PRISM. The browser view fills the page be
 ![PRISM: choose the separator](82-prism-separator.png)
 
 - **Goal:** Choose HTDemucs or DeFormer for each clip, choose the match mode, and see the stems and the progress of the DeFormer download.
-- **Issue:** #495, #68
+- **Issue:** #495, #68, #918
 - **Spec:** [PRISM.md](../../docs/specs/PRISM.md#choose-the-separator)
-- **Regions:** SOURCE WAVEFORM with the marked clip, clip chip, SEPARATOR with HTDemucs and DeFormer, DeFormer caption, MATCH MODE with Factory and From scratch, TIME LIMIT in seconds, match mode caption, STEMS with 12 chips in wrapped rows, activity row with progress bar
-- **States:** DeFormer selected with its stems, From scratch matching while render 16 plays, first DeFormer download with progress
+- **Regions:** waveform, transport, SEPARATOR, MATCH MODE, TIME LIMIT, STEMS, NOTES, VIEW RESULT, plots and playback
+- **States:** ready to match with DeFormer and From scratch, live comparison with the second sound selected
 
-The image shows DeFormer and From scratch selected. The **SEPARATOR** row shows below the clip chips. The selected segment is the model of the selected clip. A change makes a separated clip wait for **Start analysis** again. The caption tells that DeFormer takes about one minute for each second of audio and that the first use downloads about 330 MB. The row is disabled while a job runs.
+The **SEPARATOR** row sets the model for the selected clip. Select **Separate stems** to process a new clip. Listen to the suggested stem or choose another. **Start matching** uses the notes of the selected stem.
 
-The **MATCH MODE** row below it shows **Factory** and **From scratch**. A mode change stops a running match and starts it again in the new mode. **TIME LIMIT** starts at 300 seconds. A change to the limit applies to the next match. When time runs out, the caption tells you if PRISM kept a candidate.
+**Compare both** runs **Factory** and **From scratch** on one clock. **VIEW RESULT** switches the plots, ranked sounds and candidate actions without a new search. The **TIME LIMIT** starts at 300 seconds. A change applies to the next match.
 
-The waveform keeps its full height. The graph and its buttons sit directly above MATCH, beside the clip settings. On narrow pages they follow the settings. The line tracks the best score by render count. The header shows the best score, current score, elapsed seconds and active limit. Select **+60 s** or **Stop and keep** to control the search. Select a dot or its **Play** button to hear one of the three latest improvements. **Stop audio** ends playback.
+The score history tracks the current and best scores by render count. The search plot shows the current and previous samples, their spread and the best point. Select a score dot or a ranked button to hear one of the three best distinct sounds. **Stop audio** ends playback. At the time limit, select **Continue +60 s** or **Stop and keep**.
 
 **STEMS** shows one chip for each stem, and the chips wrap into more rows. During the first DeFormer download, a progress bar shows below the activity row. The **JOBS** tray shows the same bar below the current job.
 
@@ -701,10 +701,10 @@ The waveform keeps its full height. The graph and its buttons sit directly above
 - **Goal:** Play and scrub the whole source, mark clips with Space while it plays, hear each clip and stem, and separate only when the clips are final.
 - **Issue:** #638
 - **Spec:** [PRISM.md](../../docs/specs/PRISM.md#mark-clips-and-start-a-match)
-- **Regions:** SOURCE WAVEFORM with the time strip and the playhead, clip start of Space with the tint to the playhead, transport row with Play or Pause, the time, Play clip, Play stem, and the key caption, clip chips, settings and Start analysis
-- **States:** source plays with a clip start from Space, two clips wait for Start analysis, selected stem plays
+- **Regions:** SOURCE WAVEFORM, time strip, playhead, transport, clip chips, settings and Separate stems
+- **States:** source playback after the first Space press, two clips ready for separation
 
-The image is the gallery render while the source plays. The time strip at the top of the waveform holds the playhead handle, and a thin line runs down from it. Space set a clip start at 0:37.0, so a focus line marks it and the tint runs to the playhead. **Pause** has the primary style while the source plays, and the time shows the playhead and the length. The caption at the end of the row tells that the next Space sets the end and that Escape drops the start. One **Start analysis** button below the separator, mode and time limit starts both clips. A separation error wraps above the button. After separation, **Play stem** shows beside **Play clip**, and the audio that plays shows **Stop clip** or **Stop stem**.
+Space set a clip start at 0:37.0. The tint runs from that mark to the playhead. **Pause** has the primary style while the source plays. The next Space sets the end. Escape drops the start. **Separate stems** processes both clips. A separation error wraps above the button. After separation, **Play stem** shows beside **Play clip**.
 
 <a id="prism-changes"></a>
 ## PRISM: the Changes list and the marked controls
