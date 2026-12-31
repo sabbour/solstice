@@ -10,27 +10,32 @@ The `SEABOARD` page is the one exception. It shows the instrument as a physical 
 
 ## Tokens
 
+The shared editor uses slate surfaces with a slight violet tint. Raised controls catch more light than the panels. Warm white text and pale lavender labels contrast with the recessed graphs. The five gesture colors keep their meanings.
+
 | Role | Value |
 | --- | --- |
-| Chrome | `#0e0e10` |
-| Window | `#131315` |
-| Display | `#0c0c0e` |
-| Panel | `#1b1b1e` |
-| Control well | `#111113` |
-| Raised control | `#232327` |
-| Active track | `#2c2c31` |
-| Primary ink | `#f2f2ef` |
-| Secondary ink | `#b8b8b4` |
-| Caption | `#8c8c88` |
-| Scrim | `#0e0e10` at 80% opacity |
-| Inactive panel | `#0d0d0f` (panel under 50% black) |
+| Chrome | `#22232e` |
+| Window | `#292a36` |
+| Display | `#1d1e29` |
+| Panel | `#323341` |
+| Control well | `#252632` |
+| Raised control | `#404052` |
+| Active track | `#58576d` |
+| Primary ink | `#f9f1ee` |
+| Secondary ink | `#d7d0d9` |
+| Caption | `#b5afc1` |
+| Scrim | `#22232e` at 80% opacity |
+| Inactive panel | `#191920` (panel under 50% black) |
 | Inactive panel veil | 40% black over the surface and controls, except the power switch; active ink stays at 100%, inactive ink at 60% |
-| Hairline | `#222226` |
+| Hairline | `#474759` |
 | Strike | `#f0302f` |
 | Glide | `#ff9a1f` |
 | Slide | `#a8dc3c` |
 | Press | `#27cbdd` |
 | Lift | `#7b6dff` |
+| Source, analyzer and filter traces | `#aa8aff` |
+| Envelope traces | `#ff7378` |
+| LFO traces | `#ff9659` |
 | Seaboard body | `#29292a` |
 | Keywave shadow | `#161617` |
 | Keywave crest | `#303031` |

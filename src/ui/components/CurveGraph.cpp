@@ -636,9 +636,11 @@ void CurveGraph::paint(juce::Graphics& graphics)
     const auto plot = plotBounds();
     const auto frame = well.reduced(tokens::size::hairline * 0.5f);
     // A 5D curve keeps its dimension hue while it is enabled. A disabled curve uses the state colors.
-    const auto hue = shown.dimension != MpeDimension::None && state.enabled
-                         ? std::optional<juce::Colour>(colour(dimensionColour(shown.dimension)))
-                         : std::nullopt;
+    std::optional<juce::Colour> hue;
+    if (state.enabled && shown.dimension != MpeDimension::None)
+        hue = colour(dimensionColour(shown.dimension));
+    else if (state.enabled && shown.traceColour)
+        hue = colour(*shown.traceColour);
 
     graphics.setColour(colour(tokens::colour::display));
     graphics.fillRoundedRectangle(frame, tokens::size::insetRadius);

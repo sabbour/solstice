@@ -457,6 +457,7 @@ void SourceCard::setModel(SourceCardModel model)
     CurveModel wave;
     wave.id = section_ + " Waveform";
     wave.label = "Source waveform";
+    wave.traceColour = tokens::colour::signalTrace;
     wave.trace = live_.empty() || poweredOff() ? model_.preview : live_;
     wave.readOnly = true;
     wave.enabled = model_.enabled;

@@ -220,6 +220,7 @@ public:
             shown.id = id;
             shown.label = label;
             shown.trace = trace;
+            shown.traceColour = tokens::colour::signalTrace;
             shown.fillUnderTrace = fill;
             shown.readOnly = true;
             shown.enabled = enabled;

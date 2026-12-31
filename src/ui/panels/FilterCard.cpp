@@ -212,6 +212,7 @@ void FilterCard::setModel(FilterCardModel model)
     CurveModel response;
     response.id = prefix_ + "Response";
     response.label = "Filter response";
+    response.traceColour = tokens::colour::signalTrace;
     const auto present = [this](const ControlSpec* spec) { return spec == nullptr || fieldValue(model_.values, *spec).present; };
     // A missing Cutoff or Resonance field gives no response, so the graph shows no substitute value.
     if (present(cutoff) && present(resonance))

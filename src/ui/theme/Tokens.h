@@ -15,21 +15,21 @@ namespace solstice::ui::tokens
 /** ARGB color values. */
 namespace colour
 {
-inline constexpr std::uint32_t chrome { 0xff0e0e10 };
-inline constexpr std::uint32_t window { 0xff131315 };
-inline constexpr std::uint32_t display { 0xff0c0c0e };
-inline constexpr std::uint32_t panel { 0xff1b1b1e };
-inline constexpr std::uint32_t controlWell { 0xff111113 };
-inline constexpr std::uint32_t raisedControl { 0xff232327 };
-inline constexpr std::uint32_t activeTrack { 0xff2c2c31 };
-inline constexpr std::uint32_t hairline { 0xff222226 };
-inline constexpr std::uint32_t primaryInk { 0xfff2f2ef };
-inline constexpr std::uint32_t secondaryInk { 0xffb8b8b4 };
-inline constexpr std::uint32_t caption { 0xff8c8c88 };
+inline constexpr std::uint32_t chrome { 0xff22232e };
+inline constexpr std::uint32_t window { 0xff292a36 };
+inline constexpr std::uint32_t display { 0xff1d1e29 };
+inline constexpr std::uint32_t panel { 0xff323341 };
+inline constexpr std::uint32_t controlWell { 0xff252632 };
+inline constexpr std::uint32_t raisedControl { 0xff404052 };
+inline constexpr std::uint32_t activeTrack { 0xff58576d };
+inline constexpr std::uint32_t hairline { 0xff474759 };
+inline constexpr std::uint32_t primaryInk { 0xfff9f1ee };
+inline constexpr std::uint32_t secondaryInk { 0xffd7d0d9 };
+inline constexpr std::uint32_t caption { 0xffb5afc1 };
 /** Chrome at 80% opacity. It covers the window behind a modal panel. */
-inline constexpr std::uint32_t scrim { 0xcc0e0e10 };
+inline constexpr std::uint32_t scrim { 0xcc22232e };
 /** The panel surface under 50% black. */
-inline constexpr std::uint32_t inactivePanel { 0xff0d0d0f };
+inline constexpr std::uint32_t inactivePanel { 0xff191920 };
 /** Black at 40% opacity leaves inactive controls at 60% of their active brightness. */
 inline constexpr std::uint32_t inactiveVeil { 0x66000000 };
 /** Black at 7% and at 70% opacity. Studio Player and Equator2 shade a pack card from top to bottom with these values. */
@@ -54,6 +54,10 @@ inline constexpr std::uint32_t slide { 0xffa8dc3c };
 inline constexpr std::uint32_t press { 0xff27cbdd };
 inline constexpr std::uint32_t lift { 0xff7b6dff };
 
+inline constexpr std::uint32_t signalTrace { 0xffaa8aff };
+inline constexpr std::uint32_t envelopeTrace { 0xffff7378 };
+inline constexpr std::uint32_t lfoTrace { 0xffff9659 };
+
 inline constexpr std::uint32_t success { 0xff46cb75 };
 inline constexpr std::uint32_t warning { 0xfff7b84c };
 inline constexpr std::uint32_t error { strike };
@@ -62,7 +66,7 @@ inline constexpr std::uint32_t focus { press };
 /** Press at 20% opacity. It fills the marked clip on the PRISM waveform. */
 inline constexpr std::uint32_t clipFill { 0x3327cbdd };
 /** Primary ink at 12% opacity. It marks the grain window on the Granular sample display, as in Equator2. */
-inline constexpr std::uint32_t grainWindow { 0x1ff2f2ef };
+inline constexpr std::uint32_t grainWindow { 0x1ff9f1ee };
 inline constexpr std::uint32_t selected { activeTrack };
 inline constexpr std::uint32_t disabledInk { caption };
 } // namespace colour
