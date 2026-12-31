@@ -417,6 +417,7 @@ struct PrismController::MatchRun
     MatchClock clock;
     const bool both;
     const bool pair;
+    bool previousScratch = false;
     std::mutex mutex;
     std::shared_ptr<const PrismRenderAudio> reference;
     struct Preview
@@ -435,12 +436,6 @@ struct PrismController::MatchRun
         juce::String savedName;
     };
     std::array<Result, 2> results;
-
-    bool referenceReady()
-    {
-        const std::lock_guard lock(mutex);
-        return reference != nullptr;
-    }
 
     template<class Request>
     void observe(Request& request, Result& result, std::size_t launch, bool listen)
@@ -632,7 +627,7 @@ PrismController::PrismController(ui::AppShell& shell, std::filesystem::path cach
 PrismController::~PrismController()
 {
     stopTimer();
-    if (matchRun_) {
+    if (matchRun_ && matchRun_->token == activeToken_) {
         runner_.cancel(activeJob_);
         matchRun_->clock.finish();
     }
@@ -700,13 +695,16 @@ void PrismController::retirePausedMatch()
         return;
     runner_.cancel(activeJob_);
     matchRun_->clock.finish();
+    stopAudition();
     matchRun_.reset();
+    previousPairRun_.reset();
     runningPairStart_ = {};
     pairKeepPrevious_ = false;
     activeJob_ = activeToken_ = 0;
     activeKind_ = JobKind::None;
     activeSource_.clear();
     model_.state = ui::PrismImportState::Idle;
+    model_.match.timeLimitNotice.clear();
     model_.activity.clear();
     model_.activityDetail.clear();
     finishJob(ui::PrismJobState::Stopped, kJobCancelled);
@@ -863,6 +861,11 @@ void PrismController::act(const ui::PrismAction& action)
     case ui::PrismActionKind::SelectResultMode:
         if (model_.canSwitchResult && action.value != model_.resultMode
             && (action.value == "factory" || action.value == "scratch")) {
+            if (!runCurrent()) {
+                dropStaleMatch();
+                publish();
+                return;
+            }
             stopAudition();
             matchRun_->results[model_.resultMode == "scratch"].savedName = model_.match.savedName;
             model_.resultMode = action.value;
@@ -887,7 +890,7 @@ void PrismController::act(const ui::PrismAction& action)
     case ui::PrismActionKind::PreviewImprovement:
         if (matchRun_ && model_.canPlayReference && action.run == model_.activeMatchRun
             && (action.value.isEmpty() || action.value == model_.resultMode)
-            && (matchRun_->pair ? pairCurrent(busy() ? runningPairStart_ : pairStart_) : matchCurrent(matchStart_))) {
+            && runCurrent()) {
             if (!action.render) {
                 stopAudition();
             } else {
@@ -948,7 +951,7 @@ void PrismController::act(const ui::PrismAction& action)
         }
         return;
     case ui::PrismActionKind::PlayReference:
-        if (matchRun_ && model_.canPlayReference && (busy() || !model_.match.canPlay)) {
+        if (matchRun_ && model_.canPlayReference && (busy() || !model_.match.canPlay) && runCurrent()) {
             stopListening();
             stopAudition();
             const auto error = audition_.play(*matchRun_->reference, 0, loop_);
@@ -1645,6 +1648,8 @@ void PrismController::selectStem(const juce::String& id)
 {
     const auto listed = std::any_of(model_.stems.begin(), model_.stems.end(),
                                     [&id](const ui::PrismStemRow& stem) { return stem.id == id; });
+    if (listed && model_.matchPaused && id != model_.selectedStem)
+        retirePausedMatch();
     if (busy()) {
         // The user can replace the stem while PRISM chooses one or works on its notes or match. That job stops first.
         if (listed && stemJob() && (!jobCancelling_ || pendingStem_.isNotEmpty())
@@ -2053,9 +2058,11 @@ void PrismController::setLoop(bool on)
 
 void PrismController::play(ui::PrismAuditionState which, bool restart)
 {
-    if (busy() || !model_.match.canPlay || (model_.match.playing == which && !restart) || referenceAudio_ == nullptr
+    if ((busy() && !model_.matchPaused) || !model_.match.canPlay || (model_.match.playing == which && !restart) || referenceAudio_ == nullptr
         || candidateAudio_ == nullptr || !audition_.ready())
         return;
+    if (model_.playingRender)
+        stopAudition();
     if (!candidateCurrent()) {
         dropStaleMatch();
         publish();
@@ -2163,6 +2170,12 @@ bool PrismController::matchCurrent(const PrismStartingPreset& start) const
 {
     return start.document != nullptr && presetSource_ && presetSource_().generation == start.generation
         && !matchStem_.empty() && selectedStemPath() == matchStem_ && pendingStem_.isEmpty();
+}
+
+bool PrismController::runCurrent() const
+{
+    return matchRun_ && (matchRun_->pair ? pairCurrent(busy() ? runningPairStart_ : pairStart_)
+                                         : matchCurrent(matchStart_));
 }
 
 void PrismController::saveCandidate()
@@ -2397,6 +2410,10 @@ void PrismController::launchMatch(bool pair)
         request.clips[i].notes = pair ? notesOf(i).notes : noteAnalysis_.notes;
     }
     previousPairRun_ = pairKeepPrevious_ ? matchRun_ : nullptr;
+    if (previousPairRun_) {
+        previousPairRun_->previousScratch = model_.resultMode == "scratch";
+        previousPairRun_->results[previousPairRun_->previousScratch].savedName = model_.match.savedName;
+    }
     matchRun_ = std::make_shared<MatchRun>(nextToken_ + 1, model_.matchSeconds, both, pair);
     model_.resultMode = scratch ? "scratch" : "factory";
     model_.previews.clear();
@@ -2499,9 +2516,8 @@ void PrismController::readMatch(bool switching)
     auto source = latest.referenceAudio;
     auto candidate = latest.candidateAudio;
     auto plot = result.search;
-    model_.previews.clear();
-    for (const auto& preview : result.previews)
-        model_.previews.push_back(preview.point);
+    if (active && error.isNotEmpty())
+        model_.error = error;
     if (switching) {
         auto points = std::move(model_.match.scores);
         auto notice = std::move(model_.match.timeLimitNotice);
@@ -2518,7 +2534,7 @@ void PrismController::readMatch(bool switching)
         candidateAudio_.reset();
     }
     lock.unlock();
-    if ((switching || active) && (snapshot || ready) && !pairKeepPrevious_) {
+    if ((switching || active) && (snapshot || (ready && (switching || run.both))) && (!pairKeepPrevious_ || run.both)) {
         if (run.pair) {
             showPair(snapshot ? *snapshot : std::move(pair), std::move(source), std::move(candidate));
         } else {
@@ -3058,7 +3074,7 @@ void PrismController::applyOutcome(Outcome outcome)
         outcome.referenceAudio = result.referenceAudio;
         outcome.candidateAudio = result.candidateAudio;
     }
-    if (matchJob && model_.playingRender)
+    if (matchJob && (model_.playingRender || model_.match.playing != ui::PrismAuditionState::None))
         stopAudition();
     const bool rejected = std::exchange(rejectMatch_, false) && matchJob;
     if (rejected) {
@@ -3254,9 +3270,15 @@ void PrismController::applyOutcome(Outcome outcome)
     }
     if (matchJob) {
         if (rejected || outcome.stale || !outcome.ready) {
-            if (kind == JobKind::Pair && pairShown_ && previousPairRun_)
+            if (kind == JobKind::Pair && pairShown_ && previousPairRun_ && !outcome.stale) {
                 matchRun_ = previousPairRun_;
-            else if (kind == JobKind::Pair && !pairShown_ && selectedClip_ < clips_.size())
+                model_.resultMode = matchRun_->previousScratch ? "scratch" : "factory";
+                const auto error = model_.error;
+                const auto state = model_.state;
+                readMatch(true);
+                model_.error = error;
+                model_.state = state;
+            } else if (kind == JobKind::Pair && !pairShown_ && selectedClip_ < clips_.size() && !outcome.stale)
                 matchRun_ = clips_[selectedClip_].run;
             else
                 matchRun_.reset();
@@ -3386,7 +3408,8 @@ void PrismController::updateTray()
 {
     ui::PrismJobTrayModel tray;
     if (activeJob_ != 0) {
-        tray.current = ui::PrismJobRow { juce::String(activeJob_), jobTitle_, jobDetail_,
+        tray.current = ui::PrismJobRow { juce::String(activeJob_), jobTitle_,
+                                         model_.matchPaused ? model_.match.timeLimitNotice : jobDetail_,
                                          jobCancelling_ ? ui::PrismJobState::Cancelling : ui::PrismJobState::Running,
                                          model_.activityProgress };
         if (activeJob_ != trayJob_) {
@@ -3601,11 +3624,15 @@ void PrismController::publish()
     model_.canStartMatch = !busy() && presetSource_ && renderer_ && !selectedStemPath().empty()
         && noteAnalysis_.status == PrismNoteAnalysisStatus::Ready && !noteAnalysis_.notes.empty();
     model_.canSwitchResult = matchRun_ && matchRun_->both && (running || !busy());
-    model_.canPlayReference = matchRun_ && audition_.ready() && matchRun_->referenceReady() && (running || !busy());
-    if (!matchRun_ || (busy() && !running)) {
-        model_.previews.clear();
-        if (model_.playingRender)
-            stopAudition();
+    model_.canPlayReference = false;
+    model_.previews.clear();
+    if (matchRun_ && (running || !busy())) {
+        const std::lock_guard lock(matchRun_->mutex);
+        model_.canPlayReference = audition_.ready() && matchRun_->reference != nullptr;
+        for (const auto& preview : matchRun_->results[model_.resultMode == "scratch"].previews)
+            model_.previews.push_back(preview.point);
+    } else if (model_.playingRender) {
+        stopAudition();
     }
     model_.clips.clear();
     for (const auto& clip : clips_)
