@@ -114,6 +114,8 @@ Shared filters process the mix of source sends for each voice. When a filter is 
 
 The shared filters accept all 15 types in the [filter table](FIELD_VALUES.md#filters-and-keytracking). Cutoff and Tone use the frequency ranges in that table. At full positive keytracking, each octave above MIDI note 60 doubles cutoff. Filter 1 and Filter 2 of an Equator2 preset add Octave Shift and Transpose to the played note before keytracking, as Equator2 does. Source Coarse and Fine Tune do not move the filter note. Negative keytracking moves cutoff in the opposite direction. Tone applies its high-pass and low-pass filters before or after the main filter, as set by PRE or POST. The low-pass, notch and state-variable low-pass filters fade in from the first note frame without a silent startup hold.
 
+At high cutoff settings, SV LP12 increases the treble in both source and shared filters. The [filter response](FIELD_VALUES.md#filters-and-keytracking) applies to each stage, so two SV LP12 filters in series increase the treble twice.
+
 Shared filters and source filters add the Comb return to the dry signal in both Equator 1 and Equator2 presets. Comb Mix sets the signed return level. At zero Mix, the dry signal stays unchanged even when Feedback is active. A negative Mix reverses the polarity of the return.
 
 The delay increases linearly from 0.2 to 20 ms, plus one sample for the return path. At 48 kHz, a stored delay of 0.25 gives the first echo at frame 248. A Macro offset of 0.5 moves it to frame 723, as does a stored delay of 0.75.

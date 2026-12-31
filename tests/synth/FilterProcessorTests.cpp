@@ -163,6 +163,20 @@ TEST_CASE("resonant filter responses follow cutoff across octaves")
     CHECK(response (config, 18000.0) == doctest::Approx (0.15).epsilon (0.1));
 }
 
+TEST_CASE("SV LP12 preserves the treble rise at high cutoff without changing SV LP24")
+{
+    auto config = enabled (FilterType::SvLP12);
+    config.resonance = 0.0;
+    config.cutoffHz = 12000.0;
+    CHECK(response (config, 18000.0) == doctest::Approx (0.99).epsilon (0.02));
+
+    config.cutoffHz = 15000.0;
+    CHECK(response (config, 1000.0) == doctest::Approx (1.0).epsilon (0.01));
+    CHECK(response (config, 18000.0) == doctest::Approx (1.87).epsilon (0.02));
+    config.type = FilterType::SvLP24;
+    CHECK(response (config, 18000.0) < 0.2);
+}
+
 TEST_CASE("keytracking follows the played note plus the preset key shift")
 {
     const auto level = [] (FilterConfig config, int note)

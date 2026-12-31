@@ -21,6 +21,7 @@ constexpr double controlEpsilon = 1.0 / 2048.0;
 
 using detail::Biquad;
 using Response = detail::BiquadResponse;
+constexpr double outputLimit = 4.0;
 
 double bounded (double value, double low, double high, double fallback) noexcept
 {
@@ -90,7 +91,8 @@ struct StateVariable
     {
         const double g = std::tan (0.5 * w);
         midpoint = cascade;
-        feedthrough = cascade ? 0.0 : g * g / (1.0 + g * g);
+        // SV LP12 gain approaches g² at Nyquist. Bound it before the output clips at low sample rates.
+        feedthrough = cascade ? 0.0 : std::min (g * g, outputLimit);
         damping = 1.0 / q;
         // The Equator2 single-stage high-pass output rises with the cutoff and the damping.
         highGain = cascade ? 1.0 : 1.0 + g * damping;
@@ -470,8 +472,7 @@ struct FilterProcessor::State
         }
         if (toneEnabled && tonePost)
             value = tone (value, channel);
-        constexpr double limit = 4.0;
-        const double cleaned = std::clamp (clean (value), -limit, limit);
+        const double cleaned = std::clamp (clean (value), -outputLimit, outputLimit);
         if (startupFrames == 0)
             return static_cast<float> (cleaned);
         // The filter history runs during the silence. Fade in the output so the
