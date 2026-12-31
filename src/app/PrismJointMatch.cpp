@@ -2387,6 +2387,10 @@ PrismScratchDecoded scratchDecode(const std::filesystem::path& vocabulary, const
         if (! enabled(prefix + "Enabled"))
             continue;
         const auto type = selected(prefix + "Type") == "2" ? preset::SourceType::Noise : preset::SourceType::Wavetable;
+        const auto level = prefix + "Level";
+        if (type == preset::SourceType::Noise && ! active.at(level)
+            && std::find(pins.begin(), pins.end(), level) == pins.end())
+            active[level] = true;
         document = applyPlan(document, preset::planSourceType(*document, slot, type));
         if (! document)
             return invalid("The PRISM From scratch source type cannot be written: " + prefix + "Type");

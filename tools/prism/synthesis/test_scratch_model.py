@@ -1414,11 +1414,17 @@ class ScratchModelTests(unittest.TestCase):
                 values, masks = scratch.decode(*tensors, data)
                 self.assertTrue(masks[ident])
                 self.assertEqual(values[ident], expected)
+                if ident == "Source 2 Type":
+                    self.assertEqual(values["Source 2 Level"], .5)
+                elif ident == "Source 1 Type":
+                    self.assertNotIn("Source 1 Level", values)
                 tensors[3][heads[ident][0]] = 10
                 select(parent, 0)
                 values, masks = scratch.decode(*tensors, data)
                 self.assertFalse(masks[ident])
                 self.assertNotIn(ident, values)
+                if ident == "Source 2 Type":
+                    self.assertNotIn("Source 2 Level", values)
 
     @unittest.skipUnless(importlib.util.find_spec("torch") and importlib.util.find_spec("onnx") and
                          importlib.util.find_spec("onnxruntime"), "requires PyTorch, ONNX and ONNX Runtime")
