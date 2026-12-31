@@ -9349,6 +9349,20 @@ TEST_CASE("BPM-synced Granular Rate uses the measured Equator2 launch divisions"
     }
 }
 
+TEST_CASE("BPM-synced Multi-mod Frequency follows the measured pan cycles")
+{
+    const std::array<std::pair<double, double>, 14> measured {{
+        {0.0, 0.0}, {0.017, 0.0}, {0.018, 16.0}, {1.0 / 28.0, 16.0},
+        {0.1071429, 32.0 / 3.0}, {0.237626, 4.0}, {0.2674141, 4.0},
+        {0.3571429, 2.0}, {0.375, 1.5}, {0.5, 0.75}, {0.75, 1.0 / 6.0},
+        {0.875, 1.0 / 16.0}, {0.9285714, 3.0 / 64.0}, {1.0, 1.0 / 32.0}}};
+    for (const auto& [frequency, beats] : measured)
+    {
+        INFO(frequency);
+        CHECK(solstice::synth::multiModSyncBeats (frequency) == doctest::Approx (beats));
+    }
+}
+
 TEST_CASE("BPM-synced LFO Frequency uses the measured Equator2 cycle lengths")
 {
     // LFO cycles from Equator2 renders at 300, 120 and 40 BPM.

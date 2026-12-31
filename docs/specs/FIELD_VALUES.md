@@ -159,7 +159,9 @@ The free-running frequency display uses two decimals from `0.01 Hz`, three from 
 
 ### LFO sync divisions
 
-With BPM Sync Enabled On, an LFO Frequency `v` selects step `n = floor(34 × (1 − v) + 0.5)`. Steps 0 to 33 set one LFO cycle to these lengths in beats: 1/32, 1/24, 3/64, 1/16, 1/12, 3/32, 1/8, 1/6, 3/16, 1/4, 1/3, 3/8, 1/2, 2/3, 3/4, 1, 4/3, 3/2, 2, 8/3, 3, 4, 16/3, 6, 8, 32/3, 12, 16, 64/3, 24, 32, 128/3, 48 and 64. Each power of two has a straight, a triplet and a dotted length. Step 34 (`v` below about 0.015) holds the phase. Equator2 renders of a Square LFO at 40, 90, 120 and 300 BPM give these lengths. The cycle in seconds is the length in beats × 60 / tempo. Multi-mod sync divisions are not measured yet.
+With BPM Sync Enabled On, an LFO Frequency `v` selects step `n = floor(34 × (1 − v) + 0.5)`. Steps 0 to 33 set one LFO cycle to these lengths in beats: 1/32, 1/24, 3/64, 1/16, 1/12, 3/32, 1/8, 1/6, 3/16, 1/4, 1/3, 3/8, 1/2, 2/3, 3/4, 1, 4/3, 3/2, 2, 8/3, 3, 4, 16/3, 6, 8, 32/3, 12, 16, 64/3, 24, 32, 128/3, 48 and 64. Each power of two has a straight, a triplet and a dotted length. Step 34 (`v` below about 0.015) holds the phase. Equator2 renders of a Square LFO at 40, 90, 120 and 300 BPM give these lengths. The cycle in seconds is the length in beats × 60 / tempo.
+
+With BPM Sync on, Multi-mod Frequency selects `k = floor(28 × v + 0.5)`. Step 0 holds the phase. Steps 1 through 28 use the first 28 lengths above in reverse order, from 16 beats to 1/32 beat. At Frequency 0.5 the cycle lasts 3/4 beat. A triggered Multi-mod shape routed to Pan gave these lengths at 90 and 120 BPM.
 
 ## Macros, Math, and Random
 
