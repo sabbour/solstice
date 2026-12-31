@@ -195,19 +195,6 @@ std::array<ui::Knob*, 48> liveDestinationKnobs(ui::SynthPage& synth)
     return knobs;
 }
 
-void collectKnobs(juce::Component& root, std::vector<ui::Knob*>& knobs, bool visibleOnly)
-{
-    for (auto* child : root.getChildren())
-    {
-        if (visibleOnly && !child->isVisible())
-            continue;
-        if (auto* knob = dynamic_cast<ui::Knob*>(child))
-            knobs.push_back(knob);
-        else
-            collectKnobs(*child, knobs, visibleOnly);
-    }
-}
-
 // The applied-value path owns these knobs, so the route sum does not replace their marker.
 bool appliedDestination(const ui::Knob& knob, const std::array<ui::Knob*, 48>& synthKnobs)
 {
@@ -223,27 +210,22 @@ bool appliedDestination(const ui::Knob& knob, const std::array<ui::Knob*, 48>& s
     return false;
 }
 
-// Sets the route-sum marker on each routed visible knob of shown that has no applied value. Each other knob of
-// shown and of hidden loses the route-sum marker.
-void showLiveRoutes(std::initializer_list<juce::Component*> shown, std::initializer_list<juce::Component*> hidden,
+void showLiveRoutes(juce::Component& root, bool visible,
                     const std::array<ui::Knob*, 48>& synthKnobs,
                     const std::vector<LiveRoute>& routes, const std::optional<synth::LiveDestinationValue>& value)
 {
-    std::vector<ui::Knob*> visible;
-    std::vector<ui::Knob*> all;
-    for (auto* root : shown)
+    for (auto* child : root.getChildren())
     {
-        collectKnobs(*root, visible, true);
-        collectKnobs(*root, all, false);
-    }
-    for (auto* root : hidden)
-        collectKnobs(*root, all, false);
-    for (auto* knob : all)
-    {
+        const auto shown = visible && child->isVisible();
+        auto* knob = dynamic_cast<ui::Knob*>(child);
+        if (knob == nullptr)
+        {
+            showLiveRoutes(*child, shown, synthKnobs, routes, value);
+            continue;
+        }
         if (appliedDestination(*knob, synthKnobs))
             continue;
-        const auto show = value && knob->model().modulation
-            && std::find(visible.begin(), visible.end(), knob) != visible.end();
+        const auto show = shown && value && knob->isEnabled() && knob->model().enabled && knob->model().modulation;
         knob->setModulationCurrent(
             show ? liveRouteOffset(routes, knob->model().id.toStdString(), *value) : std::nullopt);
     }
@@ -1231,6 +1213,7 @@ void EditorController::timerCallback()
         view.synth().setLiveSources({});
     }
     if ((view.shell().selectedTab() == ui::EditorTab::Synth
+         || view.shell().selectedTab() == ui::EditorTab::Routing
          || view.shell().selectedTab() == ui::EditorTab::Effects)
         && !performShown_)
         showLiveDestination(engineFeedback);
@@ -1242,13 +1225,15 @@ void EditorController::clearLiveDestination()
 {
     // The marker waits for a snapshot newer than the one present when a destination page shows again.
     liveDestination_.restart();
-    for (auto* knob : liveDestinationKnobs(attachment_->view.synth()))
+    auto& view = attachment_->view;
+    const auto knobs = liveDestinationKnobs(view.synth());
+    for (auto* knob : knobs)
         if (knob != nullptr)
             knob->setModulationCurrent(std::nullopt);
-    clearEffectDestinations(attachment_->view.effects());
-    auto& view = attachment_->view;
-    showLiveRoutes({}, { &view.synth(), &view.effects(), &view.workspace() },
-                   liveDestinationKnobs(view.synth()), {}, std::nullopt);
+    clearEffectDestinations(view.effects());
+    for (auto* root : std::initializer_list<juce::Component*> {
+             &view.synth(), &view.routing(), &view.effects(), &view.workspace() })
+        showLiveRoutes(*root, false, knobs, {}, std::nullopt);
 }
 
 void EditorController::showLiveDestination(const EngineFeedback& feedback)
@@ -1256,20 +1241,25 @@ void EditorController::showLiveDestination(const EngineFeedback& feedback)
     const auto value = liveDestination_.value(
         feedback.destination, juce::Time::getMillisecondCounterHiRes());
     auto& view = attachment_->view;
-    if (view.shell().selectedTab() == ui::EditorTab::Effects)
+    const auto knobs = liveDestinationKnobs(view.synth());
+    const auto tab = view.shell().selectedTab();
+    const auto& routes = wiring_.structureChoices().liveRoutes;
+    showLiveRoutes(view.synth(), tab == ui::EditorTab::Synth, knobs, routes, value);
+    showLiveRoutes(view.routing(), tab == ui::EditorTab::Routing, knobs, routes, value);
+    showLiveRoutes(view.workspace(), true, knobs, routes, value);
+    if (tab == ui::EditorTab::Effects)
+        showLiveEffectDestination(view.effects(), value);
+    else
+        clearEffectDestinations(view.effects());
+    // The mix update clears the inspector, so restore the route sums on the other settings last.
+    showLiveRoutes(view.effects(), tab == ui::EditorTab::Effects, knobs, routes, value);
+    if (tab != ui::EditorTab::Synth)
     {
-        for (auto* knob : liveDestinationKnobs(attachment_->view.synth()))
+        for (auto* knob : knobs)
             if (knob != nullptr)
                 knob->setModulationCurrent(std::nullopt);
-        showLiveEffectDestination(attachment_->view.effects(), value);
-        showLiveRoutes({ &view.effects(), &view.workspace() }, { &view.synth() },
-                       liveDestinationKnobs(view.synth()), wiring_.structureChoices().liveRoutes, value);
         return;
     }
-    clearEffectDestinations(attachment_->view.effects());
-    const auto knobs = liveDestinationKnobs(attachment_->view.synth());
-    showLiveRoutes({ &view.synth(), &view.workspace() }, { &view.effects() }, knobs,
-                   wiring_.structureChoices().liveRoutes, value);
     setLiveDestination(knobs[0], value ? value->filter1Cutoff : std::nullopt);
     setLiveDestination(knobs[1], value ? value->filter2Cutoff : std::nullopt);
     setLiveDestination(knobs[2], value ? value->filter1Resonance : std::nullopt);

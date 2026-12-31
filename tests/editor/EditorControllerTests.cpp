@@ -2094,7 +2094,7 @@ TEST_CASE("Every other routed knob shows the route sum of its live source lanes"
     const auto matrix = bytes.find("</MODMATRIX>");
     REQUIRE(matrix != std::string::npos);
     std::string routes;
-    for (const auto* destination : { "Source 1:1", "LFO 1:1" })
+    for (const auto* destination : { "Source 1:1", "LFO 1:0", "Source 1 Mixer Gain:4" })
         routes += "    <CONNECTION source=\"Envelope 2:0\" dest=\"" + std::string(destination)
             + "\" weight=\"0.5\">\r\n"
               "      <CURVE_STATE>\r\n"
@@ -2109,7 +2109,7 @@ TEST_CASE("Every other routed knob shows the route sum of its live source lanes"
     engine.commits.clear();
 
     const auto coarse = solstice::preset::routeDestinationField("Source 1:1");
-    const auto rate = solstice::preset::routeDestinationField("LFO 1:1");
+    const auto rate = solstice::preset::routeDestinationField("LFO 1:0");
     REQUIRE(coarse);
     REQUIRE(rate);
     const auto& live = controller.wiring().structureChoices().liveRoutes;
@@ -2121,20 +2121,23 @@ TEST_CASE("Every other routed knob shows the route sum of its live source lanes"
     editor::EditorView view;
     controller.attach(view);
     controller.showPage(ui::EditorTab::Synth);
-    std::function<ui::Knob*(juce::Component&)> find = [&](juce::Component& root) -> ui::Knob*
+    std::function<ui::Knob*(juce::Component&, const juce::String&)> find =
+        [&](juce::Component& root, const juce::String& id) -> ui::Knob*
     {
         for (auto* child : root.getChildren())
         {
             if (!child->isVisible())
                 continue;
-            if (auto* knob = dynamic_cast<ui::Knob*>(child); knob != nullptr && knob->model().id == juce::String(coarse->field))
+            if (auto* knob = dynamic_cast<ui::Knob*>(child); knob != nullptr && knob->model().id == id)
                 return knob;
-            if (auto* found = find(*child))
+            if (auto* found = find(*child, id))
                 return found;
         }
         return nullptr;
     };
-    auto* knob = find(view.synth());
+    auto* knob = find(view.synth(), "Source 1 Coarse");
+    auto* frequency = find(view.workspace(), "LFO 1 Frequency");
+    REQUIRE(frequency != nullptr);
     REQUIRE(knob != nullptr);
     REQUIRE(knob->model().modulation.has_value());
     const auto base = knob->model().value;
@@ -2154,11 +2157,16 @@ TEST_CASE("Every other routed knob shows the route sum of its live source lanes"
     pumpMessages();
     REQUIRE(knob->modulationCurrent().has_value());
     const auto peak = *knob->modulationCurrent();
+    REQUIRE(frequency->modulationCurrent().has_value());
+    const auto peakRate = *frequency->modulationCurrent();
 
     destination.snapshot.value.routeInputs[1] = 0.5F;
     pumpMessages();
     REQUIRE(knob->modulationCurrent().has_value());
     CHECK(peak - *knob->modulationCurrent() == doctest::Approx(amount * 0.5));
+    REQUIRE(frequency->modulationCurrent().has_value());
+    CHECK(*frequency->modulationCurrent() == doctest::Approx(peakRate * 0.5));
+    CHECK(peakRate != 0.0);
     CHECK(knob->model().value == base);
     CHECK(knob->model().modulation == span);
     CHECK(engine.commits.empty());
@@ -2167,6 +2175,7 @@ TEST_CASE("Every other routed knob shows the route sum of its live source lanes"
     destination.snapshot.value.routeInputs[1].reset();
     pumpMessages();
     CHECK_FALSE(knob->modulationCurrent().has_value());
+    CHECK_FALSE(frequency->modulationCurrent().has_value());
 
     // A hidden page clears the marker.
     destination.snapshot.value.routeInputs[1] = 0.5F;
@@ -2175,6 +2184,22 @@ TEST_CASE("Every other routed knob shows the route sum of its live source lanes"
     controller.showPage(ui::EditorTab::Routing);
     pumpMessages();
     CHECK_FALSE(knob->modulationCurrent().has_value());
+    auto* send = find(view.routing(), "Source 1 to Dry Mixer Gain");
+    REQUIRE(send != nullptr);
+    REQUIRE(send->modulationCurrent().has_value());
+    const auto sendOffset = *send->modulationCurrent();
+    CHECK(sendOffset != 0.0);
+    REQUIRE(frequency->modulationCurrent().has_value());
+    destination.snapshot.value.routeInputs[1] = 0.25F;
+    pumpMessages();
+    REQUIRE(send->modulationCurrent().has_value());
+    CHECK(*send->modulationCurrent() == doctest::Approx(sendOffset * 0.5));
+    REQUIRE(frequency->modulationCurrent().has_value());
+    CHECK(*frequency->modulationCurrent() == doctest::Approx(peakRate * 0.25));
+    destination.snapshot.value.routeInputs[1].reset();
+    pumpMessages();
+    CHECK_FALSE(send->modulationCurrent().has_value());
+    CHECK_FALSE(frequency->modulationCurrent().has_value());
 
     // A bipolar lane uses the bipolar route rule of the engine.
     solstice::synth::LiveDestinationValue bipolar;
@@ -2204,8 +2229,9 @@ TEST_CASE("The effects page uses the existing dial marker for a current shared m
     auto bytes = *changed.document->bytes();
     const auto matrix = bytes.find("</MODMATRIX>");
     REQUIRE(matrix != std::string::npos);
-    bytes.insert(matrix,
-        "    <CONNECTION source=\"Macro:0\" dest=\"Effect 1:57\" weight=\"0.5\">\r\n"
+    for (const auto* destination : { "Effect 1:48", "Effect 1:57" })
+        bytes.insert(matrix,
+        "    <CONNECTION source=\"Macro:0\" dest=\"" + std::string(destination) + "\" weight=\"0.5\">\r\n"
         "      <CURVE_STATE>\r\n"
         "        <NODE x=\"0.0\" y=\"0.0\" coef=\"0.0\"/>\r\n"
         "        <NODE x=\"1.0\" y=\"1.0\" coef=\"0.0\"/>\r\n"
@@ -2220,12 +2246,16 @@ TEST_CASE("The effects page uses the existing dial marker for a current shared m
     controller.attach(view);
     controller.showPage(ui::EditorTab::Effects);
     ui::Knob* mix = nullptr;
+    ui::Knob* size = nullptr;
     for (int index = 0; index < ui::tokens::canvas::effects::settingCount; ++index)
     {
         auto& knob = view.effects().settingKnob(index);
         if (knob.model().id == "Effect 1 Big Reverb Dry / Wet")
             mix = &knob;
+        if (knob.model().id == "Effect 1 Big Reverb Room Size")
+            size = &knob;
     }
+    REQUIRE(size != nullptr);
     REQUIRE(mix != nullptr);
     REQUIRE(mix->isVisible());
     REQUIRE(mix->model().modulation.has_value());
@@ -2240,10 +2270,13 @@ TEST_CASE("The effects page uses the existing dial marker for a current shared m
     destination.snapshot.value.effectMixes[0].type =
         static_cast<std::uint8_t>(solstice::preset::EffectType::BigReverb);
     destination.snapshot.value.effectMixes[0].mix = 0.8F;
+    destination.snapshot.value.routeInputs[37] = 0.5F;
     engine.destinationAdvances = true;
     pumpDestinationMessages(engine, [mix] { return mix->modulationCurrent().has_value(); });
     REQUIRE(mix->modulationCurrent().has_value());
     CHECK(*mix->modulationCurrent() == doctest::Approx(0.8 - base).epsilon(0.0001));
+    REQUIRE(size->modulationCurrent().has_value());
+    CHECK(*size->modulationCurrent() == doctest::Approx(0.25));
     CHECK(mix->model().value == doctest::Approx(base));
     CHECK(mix->model().modulation->minimum == staticMinimum);
     CHECK(mix->model().modulation->maximum == staticMaximum);
@@ -2261,6 +2294,7 @@ TEST_CASE("The effects page uses the existing dial marker for a current shared m
     destination.current = solstice::synth::LiveDestinationStamp { 4, 1 };
     pumpDestinationMessages(engine, [mix] { return !mix->modulationCurrent().has_value(); });
     CHECK_FALSE(mix->modulationCurrent().has_value());
+    CHECK_FALSE(size->modulationCurrent().has_value());
 
     destination.current = solstice::synth::LiveDestinationStamp { 4, 0 };
     pumpDestinationMessages(engine, [mix] { return mix->modulationCurrent().has_value(); });

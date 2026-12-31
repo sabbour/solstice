@@ -8250,7 +8250,7 @@ TEST_CASE("route source lanes follow the newest voice through release and clear 
         {"Output to FX 1 Mixer Gain", "0"}, {"Output to FX 2 Mixer Gain", "0"}
     })->bytes());
     bytes.insert (bytes.find ("</MODMATRIX>"),
-        connection ("Envelope 2:0", "Source 1:1", "0.5") + connection ("Envelope 2:0", "LFO 1:1", "0.5"));
+        connection ("Envelope 2:0", "Source 1:1", "0.5") + connection ("Envelope 2:0", "LFO 1:0", "0.5"));
     const auto parsed = preset::parse (std::move (bytes));
     REQUIRE(parsed.valid());
     const auto compiled = compileRuntimePreset (*parsed.document, assets);
@@ -10539,6 +10539,41 @@ std::vector<float> renderLeft (const RuntimePreset& runtime, std::size_t blocks)
         left.insert (left.end(), output.left.begin(), output.left.end());
     }
     return left;
+}
+
+TEST_CASE("live source traces keep the sine and saw separate and the powered-off source silent")
+{
+    const SineWavetableAssets assets;
+    auto saw = assets.table;
+    for (std::size_t i = 0; i < saw.cycleLength; ++i)
+        saw.samples[i] = 2.0F * static_cast<float> (i) / static_cast<float> (saw.cycleLength) - 1.0F;
+    const auto document = sineWavetables (graphDocument (0x03U, "1", "0", "1", {
+        {"Source 1 Coarse", "0"}, {"Source 1 Fine", "0"}, {"Source 1 Wavetable Unison", "0"},
+        {"Source 1 Wavetable Pulse Width", "0.5"}, {"Source 1 Wavetable Symmetry", "0"},
+        {"Source 2 Type", "0"}, {"Source 2 Wavetable Unison", "0"}, {"Source 3 Type", "0"}}), 3);
+    auto compiled = compileRuntimePreset (*document, assets);
+    REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*document));
+    compiled.preset->sources[1].config.wavetable = &saw;
+    PresetProcessor processor (*compiled.preset, 48000.0);
+    StereoBlock output;
+    for (std::size_t block = 0; block < 16; ++block)
+        processor.processBlock (output, &graphNote, block == 0 ? 1 : 0);
+    solstice::synth::LiveSourceSnapshot traces;
+    REQUIRE(processor.liveSources (traces));
+    const auto largestStep = [&] (std::size_t source)
+    {
+        const auto& samples = traces.samples[source];
+        float step = 0;
+        for (std::size_t i = 1; i < samples.size(); ++i)
+            step = std::max (step, std::abs (samples[i] - samples[i - 1]));
+        return step / traces.peaks[source];
+    };
+    REQUIRE(traces.peaks[0] > 0.01F);
+    REQUIRE(traces.peaks[1] > 0.01F);
+    // At middle C, the sine changes smoothly. The saw resets once per cycle.
+    CHECK(largestStep (0) < 0.1F);
+    CHECK(largestStep (1) > 0.5F);
+    CHECK(traces.peaks[2] == 0.0F);
 }
 
 TEST_CASE("source pitch uses the Equator2 exponential approximation")
