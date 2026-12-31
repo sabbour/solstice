@@ -7,6 +7,7 @@ import GuideVideo from '../.vitepress/theme/GuideVideo.vue'
 Select **Watch** to open a video and its downloads. Use the links in each lesson to try the steps in Solstice.
 
 - [Tour and playlists](#tour-and-playlists)
+- [PRISM, performance and editor controls](#prism-performance-and-editor-controls)
 - [Sources and routing](#sources-and-routing)
 - [Modulation](#modulation)
 - [Effects and parallel paths](#effects-and-parallel-paths)
@@ -29,6 +30,38 @@ Hear how a second oscillator widens a brass sound. [Edit a sound](/guide/edit-so
 [Put three presets in concert order](/guide/find-and-save-presets#keep-favorites-and-playlists) so you can move to the next sound between songs.
 
 <GuideVideo library clip="playlists" title="the playlist lesson" />
+
+## PRISM, performance and editor controls
+
+### Match one instrument with PRISM
+
+[Choose a stem](/guide/prism) and check the notes before you start the search. Compare a Factory copy with a new sound from scratch.
+
+<GuideVideo library clip="prism-stems" title="the PRISM stem and matching lesson" />
+
+### Play a melody inside a chord
+
+Create [Dreamy](/guide/perform#play-a-melody-inside-a-dreamy-chord). Hear how Press, Glide, Slide, Strike and Lift change the chord under one finger.
+
+<GuideVideo library clip="dreamy" title="the five Dreamy gestures" />
+
+### Repeat the whole chord
+
+Try the **5+12** shape in E minor. Listen for the change from sixteenth notes to eighth notes with [Chord Repeat](/guide/perform#pulse-a-chord-at-128-bpm).
+
+<GuideVideo library clip="chord-repeat" title="the Chord Repeat lesson" />
+
+### Make every seventh hit longer
+
+[Download SixPlusOne and follow the steps](/guide/perform#play-six-short-hits-and-a-long-seventh). Use the same Multi-mod shape for Rate and Gate. Compare the base values with the values for each hit.
+
+<GuideVideo library clip="pattern-routes" title="the pattern routes lesson" />
+
+### Set up the keyboard and edit a sound
+
+Choose the [voice count and clock](/guide/global-settings). Match the MIDI settings to your keyboard. Then [reuse a Multi-mod shape](/guide/modulation#edit-and-reuse-a-multi-mod-shape) and compare [effects paths](/guide/effects).
+
+<GuideVideo library clip="editor-controls" title="the editor and MIDI controls lesson" />
 
 ## Sources and routing
 
