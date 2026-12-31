@@ -205,7 +205,7 @@ PRISM keeps audio on the computer, and it must work without a network after its 
 
 Accept the [MuScriptor Small terms](https://huggingface.co/MuScriptor/muscriptor-small) and save a Hugging Face read token in Settings. Enable Windows Sandbox. The first run downloads HTDemucs and MuScriptor Small. The script lists the remote TCP addresses of the test process and its worker. Each download uses an HTTPS GET without a request body.
 
-The script copies the models and CPU runtime to a new cache. It runs the test again in Windows Sandbox with networking disabled. That run imports a local WAV file, separates it, chooses the stem, finds the notes, matches, and plays the reference and candidate. The test also checks that the source file and the starting preset keep their bytes. The run folder stays under `%USERPROFILE%\SolsticeLocal\prism-offline`.
+The script copies the models and CPU runtime to a new cache. It runs the test again in Windows Sandbox with networking disabled. That run imports a local WAV file, separates it, chooses the stem, and finds the notes. The native field matcher starts from the init preset because the sandbox has no factory library. If the score improves, the test plays the reference and candidate. It also checks that the source file and the starting preset keep their bytes. The run folder stays under `%USERPROFILE%\SolsticeLocal\prism-offline`.
 
 ```powershell
 .\tools\prism\offline-check.ps1 -Preset x64-release
