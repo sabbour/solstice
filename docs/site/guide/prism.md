@@ -10,6 +10,8 @@ PRISM listens to part of a recording and makes a preset that you can play. That 
 
 MuScriptor finds the notes in your recording. PRISM uses their pitch, start time and length to play each preset it tries. The note model is separate from the **Factory** and **From scratch** searches.
 
+If your version has no **Note model** menu, go to [Check the notes before you match](#check-the-notes-before-you-match).
+
 1. Open the app menu. Select **Audio and MIDI Settings…** > **PRISM settings**.
 2. Under **Note model**, Solstice selects **Large** (5.47 GB) by default. For a smaller download and lower memory use, choose **Medium** (1.23 GB) or **Small** (412 MB).
 3. Select **Review model license**. Sign in to Hugging Face and accept the terms for the selected model.
