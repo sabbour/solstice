@@ -2680,9 +2680,8 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
         if (legacy && runtime.sources[i].config.source == SourceType::Sampler)
             runtime.sources[i].config.samplerKeyShift = presetKeyShift (parameters)
                 + static_cast<int> (runtime.sources[i].coarseSemitones);
-        // Equator 1 source filters keep their own Comb conversion.
         runtime.sources[i].config.filter = compileFilter (
-            parameters, "Source " + std::to_string (i + 1) + " Filter ", ! legacy);
+            parameters, "Source " + std::to_string (i + 1) + " Filter ", true);
         runtime.sources[i].config.filter.legacyLadder = legacy;
     }
     if (legacy
