@@ -1188,7 +1188,7 @@ TEST_CASE("PRISM cancels a running separation, shows a separation error, and sto
         waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
         CHECK(model.state == ui::PrismImportState::Failed);
         CHECK(model.error
-              == "The separation model did not download. Select Start analysis to try again.");
+              == "The separation model did not download. Select Separate stems to try again.");
         CHECK(prism.panel().errorBanner().isVisible());
         CHECK(model.stems.empty());
 
@@ -1197,7 +1197,7 @@ TEST_CASE("PRISM cancels a running separation, shows a separation error, and sto
         prism.act({ ui::PrismActionKind::SeparateClips, {} });
         waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
         CHECK(model.error == "The separation model did not download. DeFormer needs numpy.whl. "
-                             "files.pythonhosted.org refused the secure connection. Select Start analysis to try again.");
+                             "files.pythonhosted.org refused the secure connection. Select Separate stems to try again.");
         CHECK(model.pendingClips == 1);
         CHECK(prism.panel().separateButton().isVisible());
         fake.failure = app::PrismSeparationStatus::Ready;
@@ -1686,6 +1686,15 @@ struct MissingLevelMatchFlow : MatchFlow
               withoutLevel(filterPreset(0.62))) {}
 };
 
+void startMatch(app::PrismController& prism)
+{
+    const auto& model = prism.panel().model();
+    waitFor(prism, [&] { return model.state != ui::PrismImportState::Importing; });
+    REQUIRE(model.canStartMatch);
+    CHECK(model.activeMatchRun == 0);
+    prism.act({ ui::PrismActionKind::StartMatch, {} });
+}
+
 void waitForMatch(app::PrismController& prism, const std::chrono::seconds deadlineLength = std::chrono::seconds(30))
 {
     const auto& model = prism.panel().model();
@@ -1842,6 +1851,7 @@ TEST_CASE("PRISM reports a missing match model without running another matcher")
     const auto& model = prism.panel().model();
     waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
     prism.act({ ui::PrismActionKind::SelectStem, "bass" });
+    startMatch(prism);
     waitFor(prism, [&model] {
         return model.state == ui::PrismImportState::Failed
             && model.error.contains("match model");
@@ -1887,6 +1897,7 @@ TEST_CASE("PRISM shows a successful match with no improvement")
     const auto& model = prism.panel().model();
     waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
     prism.act({ ui::PrismActionKind::SelectStem, "bass" });
+    startMatch(prism);
     waitForMatch(prism);
     CHECK(model.match.state == ui::PrismMatchState::NoImprovement);
     CHECK(model.error.isEmpty());
@@ -1906,6 +1917,7 @@ TEST_CASE("PRISM match time limit keeps the best Factory snapshot and distinguis
     MatchFlow flow;
     const auto best = filterPreset(0.62);
     std::atomic<int> calls { 0 };
+    std::atomic<bool> continued { false };
     app::PrismJointMatchers matchers;
     matchers.field = [&](const auto& request, const auto&, const auto&, const auto&, const auto& stop, const auto& progress)
         -> std::optional<app::PrismFieldMatchResult> {
@@ -1919,8 +1931,11 @@ TEST_CASE("PRISM match time limit keeps the best Factory snapshot and distinguis
         snapshot.after = { true, 0.1, 90 };
         snapshot.candidateDocument = best;
         progress(snapshot);
-        while (!stop())
+        while (!stop()) {
+            if (continued && request.scored)
+                request.scored(301, 70, 90);
             std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
         app::PrismFieldMatchResult last;
         last.status = app::PrismFieldMatchStatus::Cancelled;
         last.candidateDocument = flow.live;
@@ -1950,6 +1965,7 @@ TEST_CASE("PRISM match time limit keeps the best Factory snapshot and distinguis
     markAndSeparate(prism, "0-57600");
     waitFor(prism, [&] { return model.state != ui::PrismImportState::Importing; });
     prism.act({ ui::PrismActionKind::SelectStem, "bass" });
+    startMatch(prism);
     waitFor(prism, [&] { return !model.match.scores.empty() && model.match.scores.back().renders == 300; });
     CHECK(model.match.scores.size() <= 256);
     CHECK(model.match.scores.front().renders == 1);
@@ -1958,26 +1974,46 @@ TEST_CASE("PRISM match time limit keeps the best Factory snapshot and distinguis
     const auto firstRun = model.activeMatchRun;
     REQUIRE(firstRun != 0);
     limit.finishEdit("300");
-    waitForMatch(prism);
+    waitFor(prism, [&] { return model.matchPaused; });
     REQUIRE_FALSE(model.match.scores.empty());
     CHECK(model.match.scores.back().renders == 300);
     CHECK(prism.matchResult().candidateDocument == best);
     CHECK(prism.matchResult().refinementIncomplete);
     CHECK(model.match.afterScore == 90);
     CHECK(prism.panel().matchModeCaption().getText().contains("Time limit reached"));
-    REQUIRE(prism.jobTray().model().last.has_value());
-    CHECK(prism.jobTray().model().last->detail == model.match.timeLimitNotice);
+    CHECK(model.activeMatchSeconds == 1);
+    std::this_thread::sleep_for(std::chrono::milliseconds(1200));
+    continued = true;
+    prism.act({ ui::PrismActionKind::ContinueMatch, {}, 0, firstRun });
+    CHECK_FALSE(model.matchPaused);
+    CHECK(model.activeMatchRun == firstRun);
+    CHECK(model.activeMatchSeconds == 61);
+    CHECK(settings.getIntValue("prism.matchSeconds") == 300);
+    waitFor(prism, [&] { return model.match.scores.back().renders == 301; });
+    CHECK(model.match.scores.back().seconds < 2.0);
+    CHECK(calls.load() == 1);
+    prism.act({ ui::PrismActionKind::StopAndKeep, {}, 0, firstRun });
+    waitForMatch(prism);
+    CHECK(prism.matchResult().candidateDocument == best);
+    prism.act({ ui::PrismActionKind::ContinueMatch, {}, 0, firstRun });
+    CHECK(model.activeMatchRun == 0);
 
     limit.finishEdit("1");
     prism.act({ ui::PrismActionKind::SelectMatchMode, "scratch" });
+    startMatch(prism);
+    waitFor(prism, [&] { return model.matchPaused; });
+    CHECK_FALSE(model.match.hasCandidate);
+    CHECK(model.match.scores.empty());
+    const auto pausedRun = model.activeMatchRun;
+    prism.act({ ui::PrismActionKind::Cancel, {} });
     waitForMatch(prism);
     CHECK(model.match.state == ui::PrismMatchState::Stopped);
-    CHECK_FALSE(model.match.hasCandidate);
-    CHECK(model.match.timeLimitNotice.contains("before a candidate"));
-    CHECK(model.match.scores.empty());
+    prism.act({ ui::PrismActionKind::ContinueMatch, {}, 0, pausedRun });
+    CHECK(model.activeMatchRun == 0);
 
     limit.finishEdit("300");
     prism.act({ ui::PrismActionKind::SelectMatchMode, "factory" });
+    startMatch(prism);
     waitFor(prism, [&] { return calls.load() == 2; });
     prism.act({ ui::PrismActionKind::StopAndKeep, {}, 0, firstRun });
     CHECK(model.activeMatchSeconds == 300);
@@ -2001,13 +2037,20 @@ TEST_CASE("PRISM match time limit plays completed improvements without restartin
     matchers.field = [&](const auto& request, const auto&, const auto&, const auto&, const auto& stop, const auto& progress)
         -> std::optional<app::PrismFieldMatchResult> {
         ++calls;
-        if (request.scored && request.preview) {
+        if (request.scored && request.ranked) {
             auto audio = request.reference;
+            std::vector<app::PrismRankedCandidate> ranked;
             for (std::size_t render = 1; render <= 4; ++render) {
                 const auto score = 80.0 + static_cast<double>(render);
                 request.scored(render, score, score);
                 std::fill(audio.samples.begin(), audio.samples.end(), render == 2 ? -0.1f : 0.1f);
-                request.preview(render, { audio });
+                auto match = nativeSnapshot(flow.live);
+                match.renders = render;
+                match.after.score = score;
+                ranked.insert(ranked.begin(), app::PrismRankedCandidate { match, { audio } });
+                if (ranked.size() > 3)
+                    ranked.pop_back();
+                request.ranked(ranked);
             }
         }
         auto snapshot = nativeSnapshot(flow.live);
@@ -2038,7 +2081,8 @@ TEST_CASE("PRISM match time limit plays completed improvements without restartin
     const auto& model = prism.panel().model();
     waitFor(prism, [&] { return model.state != ui::PrismImportState::Importing; });
     prism.act({ ui::PrismActionKind::SelectStem, "bass" });
-    waitFor(prism, [&] { return !model.previews.empty() && model.previews.back().renders == 4; });
+    startMatch(prism);
+    waitFor(prism, [&] { return !model.previews.empty() && model.previews.front().renders == 4; });
     const auto run = model.activeMatchRun;
     REQUIRE(model.previews.size() == 3);
     prism.act({ ui::PrismActionKind::PreviewImprovement, {}, 0, run, 1 });
@@ -2055,15 +2099,132 @@ TEST_CASE("PRISM match time limit plays completed improvements without restartin
     prism.act({ ui::PrismActionKind::StopAndKeep, {}, 0, run });
     waitForMatch(prism, std::chrono::seconds(5));
     CHECK_FALSE(status.playing);
-    CHECK(model.previews.empty());
+    REQUIRE(model.previews.size() == 3);
     CHECK(model.match.hasCandidate);
     CHECK(model.match.canPlay);
     CHECK(model.match.timeLimitNotice.contains("kept"));
     prism.act({ ui::PrismActionKind::PreviewImprovement, {}, 0, run, 4 });
     CHECK(plays.size() == 2);
+    prism.act({ ui::PrismActionKind::PreviewImprovement, "factory", 0, 0, 4 });
+    CHECK(plays.size() == 3);
 }
 
-TEST_CASE("PRISM runs only the matcher of the selected mode and runs the match again after a mode change")
+TEST_CASE("PRISM compares the same notes in parallel and switches independent ranked results")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    TestDirectory directory;
+    const auto source = directory.path() / "lead.wav";
+    writeWav(source, MatchFlow::frames);
+    MatchFlow flow;
+    const auto factory = filterPreset(0.62);
+    const auto scratch = filterPreset(0.40);
+    bool fail = false;
+    SUBCASE("both results") {}
+    SUBCASE("Factory fails") { fail = true; }
+    std::atomic<int> started { 0 };
+    std::atomic<bool> release { false };
+    std::array<int, 2> midi {};
+    const auto matcher = [&](bool fromScratch) {
+        return [&, fromScratch](const app::PrismFieldMatchRequest& request, const auto&, const auto&,
+                                const auto&, const auto& stop, const auto& progress)
+            -> std::optional<app::PrismFieldMatchResult> {
+            midi[fromScratch] = request.notes.at(0).midiNote;
+            ++started;
+            if (!fromScratch && fail)
+                return std::nullopt;
+            auto snapshot = nativeSnapshot(fromScratch ? scratch : factory);
+            snapshot.renders = 1;
+            snapshot.after.score = fromScratch ? 92 : 85;
+            snapshot.render[0] = { request.notes, 0, 48000, MatchFlow::frames };
+            auto audio = request.reference;
+            std::fill(audio.samples.begin(), audio.samples.end(), fromScratch ? -0.1f : 0.1f);
+            request.ranked({ { snapshot, { audio } } });
+            request.scored(1, snapshot.after.score, snapshot.after.score);
+            solstice::prism::PrismSearchGeneration generation;
+            generation.generation = fromScratch ? 4 : 2;
+            generation.samples = { { 0.1, 0.8 } };
+            generation.majorRadius = 0.25;
+            request.search(generation);
+            progress(snapshot);
+            while (!release && !stop())
+                std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            app::PrismFieldMatchResult result;
+            result.status = snapshot.status;
+            result.candidateDocument = snapshot.candidateDocument;
+            result.before = snapshot.before;
+            result.after = snapshot.after;
+            result.render = snapshot.render[0];
+            return result;
+        };
+    };
+    app::PrismJointMatchers matchers;
+    matchers.field = matcher(false);
+    matchers.scratchField = matcher(true);
+    std::vector<float> plays;
+    solstice::host::LivePreviewStatus status;
+    app::PrismAuditionOutput output;
+    output.play = [&](const app::PrismRenderAudio& audio, std::size_t, bool) {
+        plays.push_back(audio.samples.front());
+        status = { true, 0 };
+        return std::string();
+    };
+    output.stop = [&] { status = {}; };
+    output.status = [&] { return status; };
+    ui::AppShell shell;
+    prepare(shell);
+    app::PrismController prism(shell, directory.path() / "cache", {}, {}, flow.separator(), flow.analyzer(),
+                               flow.presetSource(), flow.renderer(), {}, output, {}, {}, {}, {}, {}, {}, {}, {}, {}, matchers);
+    importSource(prism, source);
+    markWithAudition(prism, "0-57600", [&] { plays.clear(); });
+    const auto& model = prism.panel().model();
+    waitFor(prism, [&] { return model.state != ui::PrismImportState::Importing; });
+    prism.act({ ui::PrismActionKind::SelectStem, "bass" });
+    waitFor(prism, [&] { return model.canStartMatch; });
+    prism.act({ ui::PrismActionKind::SelectMatchMode, "both" });
+    CHECK(started.load() == 0);
+    startMatch(prism);
+    waitFor(prism, [&] { return started.load() == 2 && model.canSwitchResult && model.canPlayReference; });
+    CHECK(midi[0] == midi[1]);
+    CHECK(flow.analyses.load() == 1);
+    const auto run = model.activeMatchRun;
+    prism.act({ ui::PrismActionKind::PlayReference, {} });
+    REQUIRE(plays.size() == 1);
+    prism.act({ ui::PrismActionKind::SelectResultMode, "scratch" });
+    waitFor(prism, [&] { return model.match.hasCandidate && !model.previews.empty(); });
+    CHECK(prism.matchResult().candidateDocument == scratch);
+    CHECK(model.match.search.generation == 4);
+    REQUIRE(model.match.search.samples.size() == 1);
+    CHECK(model.match.search.samples.front().y == 0.8);
+    CHECK(model.match.search.majorRadius == 0.25);
+    CHECK(model.previews.front().current == 92);
+    prism.act({ ui::PrismActionKind::PreviewImprovement, "factory", 0, run, 1 });
+    CHECK(plays.size() == 1);
+    prism.act({ ui::PrismActionKind::PreviewImprovement, "scratch", 0, run, 1 });
+    REQUIRE(plays.size() == 2);
+    CHECK(plays.back() < 0);
+    release = true;
+    waitForMatch(prism);
+    CHECK(model.matchMode == "both");
+    CHECK(model.canSwitchResult);
+    prism.act({ ui::PrismActionKind::SelectResultMode, "factory" });
+    if (fail) {
+        CHECK(model.error.contains("match model"));
+        CHECK_FALSE(model.match.hasCandidate);
+    } else {
+        CHECK(prism.matchResult().candidateDocument == factory);
+        CHECK(model.match.search.generation == 2);
+        REQUIRE(model.previews.size() == 1);
+        CHECK(model.previews.front().current == 85);
+        prism.act({ ui::PrismActionKind::PreviewImprovement, "factory", 0, 0, 1 });
+        CHECK(plays.back() > 0);
+    }
+    prism.act({ ui::PrismActionKind::SelectResultMode, "scratch" });
+    CHECK(model.error.isEmpty());
+    CHECK(prism.matchResult().candidateDocument == scratch);
+    CHECK(started.load() == 2);
+}
+
+TEST_CASE("PRISM waits for Start matching after a mode change and rejects late results")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
     TestDirectory directory;
@@ -2121,9 +2282,11 @@ TEST_CASE("PRISM runs only the matcher of the selected mode and runs the match a
     markAndSeparate(prism, "0-57600");
     waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
     prism.act({ ui::PrismActionKind::SelectStem, "bass" });
+    startMatch(prism);
     waitFor(prism, [&factoryCalls] { return factoryCalls.load() == 1; });
 
     prism.act({ ui::PrismActionKind::SelectMatchMode, "scratch" });
+    startMatch(prism);
     CHECK(model.matchMode == "scratch");
     waitFor(prism, [&] {
         return scratchCalls.load() == 1 && model.state != ui::PrismImportState::Importing
@@ -2139,6 +2302,7 @@ TEST_CASE("PRISM runs only the matcher of the selected mode and runs the match a
 
     holdFactory = false;
     prism.act({ ui::PrismActionKind::SelectMatchMode, "factory" });
+    startMatch(prism);
     waitForMatch(prism);
     CHECK(prism.matchResult().candidateDocument == factory);
     CHECK_FALSE(model.match.scratch);
@@ -2147,6 +2311,7 @@ TEST_CASE("PRISM runs only the matcher of the selected mode and runs the match a
 
     scratchFails = true;
     prism.act({ ui::PrismActionKind::SelectMatchMode, "scratch" });
+    startMatch(prism);
     waitFor(prism, [&model] { return model.state == ui::PrismImportState::Failed; });
     CHECK(model.error.contains("From scratch model"));
     CHECK(factoryCalls.load() == 2);
@@ -2155,6 +2320,7 @@ TEST_CASE("PRISM runs only the matcher of the selected mode and runs the match a
     holdFactory = true;
     scratchFails = false;
     prism.act({ ui::PrismActionKind::SelectMatchMode, "factory" });
+    startMatch(prism);
     waitFor(prism, [&factoryCalls] { return factoryCalls.load() == 3; });
     prism.act({ ui::PrismActionKind::Cancel, {} });
     prism.act({ ui::PrismActionKind::SelectMatchMode, "scratch" });
@@ -2326,6 +2492,7 @@ TEST_CASE("PRISM runs the real Factory and From scratch matchers on one permitte
     };
 
     prism.act({ ui::PrismActionKind::SelectStem, model.stems.front().id });
+    startMatch(prism);
     const auto factory = firstCandidate();
     CHECK_FALSE(model.match.scratch);
     CHECK(factoryCalls.load() == 1);
@@ -2333,6 +2500,7 @@ TEST_CASE("PRISM runs the real Factory and From scratch matchers on one permitte
     CHECK(factoryListed.load() == library.size());
 
     prism.act({ ui::PrismActionKind::SelectMatchMode, "scratch" });
+    startMatch(prism);
     const auto scratch = firstCandidate();
     CHECK(model.match.scratch);
     CHECK(scratchCalls.load() == 1);
@@ -2391,6 +2559,7 @@ TEST_CASE("PRISM publishes native match snapshots and keeps the best candidate a
     const auto& model = prism.panel().model();
     waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
     prism.act({ui::PrismActionKind::SelectStem, "bass"});
+    startMatch(prism);
     waitFor(prism, [&model] { return model.match.hasCandidate; });
     CHECK(model.match.afterScore == 90);
     prism.act({ui::PrismActionKind::Cancel, {}});
@@ -2443,6 +2612,7 @@ TEST_CASE("PRISM rejects queued and cancelled single candidates after an editor 
     const auto& model = prism.panel().model();
     waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
     prism.act({ui::PrismActionKind::SelectStem, "bass"});
+    startMatch(prism);
     waitFor(prism, [&model] { return model.activity == "Matching active controls"; });
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
     while (!posted && std::chrono::steady_clock::now() < deadline)
@@ -2483,6 +2653,7 @@ TEST_CASE("PRISM matches the notes of a selected stem and keeps the editor prese
     const auto sourceBytes = fileBytes(source);
 
     prism.act({ ui::PrismActionKind::SelectStem, "bass" });
+    startMatch(prism);
     const auto stemBytes = fileBytes(prism.selectedStemPath());
     waitForMatch(prism);
     INFO(model.error);
@@ -2548,6 +2719,7 @@ TEST_CASE("PRISM saves a matched candidate as a new preset and keeps the editor 
     const auto& model = prism.panel().model();
     waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
     prism.act({ ui::PrismActionKind::SelectStem, "bass" });
+    startMatch(prism);
     waitForMatch(prism);
     INFO(model.error);
     REQUIRE(model.match.state == ui::PrismMatchState::Improved);
@@ -2609,6 +2781,7 @@ TEST_CASE("PRISM saves a matched candidate as a new preset and keeps the editor 
 
     // A new match of another stem also makes an older request old.
     prism.act({ ui::PrismActionKind::SelectStem, "bass" });
+    startMatch(prism);
     waitForMatch(prism);
     REQUIRE(model.match.state == ui::PrismMatchState::Improved);
     prism.act({ ui::PrismActionKind::SaveCandidate, {} });
@@ -2653,6 +2826,7 @@ TEST_CASE("PRISM opens only a current candidate in the editor and sends Discard 
     const auto& model = prism.panel().model();
     waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
     prism.act({ ui::PrismActionKind::SelectStem, "bass" });
+    startMatch(prism);
     waitForMatch(prism, slowMatchDeadline);
     REQUIRE(model.match.state == ui::PrismMatchState::Improved);
     CHECK(prism.panel().openCandidateButton().isVisible());
@@ -2664,6 +2838,7 @@ TEST_CASE("PRISM opens only a current candidate in the editor and sends Discard 
     CHECK(model.match.state == ui::PrismMatchState::Stale);
 
     prism.act({ ui::PrismActionKind::SelectStem, "bass" });
+    startMatch(prism);
     waitForMatch(prism, slowMatchDeadline);
     REQUIRE(model.match.state == ui::PrismMatchState::Improved);
     const auto candidate = prism.matchResult().candidateDocument;
@@ -2687,6 +2862,7 @@ TEST_CASE("PRISM opens only a current candidate in the editor and sends Discard 
 
     // When the editor leaves the candidate, for example after Save As, the panel stops offering Discard.
     prism.act({ ui::PrismActionKind::SelectStem, "bass" });
+    startMatch(prism);
     waitForMatch(prism, slowMatchDeadline);
     REQUIRE(model.match.state == ui::PrismMatchState::Improved);
     prism.act({ ui::PrismActionKind::OpenCandidate, {} });
@@ -2745,6 +2921,7 @@ TEST_CASE("PRISM lists the changes with reasons, marks the open candidate, and k
     const auto& model = prism.panel().model();
     waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
     prism.act({ ui::PrismActionKind::SelectStem, "bass" });
+    startMatch(prism);
     waitForMatch(prism);
     REQUIRE(model.match.state == ui::PrismMatchState::Improved);
     const auto result = prism.matchResult();
@@ -2776,6 +2953,7 @@ TEST_CASE("PRISM lists the changes with reasons, marks the open candidate, and k
     // The user sets another control. A new match from the open candidate replaces it in place.
     pins = { "Source 1 Level" };
     prism.act({ ui::PrismActionKind::SelectStem, "bass" });
+    startMatch(prism);
     waitForMatch(prism);
     REQUIRE(model.match.state == ui::PrismMatchState::Improved);
     const auto next = prism.matchResult().candidateDocument;
@@ -2789,6 +2967,7 @@ TEST_CASE("PRISM lists the changes with reasons, marks the open candidate, and k
     pins = { result.changes[0].fieldId };
     const auto pinnedValue = presetValue(*flow.live, result.changes[0].fieldId);
     prism.act({ ui::PrismActionKind::SelectStem, "bass" });
+    startMatch(prism);
     waitForMatch(prism);
     INFO(static_cast<int>(model.match.state) << " " << model.error.toStdString());
     if (model.match.state == ui::PrismMatchState::Improved) {
@@ -2846,6 +3025,7 @@ TEST_CASE("PRISM plays the reference and the candidate only on request and stops
     const auto& model = prism.panel().model();
     waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
     prism.act({ ui::PrismActionKind::SelectStem, "bass" });
+    startMatch(prism);
     waitForMatch(prism);
     INFO(model.error);
     REQUIRE(model.match.state == ui::PrismMatchState::Improved);
@@ -2978,6 +3158,7 @@ TEST_CASE("PRISM plays the reference and the candidate only on request and stops
 
     // A stem change stops the audio of the old match. The editor preset never changed.
     prism.act({ ui::PrismActionKind::SelectStem, "bass" });
+    startMatch(prism);
     waitForMatch(prism);
     REQUIRE(model.match.state == ui::PrismMatchState::Improved);
     prism.act({ ui::PrismActionKind::PlayCandidate, {} });
@@ -3034,6 +3215,7 @@ TEST_CASE("PRISM plays one candidate note above the root once and keeps the A/B 
     };
     idle();
     prism.act({ ui::PrismActionKind::SelectStem, "bass" });
+    startMatch(prism);
     waitForMatch(prism);
     REQUIRE(model.match.state == ui::PrismMatchState::Improved);
     auto& panel = prism.panel();
@@ -3224,6 +3406,7 @@ TEST_CASE("PRISM shows a Cut and R candidate and binds A/B and Save As to that d
     const auto& model = prism.panel().model();
     waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
     prism.act({ ui::PrismActionKind::SelectStem, "bass" });
+    startMatch(prism);
     waitForMatch(prism, slowMatchDeadline);
     INFO(model.error);
     REQUIRE(model.match.state == ui::PrismMatchState::Improved);
@@ -3312,6 +3495,7 @@ TEST_CASE("PRISM stops and retries an active Source Level match and saves that e
 
     flow.hold = true;
     prism.act({ui::PrismActionKind::SelectStem, "bass"});
+    startMatch(prism);
     waitFor(prism, [&flow] { return flow.renders.load() > 0; });
     CHECK(model.activity == "Matching active controls");
     prism.act({ui::PrismActionKind::Cancel, {}});
@@ -3321,6 +3505,7 @@ TEST_CASE("PRISM stops and retries an active Source Level match and saves that e
 
     flow.hold = false;
     prism.act({ui::PrismActionKind::SelectStem, "bass"});
+    startMatch(prism);
     waitForMatch(prism);
     REQUIRE(model.match.state == ui::PrismMatchState::Improved);
     const auto& result = prism.matchResult();
@@ -3365,6 +3550,7 @@ TEST_CASE("PRISM stops a cancelled match, runs it again, and drops a match after
 
     flow.hold = true;
     prism.act({ ui::PrismActionKind::SelectStem, "bass" });
+    startMatch(prism);
     waitFor(prism, [&flow] { return flow.renders.load() > 0; });
     CHECK(model.activity == "Matching active controls");
     CHECK(prism.panel().cancelButton().isVisible());
@@ -3373,12 +3559,13 @@ TEST_CASE("PRISM stops a cancelled match, runs it again, and drops a match after
     CHECK(model.match.state == ui::PrismMatchState::Stopped);
     CHECK(model.state == ui::PrismImportState::Idle);
     CHECK(prism.matchResult().candidateDocument == nullptr);
-    CHECK(prism.panel().matchCaption().getText() == "Matching stopped. Select Bass again to match.");
+    CHECK(prism.panel().matchCaption().getText() == "Matching stopped. Select Start matching to try again.");
     CHECK_FALSE(prism.panel().matchScoreLine().isVisible());
 
     // The same stem runs the match again with its notes and no new analysis.
     flow.hold = false;
     prism.act({ ui::PrismActionKind::SelectStem, "bass" });
+    startMatch(prism);
     CHECK(model.match.state == ui::PrismMatchState::None);
     waitForMatch(prism);
     CHECK(model.match.state == ui::PrismMatchState::Improved);
@@ -3387,12 +3574,13 @@ TEST_CASE("PRISM stops a cancelled match, runs it again, and drops a match after
     // An edit of the editor preset during the match makes its result stale.
     flow.editDuringRender = true;
     prism.act({ ui::PrismActionKind::SelectStem, "vocals" });
+    startMatch(prism);
     waitForMatch(prism);
     CHECK(model.match.state == ui::PrismMatchState::Stale);
     CHECK(model.state == ui::PrismImportState::Idle);
     CHECK(model.error.isEmpty());
     CHECK(prism.matchResult().candidateDocument == nullptr);
-    CHECK(prism.panel().matchCaption().getText() == "The editor preset changed, so the result is old. Select Vocals again to match it.");
+    CHECK(prism.panel().matchCaption().getText() == "The editor preset changed. Select Start matching to match it again.");
     CHECK(*flow.live->bytes() == flow.liveBytes);
 
     // Without a preset source or renderer, notes start no match.
@@ -3428,6 +3616,7 @@ TEST_CASE("PRISM asks for an active field and drops a shown result after a prese
     waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
 
     prism.act({ ui::PrismActionKind::SelectStem, "bass" });
+    startMatch(prism);
     waitForMatch(prism);
     INFO(model.error);
     CHECK(model.match.state == ui::PrismMatchState::FieldOff);
@@ -3446,10 +3635,11 @@ TEST_CASE("PRISM asks for an active field and drops a shown result after a prese
     prism.drain();
     CHECK(model.match.state == ui::PrismMatchState::Stale);
     CHECK(prism.panel().matchCaption().getText()
-          == "The editor preset changed, so the result is old. Select Bass again to match it.");
+          == "The editor preset changed. Select Start matching to match it again.");
 
     // The same stem runs the match again for the new preset.
     prism.act({ ui::PrismActionKind::SelectStem, "bass" });
+    startMatch(prism);
     waitForMatch(prism);
     REQUIRE(model.match.state == ui::PrismMatchState::Improved);
     REQUIRE(prism.matchResult().candidateDocument != nullptr);
@@ -3593,6 +3783,7 @@ TEST_CASE("PRISM keeps two nonadjacent clips with their own stems, notes, match,
     waitFor(prism, idle);
     REQUIRE(model.clips.size() == 1);
     prism.act({ ui::PrismActionKind::SelectStem, "bass" });
+    startMatch(prism);
     waitForMatch(prism);
     INFO(model.error);
     REQUIRE(model.match.state == ui::PrismMatchState::Improved);
@@ -3668,6 +3859,7 @@ TEST_CASE("PRISM keeps two nonadjacent clips with their own stems, notes, match,
     waitFor(prism, idle);
     REQUIRE(model.stems.size() == 6);
     prism.act({ ui::PrismActionKind::SelectStem, "bass" });
+    startMatch(prism);
     waitForMatch(prism);
     REQUIRE(model.match.state == ui::PrismMatchState::Improved);
     const auto secondStem = prism.selectedStemPath();
@@ -3728,6 +3920,7 @@ TEST_CASE("PRISM keeps two nonadjacent clips with their own stems, notes, match,
     waitFor(prism, idle);
     CHECK(flow.separations() == 4);
     prism.act({ ui::PrismActionKind::SelectStem, "bass" });
+    startMatch(prism);
     CHECK(prism.selectedStemPath() == firstStem);
     CHECK(fileBytes(firstStem) == firstStemBytes);
     waitForMatch(prism);
@@ -3760,11 +3953,13 @@ void markBothClips(app::PrismController& prism)
     markAndSeparate(prism, "0-57600");
     waitFor(prism, idle);
     prism.act({ ui::PrismActionKind::SelectStem, "bass" });
+    startMatch(prism);
     waitForMatch(prism, slowMatchDeadline);
     prism.act({ ui::PrismActionKind::AddClip, {} });
     markAndSeparate(prism, "72000-129600");
     waitFor(prism, idle);
     prism.act({ ui::PrismActionKind::SelectStem, "bass" });
+    startMatch(prism);
     waitForMatch(prism, slowMatchDeadline);
     waitFor(prism, idle);
 }
@@ -3810,11 +4005,13 @@ TEST_CASE("PRISM match time limit keeps a From scratch pair result and restores 
     prism.act({ ui::PrismActionKind::SelectMatchMode, "scratch" });
     markBothClips(prism);
     prism.act({ ui::PrismActionKind::MatchBothClips, {} });
+    waitFor(prism, [&] { return prism.panel().model().matchPaused; });
+    prism.act({ ui::PrismActionKind::StopAndKeep, {}, 0, prism.panel().model().activeMatchRun });
     waitForMatch(prism);
     const auto& match = prism.panel().model().match;
     CHECK(match.pair);
     CHECK(match.scratch);
-    CHECK(match.timeLimitNotice.contains("Time limit reached"));
+    CHECK(match.timeLimitNotice.contains("Match stopped"));
     REQUIRE(match.scores.size() == 1);
     CHECK(match.scores.front().renders == 2);
     CHECK(prism.pairMatchResult().candidateDocument == candidate);
@@ -4143,6 +4340,7 @@ TEST_CASE("PRISM keeps the prior pair and its mode when a pair match in the new 
     REQUIRE(candidate != nullptr);
 
     prism.act({ ui::PrismActionKind::SelectMatchMode, "scratch" });
+    prism.act({ ui::PrismActionKind::MatchBothClips, {} });
     if (cancel) {
         waitFor(prism, [&scratchPairs] { return scratchPairs.load() == 1; });
         prism.act({ ui::PrismActionKind::Cancel, {} });
@@ -5634,7 +5832,7 @@ TEST_CASE("PRISM keeps the clip after a DeFormer memory error and retries with H
     CHECK_FALSE(panel.errorBanner().isVisible());
 }
 
-TEST_CASE("PRISM separates only after Start analysis and then only the clips that changed")
+TEST_CASE("PRISM separates only after Separate stems and then only the clips that changed")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
     TestDirectory directory;
@@ -5658,7 +5856,7 @@ TEST_CASE("PRISM separates only after Start analysis and then only the clips tha
     CHECK(model.stems.empty());
     CHECK(model.pendingClips == 2);
     REQUIRE(panel.separateButton().isVisible());
-    CHECK(panel.separateButton().getButtonText() == "Start analysis");
+    CHECK(panel.separateButton().getButtonText() == "Separate stems");
 
     // A second request during the run must not queue either clip again.
     panel.separateButton().onClick();
@@ -5677,7 +5875,7 @@ TEST_CASE("PRISM separates only after Start analysis and then only the clips tha
     prism.act({ ui::PrismActionKind::MarkClip, "2400-3000" });
     CHECK(model.stems.empty());
     CHECK(model.pendingClips == 1);
-    CHECK(panel.separateButton().getButtonText() == "Start analysis");
+    CHECK(panel.separateButton().getButtonText() == "Separate stems");
     prism.act({ ui::PrismActionKind::SeparateClips, {} });
     waitFor(prism, [&] { return fake.calls() == 3 && model.state != ui::PrismImportState::Importing; });
     CHECK(fake.clips[2].startFrame == 2400);
