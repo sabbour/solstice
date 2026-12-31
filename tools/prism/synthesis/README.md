@@ -67,6 +67,42 @@ It checks canonical parameter fingerprints against native documents and their co
 Use `--start` and `--count` only to check a smaller explicit range. `--plans-only` writes proposals, not native proof.
 Set `PRISM_HOLDOUT_ROOT` outside Git and `PRISM_NATIVE_BASE` to an available native baseline root.
 
+### Compare Factory retrieval on development clips
+
+`factory_retrieval.py` compares the first four classifier choices with four feature matches.
+It also tests 16 feature matches. Each list contains distinct installed presets.
+The tool reads the local `factory-stereo-logmel-64-v2` cache and matches content hashes to the bundled labels.
+It uses nine unedited performances per preset: MIDI pitches 48, 60 and 72 at velocities 48, 80 and 112.
+
+Use a local development folder for each clip. Keep the blind set, pilot and acceptance set separate.
+Supply `separation.json` with a `keys` stem path, `logits.txt` with one raw classifier logit per class,
+and a JSON array of `[startSeconds, endSeconds, midiNote]` rows. Extra row fields have no effect.
+Use the actual note source in the report name. The file name does not identify the transcription model.
+
+Set `PRISM_PROBE` to a seed-capable offline probe. Set `PRISM_LAB_DIR` to a local work folder.
+Use a new output path for each run.
+
+```powershell
+$env:OPENBLAS_NUM_THREADS = '1'
+$env:OMP_NUM_THREADS = '1'
+python tools\prism\synthesis\factory_retrieval.py --cache $cache --presets $presets --notes large-keys.json --output $report $clip1 $clip2
+python -m unittest discover -s tools\prism\synthesis -p test_factory_retrieval.py
+```
+
+The index compares the first 100 ms with the next 200 ms or the rest of the strike, whichever ends first.
+It uses normalized stereo mel power, relative 3 to 8 kHz energy and the change in level.
+The closest performance sets each preset's rank. The query and index use the same 64 bands and 100 ms hop.
+
+One worker renders each distinct candidate on the supplied notes at velocity 100 with seed 68.
+Silent, nonfinite and over-limit renders cannot win. The lowest stereo spectral error from `joint_precision.py` wins each list.
+The report also gives the log-mel error and three independent differences at the original note times.
+These are time to peak, level drop from peak to the last 50 ms and the treble share in the first 80 ms.
+The differences use mean absolute error. Negative treble bias means that the candidate lacks treble.
+
+The default recall check plays a separate four-note phrase at velocity 92 on 32 evenly spaced eligible class IDs.
+It compares the known preset's rank with both methods. Use `--known 0` to skip this step on repeat runs.
+Songs have no known preset. Their scores measure unedited starts on the same notes.
+
 ### Compare Factory and Scratch starts
 
 `joint_precision.py` renders the same pilot notes through both models before refinement.
