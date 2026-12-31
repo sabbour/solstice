@@ -94,7 +94,7 @@ public:
 
 private:
     static constexpr std::size_t maximumRawMidiEvents = 1024;
-    static constexpr std::size_t maximumMpeExpansion = 15;
+    static constexpr std::size_t maximumMpeExpansion = 16; // Master and up to 15 members.
     static constexpr std::size_t maximumExpandedMidiEvents =
         maximumRawMidiEvents * maximumMpeExpansion;
     static constexpr std::size_t maximumChunkMidiEvents =

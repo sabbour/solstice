@@ -185,18 +185,21 @@ void PresetProcessorAdapter::processBlock (
                 || mapped.type == MidiEvent::Type::AllNotesOff
                 || mapped.type == MidiEvent::Type::AllSoundOff))
         {
+            mapped.globalBend = mapped.type == MidiEvent::Type::PitchBend;
+            append (mapped);
             for (int channel = layout.firstMemberChannel();
                  channel <= layout.lastMemberChannel(); ++channel)
             {
                 auto member = mapped;
                 member.channel = channel;
-                member.globalBend = mapped.type == MidiEvent::Type::PitchBend;
                 append (member);
             }
             return;
         }
-        if (mapped.channel >= layout.firstMemberChannel()
-            && mapped.channel <= layout.lastMemberChannel())
+        // Both endpoints play notes even when the other endpoint is outside the zone.
+        if (mapped.channel == 1 || mapped.channel == 16
+            || (mapped.channel >= layout.firstMemberChannel()
+                && mapped.channel <= layout.lastMemberChannel()))
             append (mapped);
     };
     for (const auto event : midi)

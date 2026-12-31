@@ -856,7 +856,7 @@ TEST_CASE ("All 1024 raw DAW events expand with a local close release")
     CHECK (allocationCount == 0);
     CHECK (
         processor.processedDawMidiEventCountForTesting()
-        == 1036);
+        == 69 * 16 + 1);
     CHECK (
         processor.processedLocalMidiEventCountForTesting()
         == 1);

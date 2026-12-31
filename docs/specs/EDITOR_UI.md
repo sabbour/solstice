@@ -354,7 +354,9 @@ The gear opens `NOTE CONFIGURATION`. The panel has these controls:
 | MIDI channel and pitch bend range | Selectors in the `STANDARD` tab |
 | Close | Icon button |
 
-Select `MPE` for a global channel of 1 or 16 and 1 to 15 adjacent member channels. A member bend affects that channel. A global bend adds the same pitch change to each member. Select `STANDARD` for all channels or one channel from 1 to 16. Each accepted channel has its own bend. Each range is in semitones. Select 0 through 12, then 24, 36, 48, 60, 72, 84 or 96.
+Select `MPE` for a global channel of 1 or 16 and 1 to 15 adjacent member channels. Both channels 1 and 16 play notes in either zone, as in [Equator2](https://github.com/sabbour/solstice/issues/715#issuecomment-8254236980). A member bend affects that channel. A global bend affects the global channel and each member. For example, with global channel 1 and two members, channels 1, 2, 3 and 16 play. A bend on channel 1 affects channels 1, 2 and 3.
+
+Select `STANDARD` for all channels or one channel from 1 to 16. Each accepted channel has its own bend. Each range is in semitones. Select 0 through 12, then 24, 36, 48, 60, 72, 84 or 96.
 
 The desktop saves the settings with its MIDI layout. Each plug-in instance saves them with the DAW project. Changing presets leaves the settings in place. These controls do not edit preset bytes or mark a preset as changed. The card is read-only with Studio Player because it controls the Solstice engine.
 

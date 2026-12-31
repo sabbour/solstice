@@ -399,14 +399,11 @@ void HostMidiRouter::receiveExternal (
         impl->clearExternalState (sourceId, channel);
         return;
     }
-    const auto masterChannel =
-        impl->layout.upperZone ? mpeLastMemberChannel
-                               : mpeMasterChannel;
     if (channel < 1 || channel > 16
         || (impl->layout.enabled
             && (channel < impl->layout.firstChannel()
                 || channel > impl->layout.lastChannel())
-            && channel != masterChannel))
+            && channel != 1 && channel != 16))
         return;
 
     auto* note = message.isNoteOn() || message.isNoteOff()

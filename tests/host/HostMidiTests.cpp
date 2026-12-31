@@ -691,9 +691,12 @@ TEST_CASE("one MPE layout sets the piano channels and the configuration message"
         }
         CHECK_FALSE(start (router, 4).accepted);
 
-        // External notes outside the zone give no feedback.
+        // Outside the member range, only channels 1 and 16 play.
         router.receiveExternal ("keys", juce::MidiMessage::noteOn (2, 64, static_cast<juce::uint8> (90)));
         CHECK(router.feedback().noteCount == 3);
+        router.receiveExternal ("keys", juce::MidiMessage::noteOn (1, 64, static_cast<juce::uint8> (90)));
+        router.receiveExternal ("keys", juce::MidiMessage::noteOn (16, 67, static_cast<juce::uint8> (90)));
+        CHECK(router.feedback().noteCount == 5);
     }
 
     SUBCASE("with MPE off, each channel from 1 to 16 plays")
