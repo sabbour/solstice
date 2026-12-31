@@ -3582,8 +3582,7 @@
         "YOUTUBE title",
         "sign-in line with Sign in to YouTube (primary)",
         "search field",
-        "result rows",
-        "permission checkbox"
+        "result rows with Import"
       ],
       "states": [
         "not signed in",

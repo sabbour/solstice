@@ -401,13 +401,13 @@ This image is the gallery render of the first playable slice. The canvas grows b
 
 ![PRISM panel: YouTube source](40-prism-youtube-source.png)
 
-- **Goal:** Search YouTube or paste a link at once, get the tools on first use, confirm permission for one result, and import it as a cached source.
+- **Goal:** Search YouTube or paste a link. Select **Import** on any result to cache the recording. Selecting the row alone highlights it.
 - **Issue:** #68
 - **Spec:** [PRISM.md](../../docs/specs/PRISM.md#open-prism-and-choose-audio)
-- **Regions:** YOUTUBE section with the search and link field, Search, and the first-use caption, up to six result rows with thumbnail, title, channel, duration, source badge, and Import, permission checkbox, SOURCE WAVEFORM of the imported recording, RECENT SOURCES
-- **States:** before the first tool download, results with permission, recording imported
+- **Regions:** YOUTUBE section with the search and link field, Search, and the first-use caption, up to six result rows with thumbnail, title, channel, duration, source badge, and Import, SOURCE WAVEFORM of the imported recording, RECENT SOURCES
+- **States:** before the first tool download, results with one row selected, recording imported
 
-The image puts the source column of three full-page gallery renders side by side. The tool download, the search, and the import use the same activity row and **Cancel** as a local import. Each row shows its thumbnail when it loads. The last row in the middle render shows the empty frame of a thumbnail that is still loading.
+The image shows the search field, the results and the imported waveform from top to bottom. The tool download, the search, and the import use the same activity row and **Cancel** as a local import. Each row shows its thumbnail when it loads. The last row in the middle render shows the empty frame of a thumbnail that is still loading.
 
 <a id="prism-clip-stems"></a>
 ## PRISM panel: one clip and its stems
@@ -671,7 +671,7 @@ After import, **Change source** opens the file, YouTube and recent source contro
 - **Goal:** Show that YouTube refused an import without a sign-in, and offer Sign in to YouTube on the sign-in line.
 - **Issue:** #68
 - **Spec:** [PRISM.md](../../docs/specs/PRISM.md#open-prism-and-choose-audio)
-- **Regions:** error banner with the sign-in reason, YOUTUBE title, sign-in line with Sign in to YouTube (primary), search field, result rows, permission checkbox
+- **Regions:** error banner with the sign-in reason, YOUTUBE title, sign-in line with Sign in to YouTube (primary), search field, result rows with Import
 - **States:** not signed in, sign-in needed after a refused import, signed in with Sign out
 
 The sign-in line shows below the **YOUTUBE** title when PRISM knows the saved sign-in. It reads "Not signed in. Some videos need a sign-in." with **Sign in to YouTube**, or "Signed in to YouTube." with **Sign out**. After YouTube refuses an import, the banner gives the reason and **Sign in to YouTube** has the primary style.
