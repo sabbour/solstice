@@ -285,7 +285,12 @@ AudioMidiSettings::AudioMidiSettings() : meter_(std::make_unique<Meter>())
     tokens_.onClick = [this] { send({ AudioMidiAction::Kind::OpenHuggingFaceTokens }); };
     save_.onClick = [this] { saveToken(); };
     remove_.onClick = [this] { clearToken(); send({ AudioMidiAction::Kind::RemoveHuggingFaceToken }); };
-    attachHelp(prism_, HelpModel { "audio.prism", "PRISM settings", "Manage the Hugging Face token for MuScriptor Small." });
+    attachHelp(prism_, catalogHelp("audio.prism"));
+    attachHelp(license_, catalogHelp("prism.license"));
+    attachHelp(tokens_, catalogHelp("prism.tokens"));
+    attachHelp(save_, catalogHelp("prism.save-token"));
+    attachHelp(remove_, catalogHelp("prism.remove-token"));
+    attachHelp(audio_, catalogHelp("prism.audio"));
     token_.setTitle("Hugging Face read token");
     token_.setPasswordCharacter(0x2022);
     token_.setFont(font(tokens::type::controlValue));
@@ -322,7 +327,7 @@ AudioMidiSettings::~AudioMidiSettings() = default;
 
 std::optional<HelpModel> AudioMidiSettings::helpModel() const
 {
-    return catalogHelp("dialog.audio-midi");
+    return catalogHelp(prismSection_ ? "audio.prism" : "dialog.audio-midi");
 }
 
 void AudioMidiSettings::setModel(AudioMidiModel model)
