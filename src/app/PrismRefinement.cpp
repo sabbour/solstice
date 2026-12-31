@@ -230,7 +230,7 @@ bool releaseTail(const PrismRefinementRequest& request)
     return false;
 }
 
-std::vector<Control> controls(const PrismRefinementRequest& request)
+std::vector<Control> controls(const PrismRefinementRequest& request, bool releaseEstimate)
 {
     std::set<std::string> ids;
     if (! request.controls.empty()) {
@@ -251,7 +251,7 @@ std::vector<Control> controls(const PrismRefinementRequest& request)
     for (const auto& id : ids) {
         if (std::find(request.pinned.begin(), request.pinned.end(), id) != request.pinned.end())
             continue;
-        if ((id == "Amp Envelope Release" || id == "Amp Envelope Release Slope") && ! releaseTail(request))
+        if ((id == "Amp Envelope Release" || id == "Amp Envelope Release Slope") && releaseEstimate)
             continue;
         const auto found = control(*request.document, id);
         if (found)
@@ -367,7 +367,112 @@ bool prepare(const PrismRefinementClip& input, PrismRenderRequest& output)
     return true;
 }
 
-double noteTimeStep(const std::vector<PrismRenderRequest>& requests)
+constexpr std::size_t kWindow = kRate / 25;
+constexpr double kTau = 6.283185307179586;
+
+// One Hann-windowed Goertzel bin per channel keeps a sustained chord out of the attack measurement.
+double pitchLevel(const PrismRenderAudio& audio, std::size_t start, double hz)
+{
+    static const auto window = [] {
+        std::array<double, kWindow> weights{};
+        for (std::size_t i = 0; i < kWindow; ++i)
+            weights[i] = 0.5 - 0.5 * std::cos(kTau * i / kWindow);
+        return weights;
+    }();
+    const auto coefficient = 2.0 * std::cos(kTau * hz / kRate);
+    double power = 0.0;
+    for (std::size_t channel = 0; channel < 2; ++channel) {
+        double previous = 0.0, older = 0.0;
+        for (std::size_t i = 0; i < kWindow; ++i) {
+            const auto value = window[i] * audio.samples[2 * (start + i) + channel]
+                + coefficient * previous - older;
+            older = previous;
+            previous = value;
+        }
+        power += previous * previous + older * older - coefficient * previous * older;
+    }
+    return std::sqrt(std::max(0.0, power)) / kWindow;
+}
+
+struct Attack
+{
+    double hz;
+    std::array<std::size_t, 5> starts;
+    bool release;
+    std::array<double, 5> levels{};
+
+    double measure(const PrismRenderAudio& audio)
+    {
+        for (std::size_t i = 0; i < (release ? 5u : 4u); ++i)
+            levels[i] = pitchLevel(audio, starts[i], hz);
+        const auto peak = *std::max_element(levels.begin(), levels.begin() + 4);
+        if (peak > 0.0)
+            for (auto& level : levels)
+                level = std::min(1.0, level / peak);
+        return peak;
+    }
+};
+
+double pitch(const PrismNote& note)
+{
+    return 440.0 * std::exp2((note.midiNote - 69.0) / 12.0);
+}
+
+std::vector<Attack> attacks(const PrismRenderAudio& reference, const std::vector<PrismNote>& notes)
+{
+    if (notes.size() < 3)
+        return {};
+    double power = 0.0;
+    for (const double sample : reference.samples)
+        power += sample * sample;
+    const auto floor = 0.05 * std::sqrt(power / reference.samples.size());
+    std::vector<Attack> result;
+    std::set<std::size_t> onsets;
+    std::size_t audible = 0;
+    for (const auto& note : notes) {
+        if (!(note.confidence >= 0.4F && note.startSeconds >= 0.0
+              && note.endSeconds * kRate <= reference.frames
+              && note.endSeconds - note.startSeconds >= 0.1 && note.endSeconds - note.startSeconds <= 0.6))
+            continue;
+        const auto start = static_cast<std::size_t>(note.startSeconds * kRate);
+        const auto end = std::min(reference.frames - 1, static_cast<std::size_t>(note.endSeconds * kRate));
+        Attack attack{pitch(note), {start, start + kWindow, start + (end - start) / 2,
+                                    end - kWindow, end + kWindow}, false};
+        double strongest = 0.0;
+        for (int harmonic = 1; harmonic <= 3; ++harmonic) {
+            const auto hz = pitch(note) * harmonic;
+            if (hz >= kRate / 2)
+                break;
+            const auto level = std::max(pitchLevel(reference, start, hz),
+                                        pitchLevel(reference, start + kWindow, hz));
+            if (level > strongest) {
+                strongest = level;
+                attack.hz = hz;
+            }
+        }
+        if (strongest <= floor)
+            continue;
+        ++audible;
+        // A new note within the main lobe of this bin masks the old release.
+        attack.release = end + prismMinimumReleaseTailFrames <= reference.frames
+            && std::none_of(notes.begin(), notes.end(), [&](const auto& other) {
+                if (other.endSeconds <= note.endSeconds || other.startSeconds >= note.endSeconds + 0.1)
+                    return false;
+                const auto fundamental = pitch(other);
+                return std::abs(attack.hz - fundamental * std::max(1.0, std::round(attack.hz / fundamental))) < 50.0;
+            });
+        attack.measure(reference);
+        if (std::max(attack.levels[0], attack.levels[1]) < 0.95 || attack.levels[3] > 0.8)
+            continue;
+        result.push_back(attack);
+        onsets.insert(start);
+    }
+    if (result.size() * 3 < audible || onsets.size() < 3)
+        return {};
+    return result;
+}
+
+double medianNoteDuration(const std::vector<PrismRenderRequest>& requests)
 {
     std::vector<double> durations;
     for (const auto& request : requests)
@@ -375,8 +480,7 @@ double noteTimeStep(const std::vector<PrismRenderRequest>& requests)
             durations.push_back(note.endSeconds - note.startSeconds);
     const auto middle = durations.begin() + durations.size() / 2;
     std::nth_element(durations.begin(), middle, durations.end());
-    // Unsynced attack and decay span 32 seconds on a square-law scale.
-    return std::sqrt(*middle / 32.0);
+    return *middle;
 }
 
 std::vector<std::vector<double>> cleanMixes(const preset::PresetDocument& document,
@@ -452,6 +556,45 @@ std::vector<std::vector<double>> cleanMixes(const preset::PresetDocument& docume
     return mixes;
 }
 
+void proposeAttacks(prism::PrismCmaEsRequest& search, double duration)
+{
+    const auto time = [](double seconds, double minimum = 0.0001) {
+        return std::sqrt((seconds - minimum) / (32.0 - minimum));
+    };
+    // Scale with the median note, but keep these proposals percussive for slower phrases.
+    const auto attack = time(std::clamp(duration / 48.0, 0.002, 0.012));
+    std::vector<double> values, fast;
+    bool changed = false;
+    bool faster = false;
+    for (const auto& control : search.controls) {
+        const auto& id = control.id;
+        auto value = control.initial;
+        fast.push_back(id == "Amp Envelope Attack" ? std::min(attack, value) : value);
+        faster |= fast.back() != value;
+        if (id == "Amp Envelope Attack")
+            value = attack;
+        else if (id == "Amp Envelope Decay")
+            value = time(std::clamp(duration * 0.375, 0.05, 0.2));
+        else if (id == "Amp Envelope Sustain")
+            value = 0.28;
+        else if (id == "Amp Envelope Release")
+            value = time(std::clamp(duration / 18.0, 0.01, 0.035), 0.005);
+        else if (prefix(id, "Effect ") && id.find(" Delay ") != std::string::npos
+                 && id.compare(id.size() - 4, 4, " Wet") == 0)
+            value = control.minimum;
+        values.push_back(std::clamp(value, control.minimum, control.maximum));
+        changed |= values.back() != control.initial;
+    }
+    if (changed)
+        search.proposals[{0, 1}] = std::move(values);
+    if (faster) {
+        if (search.population == 2)
+            search.proposals[{1, 0}] = std::move(fast);
+        else
+            search.proposals[{0, 2}] = std::move(fast);
+    }
+}
+
 std::vector<double> envelope(const PrismRenderAudio& audio)
 {
     std::vector<double> result((audio.frames + kAlignmentStep - 1) / kAlignmentStep);
@@ -515,6 +658,24 @@ PrismRenderAudio align(const PrismRenderAudio& reference, const std::vector<doub
     return aligned;
 }
 
+PrismAudioScore scoreClip(const PrismRenderAudio& reference, const std::vector<double>& referenceEnvelope,
+                          const std::vector<Attack>& phrase, const PrismRenderAudio& candidate)
+{
+    auto score = scorePrismFullClip(reference, align(reference, referenceEnvelope, candidate));
+    if (! score.valid || phrase.empty())
+        return score;
+    double difference = 0.0;
+    for (const auto& expected : phrase) {
+        auto actual = expected;
+        actual.measure(candidate);
+        for (std::size_t i = 0; i < expected.levels.size(); ++i)
+            difference += std::abs(expected.levels[i] - actual.levels[i]);
+    }
+    score.loss += difference / (5.0 * phrase.size());
+    score.score = std::floor(100.0 / (1.0 + score.loss));
+    return score;
+}
+
 PrismAudioScore combined(const std::vector<PrismAudioScore>& scores)
 {
     double loss = 0.0;
@@ -572,13 +733,14 @@ bool clear(const PrismRefinementRequest& request, const std::string& id)
 
 } // namespace
 
-PrismAudioScore scorePrismRefinementAudio(const PrismRenderAudio& reference, const PrismRenderAudio& candidate)
+PrismAudioScore scorePrismRefinementAudio(const PrismRenderAudio& reference, const PrismRenderAudio& candidate,
+                                         const std::vector<PrismNote>& notes)
 {
     if (! reference.ok() || ! candidate.ok() || reference.sampleRate != kRate || candidate.sampleRate != kRate
         || reference.channels != 2 || candidate.channels != 2 || reference.frames != candidate.frames
         || reference.frames > prismMaximumMatchFrames || ! finite(reference) || ! finite(candidate))
         return {};
-    return scorePrismFullClip(reference, align(reference, envelope(reference), candidate));
+    return scoreClip(reference, envelope(reference), attacks(reference, notes), candidate);
 }
 
 PrismRefinementResult runPrismRefinement(
@@ -607,19 +769,29 @@ PrismRefinementResult runPrismRefinement(
     result.releaseEstimate = ! releaseTail(request);
     std::vector<PrismRenderRequest> requests;
     std::vector<std::vector<double>> referenceEnvelopes;
+    std::vector<std::vector<Attack>> phrases;
     std::set<std::string> clipIds;
     for (const auto& clip : request.clips) {
         PrismRenderRequest render;
         if (! prepare(clip, render) || ! clipIds.insert(clip.id).second || ! finite(clip.clip.reference))
             return fail(PrismRefinementStatus::InvalidInput, "A PRISM refinement clip is invalid.");
         render.seed = static_cast<std::uint32_t>(requests.size());
+        const auto& phrase = phrases.emplace_back(attacks(clip.clip.reference, render.notes));
+        std::set<std::size_t> releases;
+        for (const auto& attack : phrase)
+            if (attack.release)
+                releases.insert(attack.starts.back());
+        if (releases.size() >= 2)
+            result.releaseEstimate = false;
         requests.push_back(std::move(render));
         referenceEnvelopes.push_back(envelope(clip.clip.reference));
     }
-    const auto selected = controls(request);
+    const auto selected = controls(request, result.releaseEstimate);
     if (selected.empty())
         return fail(PrismRefinementStatus::FieldInactive, "No active continuous PRISM control is available.");
     for (const auto& requested : request.controls) {
+        if (request.tryCleanMix && result.releaseEstimate && requested == prismReleaseFieldId)
+            continue;
         if (std::find(request.pinned.begin(), request.pinned.end(), requested) != request.pinned.end())
             continue;
         if (std::none_of(selected.begin(), selected.end(), [&](const auto& item) {
@@ -638,7 +810,9 @@ PrismRefinementResult runPrismRefinement(
     search.seed = request.seed;
     search.search = request.search;
     const bool synced = enabled(*request.document, "Amp Envelope BPM Sync Enabled");
-    const auto timeStep = noteTimeStep(requests);
+    const auto duration = medianNoteDuration(requests);
+    // Unsynced attack and decay span 32 seconds on a square-law scale.
+    const auto timeStep = std::sqrt(duration / 32.0);
     for (const auto& item : selected) {
         result.controls.push_back(item.coordinate.id);
         auto coordinate = item.coordinate;
@@ -655,6 +829,8 @@ PrismRefinementResult runPrismRefinement(
         for (std::size_t i = 1; i < mixes.size() && (search.population == 0 || i <= search.population); ++i)
             search.proposals[{4, i - 1}] = std::move(mixes[i]);
     }
+    if (! synced && std::all_of(phrases.begin(), phrases.end(), [](const auto& phrase) { return ! phrase.empty(); }))
+        proposeAttacks(search, duration);
     if (! request.initialAudio.empty()) {
         if (request.initialAudio.size() != request.clips.size())
             return fail(PrismRefinementStatus::InvalidInput, "The PRISM refinement baseline clips are invalid.");
@@ -663,8 +839,8 @@ PrismRefinementResult runPrismRefinement(
             if (! audio.ok() || ! finite(audio) || audio.sampleRate != kRate || audio.channels != 2
                 || audio.frames != requests[index].frames)
                 return fail(PrismRefinementStatus::InvalidInput, "A PRISM refinement baseline render is invalid.");
-            const auto score = scorePrismFullClip(request.clips[index].clip.reference,
-                align(request.clips[index].clip.reference, referenceEnvelopes[index], audio));
+            const auto score = scoreClip(request.clips[index].clip.reference, referenceEnvelopes[index],
+                                         phrases[index], audio);
             if (! score.valid)
                 return fail(PrismRefinementStatus::InvalidInput, "A PRISM refinement baseline score is invalid.");
             result.initial.clipIds.push_back(request.clips[index].id);
@@ -722,8 +898,8 @@ PrismRefinementResult runPrismRefinement(
                     trial.error = audio.error.empty() ? "A PRISM refinement render is invalid." : audio.error;
                     return trial;
                 }
-                const auto score = scorePrismFullClip(request.clips[index].clip.reference,
-                    align(request.clips[index].clip.reference, referenceEnvelopes[index], audio));
+                const auto score = scoreClip(request.clips[index].clip.reference, referenceEnvelopes[index],
+                                             phrases[index], audio);
                 if (! score.valid) {
                     trial.error = "A PRISM refinement score is invalid.";
                     return trial;

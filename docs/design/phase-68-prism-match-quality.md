@@ -10,7 +10,9 @@ A sustained chord can hide a melody in the energy of the whole clip. Both modes 
 
 The search compares the early level, decay and residual sound relative to each note peak. A new attack at the same pitch hides the release. A different pitch can leave usable evidence when its harmonics do not overlap the old pitch. Without release evidence, the release control stays fixed.
 
-For an unsynced envelope, one tight candidate replaces a random draw. The normal score and pair rules select the winner. Synthetic phrases test the score, proposal and release limits in both modes.
+The detector uses the strongest of the first three harmonics in the first 80 ms. It needs early peaks with at least 20% decay at three distinct onsets. At least one third of the audible notes must meet this condition. The search needs two exposed note endings to adjust release without a final tail.
+
+For an unsynced envelope, two proposals replace random draws. One adjusts the attack alone. The other scales attack, decay and release to the median note length, lowers sustain and removes wet delay. Both use the same score as the starting sound. The normal pair rules select the winner. Synthetic phrases test the score, proposals and release limits in both modes.
 
 ### Model training
 

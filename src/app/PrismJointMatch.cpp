@@ -360,7 +360,7 @@ public:
                     ? "The PRISM candidate render is invalid." : audio.error;
                 return fail(PrismFieldMatchStatus::RenderFailed, *candidateError);
             }
-            const auto score = native_ ? scorePrismRefinementAudio(*clip.reference, audio)
+            const auto score = native_ ? scorePrismRefinementAudio(*clip.reference, audio, clip.render.notes)
                                        : scorePrismAudio(*clip.reference, audio);
             if (! score.valid)
             {
@@ -2644,21 +2644,6 @@ PrismPairMatchResult scratchMatch(const std::shared_ptr<const preset::PresetDocu
     ranked.observe(refinement, initial, initial, search.renders, trial);
     refinement.controls = decoded.controls;
     refinement.tryCleanMix = true;
-    bool releaseTail = false;
-    for (const auto& clip : clips) {
-        double end = 0.0;
-        for (const auto& note : clip.notes)
-            if (note.midiNote >= 0 && note.midiNote <= 127 && std::isfinite(note.endSeconds))
-                end = std::max(end, note.endSeconds);
-        if (static_cast<double>(clip.reference.frames) - std::ceil(end * 48000.0)
-            >= static_cast<double>(prismMinimumReleaseTailFrames))
-            releaseTail = true;
-    }
-    if (! releaseTail)
-        refinement.controls.erase(std::remove(refinement.controls.begin(), refinement.controls.end(),
-            "Amp Envelope Release"), refinement.controls.end());
-    if (refinement.controls.empty())
-        return startingResult();
     for (std::size_t index = 0; index < clips.size(); ++index)
         refinement.clips.push_back({std::to_string(index), clips[index]});
     const auto snapshot = [&](const PrismRefinementResult& native) {

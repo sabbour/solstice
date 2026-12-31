@@ -566,6 +566,104 @@ TEST_CASE("PRISM selects a shorter release for a clean lead and a repeated phras
     }
 }
 
+namespace
+{
+app::PrismPairMatchClip phrase(bool slow = false, bool carry = false, bool repeat = false)
+{
+    app::PrismPairMatchClip clip;
+    clip.reference = tone(38400, 0.0, 0);
+    for (int i = 0; i < 4; ++i) {
+        const auto midi = repeat || i % 2 == 0 ? 69 : 76;
+        const double hz = 440.0 * std::exp2((midi - 69) / 12.0);
+        clip.notes.push_back({i * 0.2, (i + 1) * 0.2, midi, hz, 0.4F});
+        for (int j = 0; j < (carry && i < 3 ? 14400 : 9600); ++j) {
+            const auto t = j / 48000.0;
+            const auto gain = slow ? std::min(1.0, t / 0.125) : std::max(0.3, 1.0 - t * 5);
+            const auto sample = static_cast<float>(0.08 * gain * std::sin(6.283185307179586 * hz * t));
+            const auto frame = 2 * (9600 * i + j);
+            clip.reference.samples[frame] += sample;
+            clip.reference.samples[frame + 1] -= sample;
+        }
+    }
+    return clip;
+}
+}
+
+TEST_CASE("PRISM articulation distinguishes late attacks and lingering pitches under a sustained tone")
+{
+    auto ref = phrase();
+    const auto pad = phrase(true);
+    const auto extra = [&](const app::PrismPairMatchClip& clip, const app::PrismRenderAudio& candidate) {
+        return app::scorePrismRefinementAudio(clip.reference, candidate, clip.notes).loss
+            - app::scorePrismRefinementAudio(clip.reference, candidate).loss;
+    };
+    CHECK(extra(ref, ref.reference) == 0.0);
+    CHECK(extra(ref, pad.reference) > 0.15);
+    CHECK(extra(ref, phrase(false, true).reference) > 0.02);
+    CHECK(extra(pad, ref.reference) == 0.0);
+    for (auto& note : ref.notes)
+        note.confidence = 0.1F;
+    CHECK(extra(ref, pad.reference) == 0.0);
+}
+
+TEST_CASE("PRISM articulation uses one tight draw in both modes and respects masked releases")
+{
+    auto input = request();
+    input.population = 4;
+    input.controls = {"Amp Envelope Attack", "Amp Envelope Decay", "Amp Envelope Sustain"};
+    input.document = set(input.document, "Amp Envelope Attack", "0.4");
+    input.document = set(input.document, "Amp Envelope Release", "0.4");
+    input.document = set(input.document, "Amp Envelope Sustain", "0.7");
+    input.initialAudio = {phrase(true).reference};
+    for (const bool scratch : {false, true}) {
+        input.tryCleanMix = scratch;
+        for (const bool repeat : {false, true}) {
+            input.clips.front().clip = phrase(false, false, repeat);
+            input.pinned = repeat ? std::vector<std::string>{"Amp Envelope Sustain"} : std::vector<std::string>{};
+            input.controls.resize(3);
+            if (! repeat || scratch)
+                input.controls.push_back("Amp Envelope Release");
+            std::vector<std::shared_ptr<const preset::PresetDocument>> draws;
+            input.evaluated = [&](const auto& snapshot, auto, const auto&) { draws.push_back(snapshot.document); };
+            std::size_t completed = 0;
+            input.search = [&](const auto& plot) { completed = plot.generation; };
+            input.rendererSupportsConcurrentCalls = scratch;
+            const auto result = app::runPrismRefinement(input,
+                [&](const auto& doc, const auto&, const auto&) {
+                    return std::abs(field(doc, "Amp Envelope Attack") - 0.01127) < 0.0001
+                        ? input.clips.front().clip.reference : input.initialAudio.front();
+                }, {}, [&] { return completed == 1; });
+            REQUIRE(result.improved);
+            CHECK(result.renders == 4);
+            REQUIRE(draws.size() == 4);
+            CHECK(result.initial.combined.loss == app::scorePrismRefinementAudio(
+                input.clips.front().clip.reference, input.initialAudio.front(), input.clips.front().clip.notes).loss);
+            CHECK(result.releaseEstimate == repeat);
+            CHECK(result.best.combined.loss == 0.0);
+            const auto& best = *result.best.document;
+            CHECK(field(best, "Amp Envelope Decay") == doctest::Approx(0.04838).epsilon(0.001));
+            CHECK(field(best, "Amp Envelope Sustain") == doctest::Approx(repeat ? 0.7 : 0.28));
+            CHECK(field(best, "Amp Envelope Release") == doctest::Approx(repeat ? 0.4 : 0.01382).epsilon(0.001));
+            CHECK(field(*draws[2], "Amp Envelope Attack") == field(best, "Amp Envelope Attack"));
+            for (const auto* id : {"Amp Envelope Decay", "Amp Envelope Sustain", "Amp Envelope Release"})
+                CHECK(field(*draws[2], id) == field(*input.document, id));
+        }
+    }
+}
+
+TEST_CASE("PRISM articulation keeps release when just one note ending is exposed")
+{
+    auto input = request();
+    auto& clip = input.clips.front().clip;
+    clip = phrase(false, false, true);
+    clip.notes.back().midiNote = 76;
+    input.controls = {"Amp Envelope Release"};
+    const auto result = app::runPrismRefinement(input, fake());
+    CHECK(result.status == app::PrismRefinementStatus::FieldInactive);
+    CHECK(result.releaseEstimate);
+    CHECK(result.renders == 0);
+}
+
 TEST_CASE("PRISM keeps a deliberate pad envelope when alternate note shapes score worse")
 {
     auto input = request();
