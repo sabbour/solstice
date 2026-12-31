@@ -28,6 +28,16 @@ Branch `feature/1063-chord-gestures` adds `SmartChordConfig::gestures` with five
 
 Native tests compare note identities, gesture boundaries, overlapping fingers, timed releases and Chord Repeat across block sizes. State tests cover individual switches and older projects. The controls and Dreamy example use the same settings after the core lands. The demo shows the gesture sequence with the saved sound.
 
+## Bundle Dreamy in both players
+
+Branch `feature/1063-dreamy-example` follows the gesture core. `TopBarRegistration` builds the same New preset list in both products. Place Dreamy after `init Standard`, before the files from `findPresetTemplates`. The selection identifies the built-in template, so a file with the same name cannot change the performance settings.
+
+Generate the document from `preset::emitInitMpe` with a fresh UUID. The approved sound differs from the clean baseline in its two sampler slots, filters, amplitude envelope, effect and metadata. Apply these settings with the preset edit plans. Select the installed instruments by UUID. The binaries carry the recipe, so neither product needs a preset file beside its executable.
+
+Build the document before the unsaved prompt. After the player accepts the replacement, open it as a template and apply `synth::dreamySmartChords()` with the Arpeggiator off. Keep unrelated settings. The usual engine status reports missing samples. Project restore reads the saved switches instead of applying the template again.
+
+Use the shared editor tests to exercise both profiles without a template folder. Check cancel, fresh UUIDs, instrument references and performance recall. The plug-in state test reopens the generated sound after a switch change.
+
 ## Not in this phase
 
 The switches belong to performance settings. The Equator preset grammar stays the same.
