@@ -2164,11 +2164,13 @@ private:
             sample = &regions[static_cast<std::size_t> (std::round (config.grainSamplerIndex * last))];
             return true;
         }
+        // Equator2 uses velocity 127 for Granular region selection, not for Strike routes.
+        const auto regionVelocity = config.source == SourceType::Granular ? 127 : velocity;
         const auto match = std::find_if (regions.begin(), regions.end(),
-            [note, velocity] (const PreparedRegion& region)
+            [note, regionVelocity] (const PreparedRegion& region)
             {
                 return note >= region.lowNote && note <= region.highNote
-                       && velocity >= region.lowVelocity && velocity <= region.highVelocity;
+                       && regionVelocity >= region.lowVelocity && regionVelocity <= region.highVelocity;
             });
         if (match != regions.end())
             sample = &*match;
@@ -3340,35 +3342,12 @@ private:
     [[nodiscard]] const PreparedRegion* granularRegion (
         const Voice& voice) const noexcept
     {
-        if (voice.sample == nullptr || regions.empty())
+        if (voice.sample == nullptr || regions.empty()
+            || (! config.grainUseIndex && ! config.grainIndexRouted))
             return voice.sample;
-        if (config.grainUseIndex || config.grainIndexRouted)
-        {
-            const auto last = static_cast<double> (regions.size() - 1);
-            return &regions[static_cast<std::size_t> (
-                std::round (voice.granularSamplerIndex * last))];
-        }
-        std::size_t matches = 0;
-        for (const auto& region : regions)
-            if (voice.note >= region.lowNote && voice.note <= region.highNote
-                && voice.velocity * 127.0F >= region.lowVelocity
-                && voice.velocity * 127.0F <= region.highVelocity)
-                ++matches;
-        if (matches == 0)
-            return voice.sample;
-        const auto selected = std::min (
-            matches - 1,
-            static_cast<std::size_t> (
-                std::round (voice.granularSamplerIndex
-                    * static_cast<float> (matches - 1))));
-        std::size_t match = 0;
-        for (const auto& region : regions)
-            if (voice.note >= region.lowNote && voice.note <= region.highNote
-                && voice.velocity * 127.0F >= region.lowVelocity
-                && voice.velocity * 127.0F <= region.highVelocity
-                && match++ == selected)
-                return &region;
-        return voice.sample;
+        const auto last = static_cast<double> (regions.size() - 1);
+        return &regions[static_cast<std::size_t> (
+            std::round (voice.granularSamplerIndex * last))];
     }
 
     void startGrain (Voice& voice, double scanStep) noexcept
