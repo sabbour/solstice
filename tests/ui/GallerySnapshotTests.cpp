@@ -10,6 +10,7 @@
 #include "editor/RoutingFixture.h"
 #include "editor/SynthFixture.h"
 #include "editor/TopBarFixture.h"
+#include "panels/AudioMidiSettings.h"
 #include "panels/EffectsPage.h"
 #include "panels/GlobalPanel.h"
 #include "panels/InstallConfirmation.h"
@@ -602,9 +603,21 @@ TEST_CASE("MuScriptor Small first use and token settings match the committed sna
     }
     for (const auto& [suffix, scale] : canvasScales)
     {
-        gallery::editor::TopBarFixture fixture(gallery::editor::TopBarView::AudioMidi, scale);
-        fixture.audioMidi().showPrismSettings();
-        checkSnapshot(fixture.shell(), juce::String("dialog-prism-token-") + suffix, update);
+        ui::PrismPanel prism;
+        ui::AudioMidiSettings settings;
+        ui::AppShell shell;
+        shell.setFixedCanvas(true);
+        shell.setNavigationVisible(true);
+        shell.setPrismCallback([] {});
+        shell.setSelectedTab(ui::EditorTab::Prism);
+        shell.setPage(&prism, ui::editorTabName(ui::EditorTab::Prism));
+        shell.setSize(juce::roundToInt(ui::tokens::canvas::width * scale),
+                      juce::roundToInt(ui::tokens::canvas::height * scale));
+        shell.showModal(&settings, &shell.menuButton());
+        settings.showPrismSettings();
+        checkSnapshot(shell, juce::String("dialog-prism-token-") + suffix, update);
+        shell.closeModal();
+        shell.setPage(nullptr, {});
     }
 }
 

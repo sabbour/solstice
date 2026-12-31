@@ -909,7 +909,8 @@ TEST_CASE("MuScriptor Small settings mask the token and discard the draft after 
     dynamic_cast<juce::Button&>(*controls[1]).onClick();
     field.setText(" test-value ");
     REQUIRE(field.getPasswordCharacter() != 0);
-    auto* text = field.getAccessibilityHandler()->getTextInterface();
+    const auto handler = field.createAccessibilityHandler();
+    auto* text = handler->getTextInterface();
     REQUIRE(text != nullptr);
     CHECK(text->isDisplayingProtectedText());
     CHECK_FALSE(text->getAllText().contains("test-value"));
