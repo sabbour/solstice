@@ -131,6 +131,8 @@ The match column shows a score from 0 to 100. A higher score means a lower audio
 
 Both modes compare the level and timing of the sound energy at each frequency. A similar noise floor carries less weight than the pitched notes and their attacks. PRISM adjusts the comparison level from stereo energy. A polarity reversal on both channels keeps the same score. The adjustment leaves the preset and its original render unchanged.
 
+When a lead stands out above the background, PRISM checks how much of the sound stays near its pitch as the notes change. Noise at the same level cannot replace the lead. A noisy reference still favors a noisy sound.
+
 The search compares distances before it rounds the score for display. Two candidates can have the same displayed score and different distances. Headless results report `scoreVersion`, `beforeLoss` and `loss` beside the scores. Compare distances from the same [score version](../design/prism.md#render-rank-and-refine).
 
 While you play a candidate in A/B or audition, Solstice pauses live preview so it does not play over the candidate. The page explains the pause. Live preview resumes when candidate playback stops.
