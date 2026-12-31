@@ -10,17 +10,27 @@ A sustained chord can hide a melody in the energy of the whole clip. Both modes 
 
 The search compares the early level, decay and residual sound relative to each note peak. A new attack at the same pitch hides the release. A different pitch can leave usable evidence when its harmonics do not overlap the old pitch. Without release evidence, the release control stays fixed.
 
-The detector uses the strongest of the first three harmonics in the first 80 ms. It needs early peaks with at least 20% decay at three distinct onsets. At least one third of the audible notes must meet this condition. The search needs two exposed note endings to adjust release without a final tail.
+The detector uses the strongest of the first three harmonics in the first 80 ms. It needs early peaks with at least 20% decay at three distinct onsets. At least one third of the audible notes must meet this condition. Without a final tail, two exposed note endings or one clear rest give the search release evidence.
 
 For an unsynced envelope, two proposals replace random draws. One adjusts the attack alone. The other scales attack, decay and release to the median note length, lowers sustain and removes wet delay. Both use the same score as the starting sound. The normal pair rules select the winner. Synthetic phrases test the score, proposals and release limits in both modes.
 
 ### Separate decay and release comparisons (#1041)
 
-When a long release fills a rest, the reference can sound like a held note. A fixed cut in note length can also shorten a real chord. The search keeps the detected times and compares the sound of each envelope change instead.
+When a long release fills a rest, the reference can sound like a held note. A fixed cut in note length can also shorten a real chord. The separate envelope comparisons keep the same note times.
 
 A short search can end after one generation. Both modes reserve the third draw for attack alone. They use the last two draws of the eight-draw population to compare decay alone and release alone. This keeps the earlier random draws available for a search that stops partway through the generation. The attack evidence and active controls determine which comparisons apply.
 
 Decay alone uses the same time as the tight envelope. In the keyboard test, the same short release reduced total loss but made the attacks less accurate. The separate release comparison uses the geometric mean of the tight release and the starting release. PRISM caps the starting time at one median note for this calculation so a long tail cannot dominate the comparison.
+
+### Rests between attacks (#1041)
+
+The search checks stereo power in 10 ms blocks before the first render. It looks for a drop of 16 dB over 60 ms, relative to both the preceding 80 ms and the next attack. This separates a rest from a quiet passage. If the notes already leave a gap, the search tries a 20 ms release without changing other controls.
+
+For a note that reaches the next attack, the drop must persist until the last 20 ms before that attack. The search can shorten one note or aligned octaves together. It leaves chords, overlapping notes and uncertain groups alone. It uses the same copy of the notes for the first sound, refinement and replay.
+
+A long attack and echoes can still fill this gap. For a shortened note, the release comparison also limits attack to 7.5 ms and delay and reverb mix to 10%. It replaces a random draw in the first generation. Pins and envelope sync still apply.
+
+The initial From scratch patch can have the wrong mix of sources. A short release on that patch can lose even when it helps a better mix. After two generations, From scratch tries these limits on the best patch so far. This comparison replaces one random draw and keeps all other values from that patch.
 
 ### Model training
 

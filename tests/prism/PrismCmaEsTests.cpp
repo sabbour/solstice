@@ -64,6 +64,26 @@ TEST_CASE("CMA-ES replaces scheduled draws without shifting the population or th
     CHECK(runPrismCmaEs(input, collect).status == PrismCmaEsStatus::InvalidInput);
 }
 
+TEST_CASE("CMA-ES limits the previous best without resetting its other coordinates")
+{
+    auto input = request();
+    input.proposals[{0, 0}] = {1.7, 18.2};
+    input.bestLimits[1] = {2.0, 15.0};
+    std::vector<std::vector<double>> draws;
+    const auto result = runPrismCmaEs(input, [&](const auto& point) {
+        draws.push_back(point);
+        return quadratic(point);
+    }, [&] { return draws.size() == input.population + 2; });
+    REQUIRE(result.status == PrismCmaEsStatus::Cancelled);
+    CHECK(draws.back() == std::vector<double>{1.7, 15.0});
+    CHECK(result.bestValues == input.proposals.at({0, 0}));
+    input.proposals[{1, 0}] = {1.0, 12.0};
+    CHECK(runPrismCmaEs(input, quadratic).status == PrismCmaEsStatus::InvalidInput);
+    input.proposals.clear();
+    input.bestLimits[1] = {-1.0, 8.0};
+    CHECK(runPrismCmaEs(input, quadratic).status == PrismCmaEsStatus::InvalidInput);
+}
+
 TEST_CASE("CMA-ES counts a full population for each generation and is repeatable")
 {
     auto input = request();

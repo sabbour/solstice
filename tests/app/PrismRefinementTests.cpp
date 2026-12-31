@@ -719,6 +719,46 @@ TEST_CASE("PRISM articulation selects a single envelope stage in the first popul
     }
 }
 
+TEST_CASE("PRISM scratch compares a measured rest without changing pins or adding a draw")
+{
+    auto input = request();
+    const auto effect = preset::planEffectType(*input.document, 1, preset::EffectType::RoomReverb);
+    REQUIRE(effect.valid());
+    const auto applied = preset::apply(*input.document, effect.plan);
+    REQUIRE(applied.valid());
+    constexpr auto wet = "Effect 1 Room Reverb Dry / Wet";
+    input.document = set(applied.document, wet, "0.7");
+    input.document = set(input.document, "Amp Envelope Attack", "0.4");
+    input.document = set(input.document, "Amp Envelope Release", "0.4");
+    input.tryCleanMix = true;
+    input.population = 8;
+    input.controls = {"Amp Envelope Attack", "Amp Envelope Release", wet, "Filter 1 Cutoff"};
+    input.pinned = {"Amp Envelope Attack"};
+    input.clips.front().rest = app::PrismRest::ShortenedNote;
+    input.clips.front().clip.notes = {{0.0, 0.08, 60, 261.63, 0.9F}, {0.18, 0.25, 62, 293.66, 0.9F}};
+    input.initialAudio = {tone(12000, 0.5, 0)};
+    std::vector<std::shared_ptr<const preset::PresetDocument>> draws;
+    input.evaluated = [&](const auto& snapshot, auto, const auto&) { draws.push_back(snapshot.document); };
+    std::shared_ptr<const preset::PresetDocument> previous;
+    const auto result = app::runPrismRefinement(input, fake(), {}, [&] { return draws.size() == 17; },
+        [&](const auto& update) {
+            if (update.evaluations <= 16)
+                previous = update.best.document;
+        });
+    REQUIRE_MESSAGE(draws.size() == 17, result.error);
+    CHECK_FALSE(result.releaseEstimate);
+    CHECK(result.renders == 17);
+    CHECK(field(*draws[3], "Amp Envelope Attack") == 0.4);
+    CHECK(field(*draws[3], "Amp Envelope Release") == doctest::Approx(std::sqrt(0.015 / 31.995)));
+    CHECK(field(*draws[3], wet) == 0.1);
+    CHECK(field(*draws[3], "Filter 1 Cutoff") == 0.5);
+    REQUIRE(previous);
+    CHECK(field(*draws[16], "Filter 1 Cutoff") == field(*previous, "Filter 1 Cutoff"));
+    CHECK(field(*draws[16], "Amp Envelope Release") <= 0.022);
+    CHECK(field(*draws[16], wet) <= 0.1);
+    CHECK(field(*draws[16], "Amp Envelope Attack") == 0.4);
+}
+
 TEST_CASE("PRISM articulation keeps release when just one note ending is exposed")
 {
     auto input = request();

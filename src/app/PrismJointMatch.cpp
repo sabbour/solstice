@@ -21,8 +21,11 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <limits>
+#include <map>
 #include <memory>
+#include <numeric>
 #include <optional>
 #include <sstream>
 #include <string>
@@ -233,7 +236,66 @@ struct MatchClip
 {
     const PrismRenderAudio* reference = nullptr;
     PrismRenderRequest render;
+    PrismRest rest = PrismRest::None;
 };
+
+void prepareRests(MatchClip& clip)
+{
+    const auto& audio = *clip.reference;
+    if (audio.channels != 2 || clip.render.notes.size() < 2)
+        return;
+    // Compare stereo power in 10 ms blocks. Opposite channel phases must not hide a held note.
+    constexpr std::size_t framesPerBlock = 480;
+    constexpr auto samplesPerBlock = 2 * framesPerBlock;
+    std::vector<double> power(audio.frames / framesPerBlock);
+    for (std::size_t i = 0; i < power.size() * samplesPerBlock; ++i)
+        power[i / samplesPerBlock] += static_cast<double>(audio.samples[i]) * audio.samples[i];
+    const auto mean = [&](int start, int length) {
+        return std::accumulate(power.begin() + start, power.begin() + start + length, 0.0) / length;
+    };
+    std::map<double, std::vector<PrismNote*>> groups;
+    for (auto& note : clip.render.notes)
+        groups[note.startSeconds].push_back(&note);
+    const auto confident = [](const auto* note) { return note->confidence >= 0.4F; };
+    double latestEnd = 0.0;
+    for (auto group = groups.begin(); group != groups.end(); ++group) {
+        const auto next = std::next(group);
+        if (next == groups.end())
+            break;
+        const auto& notes = group->second;
+        const auto onset = next->first;
+        const auto attack = static_cast<int>(std::round(onset * 100));
+        const bool overlaps = latestEnd > group->first;
+        for (const auto* note : notes)
+            latestEnd = std::max(latestEnd, note->endSeconds);
+        if (attack + 8 > static_cast<int>(power.size()) || latestEnd > onset
+            || ! std::all_of(notes.begin(), notes.end(), confident)
+            || std::none_of(next->second.begin(), next->second.end(), confident))
+            continue;
+        // Shorten a whole octave stack or none of it. Leave chords and overlapping notes intact.
+        const bool canShorten = ! overlaps && std::all_of(notes.begin(), notes.end(), [&](const auto* note) {
+            return note->endSeconds == onset && note->midiNote % 12 == notes.front()->midiNote % 12;
+        });
+        const auto first = static_cast<int>(std::ceil(group->first * 100)) + 8;
+        for (int quiet = std::max(first, attack - 30); quiet <= attack - 10; ++quiet) {
+            const auto level = std::min(mean(quiet - 8, 8), mean(attack, 8));
+            if (mean(quiet, 6) >= 0.025 * level)
+                continue;
+            const auto end = quiet / 100.0;
+            if (latestEnd <= end) {
+                clip.rest = std::max(clip.rest, PrismRest::DetectedGap);
+                break;
+            }
+            if (! canShorten || *std::max_element(power.begin() + quiet, power.begin() + attack - 2) > 0.1 * level)
+                continue;
+            for (auto* note : notes)
+                note->endSeconds = end;
+            latestEnd = end;
+            clip.rest = PrismRest::ShortenedNote;
+            break;
+        }
+    }
+}
 
 bool prepareClip(const PrismPairMatchClip& input, MatchClip& output)
 {
@@ -759,8 +821,10 @@ PrismPairMatchResult runPrismProposalMatch(
             return failure(
                 PrismFieldMatchStatus::InvalidInput,
                 "The PRISM joint match clip is invalid.");
-        if (request.refinementGenerations != 0)
+        if (request.refinementGenerations != 0) {
+            prepareRests(clip);
             clip.render.seed = static_cast<std::uint32_t>(index);
+        }
         clips.push_back(std::move(clip));
     }
     Search search(
@@ -855,7 +919,8 @@ PrismPairMatchResult runPrismProposalMatch(
                 request.scored(search.renders + renders, score, best);
             };
         for (std::size_t index = 0; index < clips.size(); ++index)
-            refinement.clips.push_back({std::to_string(index), request.clips[index]});
+            refinement.clips.push_back({std::to_string(index),
+                {*clips[index].reference, clips[index].render.notes}, clips[index].rest});
         const auto snapshot = [&](const PrismRefinementResult& native) {
             if (! native.best.document)
                 return proposalResult(*selectedOriginal, *selected, clips, search.renders, edited);
@@ -2614,6 +2679,7 @@ PrismPairMatchResult scratchMatch(const std::shared_ptr<const preset::PresetDocu
         MatchClip clip;
         if (! prepareClip(input, clip))
             return failure(PrismFieldMatchStatus::InvalidInput, "The PRISM From scratch clip is invalid.");
+        prepareRests(clip);
         clip.render.seed = static_cast<std::uint32_t>(prepared.size());
         prepared.push_back(std::move(clip));
     }
@@ -2649,7 +2715,8 @@ PrismPairMatchResult scratchMatch(const std::shared_ptr<const preset::PresetDocu
     refinement.controls = decoded.controls;
     refinement.tryCleanMix = true;
     for (std::size_t index = 0; index < clips.size(); ++index)
-        refinement.clips.push_back({std::to_string(index), clips[index]});
+        refinement.clips.push_back({std::to_string(index),
+            {*prepared[index].reference, prepared[index].render.notes}, prepared[index].rest});
     const auto snapshot = [&](const PrismRefinementResult& native) {
         if (! native.best.document && ! initial.playable())
             return startingResult();

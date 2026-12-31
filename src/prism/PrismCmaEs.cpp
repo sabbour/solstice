@@ -369,14 +369,21 @@ PrismCmaEsResult runPrismCmaEs(
     const auto population = request.population == 0
         ? 4 + static_cast<std::size_t>(3.0 * std::log(static_cast<double>(n)))
         : request.population;
-    for (const auto& [slot, draw] : request.proposals) {
-        if (slot.first >= request.generations || slot.second >= population || draw.size() != n)
-            return result;
+    const auto validDraw = [&](const Vector& draw) {
+        if (draw.size() != n)
+            return false;
         for (std::size_t i = 0; i < n; ++i)
             if (! std::isfinite(draw[i]) || draw[i] < request.controls[i].minimum
                 || draw[i] > request.controls[i].maximum)
-                return result;
-    }
+                return false;
+        return true;
+    };
+    for (const auto& [slot, draw] : request.proposals)
+        if (slot.first >= request.generations || slot.second >= population || ! validDraw(draw))
+            return result;
+    for (const auto& [generation, limits] : request.bestLimits)
+        if (generation >= request.generations || request.proposals.count({generation, 0}) || ! validDraw(limits))
+            return result;
     result.population = population;
     Vector initial;
     for (const auto& control : request.controls)
@@ -482,6 +489,16 @@ PrismCmaEsResult runPrismCmaEs(
             for (std::size_t item = 0; item < count; ++item) {
                 points[item] = sample();
                 // Consume the normal draw so the rest of this population stays reproducible.
+                if (index + item == 0) {
+                    const auto limits = request.bestLimits.find(generation);
+                    if (limits != request.bestLimits.end()) {
+                        values[item] = result.bestValues;
+                        for (std::size_t i = 0; i < n; ++i)
+                            values[item][i] = std::min(values[item][i], limits->second[i]);
+                        points[item] = coordinates(values[item], request.controls);
+                        continue;
+                    }
+                }
                 const auto proposal = request.proposals.find({generation, index + item});
                 if (proposal != request.proposals.end()) {
                     values[item] = proposal->second;
