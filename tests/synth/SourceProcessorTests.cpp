@@ -11550,16 +11550,17 @@ TEST_CASE("Equator 1 oscillators round stored Coarse to the nearest semitone")
     CHECK(render ("-0.239") != octaveDown);
 }
 
-TEST_CASE("Equator 1 oscillator Keytracking ceilings cap the Amp Envelope level route")
+TEST_CASE("Equator 1 oscillator Keytracking limits and scales envelope level routes")
 {
-    const auto document = [] (const char* mode, const char* weight)
+    const auto document = [] (const char* mode, const char* weight,
+                              const std::string& envelope = "Amp Envelope", const char* level = "0.8")
     {
         return std::string (
             "<EQUATOR_PRESET version=\"1.9.6\" uuid=\"00000000000000000000000000000049\" tags=\"fixture\">\n"
             "  <MODMATRIX>\n")
             + (mode == nullptr ? "" :
                "    <CONNECTION source=\"Keytracking 1:0\" dest=\"Oscillator Level:0\" weight=\"1\" mapping=\"0\"/>\n")
-            + "    <CONNECTION source=\"Amp Envelope:0\" dest=\"Oscillator Level:0\" weight=\""
+            + "    <CONNECTION source=\"" + envelope + ":0\" dest=\"Oscillator Level:0\" weight=\""
             + weight + "\" mapping=\"0\"/>\n"
             "  </MODMATRIX>\n"
             "  <KEYTRACKING mode=\"" + (mode == nullptr ? "2" : mode) + "\">\n"
@@ -11567,12 +11568,12 @@ TEST_CASE("Equator 1 oscillator Keytracking ceilings cap the Amp Envelope level 
             "    <NODE pitch=\"1\" amount=\"0.5\"/>\n"
             "  </KEYTRACKING>\n"
             "  <PARAM id=\"OSC 1Enabled\" value=\"1\"/>\n"
-            "  <PARAM id=\"OSC 1Level\" value=\"0.8\"/>\n"
+            "  <PARAM id=\"OSC 1Level\" value=\"" + level + "\"/>\n"
             "  <PARAM id=\"OSC 1Waveform\" value=\"7\"/>\n"
             "  <PARAM id=\"OSC 1Dry\" value=\"1\"/>\n"
-            "  <PARAM id=\"Amp EnvelopeDecay\" value=\"0\"/>\n"
-            "  <PARAM id=\"Amp EnvelopeSustain\" value=\"0.9\"/>\n"
-            "  <PARAM id=\"Amp EnvelopeLevel\" value=\"1\"/>\n"
+            "  <PARAM id=\"" + envelope + "Decay\" value=\"0\"/>\n"
+            "  <PARAM id=\"" + envelope + "Sustain\" value=\"0.9\"/>\n"
+            "  <PARAM id=\"" + envelope + "Level\" value=\"1\"/>\n"
             "  <PARAM id=\"PresetLevel\" value=\"0.8\"/>\n"
             "</EQUATOR_PRESET>\n";
     };
@@ -11591,7 +11592,14 @@ TEST_CASE("Equator 1 oscillator Keytracking ceilings cap the Amp Envelope level 
     const auto capped = render (document ("2", "1"));
     CHECK(capped > quiet);
     CHECK(capped < loud);
-    CHECK(render (document ("1", "1")) == doctest::Approx (render (document (nullptr, "0.5"))));
+    CHECK(render (document ("1", "1")) == doctest::Approx (render (document (nullptr, "0.4"))));
+    for (const std::string envelope : { "Envelope 2", "Envelope 4" })
+    {
+        CAPTURE(envelope);
+        const auto expected = render (document ("1", "0.64", envelope, "1"));
+        REQUIRE(expected > 0.0);
+        CHECK(render (document ("1", "1", envelope)) == doctest::Approx (expected));
+    }
 }
 
 TEST_CASE("Equator 1 Sampler Level scales routes before Keytracking")
