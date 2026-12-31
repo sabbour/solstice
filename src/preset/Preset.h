@@ -245,6 +245,17 @@ struct LegacyMacroValue
     ByteSpan span;
 };
 
+/// A direct MacroDescription:N record. The raw Value span refers to the owning document.
+/// An absent value means the record has no unique Value attribute.
+struct MacroName
+{
+    std::size_t index;
+    std::optional<AttributeValue> value;
+
+    /// Returns owned display text, or empty text without a unique value. Call on a non-audio thread.
+    std::string text() const;
+};
+
 /// An immutable parsed document that shares its exact source bytes.
 /// Read access is safe from multiple threads. The document contains no parse or edit mutation API.
 class PresetDocument
@@ -296,6 +307,8 @@ public:
     /// Returns legacy Macro values in source order. The current format returns an empty list.
     /// The values and spans own no bytes outside the document lifetime. The operation cannot fail.
     const std::vector<LegacyMacroValue>& legacyMacroValues() const;
+    /// Returns the immutable name records in file order. This cannot fail.
+    const std::vector<MacroName>& macroNames() const;
     /// Returns all parser diagnostics.
     const std::vector<Diagnostic>& diagnostics() const;
     /// Returns true when the parser found no diagnostic.
@@ -587,6 +600,10 @@ PlanResult planRootTags(const PresetDocument& document, std::string replacement)
 /// Plans root description text with the same character rule as tags.
 /// The planner returns invalid-metadata for a rejected character.
 PlanResult planRootDescription(const PresetDocument& document, std::string replacement);
+
+/// Plans a single-line UTF-8 name for slot 0 to 4. The plan owns its edits.
+/// Call on a non-audio thread. Invalid slots, controls, and ambiguous records return diagnostics.
+PlanResult planMacroName(const PresetDocument& document, std::size_t index, std::string_view name);
 /// Plans a replacement without number or metadata validation.
 /// Use this low-level planner only after the caller validates the replacement.
 /// The planner checks the document span and returns invalid-span or span-mismatch.

@@ -103,6 +103,56 @@ void checkSingleSpanDiff(const std::string& before, const std::string& after, co
         == before.substr(edit.end));
 }
 
+TEST_CASE("Macro names replace only a direct name field and leave all assignments unchanged")
+{
+    using namespace solstice::preset;
+    const auto original = readFixture();
+    const auto parsed = parse(original);
+    REQUIRE(parsed.valid());
+    REQUIRE(parsed.document->macroNames().size() == 5);
+    for (std::size_t i = 0; i < 5; ++i)
+    {
+        const auto result = applyPlan(parsed.document, planMacroName(*parsed.document, i, u8"Höhe <&> \"A\""));
+        REQUIRE(result.valid());
+        const auto& old = parsed.document->macroNames()[i];
+        REQUIRE(old.index == i);
+        REQUIRE(old.value);
+        auto expected = original;
+        expected.replace(old.value->valueSpan.start, old.value->value.size(), u8"Höhe &lt;&amp;&gt; &quot;A&quot;");
+        CHECK(*result.document->bytes() == expected);
+    }
+
+    const auto blockIt = std::find_if(parsed.document->blocks().begin(), parsed.document->blocks().end(),
+                                     [](const auto& item) { return item.name == "MacroDescriptions"; });
+    REQUIRE(blockIt != parsed.document->blocks().end());
+    const auto span = blockIt->span;
+    for (const std::string block : { "", "<MacroDescriptions future=\"yes\"/>",
+                                    "<MacroDescriptions><Future><MacroDescription:4 Value=\"Nested\"/></Future></MacroDescriptions>" })
+    {
+        auto bytes = original;
+        bytes.replace(span.start, span.end - span.start, block);
+        const auto missing = parse(bytes);
+        REQUIRE(missing.valid());
+        const auto result = applyPlan(missing.document, planMacroName(*missing.document, 4, "Air"));
+        REQUIRE(result.valid());
+        REQUIRE(result.document->macroNames().size() == 1);
+        REQUIRE(result.document->macroNames().front().value);
+        CHECK(result.document->macroNames().front().value->value == "Air");
+        CHECK(result.document->macroNames().front().index == 4);
+        if (block.find("Nested") != std::string::npos)
+            CHECK(result.document->bytes()->find("<Future><MacroDescription:4 Value=\"Nested\"/></Future>") != std::string::npos);
+    }
+    const auto duplicate = parse(replaceOnce(original, "</MacroDescriptions>",
+                                             "<MacroDescription:0 Value=\"Other\"/></MacroDescriptions>"));
+    REQUIRE(duplicate.valid());
+    CHECK_FALSE(planMacroName(*duplicate.document, 0, "Air").valid());
+    const auto alternate = parse(replaceOnce(original, "Value=\"Macro 1\"", "Value=\"Air&apos;s\""));
+    REQUIRE(alternate.valid());
+    const auto noChange = planMacroName(*alternate.document, 0, "Air's");
+    REQUIRE(noChange.valid());
+    CHECK(noChange.plan.edits.empty());
+}
+
 std::string replaceRouteCurve(std::string bytes, std::size_t route, const std::string& content)
 {
     const auto parsed = solstice::preset::parse(bytes);

@@ -761,6 +761,7 @@ namespace canvas::lower
 /** Equator2 centers the MACROS title in the panel header. */
 inline constexpr Bounds macrosTitle { 119, 486, 120, 28 };
 inline constexpr Bounds macroReset { 10, 490, 20, 20 };
+inline constexpr Bounds macroRename { 251, 488, 72, 24 };
 inline constexpr Bounds macroLayout { 330, 490, 20, 20 };
 /** Macro 1, Macro 2, Macro 3, Macro X, and Macro Y in the dial layout. */
 inline constexpr std::array<Bounds, 5> macroDials { { { 8, 528, 110, 64 },

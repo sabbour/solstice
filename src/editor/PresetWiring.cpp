@@ -318,6 +318,13 @@ PresetWiringResult PresetWiring::control(
 PresetWiringResult PresetWiring::synth(
     const ui::SynthPageAction& action)
 {
+    if (const auto* rename = std::get_if<ui::RenameMacro>(&action))
+    {
+        if (rename->generation != session_.documentGeneration() || !session_.editable())
+            return { false, "The preset changed or is read-only." };
+        return applyStructuralPlan(rename->generation, preset::planMacroName(*session_.document(),
+                                   static_cast<std::size_t>(rename->macro), rename->name.toStdString()));
+    }
     if (const auto* node = std::get_if<ui::NodeEvent>(&action))
     {
         if (node->id.startsWith("route."))

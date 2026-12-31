@@ -435,60 +435,18 @@ void projectWavetables(const preset::PresetDocument& document, const std::vector
                                                                  : std::nullopt });
     }
 }
-std::string decodeAttribute(std::string_view text)
-{
-    static const std::array<std::pair<std::string_view, char>, 5> entities {
-        { { "&amp;", '&' }, { "&lt;", '<' }, { "&gt;", '>' }, { "&quot;", '"' }, { "&apos;", '\'' } }
-    };
-    std::string decoded;
-    for (std::size_t index = 0; index < text.size();)
-    {
-        const auto found = std::find_if(entities.begin(), entities.end(), [&](const auto& entity)
-                                        { return text.substr(index, entity.first.size()) == entity.first; });
-        if (found != entities.end())
-        {
-            decoded += found->second;
-            index += found->first.size();
-        }
-        else
-            decoded += text[index++];
-    }
-    return decoded;
-}
-
 // MacroDescriptions holds one element for each macro, for example <MacroDescription:0 Value="Rhythm Mod"/>.
 // The name is not an XML name, so Solstice reads the bytes of the block. Index 0 to 4 is Macro 1, 2, 3, X, and Y.
 void projectMacroDescriptions(const preset::PresetDocument& document, ui::SynthStructure& structure)
 {
     structure.macroDescriptions.clear();
-    const auto block = std::find_if(document.blocks().begin(), document.blocks().end(),
-                                    [](const preset::TopLevelBlock& found) { return found.name == "MacroDescriptions"; });
-    if (block == document.blocks().end())
-        return;
-
-    const std::string_view bytes { *document.bytes() };
-    const auto text = bytes.substr(block->span.start, block->span.end - block->span.start);
-    constexpr std::string_view tag { "<MacroDescription:" };
-    constexpr std::string_view attribute { "Value=\"" };
-    for (auto at = text.find(tag); at != std::string_view::npos; at = text.find(tag, at + tag.size()))
+    for (const auto& name : document.macroNames())
     {
-        const auto indexStart = at + tag.size();
-        auto indexEnd = indexStart;
-        while (indexEnd < text.size() && text[indexEnd] >= '0' && text[indexEnd] <= '9')
-            ++indexEnd;
-        const auto elementEnd = text.find('>', indexEnd);
-        const auto valueStart = text.find(attribute, indexEnd);
-        if (indexEnd == indexStart || indexEnd - indexStart > 1 || elementEnd == std::string_view::npos
-            || valueStart == std::string_view::npos || valueStart > elementEnd)
+        if (!name.value || name.value->value.empty())
             continue;
-        const auto macro = text[indexStart] - '0';
-        const auto valueEnd = text.find('"', valueStart + attribute.size());
-        if (macro >= ui::liveMacroCount || valueEnd == std::string_view::npos || valueEnd > elementEnd)
-            continue;
-        const auto value = decodeAttribute(text.substr(valueStart + attribute.size(),
-                                                       valueEnd - valueStart - attribute.size()));
-        if (!value.empty())
-            structure.macroDescriptions.push_back({ "Macro " + juce::String(macro + 1), juce::String::fromUTF8(value.c_str()) });
+        const auto value = name.text();
+        structure.macroDescriptions.push_back({ "Macro " + juce::String(static_cast<int>(name.index + 1)),
+                                                juce::String::fromUTF8(value.c_str()) });
     }
 }
 
@@ -847,6 +805,7 @@ StructureChoices projectStructure(const preset::PresetDocument& document,
     // The editor state starts from the layout fixture. The document has no source previews that Solstice reads,
     // so a fixture preview must not stay after a preset opens.
     structure.sourcePreviews.clear();
+    structure.documentGeneration = generation;
     projectMacroDescriptions(document, structure);
     projectEffectSettings(document, values);
     projectRoutes(document, values, editable, structure, choices, revision, generation);

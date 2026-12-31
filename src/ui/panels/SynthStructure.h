@@ -67,6 +67,7 @@ struct SynthStructure
     juce::String userWavetableFolder;
     juce::String userInstrumentFolder;
     std::vector<MacroDescription> macroDescriptions;
+    std::uint64_t documentGeneration { 0 };
     XyPadModel macroPad;
     ModulationModel modulation;
     std::vector<KeytrackingCurve> keytracking;
@@ -85,6 +86,14 @@ struct SynthStructure
 /** Returns the Phase 2 fixture of the SYNTH structure. Any thread can call it. Allocation can throw an exception. */
 SynthStructure synthStructureFixture();
 
+/** A committed edit to one name. The slot and generation identify its document. The text owns its storage. */
+struct RenameMacro
+{
+    int macro;
+    juce::String name;
+    std::uint64_t generation;
+};
+
 /**
  * One edit from the SYNTH page or the lower workspace. A ControlEvent has a
  * schema ID or a modulation connection ID. A NodeEvent has a 5D curve ID or a
@@ -93,7 +102,7 @@ SynthStructure synthStructureFixture();
  * until the app stops reading it. The view sends the edit on the JUCE message
  * thread. The event is a copy. The receiver can keep it.
  */
-using SynthPageAction = std::variant<ControlEvent, NodeEvent, XyEvent>;
+using SynthPageAction = std::variant<ControlEvent, NodeEvent, XyEvent, RenameMacro>;
 /** Receives each edit from the SYNTH page or the lower workspace. The callback must not delete the view. */
 using SynthPageCallback = std::function<void(const SynthPageAction&)>;
 } // namespace solstice::ui

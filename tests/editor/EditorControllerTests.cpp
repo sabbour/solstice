@@ -11,6 +11,7 @@
 #include "components/IconButton.h"
 #include "components/ComboBox.h"
 #include "components/Knob.h"
+#include "components/TextField.h"
 #include "components/VerticalSlider.h"
 #include "panels/ControlFactory.h"
 #include "panels/MidiSettingsPanel.h"
@@ -1057,6 +1058,7 @@ TEST_CASE("PERFORM and the preset browser show the macro names of the preset tha
     const auto plain = write("B Plain", "<MacroDescriptions/>");
     std::ifstream namedInput(named, std::ios::binary);
     const std::string namedBytes { std::istreambuf_iterator<char>(namedInput), std::istreambuf_iterator<char>() };
+    namedInput.close();
     REQUIRE(controller->session().open(named).ok);
 
     editor::EditorView view;
@@ -1116,6 +1118,41 @@ TEST_CASE("PERFORM and the preset browser show the macro names of the preset tha
     // Reading the names changes no file byte.
     std::ifstream namedAfter(named, std::ios::binary);
     CHECK(std::string { std::istreambuf_iterator<char>(namedAfter), std::istreambuf_iterator<char>() } == namedBytes);
+    namedAfter.close();
+
+    REQUIRE(controller->session().open(named).ok);
+    controller->documentReplaced();
+    controller->showPage(ui::EditorTab::Synth);
+    auto* rename = dynamic_cast<juce::Button*>(findById(view.workspace(), "workspace.macros.rename"));
+    REQUIRE(rename != nullptr);
+    REQUIRE(rename->isEnabled());
+    rename->onClick();
+    auto* field = dynamic_cast<ui::TextField*>(findById(view.workspace(), "workspace.macros.name.5"));
+    REQUIRE(field != nullptr);
+    REQUIRE(field->isVisible());
+    auto* input = dynamic_cast<juce::TextEditor*>(field->getChildComponent(0));
+    REQUIRE(input != nullptr);
+    input->setText("Discard", false);
+    field->cancelEdit();
+    CHECK(*controller->session().document()->bytes() == namedBytes);
+    input->setText("Air & Lift", false);
+    field->commitEdit();
+    auto renamed = names;
+    renamed.back() = "Air & Lift";
+    CHECK(labels() == std::make_pair(renamed, renamed));
+    auto expected = namedBytes;
+    const std::string originalName = "Cutoff &amp; Down";
+    expected.replace(expected.find(originalName), originalName.size(), "Air &amp; Lift");
+    CHECK(*controller->session().document()->bytes() == expected);
+    REQUIRE(view.shell().undoButton().keyPressed(juce::KeyPress(juce::KeyPress::returnKey)));
+    CHECK(labels() == std::make_pair(names, names));
+    CHECK(*controller->session().document()->bytes() == namedBytes);
+    REQUIRE(view.shell().redoButton().keyPressed(juce::KeyPress(juce::KeyPress::returnKey)));
+    REQUIRE(controller->session().save().ok);
+    REQUIRE(controller->session().open(named).ok);
+    controller->documentReplaced();
+    CHECK(labels() == std::make_pair(renamed, renamed));
+    CHECK(*controller->session().document()->bytes() == expected);
 
     controller->detach();
     controller.reset();
