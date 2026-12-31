@@ -140,7 +140,7 @@ A processor reset, a fresh preset or a project restore clears the voices and res
 
 Solstice supports the four Keytracking modes `0` to `3` with the rules in [Keytracking](#keytracking). Another mode value stays blocked with a named route error.
 
-Solstice supports Multi-mod One-Shot, Sustain and Loop behavior. It blocks Manual and Node Step Seq until controlled exports define position input and step selection. BPM Sync uses a fixed 17-step division table from a 128th note to two beats. The installed Hold the Note comparison gives a finite-audio and route-movement gate for the sync mapping.
+Solstice supports Multi-mod One-Shot, Sustain and Loop behavior. It blocks Manual and Node Step Seq until controlled exports define position input and step selection. With BPM Sync on, increasing Frequency shortens the cycle from 16 beats to 1/32 beat. At zero the shape holds its position. Both lanes in Hold the Note use a four-beat cycle. The first step at 18.75% of the cycle falls 375 ms after the note starts at 120 BPM and 500 ms at 90 BPM.
 
 The native compiler keeps route curves at 16 points and Multi-mod shapes at 128 points. A shape can repeat an X position. Transfer curves keep exact file order. A zero-weight Multi-mod self-route stays valid and adds no input dependency.
 
