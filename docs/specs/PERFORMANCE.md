@@ -78,7 +78,23 @@ In Sync, the BPM control beside Clock uses the same internal tempo as GLOBAL in 
 
 In Free, the BPM control shows the equivalent tempo. Free beat replaces Arp start and sets the saved duration from 50 to 2,000 milliseconds. For example, 750 ms gives 80 BPM. Changes to the desktop or DAW tempo have no effect in Free. Both modes place each event at the first sample at or after its deadline. Short steps retain fractional samples, so the pattern stays in time.
 
-A tempo change keeps the elapsed fraction of the step. A change to timing, gate or order starts at the next interval. Zero Hits releases that layer immediately at the next block. Changing an active chord shape or switching either note tool releases the old outputs. The held keys start again at the next audio block.
+A tempo change keeps the elapsed fraction of the step. A change to timing, gate or order starts at the next interval. A manual change to zero Hits with no active Hits route releases that layer at the next block. Changing an active chord shape or switching either note tool releases the old outputs. The held keys start again at the next audio block.
+
+### Modulate a pattern
+
+Each layer has one route for each of Rate, Gate, Hits and Offset. Select MATH 1–4, LFO 1–5, Multi-mod 1–2 or Press 1–4 from the playing preset. Set a signed amount in the units below. To change a route, select another source or edit its amount. Bypass keeps both settings. Remove clears the route. A bypassed, unavailable or zero-amount route gives the base value.
+
+At each step, Solstice multiplies the [source output](MODULATION_SOURCES.md#drive-a-pattern-from-the-input-keys) by the amount. It rounds the result to the nearest integer, with ties away from zero. It adds that change to the base and limits the result:
+
+| Destination | Amount | Result |
+| --- | --- | --- |
+| Rate | −16 to +16 positions | Positive moves toward longer steps. Plain rates run from 128 to 1 by factors of two and keep Feel. Fine rates stay on the 17 subdivisions in duration order. Each list stops at its ends. |
+| Gate | −99 to +99 percentage points | 1% to 100% |
+| Hits and Offset | −32 to +32 positions | 0 to 32 each. Offset wraps on the resulting ring. |
+
+The base Rate sets the first DAW grid line. At that line or the first key start, Solstice reads all four values before the hit test. Each later step uses the same rule. Rate sets the interval from that step to the next one. Gate uses that interval for every note of the hit. A route change cannot move a release or the next start that the current step already set.
+
+Even with zero Hits, the clock advances and reads the sources at the next step. A route can bring a silent layer back without another key press. The ring shows the current step and pattern for the most recent step start on that layer. A tie uses the lowest stream index. The controls identify the source, amount, route state, base and current values. When playback ends, they show the base values.
 
 ### Start the pattern on the DAW grid
 
@@ -131,7 +147,7 @@ The reference receives the same preset and performance inputs for a comparison. 
 
 The performance settings belong to the instrument instance. They survive a preset change, but the old keys and pattern end. A DAW project restores the settings with no held notes or fingers on pads. Older projects start with all three modules off, so their notes play as recorded. A project saved before `Arp start` opens with `Key press`, so its patterns start as before.
 
-Playing notes, changing the performance settings and moving a macro leave the preset and its unsaved marker unchanged. Route and preset effect edits use the [preset edit rules](PRESET_EDITING.md). A save without edits preserves every byte, including unknown data.
+Playing notes, changing the performance settings and moving a macro leave the preset and its unsaved marker unchanged. Pattern routes belong to those settings. They follow the same lane numbers across sounds. A missing or unsupported lane shows as unavailable until a compatible sound plays. Sound route and preset effect edits use the [preset edit rules](PRESET_EDITING.md). A save without edits preserves every byte, including unknown data.
 
 An invalid setting or unsupported edit identifies the affected control, route or slot. The accepted sound stays active. If the instrument cannot track another key, it refuses that key and reports the limit. Every key that it accepts must still stop.
 
@@ -153,6 +169,8 @@ An invalid setting or unsupported edit identifies the affected control, route or
 14. Load a preset that names Macro 1 and Macro Y and leaves Macro 2 empty. The first fader and the vertical pad axis show the two names, and the other controls show their default labels. Load a preset without names. All five controls show `Macro 1`, `Macro 2`, `Macro 3`, `Macro X` and `Macro Y`. Both files keep their bytes.
 15. Hold each of the seven degrees of C Major and A Minor with each shape from `5th` to `11th`. Every one of the 98 chords plays the notes that Studio Player gave. On key 60 in C Major, the 9th plays 60, 64, 67 and 74 in both native players, with no seventh. A project saved with `Triad` restores `Triad`.
 16. In Solstice VST3 at 48 kHz and 120 BPM, play Rate 8 Straight with the transport running and `DAW grid` selected. A key exactly on beat 0.5 strikes at that sample. A key 1 sample after it strikes 11,999 samples later, on beat 1.0. Both results stay the same across 512-sample chunks and any host block size. A key released before the line plays no note. With `Key press`, Free or a stopped transport, the first strike is on the key. A project saved without `Arp start` restores `Key press`, and a project saved with `DAW grid` restores `DAW grid`.
+17. Set 48 kHz and 120 BPM with Swing off. Select Rate 16 Straight, 16 Hits, Offset 0 and Gate 50%. Route a triggered, unipolar Multi-mod loop at full level to Rate with amount +1. Use a two-beat loop with value zero through phase 0.65, one from 0.70 through 0.85 and zero from 0.90. Hold one key. Six hits start 6,000 samples apart and last 3,000 samples each. Hit seven starts at 36,000 and lasts 6,000 samples. The phrase repeats at 48,000 without a control change.
+18. In both players, run that phrase with Chord Repeat and a second layer at a fixed rate. Compare all note starts, releases and ring positions across block sizes. A Press route can shorten the next gate without cutting the current chord. An LFO can raise Hits from a zero base after a rest. A MATH route can rotate the pattern with Offset. Stop or reset leaves no sounding note.
 
 ## Delivery
 
@@ -160,6 +178,7 @@ An invalid setting or unsupported edit identifies the affected control, route or
 | --- | --- | --- | --- |
 | Native performance | [#237](https://github.com/sabbour/solstice/issues/237) | [Performance layers](../design/performance-layers.md) | Shared note timing, live macro routes, stereo effects and comparison fixtures. |
 | Native note scheduling | [#379](https://github.com/sabbour/solstice/issues/379) | [Slice A](../design/performance-layers.md#slice-a-note-schedule) | Smart Chords and three independent arpeggiator clocks in the shared synth processor. |
+| Pattern modulation | [#1059](https://github.com/sabbour/solstice/issues/1059) | [Pattern routes](../design/phase-1059-pattern-routes.md) | Four rhythm controls per layer that follow the input keys and preset sources. |
 | Live macro routes | [#379](https://github.com/sabbour/solstice/issues/379) | [Slice B](../design/performance-layers.md#slice-b-macro-routes) | Compiled macro scope and ranges, held-note response, and shared effect routes without a host reload. |
 | Macro names | [#480](https://github.com/sabbour/solstice/issues/480) | [Show the stored macro names](../design/performance-layers.md#show-the-stored-macro-names) | The stored names of the playing preset on the PERFORM faders, the pad axes and the browser macro knobs. |
 | Stereo effect rack | [#379](https://github.com/sabbour/solstice/issues/379) | [Slice C](../design/performance-layers.md#slice-c-stereo-rack) | Independent stereo pad processing and live preset effect previews that keep matching rack histories. |

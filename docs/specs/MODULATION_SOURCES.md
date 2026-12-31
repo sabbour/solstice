@@ -116,6 +116,14 @@ The [matrix](#live-connection-matrix) destinations use `[0,1]` after the sum, ex
 
 A triggered LFO starts a phase per note. A free LFO shares one phase per lane across notes and through silence. Slide changes the level for its own voice even on a shared clock. A level, frequency or tempo change preserves phase. The clock advances after the sample. Controlled exports at two tempos must establish each sync division before playback uses it. The Random shape starts at its lowest value and holds it for the first half cycle. At each half cycle after that, it moves in a straight line to a new random value. Sample and Hold also starts at its lowest value, and it takes a new random value at the start of each later cycle. Equator2 renders of a pitch route give these shapes for triggered and free LFOs.
 
+### Drive a pattern from the input keys
+
+Each [pattern](PERFORMANCE.md#modulate-a-pattern) reads one set of source values per input stream. The latest key still down supplies Press through its lane curve. On release, the previous key takes over. If Hold keeps only released keys, the last one played supplies its pressure at release. At one sample, input order decides the last key. Solstice applies all input events at that sample before it reads the sources.
+
+The first key in an empty stream starts the triggered LFOs and Multi-mod shapes. Overlapping keys and Hold keep that pass active. Free clocks keep their phase through silence. MATH uses the stream inputs and keeps its own history. All three layers read the same value at the same sample. A rest advances time like a hit. A generated note never starts a pass or supplies pressure.
+
+Pattern routes use the native modes, polarity, level and timing of the playing sound. Their inputs can include macros and other supported pattern sources through the sound connections. If an input requires a generated voice, the pattern route shows as unavailable. The sound connection still plays on its voices.
+
 ### Edit a connection
 
 The [matrix, pop-ups and knob rings](EDITOR_UI.md#right-click-modulation-pop-up) share one route list. The editor offers proven, writable endpoints for the active type. A known file index alone gives no live playback credit. Read-only presets disable edits. Inactive and inherited base-only routes retain their bytes and show no live movement.
