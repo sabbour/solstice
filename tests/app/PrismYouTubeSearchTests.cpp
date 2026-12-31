@@ -180,8 +180,12 @@ TEST_CASE("SafeProcess replaces named variables in the child environment")
     request.executable = std::filesystem::path(system) / "cmd.exe";
     request.arguments = { L"/d", L"/c", L"echo %TEMP%^|%TMP%^|%OS%" };
     request.environment = { { L"temp", L"C:\\Solstice\\one" }, { L"TMP", L"C:\\Solstice\\two" } };
+    std::vector<std::string> lines;
+    request.onLine = [&](std::string_view line) { lines.emplace_back(line); };
     const auto result = win::runProcess(request);
     REQUIRE(result.status == win::ProcessStatus::Completed);
     CHECK(result.exitCode == 0);
     CHECK(result.output == "C:\\Solstice\\one|C:\\Solstice\\two|Windows_NT\r\n");
+    REQUIRE(lines.size() == 1);
+    CHECK(lines.front() == "C:\\Solstice\\one|C:\\Solstice\\two|Windows_NT");
 }

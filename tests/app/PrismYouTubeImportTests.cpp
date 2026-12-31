@@ -443,6 +443,7 @@ TEST_CASE("PRISM provisions network tools through trusted redirects and reuses t
             "https://objects.githubusercontent.com/yt-dlp/"
             "releases/yt-dlp.exe");
     assets.emplace(redirectUrl, assets.at(firstUrl));
+    std::vector<app::PrismProgressUpdate> transfers;
     int transportCalls = 0;
     auto transport = [&](
         const app::PrismYouTubeHttpsRequest& request,
@@ -458,6 +459,8 @@ TEST_CASE("PRISM provisions network tools through trusted redirects and reuses t
             };
         const auto found = assets.find(request.url);
         REQUIRE(found != assets.end());
+        if (request.url == redirectUrl)
+            request.contentLength(found->second.size());
         CHECK(sink(found->second));
         return app::PrismYouTubeHttpsResult {
             app::PrismYouTubeHttpsStatus::Ready, 200, {}, {}
@@ -466,10 +469,19 @@ TEST_CASE("PRISM provisions network tools through trusted redirects and reuses t
 
     const auto provisioned =
         app::provisionPrismYouTubeToolsFromNetwork(
-            manifest, toolsRoot, {}, transport);
+            manifest, toolsRoot, {}, transport, [&](const auto& update) {
+                if (update.transfer && update.transfer->received)
+                    transfers.push_back(update);
+            });
     REQUIRE(provisioned.status
             == app::PrismYouTubeToolProvisionStatus::Ready);
     CHECK(transportCalls == 4);
+    REQUIRE(transfers.size() == 3);
+    CHECK(transfers.front().stage == "Downloading yt-dlp");
+    CHECK(transfers.front().transfer->total == assets.at(firstUrl).size());
+    CHECK(transfers[1].stage == "Downloading Deno");
+    CHECK(transfers[1].transfer->total == 0);
+    CHECK(transfers.back().stage == "Downloading FFmpeg");
     const auto markerPath = toolsRoot / "youtube-active.json";
     const auto markerWriteTime =
         std::filesystem::last_write_time(markerPath);
@@ -924,11 +936,17 @@ TEST_CASE("PRISM converts authorized YouTube media with fixed bounds")
     const auto staging = directory.path() / "staging";
     app::PrismCache cache(directory.path() / "cache");
     win::ProcessRequest captured;
+    std::vector<app::PrismProgressUpdate> updates;
     auto process = [&](const win::ProcessRequest& request,
                        const std::function<bool()>& cancellation) {
         captured = request;
         CHECK(cancellation);
         CHECK_FALSE(cancellation());
+        REQUIRE(request.onLine);
+        request.onLine("PRISM downloading 50 NA");
+        request.onLine("PRISM downloading 51 100");
+        request.onLine("PRISM downloading 101 100");
+        request.onLine("PRISM finished 100 100");
         writeWav(outputPath(request));
         return win::ProcessResult {
             win::ProcessStatus::Completed, 0, {}, {}, {}
@@ -941,8 +959,15 @@ TEST_CASE("PRISM converts authorized YouTube media with fixed bounds")
         authorizedRequest(),
         tools,
         [] { return false; },
-        process);
+        process, nullptr, [&](const auto& update) { updates.push_back(update); });
     REQUIRE(result.status == app::PrismYouTubeImportStatus::Ready);
+    REQUIRE(updates.size() == 5);
+    CHECK(updates[0].stage == "Downloading A source title");
+    CHECK(updates[1].transfer->total == 0);
+    CHECK(updates[2].transfer->received == 51);
+    CHECK(updates[2].transfer->total == 100);
+    CHECK(updates[3].stage == "Converting YouTube audio to WAV");
+    CHECK_FALSE(updates[3].transfer);
     REQUIRE(result.source != nullptr);
     CHECK(result.source->displayName == "A source title");
     CHECK(result.source->sampleRate == doctest::Approx(48000.0));
@@ -964,7 +989,9 @@ TEST_CASE("PRISM converts authorized YouTube media with fixed bounds")
         L"--no-cookies-from-browser",
         L"--no-playlist",
         L"--no-cache-dir",
-        L"--no-progress",
+        L"--newline",
+        L"--progress-delta", L"0.5",
+        L"--progress-template", L"download:PRISM %(progress.status)s %(progress.downloaded_bytes)s %(progress.total_bytes)s",
         L"--no-warnings",
         L"--no-overwrites",
         L"--max-filesize",
@@ -997,10 +1024,10 @@ TEST_CASE("PRISM converts authorized YouTube media with fixed bounds")
         L"--js-runtimes",
         L"deno:" + tools.deno.executable.wstring(),
         L"--output",
-        captured.arguments.at(38),
+        captured.arguments.at(42),
         L"https://www.youtube.com/watch?v=AbCdEf123_-"
     });
-    const auto templatePath = captured.arguments.at(38);
+    const auto templatePath = captured.arguments.at(42);
     CHECK(templatePath.rfind(staging.wstring(), 0) == 0);
     const std::wstring suffix(L"source.%(ext)s");
     CHECK(templatePath.size() >= suffix.size());

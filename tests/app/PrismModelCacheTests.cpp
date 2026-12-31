@@ -66,6 +66,33 @@ std::filesystem::path targetFor(
 
 } // namespace
 
+TEST_CASE("PRISM model transfer counts written bytes and stops at cancellation")
+{
+    ModelDirectory directory;
+    app::PrismCache cache(directory.path() / "cache");
+    auto model = pin("https://pinned.invalid/model.onnx");
+    model.sizeBytes = 4;
+    bool stop = false;
+    app::PrismModelDownloadTestHooks test;
+    test.transfer = [&](const auto&, const auto& sink, auto&) {
+        CHECK(sink("ab"));
+        stop = true;
+        return sink("cd");
+    };
+    std::vector<app::PrismTransfer> counts;
+    const auto result = app::ensurePrismModel(cache, model, [&] { return stop; },
+        app::PrismModelDownload::Allowed, test, [&](const auto& update) {
+            if (update.transfer)
+                counts.push_back(*update.transfer);
+        });
+    CHECK(result.status == app::PrismModelInstallStatus::Cancelled);
+    REQUIRE(counts.size() == 2);
+    CHECK(counts.front().received == 0);
+    CHECK(counts.back().received == 2);
+    CHECK(counts.back().total == 4);
+    CHECK_FALSE(std::filesystem::exists(targetFor(cache, model)));
+}
+
 TEST_CASE("PRISM model download names an unknown host")
 {
     ModelDirectory directory;

@@ -414,7 +414,7 @@ PrismSeparationResult ensurePrismSeparationModel(
     PrismCache& cache,
     const std::filesystem::path& manifestPath,
     const std::function<bool()>& cancellation,
-    PrismModelDownload download)
+    PrismModelDownload download, const PrismProgress& progress)
 {
     if (cancelled(cancellation))
         return failure(PrismSeparationStatus::Cancelled);
@@ -426,7 +426,7 @@ PrismSeparationResult ensurePrismSeparationModel(
     const PrismModelPin model { pin->id, pin->version, pin->fileName,
                                  pin->url, pin->sha256, pin->sizeBytes };
     const auto installed =
-        ensurePrismModel(cache, model, cancellation, download);
+        ensurePrismModel(cache, model, cancellation, download, {}, progress, "HTDemucs");
     switch (installed.status) {
     case PrismModelInstallStatus::Ready:
         return { PrismSeparationStatus::Ready, {}, installed.path, {} };
@@ -557,7 +557,7 @@ PrismSeparationResult separatePrismClip(
     std::string_view sourceId,
     PrismSeparationClip clip,
     const std::function<bool()>& cancellation,
-    PrismModelDownload download)
+    PrismModelDownload download, const PrismProgress& progress)
 {
     auto pin = parseModelPin(manifestPath);
     if (! pin)
@@ -565,11 +565,13 @@ PrismSeparationResult separatePrismClip(
             PrismSeparationStatus::InvalidManifest,
             "The PRISM separation model manifest is invalid.");
     const auto prepare = [&](const std::function<bool()>& cancel) {
-        return ensurePrismSeparationModel(cache, manifestPath, cancel, download);
+        return ensurePrismSeparationModel(cache, manifestPath, cancel, download, progress);
     };
     const auto infer = [&](const std::filesystem::path& modelFile, const PrismSeparationInput& input,
                            std::vector<juce::AudioBuffer<float>>& stemBuffers,
                            const std::function<bool()>& cancel) -> PrismSeparationResult {
+        if (progress)
+            progress({ "Separating with HTDemucs" });
         if (input.audio.getNumSamples() > static_cast<int>(kModelSamples))
             return failure(
                 PrismSeparationStatus::InvalidInput,

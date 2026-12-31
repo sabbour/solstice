@@ -251,10 +251,10 @@ TEST_CASE("PRISM DeFormer smoke downloads the runtime and separates 12 stems wit
     const auto tools = std::filesystem::path(SOLSTICE_SOURCE_DIR) / "tools" / "prism";
     double last = -1.0;
     std::vector<std::string> stages;
-    const app::PrismProgress progress = [&](double fraction, std::string_view stage) {
-        if (stages.empty() || stages.back() != stage)
-            stages.emplace_back(stage);
-        last = fraction;
+    const app::PrismProgress progress = [&](const auto& update) {
+        if (stages.empty() || stages.back() != update.stage)
+            stages.emplace_back(update.stage);
+        last = update.fraction;
     };
     const auto started = std::chrono::steady_clock::now();
     const auto result = app::separatePrismClipWithDeFormer(

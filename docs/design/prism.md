@@ -111,6 +111,8 @@ The activity row and the **JOBS** tray share a stage and an elapsed time badge. 
 
 The tray shows **Cancelling** as soon as you cancel. Transfers check between reads and stop their child process trees. Cancel stops the MuScriptor process or the active ONNX call. Matching stops scheduling between rounds and checks for cancellation between render blocks. A Soundpack install stops at a point its own journal can recover.
 
+Each job owns one progress receiver. Native downloads count bytes after each successful write. MuScriptor reports the resume offset, byte counts, verification, and inference on stderr. Its notes stay on stdout. The yt-dlp template reports actual bytes and the file size, without estimates. The controller measures speed from changes in the count over at least half a second. It clears the speed after two seconds without new bytes or when the stage changes.
+
 Results arrive before the job ends. Separation commits the six stems for each clip as soon as that clip finishes. Analysis publishes the stem choice and note chips as they become available. Each match round posts the best candidate, score, and changed controls. The runner coalesces progress messages, but it retains committed results and terminal states. Closing the panel does not stop a job.
 
 The shell tray shows queued, running, and finished jobs. It offers **Cancel**, **Retry**, and links to completed results. The app applies a result to the active view if its owner, revision, and sequence still match. A job with old inputs can keep its own cache entry and tray row. It cannot replace results for the new selection. A retry gets a new job ID and reads the recorded inputs.

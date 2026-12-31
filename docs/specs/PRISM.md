@@ -165,6 +165,8 @@ Select a change to open its page and focus the control. For a fresh patch, the l
 
 Source imports and downloads, tool and model downloads, separation, note analysis, and matching run in the background. PRISM shows the current stage, progress, and estimated time left if known. The shell job tray keeps running and finished jobs available after you close PRISM. **Cancel** stops work at the next safe point. **Retry** runs the job again from its recorded inputs.
 
+The activity row and **JOBS** show the current download: a model, runtime package, YouTube tool, or recording. The bar shows the share of the file received, with the byte count, total size, percentage, and recent transfer speed. Without a known total, the bar moves without a percentage and shows the received size. A resumed download includes saved bytes in the count but excludes them from the speed. The speed disappears during a stall. Verification, installation, audio conversion, and analysis each replace the download display when that step starts.
+
 The activity row and the **JOBS** tray show elapsed time during separation, note analysis, and matching. When DeFormer reports a fraction, the bar shows that fraction. During setup, MuScriptor analysis, and other stages without a fraction, a moving segment shows that the job is active. The match clock stops at the time limit and resumes with **Continue +60 s**.
 
 Solstice saves the six stems when each clip finishes. Note chips appear as their analysis completes. The score and Changes list update after each match round. If you open another preset, Solstice uses the normal unsaved-changes prompt. The match updates the editor until you leave the candidate. If you cancel the prompt, the candidate stays open.

@@ -326,7 +326,7 @@ PrismNoteAnalysisResult analyzePrismStem(
     constexpr auto needToken = "Accept the selected MuScriptor license and save a Hugging Face read token in Settings.";
     if (download == PrismModelDownload::Allowed && PrismTokenStore{}.needed(cache, input.model))
         return failure(PrismNoteAnalysisStatus::ModelUnavailable, needToken);
-    const auto runtime = ensurePrismNoteRuntime(cache, manifestPath, cancellation, download);
+    const auto runtime = ensurePrismNoteRuntime(cache, manifestPath, cancellation, download, input.progress);
     if (runtime.status == PrismSeparationStatus::Cancelled || cancelled(cancellation))
         return failure(PrismNoteAnalysisStatus::Cancelled);
     if (runtime.status != PrismSeparationStatus::Ready)
@@ -341,6 +341,19 @@ PrismNoteAnalysisResult analyzePrismStem(
     request.belowNormalPriority = true;
     request.memoryLimitBytes = pin.memoryLimit;
     request.timeout = std::chrono::minutes(60);
+    if (input.progress) {
+        const auto variant = juce::String(pin.variant);
+        const auto model = "MuScriptor " + (variant.substring(0, 1).toUpperCase() + variant.substring(1)).toStdString();
+        input.progress({ "Checking " + model });
+        request.onLine = [&, model](std::string_view line) {
+            if (line == "PRISM verify")
+                input.progress({ "Verifying " + model });
+            else if (line == "PRISM infer")
+                input.progress({ "Finding notes in " + juce::String(input.stemId).toUpperCase().toStdString() + " with " + model });
+            else if (const auto bytes = prismTransferLine(line); bytes && bytes->total == pin.bytes)
+                input.progress({ "Downloading " + model, -1.0, bytes });
+        };
+    }
     const auto start = std::chrono::steady_clock::now();
     const auto result = win::runProcess(request, cancellation);
     const auto elapsed = static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(

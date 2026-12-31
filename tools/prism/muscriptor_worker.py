@@ -9,6 +9,7 @@ import math
 import os
 from pathlib import Path
 import sys
+import time
 import urllib.error
 import urllib.request
 from urllib.parse import urlsplit
@@ -62,8 +63,14 @@ def verified(path, size, digest):
         return hashlib.file_digest(stream, "sha256").hexdigest() == digest
 
 
+def progress(message):
+    print("PRISM", message, file=sys.stderr, flush=True)
+
+
 def prepare(weights, offline, variant="large"):
     revision, size, digest, architecture = MODELS[variant]
+    if weights.is_file():
+        progress("verify")
     if not verified(weights, size, digest):
         if offline:
             raise SystemExit(3)
@@ -81,6 +88,7 @@ def prepare(weights, offline, variant="large"):
         if offset:
             request.add_header("Range", f"bytes={offset}-")
         opener = urllib.request.build_opener(OfficialRedirect())
+        progress(f"downloading {offset} {size}")
         with opener.open(request, timeout=45) as response:
             if response.status == 206:
                 if not response.headers.get("Content-Range", "").startswith(f"bytes {offset}-"):
@@ -89,11 +97,18 @@ def prepare(weights, offline, variant="large"):
             else:
                 offset = 0
             with partial.open("ab" if offset else "wb") as stream:
+                progress(f"downloading {offset} {size}")
+                last = time.monotonic()
                 while block := response.read(256 * 1024):
                     offset += len(block)
                     if offset > size:
                         raise SystemExit(3)
                     stream.write(block)
+                    now = time.monotonic()
+                    if now - last >= 1.0 or offset == size:
+                        progress(f"downloading {offset} {size}")
+                        last = now
+        progress("verify")
         if not verified(partial, size, digest):
             if offset == size:
                 partial.unlink(missing_ok=True)
@@ -181,6 +196,7 @@ def main(args):
     except Exception:
         raise SystemExit(3) from None
     # MuScriptor prints timing details. Reserve stdout for the native JSON reader.
+    progress("infer")
     try:
         with redirect_stdout(sys.stderr):
             result = transcribe(weights, stem)
