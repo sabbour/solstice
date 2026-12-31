@@ -1,0 +1,33 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:02.650
+Model Delay | Dry
+Make the echoes darker than the lead.
+
+00:00:02.650 --> 00:00:05.250
+Enable slot 1.
+Set Dry / Wet to 0.48.
+
+00:00:05.250 --> 00:00:07.850
+Hear the bright edge of each repeat.
+
+00:00:07.850 --> 00:00:10.350
+Turn LPF Frequency down to 0.46.
+
+00:00:10.350 --> 00:00:12.950
+The filter cuts treble from the echoes.
+
+00:00:12.950 --> 00:00:15.000
+The lead keeps its sharp edge.
+
+00:00:15.000 --> 00:00:17.950
+[Slot off] Listen to the attack without the repeats.
+
+00:00:17.950 --> 00:00:20.100
+Turn slot 1 back on and replay.
+
+00:00:20.100 --> 00:00:22.650
+[Slot on] Hear the crisp lead and softer echoes.
+
+00:00:22.650 --> 00:00:25.000
+Raise LPF Frequency for brighter repeats.

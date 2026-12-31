@@ -94,25 +94,25 @@ Hear how a second oscillator widens a brass sound. [Edit a sound](/guide/edit-so
 
 ### Simple Delay
 
-[Set the gap between echoes](/guide/effects#delays). Try different times on the left and right.
+[Raise Feedback](/guide/effects#delays) to turn one echo into a rhythm. Count the repeats between notes.
 
 <GuideVideo library effect clip="simple-delay" title="Simple Delay" />
 
 ### Model Delay
 
-[Change the tone of the repeats](/guide/effects#delays). Listen for each echo to sound less bright.
+[Filter the echoes](/guide/effects#delays) so the repeats sound darker than the lead.
 
 <GuideVideo library effect clip="model-delay" title="Model Delay" />
 
 ### Grain Delay
 
-[Break a note into short pieces](/guide/effects#grain-delay). Raise the density to hear the pieces overlap.
+[Break a note into short pieces](/guide/effects#grain-delay). Raise their pitch to hear an echo one octave above the melody.
 
 <GuideVideo library effect clip="grain-delay" title="Grain Delay" />
 
 ### Room Reverb
 
-[Put a short note in a room](/guide/effects#add-a-room-tail). Release the key and listen for the reflections.
+[Add a room tail](/guide/effects#add-a-room-tail). Increase Size to hear the room ring between notes.
 
 <GuideVideo library effect clip="room-reverb" title="Room Reverb" />
 
@@ -126,19 +126,19 @@ Hear how a second oscillator widens a brass sound. [Edit a sound](/guide/edit-so
 
 ### Chorus
 
-[Mix slightly detuned copies with the note](/guide/effects#chorus-flanger-and-phaser). Listen for a thicker sound.
+[Raise Depth](/guide/effects#chorus-flanger-and-phaser) to hear the pitch drift around a steady chord.
 
 <GuideVideo library effect clip="chorus" title="Chorus" />
 
 ### Flanger
 
-[Change the depth of the sweep](/guide/effects#chorus-flanger-and-phaser). Listen for a metallic rise and fall.
+[Raise Feedback](/guide/effects#chorus-flanger-and-phaser) to give the sweep a sharper, metallic edge.
 
 <GuideVideo library effect clip="flanger" title="Flanger" />
 
 ### Phaser
 
-[Move the center of the sweep](/guide/effects#chorus-flanger-and-phaser). Listen for a hollow sound that moves through the note.
+[Raise Rate](/guide/effects#chorus-flanger-and-phaser) to speed up the hollow sweep. The notes stay at the same tempo.
 
 <GuideVideo library effect clip="phaser" title="Phaser" />
 
@@ -152,19 +152,19 @@ Hear how a second oscillator widens a brass sound. [Edit a sound](/guide/edit-so
 
 ### Simple Distortion
 
-[Raise Drive](/guide/effects#distortion-and-bitcrusher) to add bite. Lower the output level to compare the tones at the same volume.
+[Raise Drive](/guide/effects#distortion-and-bitcrusher) to add bite. Lower Tone to keep the bass rough but soften the high buzz.
 
 <GuideVideo library effect clip="simple-distortion" title="Simple Distortion" />
 
 ### Model Distortion
 
-[Change the distortion model](/guide/effects#distortion-and-bitcrusher). Compare how each model changes the same notes.
+[Add distortion](/guide/effects#distortion-and-bitcrusher). Mix in the original sound to keep the start of each note clear.
 
 <GuideVideo library effect clip="model-distortion" title="Model Distortion" />
 
 ### EQ
 
-[Raise or lower one frequency band](/guide/effects#eq-and-filter). Listen for the part of the sound that changes.
+[Boost one frequency band](/guide/effects#eq-and-filter). Move the boost higher to hear the notes get brighter.
 
 <GuideVideo library effect clip="eq" title="EQ" />
 
@@ -178,19 +178,19 @@ Hear how a second oscillator widens a brass sound. [Edit a sound](/guide/edit-so
 
 ### Compressor
 
-[Reduce loud peaks](/guide/effects#compressor). Try a slower attack to keep the start of the note clear.
+[Reduce loud peaks](/guide/effects#compressor). Raise the output gain and compare the accents with the softer notes.
 
 <GuideVideo library effect clip="compressor" title="Compressor" />
 
 ### Noise Gate
 
-[Set the threshold](/guide/effects#noise-gate) to quiet the gaps between notes. Listen for the gate to cut the end of a soft note.
+[Raise the threshold](/guide/effects#noise-gate) until the soft note between two accents disappears.
 
 <GuideVideo library effect clip="noise-gate" title="Noise Gate" />
 
 ### Utility Gain
 
-[Balance the left and right channels](/guide/effects#utility-gain). Compare a narrow sound with a wide one.
+[Move the riff to the left](/guide/effects#utility-gain). Lower its level to make room for other instruments.
 
 <GuideVideo library effect clip="utility-gain" title="Utility Gain" />
 
