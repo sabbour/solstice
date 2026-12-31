@@ -56,7 +56,7 @@ Branch `feature/1059-route-state`. Round-trip all layers through the editor conv
 
 Branch `feature/1059-route-clock`. Use `PerformanceTests` and `PerformanceCombinedTests` for all four source families and destinations. Include a lane without a sound destination, Press into MATH, a free clock through silence and a triggered loop through rests. Compare reversed key order, Hold, separate streams, independent layers, same-sample pressure, both Rate lists, Swing and fractional deadlines. Check zero-to-positive Hits, edits during full gates and reset with every chord note active.
 
-The [held-key case](../specs/PERFORMANCE.md#acceptance) uses a full two-beat loop. Six quarter-beat steps consume 1.5 beats. At phase 0.75 the shape selects Rate 8 for half a beat. The next start returns to phase zero. Compare two cycles at block sizes 1, 127, 512 and 1,024, including the adapter split.
+The [held-key case](../specs/PERFORMANCE.md#acceptance) routes one two-beat Multi-mod loop to Rate (+1) and Gate (+25 percentage points). Six quarter-beat steps consume 1.5 beats. At phase 0.75 the same source value selects Rate 8 and Gate 75%. At 48 kHz and 120 BPM, the seventh gate lasts 9,000 of the 12,000 samples. Check its release at sample 45,000 and the next start at 48,000. Compare two cycles at block sizes 1, 127, 512 and 1,024, including the adapter split.
 
 ### Slice C: Edit and hear the result
 
