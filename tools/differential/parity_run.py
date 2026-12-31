@@ -2731,6 +2731,7 @@ def repair_source_blocks(run_dir, executable):
     cases = {case["id"]: case for case in campaign["cases"]}
     entries = {entry["caseId"]: entry for entry in index["cases"]}
     shard_root = run_dir / "source-repairs"
+    unresolved = []
     for number, blocked_case in enumerate(blocked, 1):
         case_id = blocked_case["id"]
         repaired = None
@@ -2764,7 +2765,8 @@ def repair_source_blocks(run_dir, executable):
             repaired = shard, shard_cases[0], shard_entries[0]
             break
         if repaired is None:
-            raise ValueError(f"{case_id} is still blocked after fresh-process repair.")
+            unresolved.append(case_id)
+            continue
         shard, case, entry = repaired
         for run in entry.get("runs") or []:
             for key in ("equator2A", "solsticeB"):
@@ -2786,7 +2788,10 @@ def repair_source_blocks(run_dir, executable):
         json.dumps(campaign, indent=2) + "\n", encoding="utf-8")
     index_path.write_text(
         json.dumps(index, indent=2) + "\n", encoding="utf-8")
-    shutil.rmtree(shard_root)
+    if unresolved:
+        raise ValueError("Still blocked after fresh-process repair: " + ", ".join(unresolved))
+    if not any(shard_root.glob("*/failed-prefixes")):
+        shutil.rmtree(shard_root)
     return len(blocked)
 
 

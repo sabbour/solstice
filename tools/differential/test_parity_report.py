@@ -764,6 +764,59 @@ class ParityRunTests(unittest.TestCase):
             self.assertTrue(
                 (run_dir / "repaired" / "run-1-equator2-a.wav").is_file())
 
+    def test_source_repair_keeps_later_results_when_first_case_stays_blocked(self):
+        with tempfile.TemporaryDirectory(dir=TEST_ROOT) as root_name:
+            root = Path(root_name)
+            ids = ["source-matrix/granular/Granular Position/1",
+                   "source-matrix/granular/Granular Scan Rate/0"]
+
+            def save(directory, names, status):
+                for file, key in (("campaign.json", "id"), ("index.json", "caseId")):
+                    rows = [{key: name, "status": status} for name in names]
+                    (directory / file).write_text(json.dumps({"cases": rows}), encoding="utf-8")
+
+            save(root, ids, "blocked")
+
+            def run(_command, environment, shard):
+                name = environment["SOLSTICE_DIFFERENTIAL_FILTER"]
+                shard.mkdir(parents=True)
+                save(shard, [name], "blocked" if name == ids[0] else "metric-pass")
+
+            with mock.patch.object(parity_run, "run_bounded_reference_process", side_effect=run) as process:
+                with self.assertRaisesRegex(ValueError, "Granular Position/1"):
+                    parity_run.repair_source_blocks(root, Path("runner.exe"))
+            self.assertEqual(process.call_count, 4)
+            for file in ("campaign.json", "index.json"):
+                rows = json.loads((root / file).read_text(encoding="utf-8"))["cases"]
+                self.assertEqual([r["status"] for r in rows], ["blocked", "metric-pass"])
+
+    def test_successful_repair_preserves_rejected_prefix_outside_scored_runs(self):
+        with tempfile.TemporaryDirectory(dir=TEST_ROOT) as root_name:
+            root = Path(root_name)
+            name = "source-matrix/granular/Granular Scan Rate/0"
+
+            def save(directory, status):
+                for file, key in (("campaign.json", "id"), ("index.json", "caseId")):
+                    row = {key: name, "status": status, "runs": []}
+                    (directory / file).write_text(json.dumps({"cases": [row]}), encoding="utf-8")
+
+            save(root, "blocked")
+            prefix = root / "source-repairs" / "case-001-attempt-1" / "failed-prefixes" / "repeat-3.wav"
+
+            def run(_command, _environment, shard):
+                shard.mkdir(parents=True)
+                if not prefix.exists():
+                    prefix.parent.mkdir()
+                    prefix.write_bytes(b"rejected")
+                    save(shard, "blocked")
+                else:
+                    save(shard, "metric-pass")
+
+            with mock.patch.object(parity_run, "run_bounded_reference_process", side_effect=run):
+                self.assertEqual(parity_run.repair_source_blocks(root, Path("runner.exe")), 1)
+            self.assertEqual(prefix.read_bytes(), b"rejected")
+            self.assertEqual(json.loads((root / "index.json").read_text())["cases"][0]["runs"], [])
+
     def test_provenance_records_source_manifest_and_runner_hashes(self):
         with tempfile.TemporaryDirectory(dir=TEST_ROOT) as root_name:
             executable = Path(root_name) / "runner.exe"
