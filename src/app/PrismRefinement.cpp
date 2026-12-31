@@ -633,8 +633,9 @@ PrismRefinementResult runPrismRefinement(
         if (! mixes.empty())
             search.proposals[{0, 0}] = std::move(mixes.front());
         // Let the original population adapt before comparing the alternate note shapes.
-        for (std::size_t i = 1; i < mixes.size(); ++i)
-            search.proposals[{4 + (i - 1) / 2, (i - 1) % 2}] = std::move(mixes[i]);
+        // Automatic populations have at least four slots.
+        for (std::size_t i = 1; i < mixes.size() && (search.population == 0 || i <= search.population); ++i)
+            search.proposals[{4, i - 1}] = std::move(mixes[i]);
     }
     if (! request.initialAudio.empty()) {
         if (request.initialAudio.size() != request.clips.size())
