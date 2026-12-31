@@ -485,6 +485,61 @@ TEST_CASE("PRISM scratch tries short and sustained notes without forcing a clean
     CHECK(field(*trials.front(), "Source 2 Level") == 0.0);
 }
 
+TEST_CASE("PRISM scratch tries note shapes without a noise source")
+{
+    auto input = request();
+    input.population = 8;
+    input.tryCleanMix = true;
+    input.document = set(input.document, "Source 2 Enabled", "0.0");
+    input.document = set(input.document, "Amp Envelope Attack", "0.5");
+    input.document = set(input.document, "Amp Envelope Sustain", "0.6");
+    input.document = set(input.document, "Amp Envelope Release", "0.5");
+    input.controls = {"Amp Envelope Attack", "Amp Envelope Sustain", "Amp Envelope Release"};
+    input.initialAudio = {input.clips.front().clip.reference};
+    std::vector<std::shared_ptr<const preset::PresetDocument>> trials;
+    input.evaluated = [&](const auto& snapshot, auto, const auto&) { trials.push_back(snapshot.document); };
+    std::size_t completed = 0;
+    input.search = [&](const auto& plot) { completed = plot.generation; };
+    const auto result = app::runPrismRefinement(input, fake(), {}, [&] { return completed == 5; });
+    REQUIRE(result.status == app::PrismRefinementStatus::Cancelled);
+    REQUIRE(result.generations == 5);
+    REQUIRE(trials.size() == 40);
+    CHECK(field(*trials[32], "Amp Envelope Attack") < field(*trials[0], "Amp Envelope Attack"));
+    CHECK(field(*trials[32], "Amp Envelope Sustain") < field(*trials[0], "Amp Envelope Sustain"));
+    CHECK(field(*trials[32], "Amp Envelope Release") < field(*trials[0], "Amp Envelope Release"));
+    CHECK(field(*trials[33], "Amp Envelope Sustain") > field(*trials[0], "Amp Envelope Sustain"));
+    CHECK(result.best.document == input.document);
+}
+
+TEST_CASE("PRISM keeps a deliberate pad envelope when alternate note shapes score worse")
+{
+    auto input = request();
+    input.population = 2;
+    input.tryCleanMix = true;
+    input.document = set(input.document, "Source 2 Enabled", "0.0");
+    input.document = set(input.document, "Amp Envelope Attack", "0.2");
+    input.document = set(input.document, "Amp Envelope Decay", "0.4");
+    input.document = set(input.document, "Amp Envelope Sustain", "0.8");
+    input.document = set(input.document, "Amp Envelope Release", "0.7");
+    input.controls = {"Amp Envelope Attack", "Amp Envelope Decay",
+                      "Amp Envelope Sustain", "Amp Envelope Release"};
+    input.clips.front().clip.notes = {{0.0, 1.0, 60, 440.0, 0.9F}};
+    input.clips.front().clip.reference.frames = 72000;
+    const app::PrismRenderRequest render {input.clips.front().clip.notes, 0, 48000,
+        input.clips.front().clip.reference.frames};
+    input.clips.front().clip.reference = app::renderPrismNotes(*input.document, render, {});
+    REQUIRE(input.clips.front().clip.reference.ok());
+    input.initialAudio = {input.clips.front().clip.reference};
+    std::size_t completed = 0;
+    input.search = [&](const auto& plot) { completed = plot.generation; };
+    const auto result = app::runPrismRefinement(
+        input, app::renderPrismNotes, {}, [&] { return completed == 5; });
+    REQUIRE(result.status == app::PrismRefinementStatus::Cancelled);
+    CHECK_FALSE(result.improved);
+    CHECK(result.best.document == input.document);
+    CHECK(equal(result.best.audio.front(), input.initialAudio.front()));
+}
+
 TEST_CASE("PRISM refinement pins controls and rejects inactive or categorical controls")
 {
     auto input = request();
