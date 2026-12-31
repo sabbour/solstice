@@ -10358,17 +10358,17 @@
           "label": "Parallel with Feedback"
         }
       ],
-      "owned": false,
+      "owned": true,
       "evidence": [
         "test-data/equator2-2.0.11/evidence/host-vst3.json"
       ],
-      "editability": "read-only",
+      "editability": "editable",
       "displayTransform": {
         "formula": "choice",
         "parameters": {}
       },
       "dependencies": [],
-      "writer": null,
+      "writer": "replace-param-value",
       "hostEvidence": {
         "equator2": false,
         "studioPlayerExe": false,
@@ -17825,8 +17825,8 @@
     "MULTI_MOD"
   ],
   "implementationState": {
-    "editableFields": 414,
-    "readOnlyFields": 44,
+    "editableFields": 415,
+    "readOnlyFields": 43,
     "outOfScopeFields": 0,
     "hostAcceptance": {
       "equator2": null,

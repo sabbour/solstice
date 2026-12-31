@@ -632,6 +632,63 @@ TEST_CASE("Effect chain file: desktop and plug-in round trip, cancel, invalid an
     }
 }
 
+TEST_CASE("Effects Configuration: both editors save and reopen each choice and respect the preset lock")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    for (const auto profile : {editor::ShellProfile::Desktop, editor::ShellProfile::Plugin})
+    {
+        RecordingEngine engine;
+        engine.native = true;
+        editor::EditorPlatform platform;
+        platform.profile = profile;
+        editor::EditorView view;
+        editor::EditorController controller(engine, std::move(platform));
+        controller.attach(view);
+        auto& session = controller.session();
+        auto* selector = dynamic_cast<ui::ComboBox*>(component(view.effects(), "effects.configuration"));
+        REQUIRE(selector != nullptr);
+        auto expected = *session.document()->bytes();
+        const auto end = expected.find("</EQUATOR_PRESET>");
+        REQUIRE(end != std::string::npos);
+        expected.insert(end, "  <Future flag=\"keep &amp; exact\"/>\r\n");
+        const auto path = std::filesystem::current_path()
+            / ("solstice-routing-" + std::to_string(juce::Time::currentTimeMillis()) + ".equatorpreset");
+        REQUIRE(session.newFromTemplate(solstice::preset::parse(expected).document).ok);
+        REQUIRE(session.save(path).ok);
+        controller.documentReplaced();
+        const std::string prefix = "<PARAM id=\"Effect Routing Type\" value=\"";
+        const auto field = expected.find(prefix);
+        REQUIRE(field != std::string::npos);
+        REQUIRE(selector->model().enabled);
+        const char* labels[] = {"Mixed", "Parallel", "Mixed with Feedback", "Parallel with Feedback"};
+        for (const int choice : {1, 0, 1, 2, 3})
+        {
+            CAPTURE(choice);
+            selector->keyPressed(juce::KeyPress(choice == 0 ? juce::KeyPress::upKey : juce::KeyPress::downKey));
+            expected[field + prefix.size()] = static_cast<char>('0' + choice);
+            REQUIRE((*session.document()->bytes() == expected));
+            REQUIRE(session.save().ok);
+            REQUIRE(session.open(path).ok);
+            controller.documentReplaced();
+            CHECK((*session.document()->bytes() == expected));
+            CHECK(selector->model().valueText == labels[choice]);
+        }
+        std::filesystem::remove(path);
+
+        const auto version = expected.find("version=\"2.0.11\"");
+        REQUIRE(version != std::string::npos);
+        expected.replace(version, std::string("version=\"2.0.11\"").size(), "version=\"9.9.9\"");
+        REQUIRE(session.restoreDocument(solstice::preset::parse(expected).document, {}, editor::PresetSource::Draft, {}).ok);
+        controller.documentReplaced();
+        CHECK_FALSE(session.editable());
+        CHECK_FALSE(selector->model().enabled);
+        CHECK(selector->model().valueText == labels[3]);
+        selector->keyPressed(juce::KeyPress(juce::KeyPress::upKey));
+        CHECK_FALSE(controller.wiring().control({"Effect Routing Type", ui::ControlGesture::Commit, 2.0}).ok());
+        CHECK((*session.document()->bytes() == expected));
+    }
+}
+
 TEST_CASE("Single-effect file: both editors save and load one same-type slot with file and chooser locks")
 {
     const juce::ScopedJuceInitialiser_GUI juce;
