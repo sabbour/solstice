@@ -10,7 +10,7 @@ The editor and ring behavior are shared by standalone Solstice and the Solstice 
 
 ## Starting point
 
-The [source-selector record](../specs/EDITOR_UI.md#equator2-source-selector-analysis) describes a static trace of Equator2 2.5.1. The trace connects these dots to the shared selector. The live spot-check in [#722](https://github.com/sabbour/solstice/issues/722) remains open, including its destination-ring amount. Equator2 2.0.11 behavior remains unproven.
+The [source-selector record](../specs/EDITOR_UI.md#equator2-source-selector-analysis) describes the shared selector in Equator2 2.5.1. The live check confirmed that Random 1, Flip Flop and Keytracking 2 use the same selection and clearing behavior.
 
 `LowerWorkspace.cpp` disables the five Random row dots and the Keytracking dot. `EditorPanelState` already holds an optional `ModulationSourceId`, but `SelectModulator` accepts only envelopes and LFOs. `WorkspaceView::keytrackingCurve` separately holds the shown curve.
 
@@ -66,8 +66,8 @@ Run the smallest affected UI and editor test targets for the implementation. Use
 
 ## Reference evidence
 
-The implementation follows the recorded 2.5.1 static trace and the current Solstice ring workflow. The live spot-check in [#722](https://github.com/sabbour/solstice/issues/722) records the version, disposable preset, selected instance, repeated clicks, active indication, and each ring result and amount. Compare that record with this design and update the owning spec if the observed behavior differs. Keep proprietary presets, binaries, and captures local.
+The [live check for #722](../specs/EDITOR_UI.md#equator2-source-selector-analysis) confirmed the distinction between a route edit and a base value edit. With a source active, a Pan ring drag added a route. After the second activation cleared the source, a Pan drag changed the base value instead.
 
 ## Not in this phase
 
-The live Equator2 spot-check stays in #722. Source DSP, destination mappings, and the preset format remain unchanged.
+Source DSP, destination mappings, and the preset format remain unchanged.
