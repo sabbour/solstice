@@ -11237,6 +11237,48 @@ TEST_CASE("an Equator 1 level gate envelope does not enter a Keytracking limit")
     CHECK(render (document ("1", "1")) != doctest::Approx (render (document ("1", "0.5"))));
 }
 
+TEST_CASE("Equator 1 Sampler Level scales routes before Keytracking")
+{
+    const GeneratedAssets assets;
+    const auto level = [&assets] (const std::string& mode, const std::string& ampWeight)
+    {
+        const auto keytracking = [&mode] (std::string block)
+        {
+            return "<" + block + " mode=\"" + mode + "\">"
+                "<NODE pitch=\"0\" amount=\"0.5\"/><NODE pitch=\"1\" amount=\"0.5\"/></" + block + ">";
+        };
+        const auto keyRoute = [] (std::string lane)
+        {
+            return "<CONNECTION source=\"Keytracking " + lane + ":0\" dest=\"Sampler Level:0\" weight=\"1\" mapping=\"0\"/>";
+        };
+        const auto bytes = std::string {
+            "<EQUATOR_PRESET version=\"1.9.4\" uuid=\"00000000000000000000000000000053\" tags=\"fixture\">"
+            "<MODMATRIX><CONNECTION source=\"Amp Envelope:0\" dest=\"Sampler Level:0\" weight=\""}
+            + ampWeight + "\" mapping=\"0\"/>"
+            + (mode.empty() ? "" : keyRoute ("1") + keyRoute ("2"))
+            + "</MODMATRIX>"
+              "<PARAM id=\"Sampler 1Enabled\" value=\"1\"/><PARAM id=\"Sampler 1Level\" value=\"0.5\"/>"
+              "<PARAM id=\"Sampler 1Dry\" value=\"1\"/><PARAM id=\"Amp EnvelopeAttack\" value=\"0\"/>"
+              "<PARAM id=\"Amp EnvelopeDecay\" value=\"0\"/><PARAM id=\"Amp EnvelopeSustain\" value=\"1\"/>"
+              "<PARAM id=\"Amp EnvelopeLevel\" value=\"0.2\"/><PARAM id=\"PresetLevel\" value=\"0.8\"/>"
+              "<SAMPLER><Module_0><Instrument Name=\"Fixture\" UUID=\"" + mappedId + "\"/></Module_0></SAMPLER>"
+            + (mode.empty() ? "" : keytracking ("KEYTRACKING") + keytracking ("KEYTRACKING2"))
+            + "</EQUATOR_PRESET>";
+        const auto parsed = preset::parse (bytes);
+        REQUIRE(parsed.document);
+        const auto compiled = compileRuntimePreset (*parsed.document, assets);
+        REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*parsed.document));
+        const auto samples = renderGraph (*compiled.preset).left;
+        return rms (std::vector<float> (samples.end() - 128, samples.end()));
+    };
+    const auto plain = level ("", "1");
+    const auto scaled = level ("", "0.0625");
+    REQUIRE(plain > scaled);
+    REQUIRE(scaled > 0.0);
+    CHECK(level ("1", "1") == doctest::Approx (scaled).epsilon (0.001));
+    CHECK(level ("2", "1") == doctest::Approx (plain).epsilon (0.001));
+}
+
 TEST_CASE("Keytracking keeps the note result per voice")
 {
     const GeneratedAssets assets;
