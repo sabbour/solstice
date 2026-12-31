@@ -7019,18 +7019,20 @@ TEST_CASE("Equator 1 Keytracking limits interpolated amounts to 0 to 1")
     CHECK(render (high, 15) != render (clipped, 15));
 }
 
-TEST_CASE("shared Comb keeps the dry input and moves the echo to the fixed delay")
+TEST_CASE("shared and source Comb filters keep the dry input and move the echo to the fixed delay")
 {
     const Equator1Assets assets;
     const auto base = graphDocument (0x01U, "1", "0", "0", {
         {"Filter 1 Enabled", "1"}, {"Filter 1 Type", "6"},
         {"Filter 1 Comb Delay", "0.25"}, {"Filter 1 Comb Mix", "1"},
         {"Filter 1 Comb Feedback", "0.35"}});
-    const auto impulse = [&] (const preset::PresetDocument& document, float offset)
+    const auto impulse = [&] (const preset::PresetDocument& document, float offset, std::size_t source = 0)
     {
         const auto compiled = compileRuntimePreset (document, assets);
         REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (document));
-        solstice::synth::FilterProcessor filter (compiled.preset->filters[0], 48000.0);
+        const auto& config = source == 0 ? compiled.preset->filters[0]
+                                         : compiled.preset->sources[source - 1].config.filter;
+        solstice::synth::FilterProcessor filter (config, 48000.0);
         filter.modulateCombDelay (offset);
         std::array<float, 800> left {}, right {};
         left[0] = 1.0F;
@@ -7059,11 +7061,24 @@ TEST_CASE("shared Comb keeps the dry input and moves the echo to the fixed delay
         "<PARAM id=\"Filter 1CombDelay\" value=\"0.25\"/>"
         "<PARAM id=\"Filter 1CombMix\" value=\"1\"/>"
         "<PARAM id=\"Filter 1CombFeedback\" value=\"0.35\"/>"
+        "<PARAM id=\"Sampler Filter 1Enabled\" value=\"1\"/>"
+        "<PARAM id=\"Sampler Filter 1Type\" value=\"6\"/>"
+        "<PARAM id=\"Sampler Filter 1CombDelay\" value=\"0.25\"/>"
+        "<PARAM id=\"Sampler Filter 1CombMix\" value=\"1\"/>"
+        "<PARAM id=\"Sampler Filter 1CombFeedback\" value=\"0.35\"/>"
+        "<PARAM id=\"Noise FilterEnabled\" value=\"1\"/>"
+        "<PARAM id=\"Noise FilterType\" value=\"6\"/>"
+        "<PARAM id=\"Noise FilterCombDelay\" value=\"0.25\"/>"
+        "<PARAM id=\"Noise FilterCombMix\" value=\"-1\"/>"
         "<PARAM id=\"Input 1 to FX\" value=\"1\"/>"
         "</EQUATOR_PRESET>");
     REQUIRE(legacy.document);
     CHECK(impulse (*legacy.document, 0.0F) == low);
     CHECK(impulse (*legacy.document, 0.5F) == high);
+    CHECK(impulse (*legacy.document, 0.0F, 4) == low);
+    const auto noise = impulse (*legacy.document, 0.5F, 6);
+    CHECK(noise[0] == 1.0F);
+    CHECK(noise[723] == doctest::Approx (-3.0 / 7.0));
 }
 
 TEST_CASE("Filter 1 and Filter 2 controls modulate their own voice filters")
