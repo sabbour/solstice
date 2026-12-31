@@ -362,15 +362,25 @@ It leaves existing cache folders and files unchanged.
 Use a separate output and run ID. The regular trainer and the live 200k
 baseline keep their existing command and cloud prefix.
 
-For a local pilot, add `--family-mixed` to either training command. It mixes
+For a pilot, add `--family-mixed` to either training command. It mixes
 the selected training rows across waveform families without changing their
 multiset, shard batch sizes, update cap, split or validation order. The same
 seed selects the same rows as the default shard order, then spreads each
 family across those batches. It does not oversample or use validation rows.
-Family mixing requires local shards and does not support resume or streaming.
+`scratch_model.py` supports local and streamed mixed batches without resume.
 The default and active 200k run stay unchanged. For local disk I/O, the
 existing `--shard-cache` can hold more than the default two shards.
 Use `--shard-cache 8` when a local run reads many distinct shards per batch.
+
+For the [Phase 68 size comparison](../../../docs/design/phase-68-prism-match-quality.md#d-train-from-scratch-to-propose-different-instruments),
+use the frozen #829 base plus Pulse v1 transfer and its matching schema files.
+Run `scratch_model.py` twice with separate output folders. Give both runs
+`--epochs 3 --batch-size 8 --seed 68 --family-mixed --max-steps 7500`.
+Add `--large` to the second run. The default model averages all frequencies
+in each time window. The larger model keeps 32 frequency groups per window
+and learns a projection before the same prediction heads. This compares
+27,080 and 4,988,632 parameters with the same inputs, labels and batch order.
+The checkpoint records the architecture for `--export-only`.
 
 For a bounded Pulse trial, pass `--cap-pulse --max-steps 2500` to
 `scratch_model.py` with a verified combined transfer. The seed selects whole
