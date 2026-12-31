@@ -47,8 +47,10 @@ bool hasActiveNote(const host::HostMidiFeedbackSnapshot& feedback, const juce::S
 
 DesktopAudioSettings::DesktopAudioSettings(ui::AppShell& shell,
                                            HostService& host,
-                                           std::function<void(const std::string&)> showMessage)
-    : shell_(shell), host_(host), showMessage_(std::move(showMessage))
+                                           std::function<void(const std::string&)> showMessage,
+                                           std::function<void()> tokenChanged, PrismTokenStore tokens)
+    : shell_(shell), host_(host), showMessage_(std::move(showMessage)), tokenChanged_(std::move(tokenChanged)),
+      tokens_(std::move(tokens))
 {
     audio_.setActionCallback([this](const ui::AudioMidiAction& action) { audioAction(action); });
 }
@@ -70,6 +72,7 @@ void DesktopAudioSettings::show()
 ui::AudioMidiModel DesktopAudioSettings::audioModel()
 {
     ui::AudioMidiModel model;
+    model.hasHuggingFaceToken = tokens_.present();
     auto* devices = host_.audioDevices();
     if (devices == nullptr)
     {
@@ -172,6 +175,25 @@ void DesktopAudioSettings::audioAction(const ui::AudioMidiAction& action)
 
     switch (action.kind)
     {
+        case ui::AudioMidiAction::Kind::OpenMuScriptorLicense:
+            juce::URL("https://huggingface.co/MuScriptor/muscriptor-small").launchInDefaultBrowser();
+            return;
+        case ui::AudioMidiAction::Kind::OpenHuggingFaceTokens:
+            juce::URL("https://huggingface.co/settings/tokens").launchInDefaultBrowser();
+            return;
+        case ui::AudioMidiAction::Kind::SaveHuggingFaceToken:
+        case ui::AudioMidiAction::Kind::RemoveHuggingFaceToken:
+        {
+            const bool saved = action.kind == ui::AudioMidiAction::Kind::RemoveHuggingFaceToken
+                ? tokens_.remove() : tokens_.save(action.huggingFaceToken.toRawUTF8());
+            auto model = audioModel();
+            if (!saved)
+                model.huggingFaceTokenError = "Windows Credential Manager cannot update the token.";
+            audio_.setModel(model);
+            if (saved && tokenChanged_)
+                tokenChanged_();
+            return;
+        }
         case ui::AudioMidiAction::Kind::Driver:
             if (devices != nullptr && action.index >= 0 && action.index < devices->getAvailableDeviceTypes().size())
                 devices->setCurrentAudioDeviceType(devices->getAvailableDeviceTypes()[action.index]->getTypeName(), true);

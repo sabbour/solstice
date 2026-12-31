@@ -1,8 +1,9 @@
 <#
 Runs the PRISM offline smoke test for spec acceptance 10.
 
-The first run uses the network to download HTDemucs and Basic Pitch to a model cache. The script records the remote
-TCP addresses of the test process. The second run copies only the models to a new cache and runs the same test in
+Save a Hugging Face read token in Settings before the first run. The first run downloads HTDemucs and MuScriptor Small.
+The script records the remote TCP addresses of the test process and its worker.
+The second run copies only the models to a new cache and runs the same test in
 Windows Sandbox with networking disabled. The sandbox run separates, analyzes, matches, and plays a local file again.
 
 Build solstice_tests_prism_note_analysis_smoke first. The results stay in -RunFolder, outside Git.
@@ -34,7 +35,9 @@ $onlineLog = Join-Path $RunFolder 'online.log'
 $process = Start-Process $exe -ArgumentList $filter, '-d' -RedirectStandardOutput $onlineLog -PassThru -NoNewWindow
 $remotes = @{}
 while (-not $process.HasExited) {
-    Get-NetTCPConnection -OwningProcess $process.Id -ErrorAction SilentlyContinue |
+    $owners = @($process.Id) + @(Get-CimInstance Win32_Process -Filter "ParentProcessId = $($process.Id)" |
+        Select-Object -ExpandProperty ProcessId)
+    Get-NetTCPConnection -OwningProcess $owners -ErrorAction SilentlyContinue |
         Where-Object RemoteAddress -notin '0.0.0.0', '::', '127.0.0.1', '::1' |
         ForEach-Object { $remotes["$($_.RemoteAddress):$($_.RemotePort)"] = $true }
     Start-Sleep -Milliseconds 50
