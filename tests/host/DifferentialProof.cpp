@@ -1027,6 +1027,9 @@ ValueResult<ReferenceReadback> applyReferencePreset (
     if (readback.getProperty ("uuid").toString() != requested.getProperty ("uuid").toString()
         || (! finalRequestedType.isEmpty() && finalRequestedType != finalReadbackType))
         return {{}, "Equator2 did not load the fixed preset."};
+    if (requested.getChildWithName ("WAVETABlE").getChild (slot - 1)["id"].toString() == "pulse"
+        && readback.getChildWithName ("WAVETABlE").getChild (slot - 1)["id"].toString() != "pulse")
+        return {{}, "Equator2 did not keep the pulse waveform."};
     if (finalRequestedType == "1.0" || finalRequestedType == "3.0")
         for (const auto* block : {"WAVETABlE", "SAMPLER"})
             if (! requested.getChildWithName (block).isEquivalentTo (
@@ -4074,6 +4077,78 @@ TEST_CASE("source matrix fixtures")
         const auto built = buildCampaignPreset (item);
         CHECK_MESSAGE(built.ok(), built.error);
     }
+}
+
+TEST_CASE("active pulse width moves both engines in the same direction")
+{
+    using namespace differential;
+    juce::ScopedJuceInitialiser_GUI juce;
+    juce::DynamicLibrary referenceModule;
+    const auto reference = inspectReferencePlugin (referenceModule, referencePath, false);
+    REQUIRE_MESSAGE(reference.error.empty(), reference.error);
+    const synth::LocalAssetResolver assets;
+    const auto cases = selectedManifest ("source-matrix/wavetable/Wavetable Pulse Width/0.5");
+    REQUIRE(cases.size() == 1);
+    const auto base = buildCampaignPreset (cases.front());
+    REQUIRE_MESSAGE(base.ok(), base.error);
+    const auto& digital = *base.value->document;
+    REQUIRE_FALSE(digital.wavetableSlots().empty());
+    REQUIRE(digital.wavetableSlots().front().id.value == "51e4c29db49544c3970d13482978978b");
+    std::string error;
+    const auto pulse = applyPlan (digital, preset::planWavetableChoice (digital, 1, "pulse", "Pulse"), error);
+    REQUIRE_MESSAGE(pulse, error);
+    const auto midi = fixedMidi (cases.front().midi);
+    const auto render = [&] (const std::string& width)
+    {
+        auto definition = cases.front();
+        definition.id = "active-pulse-width/" + width;
+        const auto document = updateParameter (pulse, {"Source 1 Wavetable Pulse Width", width}, error);
+        REQUIRE_MESSAGE(document, error);
+        REQUIRE(document->wavetableSlots().front().id.value == "pulse");
+        const auto compiled = synth::compileRuntimePreset (*document, assets);
+        REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*document));
+        ReferenceReadback readback;
+        PerformanceReadback performance;
+        bool matches = true;
+        const auto host = renderReferenceBatch (
+            reference, *document, definition, midi, readback, performance,
+            deterministicRepeats, error, matches);
+        REQUIRE_MESSAGE(error.empty(), error);
+        REQUIRE(matches);
+        REQUIRE(host.renders.size() == deterministicRepeats);
+        REQUIRE(exactRepeats (host.renders));
+        CaseMeasurement measurement;
+        for (std::size_t i = 0; i < deterministicRepeats; ++i)
+        {
+            const auto native = renderNative (*compiled.preset, midi, performanceSnapshot (definition.performance));
+            REQUIRE(host.latency[i] >= 0);
+            const auto a = measure (host.renders[i], preRollFrames + host.latency[i], frames, soft, loud);
+            const auto b = measure (native, preRollFrames, frames, soft, loud);
+            REQUIRE(a);
+            REQUIRE(b);
+            REQUIRE_FALSE(a->silent);
+            REQUIRE_FALSE(b->silent);
+            if (i != 0)
+                REQUIRE(b->fingerprint == measurement.solstice.front().fingerprint);
+            measurement.equator2.push_back (*a);
+            measurement.solstice.push_back (*b);
+        }
+        return measurement;
+    };
+    const auto control = render ("0.25");
+    const auto target = render ("0.5");
+    const auto change = audibleChange (target, control, {}, false);
+    REQUIRE(change);
+    const auto native = compareRenders (target.solstice, control.solstice, {}, {}, false);
+    const auto same = std::find_if (native.begin(), native.end(),
+        [&] (const auto& metric) { return metric.name == change->name; });
+    REQUIRE(same != native.end());
+    const auto referenceDelta = change->equator2 - change->solstice;
+    const auto nativeDelta = same->equator2 - same->solstice;
+    std::cout << "Pulse Width 0.25 to 0.5: " << change->name << " Equator2 "
+              << referenceDelta << ", Solstice " << nativeDelta << '\n';
+    CHECK_FALSE(same->matches());
+    CHECK(referenceDelta * nativeDelta > 0.0);
 }
 
 TEST_CASE("reference future wait completes and times out")
