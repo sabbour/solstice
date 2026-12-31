@@ -1,4 +1,5 @@
 #include "components/Knob.h"
+#include "components/Tooltip.h"
 
 #include <cmath>
 #include <utility>
@@ -122,6 +123,8 @@ void Knob::setModel(ControlModel model)
         slider_.repaint();
     }
     showModulation();
+    if (context_)
+        refreshContextHelp();
     if (previous != control_.model().modulation)
         slider_.repaint();
     resized();
@@ -193,6 +196,16 @@ void Knob::setEventCallback(ControlEventCallback callback)
 void Knob::setContextCallback(ControlContextCallback callback)
 {
     context_ = std::move(callback);
+    refreshContextHelp();
+}
+
+void Knob::refreshContextHelp()
+{
+    const auto help = helpModel();
+    const auto text = help ? tooltipText(*help)
+                           : tooltipText(model(), control_.exactValueText(binding_.shownValue(), 3));
+    setTooltip(text);
+    slider_.setTooltip(text);
 }
 
 void Knob::setRing(std::optional<double> amount, KnobRingCallback callback)
@@ -308,6 +321,19 @@ std::unique_ptr<juce::AccessibilityHandler> Knob::createAccessibilityHandler()
 
 std::optional<HelpModel> Knob::helpModel() const
 {
-    return control_.help(control_.exactValueText(binding_.shownValue(), 3));
+    auto help = control_.help(control_.exactValueText(binding_.shownValue(), 3));
+    if (context_ && control_.acceptsInput())
+    {
+        if (!help)
+        {
+            help.emplace();
+            help->id = model().id;
+            help->title = model().label;
+            help->value = control_.exactValueText(binding_.shownValue(), 3);
+        }
+        help->summary = juce::String(model().modulation ? "Modulation connected. " : "")
+            + "Right-click or press Shift+F10 to edit modulation. " + help->summary;
+    }
+    return help;
 }
 } // namespace solstice::ui

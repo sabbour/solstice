@@ -144,6 +144,7 @@ inline constexpr float indicatorWidth { 2.0f };
 inline constexpr float modulationSpanWidth { 2.0f };
 /** Diameter of the moving modulation marker on a knob track. */
 inline constexpr float modulationMarkerDiameter { 6.0f };
+inline constexpr int modulationValueWidth { 48 };
 inline constexpr int switchWidth { 36 };
 inline constexpr int switchHeight { 20 };
 inline constexpr int checkboxSize { 16 };
@@ -783,6 +784,7 @@ inline constexpr Bounds faderPad { 171, 520, 135, 134 };
 inline constexpr Bounds modulationTabs { 581, 484, 298, 22 };
 inline constexpr Bounds panelsTab { 581, 484, 149, 22 };
 inline constexpr Bounds matrixTab { 730, 484, 149, 22 };
+inline constexpr Bounds modulationHint { 363, 484, 214, 22 };
 inline constexpr Bounds expressionHeader { 357, 508, 745, 26 };
 inline constexpr Bounds bankMpe { 363, 511, 64, 20 };
 inline constexpr Bounds bankStandard { 427, 511, 84, 20 };
@@ -815,7 +817,10 @@ inline constexpr Bounds matrixViewport { 357, 530, 745, 159 };
 inline constexpr int matrixCaptionY { 510 };
 inline constexpr int matrixCaptionHeight { 16 };
 inline constexpr int matrixContentTop { 530 };
-/** The first connection row. The next rows and the add row follow at matrixRowStep. */
+/** The draft stays above the scrolling connections. */
+inline constexpr Bounds matrixDraft { 357, 534, 745, 24 };
+inline constexpr Bounds matrixSearch { 887, 510, 209, 20 };
+/** The first connection row in the scroll area. */
 inline constexpr Bounds matrixRow { 357, 540, 745, 24 };
 inline constexpr int matrixRowStep { 30 };
 inline constexpr Bounds matrixSource { 363, 0, 170, 24 };      // y offset

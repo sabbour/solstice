@@ -1994,6 +1994,34 @@ TEST_CASE("the matrix draft adds the chosen source and destination")
     CHECK(connection.has_value());
 }
 
+TEST_CASE("Macro 1 to Filter 1 Cutoff starts at +50% and a duplicate keeps the edited amount")
+{
+    app::PresetSession session;
+    auto editor = app::makeEditorViewState();
+    int reloads = 0;
+    int macroCalls = 0;
+    std::uint64_t generation = 1;
+    std::vector<host::PresetReadbackField> fields;
+    bool preserve = false;
+    app::PresetWiring wiring(session, editor, testHost(reloads, macroCalls, generation, fields, preserve));
+    const auto& matrix = editor.synth.modulation;
+    const auto source = matrix.sources.indexOf("Macro 1");
+    const auto target = matrix.destinations.indexOf("Filter 1 Cutoff");
+    REQUIRE(source >= 0);
+    REQUIRE(target >= 0);
+    const ui::ControlEvent add { "route.add." + juce::String(source) + "." + juce::String(target),
+                                 ui::ControlGesture::Commit, 0.0 };
+    REQUIRE(wiring.synth(add).changed);
+    const auto index = wiring.findConnection("Macro:0", "Filter 1:0");
+    REQUIRE(index.has_value());
+    CHECK(matrix.connections.at(*index).weight == doctest::Approx(0.5));
+    REQUIRE(wiring.connectionWeight(*index, session.revision(), -0.25).changed);
+    CHECK_FALSE(wiring.synth(add).changed);
+    CHECK(matrix.connections.at(*index).weight == doctest::Approx(-0.25));
+    REQUIRE(wiring.removeConnection(*index, wiring.documentGeneration()).changed);
+    CHECK_FALSE(wiring.findConnection("Macro:0", "Filter 1:0").has_value());
+}
+
 TEST_CASE("stale structural actions after undo or document replacement are inert")
 {
     app::PresetSession session;

@@ -165,7 +165,7 @@ The PNG still shows the discard-only warning. The [screen inventory](SCREENS.md)
 - **Regions:** opener knob, SOURCE, DESTINATION, AMOUNT, DELETE, add row, close
 - **States:** focus on opener, bipolar amount, empty add row, modal open
 
-A right-click on the `FILTER 1` `Cut` knob opens the pop-up. Each connection has a source selector, the destination, an amount slider that fills from zero, and `DELETE`. The last row adds a connection. The opener keeps its focus ring, so focus can return to it when the pop-up closes.
+A right-click on the `FILTER 1` `Cut` knob opens the pop-up. Macro 1 controls Filter 1 Cutoff at +50%. The signed amount stays beside the slider. `Choose source` starts another connection. `DELETE` removes the connection in its row.
 
 <a id="help"></a>
 ## Context help
@@ -189,9 +189,9 @@ The `MATH 1` `Source 1` knob has keyboard focus. Its tooltip sits in the clear s
 - **Issue:** #66
 - **Spec:** [EDITOR_UI.md](../../docs/specs/EDITOR_UI.md#first-row)
 - **Regions:** top bar, sources 1-3, expanded source, sources 4-6 mirrored, FILTER 1, FILTER 2, MACROS, MOD PANELS tab, MOD MATRIX tab, SOURCE, DESTINATION, AMOUNT, CURVE, scrollbar, MATH 1-4, RANDOM, AMP ENV, ENV 2-5, LFO 1-5, MULTI-MOD 1-2, info panel, KEYTRACKING piano
-- **States:** MOD MATRIX selected, selected row, bipolar amount, modulation source dot, list scrolls
+- **States:** MOD MATRIX selected, fixed add row, signed amount, connected knob, list scrolls
 
-The page is `SYNTH`. The `MOD MATRIX` tab is selected, so the center of the first lower row shows the connections in place of the five curves. Each row has a source selector, the destination, an amount slider that fills from zero, the value, and a curve thumbnail. The rows show the `Filter 1 Cut` connections from the [modulation pop-up](#modulation-popup): `Keytracking 1` at `100 %`, `Env 2` at `51 %`, `LFO 1` at `-42 %`, and `Press` at `11 %`. `Macro 1` at `28 %` is below the fold, so the list scrolls. The `Env 2` row is selected.
+The fixed add row stays above the connections. Search filters the rows below it. The first row shows the same Macro 1 assignment as the [pop-up](#modulation-popup). A dot below the Cut dial marks the connection after the pop-up closes.
 
 <a id="selector-menus"></a>
 ## Selector menus

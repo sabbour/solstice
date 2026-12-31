@@ -777,6 +777,57 @@ TEST_CASE("CP15 a page change keeps the workspace selections, choices, and place
     }
 }
 
+TEST_CASE("An empty matrix offers Macro 1 and Filter 1 Cutoff and sends their original indices")
+{
+    juce::ScopedJuceInitialiser_GUI initialiser;
+    auto fixture = makeFixture(1.0, "page-mod-matrix");
+    auto& workspace = fixture->workspace();
+    auto model = workspace.model();
+    model.structure.structureEditable = true;
+    auto& routes = model.structure.modulation;
+    routes.readOnly = false;
+    routes.connections.clear();
+    routes.sources = juce::StringArray { "LFO 1", "Macro 1" };
+    routes.destinations = juce::StringArray { "Amp Envelope Level", "Source 1 Pan", "Filter 1 Cutoff" };
+    workspace.setModel(model);
+    auto& source = dynamic_cast<ui::ComboBox&>(control(*fixture, "route.add.source"));
+    auto& destination = dynamic_cast<ui::ComboBox&>(control(*fixture, "route.add.destination"));
+    auto& add = dynamic_cast<juce::Button&>(control(*fixture, "route.add"));
+    REQUIRE(shown(source));
+    CHECK(source.shownText() == "Choose source");
+    CHECK(destination.shownText() == "Choose destination");
+    destination.showMenu();
+    REQUIRE(destination.openMenu() != nullptr);
+    destination.openMenu()->choice(0).onClick();
+    CHECK(destination.shownText() == "Filter 1 Cutoff");
+    CHECK_FALSE(add.isEnabled());
+    source.showMenu();
+    REQUIRE(source.openMenu() != nullptr);
+    source.openMenu()->choice(0).onClick();
+    CHECK(source.shownText() == "Macro 1");
+    REQUIRE(add.isEnabled());
+    CHECK(fixture->edits().empty());
+    add.onClick();
+    REQUIRE(fixture->edits().size() == 1);
+    const auto* event = std::get_if<ui::ControlEvent>(&fixture->edits().front());
+    REQUIRE(event != nullptr);
+    CHECK(event->id == "route.add.1.2");
+    CHECK_FALSE(add.isEnabled());
+    ui::ModulationConnectionModel route;
+    route.id = "route.0";
+    route.source = 1;
+    route.destination = 2;
+    route.weight = 0.5;
+    routes.connections.push_back(route);
+    workspace.setModel(model);
+    auto& group = control(*fixture, "route.0.group");
+    CHECK(group.getTitle() == "Macro 1");
+    CHECK(group.getBounds() == group.getParentComponent()->getLocalBounds());
+    auto& amount = dynamic_cast<ui::HorizontalSlider&>(control(*fixture, "route.0.weight"));
+    REQUIRE(amount.helpModel().has_value());
+    CHECK(amount.helpModel()->value == juce::String("+50%"));
+}
+
 TEST_CASE("The Random polarity boxes show UNI or BI, select the stored choice, and commit only a change")
 {
     juce::ScopedJuceInitialiser_GUI initialiser;

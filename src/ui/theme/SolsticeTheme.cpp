@@ -379,6 +379,11 @@ void drawModulationSpan(juce::Graphics& graphics,
     const auto low = angleAt(properties[property::modulationMinimum]);
     const auto high = angleAt(properties[property::modulationMaximum]);
 
+    // The gap below the dial stays clear of the live marker, even at zero depth.
+    graphics.setColour(ink);
+    const auto dot = tokens::size::modulationMarkerDiameter;
+    graphics.fillEllipse(juce::Rectangle<float>(dot, dot).withCentre({ centre.x, centre.y + bodyRadius }));
+
     // The span is a lane on the inner edge of the track. The value fill stays visible on the outer edge.
     if (high > low)
     {

@@ -1,4 +1,5 @@
 #include "components/HorizontalSlider.h"
+#include "theme/SolsticeTheme.h"
 
 namespace solstice::ui
 {
@@ -44,6 +45,13 @@ void HorizontalSlider::paint(juce::Graphics& graphics)
     auto area = getLocalBounds();
     const auto header = area.removeFromTop(tokens::type::controlLabel.lineHeight);
     const auto value = control_.valueText(binding_.shownValue(), 3);
+    if (current.valueLine)
+    {
+        const auto track = slider_.getBounds();
+        drawText(graphics, value, track.withLeft(track.getRight()).withRight(getWidth()),
+                 tokens::type::compactButton, palette.ink, juce::Justification::centredRight);
+        return;
+    }
     const auto valueWidth = juce::roundToInt(std::ceil(textWidth(value, tokens::type::controlValue)
                                                        + textWidth(current.unit, tokens::type::caption)))
                           + tokens::space::xs;
@@ -60,6 +68,7 @@ void HorizontalSlider::resized()
     // The gap under the label row keeps the focus ring off the label text.
     slider_.setBounds(getLocalBounds()
                           .withTrimmedTop(tokens::type::controlLabel.lineHeight + tokens::space::xs)
+                          .withTrimmedRight(model().valueLine ? tokens::size::modulationValueWidth : 0)
                           .withHeight(trackHeight(model())));
 }
 

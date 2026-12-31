@@ -92,6 +92,11 @@ juce::String percentText(double value)
     return juce::String(juce::roundToInt(value * 100.0)) + "%";
 }
 
+juce::String signedPercent(double value)
+{
+    return juce::String(juce::roundToInt(value * 100.0) > 0 ? "+" : "") + percentText(value);
+}
+
 juce::String envelopeSection(int index)
 {
     return index == 0 ? juce::String("Amp Envelope") : "Envelope " + juce::String(index + 1);
@@ -521,7 +526,8 @@ public:
             const auto justification = style_ == Style::SourceDot || style_ == Style::SourceTab
                                            ? juce::Justification::centredLeft
                                            : juce::Justification::centred;
-            drawText(graphics, getButtonText(), content, tokens::type::compactButton, ink, justification);
+            drawText(graphics, style_ == Style::Disclosure ? getTitle() : getButtonText(),
+                     content, tokens::type::compactButton, ink, justification);
         }
     }
 
@@ -1725,8 +1731,8 @@ public:
         amount.minimum = -1.0;
         amount.maximum = 1.0;
         amount.compact = true;
-        amount.valueText = percentText(connection.weight);
-        amount.format = percentText;
+        amount.valueLine = true;
+        amount.format = signedPercent;
         amount.enabled = enabled && owner.enabled;
         amount.readOnly = owner.readOnly;
         amount.help = help("workspace.matrix.amount");
@@ -1767,7 +1773,11 @@ public:
     void layout(int top)
     {
         place(sourceRegion_, offset(geometry::matrixSource, 0, top));
-        sourceRegion_.place(source_, sourceRegion_.getLocalBounds());
+        clearCaptions();
+        if (group_ == 0)
+            caption(source_.getTitle(), offset(geometry::matrixSource, 0, top),
+                    tokens::type::compactButton, juce::Justification::centred);
+        source_.setBounds(sourceRegion_.getLocalBounds());
         place(destination_, offset(geometry::matrixDestination, 0, top));
         place(amount_, offset(geometry::matrixAmount, 0, top));
         const auto curve = offset(geometry::matrixCurve, 0, top);
@@ -1776,6 +1786,12 @@ public:
         place(curve_, curve.withTrimmedRight(editWidth));
         place(edit_, curve.withTrimmedLeft(curve.getWidth() - editWidth));
         place(delete_, offset(geometry::matrixDelete, 0, top));
+    }
+
+    void focusAmount()
+    {
+        if (amount_.control.isShowing())
+            amount_.control.grabKeyboardFocus();
     }
 
 private:
@@ -2047,6 +2063,7 @@ LowerWorkspace::Parts::Parts(LowerWorkspace& workspace)
     // The modulation tabs over the MOD PANELS curves or the MOD MATRIX connections.
     modulationTabs.setRegion("Modulation/Tabs", "Center");
     root.addAndMakeVisible(modulationTabs);
+    root.caption("Right-click a knob for modulation", rect(geometry::modulationHint), tokens::type::caption);
     root.place(modulationTabs, rect(geometry::modulationTabs));
     setChildren(modulationTabs, { &panelsTab, &matrixTab });
     modulationTabs.place(panelsTab, rect(geometry::panelsTab));
@@ -2121,6 +2138,7 @@ LowerWorkspace::Parts::Parts(LowerWorkspace& workspace)
     matrix.addAndMakeVisible(matrixViewport);
     matrixViewport.setViewedComponent(&matrixContent, false);
     matrixViewport.setScrollBarsShown(true, false);
+    matrix.addAndMakeVisible(addRegion);
     addRegion.setRegion("Modulation/Add connection", "Center");
     addConnection.setCompact(true);
     addConnection.setEnabled(false);
@@ -2143,11 +2161,21 @@ LowerWorkspace::Parts::Parts(LowerWorkspace& workspace)
             const auto destination = matrixDraftDestination;
             matrixDraftSource = -1;
             matrixDraftDestination = -1;
+            matrixFilter.clear();
+            matrixCollapsed.erase(source);
             owner.send(ControlEvent {
                 "route.add." + juce::String(source) + "."
                     + juce::String(destination),
                 ControlGesture::Commit, 0.0 });
             updateMatrix(owner.model());
+            const auto& rows = owner.model().structure.modulation.connections;
+            for (std::size_t index = 0; index < rows.size(); ++index)
+                if (rows[index].source == source && rows[index].destination == destination)
+                {
+                    matrixViewport.setViewPosition(0, matrixRows[index]->getY());
+                    matrixRows[index]->focusAmount();
+                    break;
+                }
         }
     };
     setChildren(addRegion, { &addSource, &addDestination, &addConnection });
@@ -2557,8 +2585,13 @@ void LowerWorkspace::Parts::layoutPanels(const EditorPanelState& state, const Wo
         rect(geometry::matrixViewport).withY(geometry::matrixCaptionY)
             .withHeight(geometry::matrixCaptionHeight + tokens::space::xs);
     matrix.place(matrixSearchRegion, matrixSearchBounds);
-    matrixSearchRegion.place(matrixSearch, matrixSearchRegion.getLocalBounds());
-    matrix.place(matrixViewport, rect(geometry::matrixViewport));
+    matrixSearchRegion.place(matrixSearch, rect(geometry::matrixSearch));
+    const auto draft = rect(geometry::matrixDraft);
+    matrix.place(addRegion, draft);
+    addRegion.place(addSource, offset(geometry::matrixSource, 0, draft.getY()));
+    addRegion.place(addDestination, offset(geometry::matrixDestination, 0, draft.getY()));
+    addRegion.place(addConnection, offset(geometry::matrixAmount, 0, draft.getY()));
+    matrix.place(matrixViewport, rect(geometry::matrixViewport).withTrimmedTop(geometry::matrixRowStep));
     matrix.place(transferRegion, rect(geometry::matrixViewport));
     auto transferArea = transferRegion.getLocalBounds();
     auto toolbar = transferArea.removeFromTop(tokens::size::controlHeight);
@@ -2701,24 +2734,6 @@ void LowerWorkspace::Parts::updateMatrix(const LowerWorkspaceModel& model)
         matrixContent.removeAllChildren();
         for (auto& row : matrixRows)
             matrixContent.addAndMakeVisible(*row);
-        matrixContent.addAndMakeVisible(addRegion);
-
-        // The rows and the add row follow each other from the first row. The content ends one row step after the add row.
-        const auto addRow = repeat(geometry::matrixRow, static_cast<int>(count), 0, geometry::matrixRowStep);
-        const auto content = rect(geometry::matrixViewport).withTop(geometry::matrixContentTop)
-                                 .withBottom(addRow.getY() + geometry::matrixRowStep);
-        matrixContent.setCanvasOrigin(content);
-        matrixContent.setSize(content.getWidth() - matrixViewport.getScrollBarThickness(), content.getHeight());
-        for (std::size_t index = 0; index < count; ++index)
-        {
-            const auto row = repeat(geometry::matrixRow, static_cast<int>(index), 0, geometry::matrixRowStep);
-            matrixContent.place(*matrixRows[index], row);
-            matrixRows[index]->layout(row.getY());
-        }
-        matrixContent.place(addRegion, addRow);
-        addRegion.place(addSource, offset(geometry::matrixSource, 0, addRow.getY()));
-        addRegion.place(addDestination, offset(geometry::matrixDestination, 0, addRow.getY()));
-        addRegion.place(addConnection, offset(geometry::matrixAmount, 0, addRow.getY()));
     }
 
     const auto structural =
@@ -2749,6 +2764,9 @@ void LowerWorkspace::Parts::updateMatrix(const LowerWorkspaceModel& model)
 
     std::map<int, int> groupNumbers;
     auto group = 0;
+    int visibleRows = 0;
+    const auto content = rect(geometry::matrixViewport).withTop(geometry::matrixContentTop);
+    matrixContent.setCanvasOrigin(content);
     for (std::size_t index = 0; index < count; ++index)
     {
         const auto& connection = modulation.connections[index];
@@ -2767,9 +2785,18 @@ void LowerWorkspace::Parts::updateMatrix(const LowerWorkspaceModel& model)
         matrixRows[index]->setRowState(
             visible,
             collapsed || (!matching && first == index));
+        if (visible)
+        {
+            const auto row = repeat(geometry::matrixRow, visibleRows++, 0, geometry::matrixRowStep);
+            matrixContent.place(*matrixRows[index], row);
+            matrixRows[index]->layout(row.getY());
+        }
     }
+    matrixContent.setSize(content.getWidth() - matrixViewport.getScrollBarThickness(),
+                          geometry::matrixRow.y - content.getY() + visibleRows * geometry::matrixRowStep);
 
-    const auto adds = model.enabled && !structural;
+    const auto adds = model.enabled && modulation.enabled && !structural
+        && !modulation.sources.isEmpty() && !modulation.destinations.isEmpty();
     matrixDraftSource = juce::jlimit(
         -1, static_cast<int>(modulation.sources.size()) - 1, matrixDraftSource);
     matrixDraftDestination = juce::jlimit(
@@ -2779,6 +2806,7 @@ void LowerWorkspace::Parts::updateMatrix(const LowerWorkspaceModel& model)
     TextModel search;
     search.id = "workspace.matrix.search";
     search.label = "Search connections";
+    search.labelVisible = false;
     search.placeholder = "Search connections";
     search.text = matrixFilter;
     search.enabled = model.enabled;
@@ -2786,9 +2814,21 @@ void LowerWorkspace::Parts::updateMatrix(const LowerWorkspaceModel& model)
     search.help = workspaceHelp("workspace.matrix.search");
     matrixSearch.setModel(std::move(search));
 
+    // Keep the stored endpoint index when common choices move to the top of a long menu.
+    const auto draftChoices = [](const juce::StringArray& labels, const juce::String& prefix)
+    {
+        std::vector<SelectorChoice> choices;
+        for (int index = 0; index < labels.size(); ++index)
+            choices.push_back({ labels[index], static_cast<double>(index) });
+        std::stable_partition(choices.begin(), choices.end(),
+                              [&](const auto& choice) { return choice.label.startsWith(prefix); });
+        return choices;
+    };
     ControlModel source;
     source.id = "route.add.source";
-    source.label = "No Modulation";
+    source.label = "Choose source";
+    if (matrixDraftSource < 0)
+        source.valueText = source.label;
     source.value = matrixDraftSource;
     source.minimum = -1.0;
     source.maximum = static_cast<double>(modulation.sources.size()) - 1.0;
@@ -2796,12 +2836,14 @@ void LowerWorkspace::Parts::updateMatrix(const LowerWorkspaceModel& model)
     source.enabled = adds;
     source.readOnly = !adds;
     source.help = workspaceHelp("workspace.matrix.source");
-    addSource.control.setOptions(modulation.sources);
+    addSource.control.setChoices(draftChoices(modulation.sources, "Macro "));
     addSource.control.setModel(std::move(source));
 
     ControlModel destination;
     destination.id = "route.add.destination";
-    destination.label = "No Destination";
+    destination.label = "Choose destination";
+    if (matrixDraftDestination < 0)
+        destination.valueText = destination.label;
     destination.value = matrixDraftDestination;
     destination.minimum = -1.0;
     destination.maximum = static_cast<double>(modulation.destinations.size()) - 1.0;
@@ -2809,12 +2851,31 @@ void LowerWorkspace::Parts::updateMatrix(const LowerWorkspaceModel& model)
     destination.enabled = adds;
     destination.readOnly = !adds;
     destination.help = workspaceHelp("workspace.matrix.destination");
-    addDestination.control.setOptions(modulation.destinations);
+    addDestination.control.setChoices(draftChoices(modulation.destinations, "Filter "));
     addDestination.control.setModel(std::move(destination));
 
     const auto addReady =
         adds && matrixDraftSource >= 0 && matrixDraftDestination >= 0;
     addConnection.setEnabled(addReady);
+    const auto existing = std::find_if(modulation.connections.begin(), modulation.connections.end(),
+        [&](const auto& row) { return row.source == matrixDraftSource && row.destination == matrixDraftDestination; });
+    const auto duplicate = addReady && existing != modulation.connections.end();
+    addConnection.setButtonText(duplicate ? "SHOW CONNECTION" : "ADD NEW CONNECTION");
+    addConnection.setTitle(addConnection.getButtonText());
+    const juce::String hint = !adds ? "Open an editable preset to add a connection."
+        : duplicate ? "Already connected. Show the connection to edit its amount."
+        : addReady ? "Add the connection, then drag the amount."
+        : matrixDraftSource >= 0 ? "Choose the destination that this source controls."
+        : matrixDraftDestination >= 0 ? "Choose a source for this destination."
+        : "Choose a source and a destination. Then add the connection.";
+    matrixSearchRegion.clearCaptions();
+    matrixSearchRegion.caption(hint, matrixSearchRegion.canvas().withLeft(geometry::matrixSource.x)
+        .withRight(geometry::matrixSearch.x - tokens::space::xs), tokens::type::caption);
+    addRegion.clearCaptions();
+    if (adds)
+        addRegion.caption(duplicate ? "Amount: " + signedPercent(existing->weight) : juce::String("Amount: +50%"),
+                          rect(geometry::matrixDraft).withLeft(geometry::matrixCurve.x),
+                          tokens::type::caption);
     std::vector<HelpNotice> addNotices;
     if (!adds)
         addNotices.push_back({
@@ -2825,11 +2886,17 @@ void LowerWorkspace::Parts::updateMatrix(const LowerWorkspaceModel& model)
     else if (!addReady)
         addNotices.push_back({
             HelpNoticeKind::DisabledDependency,
-            "The new connection has no complete endpoint pair.",
+            "Choose both controls first.",
             "Select a source and a destination to add the connection."
         });
-    attachHelp(addConnection,
-               workspaceHelp("workspace.matrix.add", std::move(addNotices)));
+    auto addHelp = workspaceHelp("workspace.matrix.add", std::move(addNotices));
+    if (duplicate && addHelp)
+    {
+        addHelp->title = addConnection.getButtonText();
+        addHelp->summary = hint;
+        addHelp->detail = "The connection keeps its current amount.";
+    }
+    attachHelp(addConnection, addHelp);
 
     auto* route = workspaceTransferRoute();
     transferRegion.setVisible(route != nullptr);

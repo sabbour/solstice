@@ -640,6 +640,13 @@ TEST_CASE("A right-click or Shift+F10 on a knob sends a typed context request an
     CHECK(recorder.events.empty());
 
     knob.setContextCallback([&requests](const ControlContextRequest& request) { requests.push_back(request); });
+    CHECK(slider.getTooltip().contains("Shift+F10"));
+    auto assigned = knobModel();
+    assigned.modulation = ModulationVisual {};
+    knob.setModel(assigned);
+    CHECK(slider.getTooltip().contains("Modulation connected"));
+    knob.setModel(knobModel());
+    CHECK_FALSE(slider.getTooltip().contains("Modulation connected"));
     slider.mouseDown(mouseEvent(slider, centre, centre, 1, false, right));
     slider.mouseUp(mouseEvent(slider, centre, centre, 1, false, right));
     CHECK(knob.keyPressed(shiftF10));
