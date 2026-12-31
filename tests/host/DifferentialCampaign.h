@@ -61,7 +61,8 @@ enum class MidiFixture
     MusicalPluck,
     MusicalBass,
     MusicalChord,
-    MusicalPad
+    MusicalPad,
+    GrainPitch
 };
 
 struct ParameterEdit
