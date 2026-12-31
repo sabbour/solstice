@@ -1022,6 +1022,7 @@ The shell reads in table order at every scale. `Dirty` shows `SAVE` for a preset
 | Audio and MIDI settings | Maqam | MIDI inputs | Center | — | Tonic | Selector |
 | Audio and MIDI settings | All | MIDI inputs | Center | Each input | Enable MIDI input | Checkbox |
 | Audio and MIDI settings | All | Actions | Center | — | `Reset to Defaults` | Button |
+| Audio and MIDI settings | All | Actions | Center | — | `PRISM settings` | Button |
 | Audio and MIDI settings | All | Actions | Center | — | `Done` | Button |
 | MIDI settings | All | MPE | Center | — | `MPE` | Toggle |
 | MIDI settings | All | MPE | Center | — | `Zone` | Selector |

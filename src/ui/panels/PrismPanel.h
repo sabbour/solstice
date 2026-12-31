@@ -417,12 +417,15 @@ struct PrismPanelModel
     // The result selector changes the displayed match and its ranked previews, not the next match mode.
     bool canSwitchResult { false };
     juce::String resultMode { "factory" };
+    // The controller clears this when Small is cached or the user has a token.
+    bool needsHuggingFaceToken { false };
 };
 
 /** One user action of the PRISM panel. Any thread can read it. It cannot fail. */
 enum class PrismActionKind
 {
     OpenFile,         // Open file
+    OpenHuggingFaceSettings, // Open the PRISM section of Settings.
     DropFile,         // a file drop. value has the full path.
     Cancel,           // Cancel of the running job. An empty value cancels it. The job tray sends the job ID, and another ID does nothing.
     SelectSource,     // a recent source row. value has the source ID.
@@ -609,6 +612,8 @@ public:
 
     /** Returns the Open file button. The panel owns it. */
     ActionButton& openButton() noexcept { return open_; }
+    /** The panel owns the shortcut to the PRISM section of Settings. */
+    ActionButton& tokenSettingsButton() noexcept { return tokenSettings_; }
     /** Returns the Cancel button. It shows only while state is Importing. The panel owns it. */
     ActionButton& cancelButton() noexcept { return cancel_; }
     /** Returns the error banner. It shows only while state is Failed. The panel owns it. */
@@ -775,6 +780,8 @@ private:
     ActionButton changeSource_ { "Change source", ActionButton::Variant::Secondary };
     std::function<void(const PrismAction&)> callback_;
     ActionButton open_ { "Open file", ActionButton::Variant::Primary };
+    ActionButton tokenSettings_ { "Open Settings", ActionButton::Variant::Secondary };
+    MessageBanner tokenNotice_;
     ActionButton cancel_ { "Cancel", ActionButton::Variant::Secondary };
     ListRow activity_;
     ProgressBar activityProgress_;

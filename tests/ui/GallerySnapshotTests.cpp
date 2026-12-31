@@ -580,6 +580,34 @@ TEST_CASE("The SYNTH page shows a live trace for each source on the full canvas"
     shell.setPage(nullptr, {});
 }
 
+TEST_CASE("MuScriptor Small first use and token settings match the committed snapshots")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    const auto update = updateSnapshots();
+    for (const auto width : { normalWidth, narrowWidth })
+    {
+        ui::PrismPanel prism;
+        ui::PrismPanelModel model;
+        model.needsHuggingFaceToken = true;
+        model.youtube.state = ui::PrismYouTubeState::Ready;
+        prism.setModel(model);
+        ui::AppShell shell;
+        shell.setNavigationVisible(true);
+        shell.setPrismCallback([] {});
+        shell.setSelectedTab(ui::EditorTab::Prism);
+        shell.setPage(&prism, ui::editorTabName(ui::EditorTab::Prism));
+        shell.setSize(width, ui::tokens::canvas::height);
+        checkSnapshot(shell, "prism-token-needed-" + juce::String(width), update);
+        shell.setPage(nullptr, {});
+    }
+    for (const auto& [suffix, scale] : canvasScales)
+    {
+        gallery::editor::TopBarFixture fixture(gallery::editor::TopBarView::AudioMidi, scale);
+        fixture.audioMidi().showPrismSettings();
+        checkSnapshot(fixture.shell(), juce::String("dialog-prism-token-") + suffix, update);
+    }
+}
+
 TEST_CASE("The PRISM local source panel matches the committed snapshots on the full canvas and at 75%")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
