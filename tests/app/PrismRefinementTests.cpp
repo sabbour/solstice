@@ -701,6 +701,28 @@ TEST_CASE("PRISM refinement preserves completed pairs on cancellation, stale inp
     CHECK_FALSE(result.best.document);
 }
 
+TEST_CASE("PRISM refinement waits for sound on each audible clip and accepts a quiet tail")
+{
+    auto input = request(2);
+    const auto& first = input.clips[0].clip.reference;
+    auto silence = input.clips[1].clip.reference;
+    std::fill(silence.samples.begin(), silence.samples.end(), 0.0F);
+    input.initialAudio = {first, silence};
+    auto tail = silence;
+    tail.samples.back() = 1.0e-8F;
+    std::size_t draws = 0;
+    input.evaluated = [&](const auto&, auto, const auto&) { ++draws; };
+    const auto result = app::runPrismRefinement(input,
+        [&](const auto&, const auto& render, const auto&) {
+            if (render.seed == 0)
+                return first;
+            return draws == 1 ? tail : silence;
+        }, {}, [&] { return draws == 3; });
+    REQUIRE(result.status == app::PrismRefinementStatus::Cancelled);
+    REQUIRE(result.best.audio.size() == 2);
+    CHECK(equal(result.best.audio[1], tail));
+}
+
 TEST_CASE("PRISM refinement reuses a supplied baseline and rejects invalid baseline audio")
 {
     auto input = request();

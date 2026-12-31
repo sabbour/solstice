@@ -523,14 +523,21 @@ PrismAudioScore combined(const std::vector<PrismAudioScore>& scores)
     return {true, loss, std::floor(100.0 / (1.0 + loss))};
 }
 
-bool better(const std::vector<PrismAudioScore>& next, const std::vector<PrismAudioScore>& best)
+bool better(const PrismRefinementSnapshot& next, const PrismRefinementSnapshot& baseline,
+            const std::vector<PrismRefinementClip>& clips)
 {
-    if (next.size() != best.size())
-        return false;
-    for (std::size_t index = 0; index < next.size(); ++index)
-        if (next[index].loss > best[index].loss)
+    bool restoresSound = false;
+    for (std::size_t i = 0; i < clips.size(); ++i) {
+        if (next.audio[i].silent() && ! clips[i].clip.reference.silent())
             return false;
-    return combined(next).loss < combined(best).loss;
+        if (! baseline.document)
+            continue;
+        if (baseline.audio[i].silent() && ! clips[i].clip.reference.silent())
+            restoresSound = true;
+        else if (next.scores[i].loss > baseline.scores[i].loss)
+            return false;
+    }
+    return ! baseline.document || restoresSound || next.combined.loss < baseline.combined.loss;
 }
 
 bool finite(const PrismRenderAudio& audio)
@@ -668,7 +675,8 @@ PrismRefinementResult runPrismRefinement(
         }
         result.initial.document = request.document;
         result.initial.combined = combined(result.initial.scores);
-        result.best = result.initial;
+        if (better(result.initial, result.best, request.clips))
+            result.best = result.initial;
     }
     const auto interruption = [&]() -> std::optional<PrismRefinementStatus> {
         if (stopped(cancelled))
@@ -755,16 +763,14 @@ PrismRefinementResult runPrismRefinement(
         for (const auto& score : snapshot.scores)
             losses.push_back(score.loss);
         ++result.evaluations;
-        bool improved = false;
-        if (! result.initial.document) {
+        const bool baseline = ! result.initial.document;
+        const bool improved = better(snapshot, result.best.document ? result.best : result.initial, request.clips);
+        if (baseline)
             result.initial = snapshot;
-            result.best = snapshot;
-            improved = true;
-        } else if (better(snapshot.scores, result.best.scores)) {
+        if (improved) {
             result.best = std::move(snapshot);
-            improved = true;
+            result.improved = ! baseline;
         }
-        result.improved = better(result.best.scores, result.initial.scores);
         if (improved && result.improved)
             result.changes = changes(result.best, true);
         if (request.scored)
@@ -850,6 +856,8 @@ PrismRefinementResult runPrismRefinement(
                     problem.empty() ? "A PRISM refinement evaluation failed." : problem);
     if (searchResult.status != prism::PrismCmaEsStatus::Completed)
         return fail(PrismRefinementStatus::InvalidInput, "The PRISM refinement search is invalid.");
+    if (! result.best.document)
+        return fail(PrismRefinementStatus::EvaluationFailed, "PRISM found no playable candidate during refinement.");
     result.status = PrismRefinementStatus::Completed;
     return result;
 }
