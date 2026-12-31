@@ -10998,7 +10998,7 @@ TEST_CASE("nonzero Multi-mod feedback routes remain blocked")
             }
 }
 
-TEST_CASE("Keytracking modes combine on the summed offset like Equator2")
+TEST_CASE("Keytracking mode edit combines curve 2 with the summed offset like Equator2")
 {
     const GeneratedAssets assets;
     const auto setLane = [] (std::string bytes, int lane, const char* mode, const char* amount)
@@ -11025,27 +11025,32 @@ TEST_CASE("Keytracking modes combine on the summed offset like Equator2")
         REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*parsed.document));
         return rms (renderGraph (*compiled.preset).left);
     };
-    const auto routed = [&] (const char* mode, bool add)
+    const auto routed = [&] (int mode, bool add)
     {
-        auto bytes = setLane (setLane (*base->bytes(), 1, "0", "0.1"), 2, mode, "0.5");
+        auto bytes = setLane (setLane (*base->bytes(), 1, "0", "0.1"), 2, mode == 0 ? "1" : "0", "0.5");
         auto document = preset::parse (std::move (bytes)).document;
         document = withRoute (*document, "Keytracking 2:0", "Source 1:0");
         if (add)
             document = withRoute (*document, "Keytracking 1:0", "Source 1:0");
-        return level (*document->bytes());
+        const auto plan = preset::planKeytrackingMode (*document, 2, mode);
+        REQUIRE(plan.valid());
+        const auto edited = preset::apply (*document, plan.plan);
+        REQUIRE(edited.valid());
+        return level (*edited.document->bytes());
     };
     const auto fixed = [&] (const char* value)
     {
         return level (*graphEdit (*base, "Source 1 Level", value)->bytes());
     };
+    CHECK(routed (0, true) == doctest::Approx (fixed ("0.8")).epsilon (1e-5));
     // Scale alone gives the product. Scale with an addition multiplies the sum.
-    CHECK(routed ("1", false) == doctest::Approx (fixed ("0.7")).epsilon (1e-5));
-    CHECK(routed ("1", true) == doctest::Approx (fixed ("0.25")).epsilon (1e-5));
+    CHECK(routed (1, false) == doctest::Approx (fixed ("0.7")).epsilon (1e-5));
+    CHECK(routed (1, true) == doctest::Approx (fixed ("0.25")).epsilon (1e-5));
     // Limit MAX keeps the smaller offset. Alone, it gives its own value.
-    CHECK(routed ("2", false) == doctest::Approx (fixed ("0.7")).epsilon (1e-5));
-    CHECK(routed ("2", true) == doctest::Approx (fixed ("0.3")).epsilon (1e-5));
+    CHECK(routed (2, false) == doctest::Approx (fixed ("0.7")).epsilon (1e-5));
+    CHECK(routed (2, true) == doctest::Approx (fixed ("0.3")).epsilon (1e-5));
     // Limit MIN keeps the larger offset.
-    CHECK(routed ("3", true) == doctest::Approx (fixed ("0.7")).epsilon (1e-5));
+    CHECK(routed (3, true) == doctest::Approx (fixed ("0.7")).epsilon (1e-5));
 }
 
 TEST_CASE("an Equator 1 level gate envelope does not enter a Keytracking limit")

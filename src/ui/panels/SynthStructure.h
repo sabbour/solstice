@@ -94,6 +94,14 @@ struct RenameMacro
     std::uint64_t generation;
 };
 
+/** A value copy of the one-based curve number and mode. Any thread can copy it without failure. */
+struct SetKeytrackingMode
+{
+    int curve;
+    KeytrackingMode mode;
+    std::uint64_t generation;
+};
+
 /**
  * One edit from the SYNTH page or the lower workspace. A ControlEvent has a
  * schema ID or a modulation connection ID. A NodeEvent has a 5D curve ID or a
@@ -102,7 +110,7 @@ struct RenameMacro
  * until the app stops reading it. The view sends the edit on the JUCE message
  * thread. The event is a copy. The receiver can keep it.
  */
-using SynthPageAction = std::variant<ControlEvent, NodeEvent, XyEvent, RenameMacro>;
+using SynthPageAction = std::variant<ControlEvent, NodeEvent, XyEvent, RenameMacro, SetKeytrackingMode>;
 /** Receives each edit from the SYNTH page or the lower workspace. The callback must not delete the view. */
 using SynthPageCallback = std::function<void(const SynthPageAction&)>;
 } // namespace solstice::ui

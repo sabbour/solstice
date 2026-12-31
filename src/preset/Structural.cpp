@@ -4,6 +4,7 @@
 #include "CurveFile.h"
 
 #include <algorithm>
+#include <charconv>
 #include <tuple>
 #include <cmath>
 #include <cstdlib>
@@ -2800,6 +2801,40 @@ bool orderedKeytracking(const std::vector<const KeytrackingPoint*>& points)
         previous = value;
     }
     return true;
+}
+
+std::optional<int> KeytrackingCurve::modeIndex() const
+{
+    double value = 0.0;
+    const auto* end = mode.value.data() + mode.value.size();
+    const auto [stop, error] = std::from_chars(mode.value.data(), end, value, std::chars_format::fixed);
+    if (error != std::errc{} || stop != end || !(value >= 0 && value <= 3) || std::trunc(value) != value)
+        return std::nullopt;
+    return static_cast<int>(value);
+}
+
+PlanResult planKeytrackingMode(const PresetDocument& document, std::size_t curve, int mode)
+{
+    if (curve < 1 || curve > 4 || mode < 0 || mode > 3)
+        return {{}, {blocked("The Keytracking curve or mode is invalid.")}};
+    const KeytrackingCurve* target = nullptr;
+    for (const auto& entry : document.keytrackingCurves())
+    {
+        if (entry.curve != curve)
+            continue;
+        if (target)
+            return {{}, {blocked("The preset repeats the Keytracking curve.")}};
+        target = &entry;
+    }
+    if (!target || target->points.empty() || target->mode.valueSpan.start == target->mode.valueSpan.end)
+        return {{}, {missing("The Keytracking curve or its mode is missing.")}};
+    const auto stored = target->modeIndex();
+    if (!stored)
+        return {{}, {blocked("The stored Keytracking mode is unknown.")}};
+    if (*stored == mode)
+        return plan(document, {});
+    return plan(document, {attributeReplacement(document, target->mode, std::to_string(mode),
+        "KEYTRACKING" + std::to_string(curve) + ".mode")});
 }
 
 PlanResult planKeytrackingPointAdd(const PresetDocument& document, std::size_t curve,

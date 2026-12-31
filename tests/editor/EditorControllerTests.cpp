@@ -506,6 +506,64 @@ std::filesystem::path writePreset(const char* name, const std::string& bytes)
 }
 } // namespace
 
+TEST_CASE("Keytracking mode edit saves and reopens curve 2 in both editors")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    for (const auto profile : {editor::ShellProfile::Desktop, editor::ShellProfile::Plugin})
+    {
+        RecordingEngine engine;
+        editor::EditorPlatform platform;
+        platform.profile = profile;
+        editor::EditorController controller(engine, std::move(platform));
+        editor::EditorView view;
+        controller.attach(view);
+        auto& session = controller.session();
+        auto& wiring = controller.wiring();
+        REQUIRE(wiring.addConnection("Keytracking 2:0", "Source 1:0", wiring.documentGeneration(), 0.5).changed);
+        auto bytes = *session.document()->bytes();
+        bytes.insert(bytes.find("</EQUATOR_PRESET>"), "  <Future flag=\"keep &amp; exact\"/>\r\n");
+        const auto offset = bytes.find("<KEYTRACKING2 mode=\"2\"");
+        REQUIRE(offset != std::string::npos);
+        const auto token = offset + std::string("<KEYTRACKING2 mode=\"").size();
+        bytes.replace(token, 1, "2.0");
+        const auto file = writePreset("curve-mode.equatorpreset", bytes);
+        REQUIRE(session.open(file).ok);
+        controller.documentReplaced();
+        auto* square = dynamic_cast<juce::Button*>(component(view.workspace(), "workspace.keytracking.curve.2"));
+        auto* box = dynamic_cast<ui::ComboBox*>(component(view.workspace(), "workspace.keytracking.mode"));
+        REQUIRE(square != nullptr);
+        REQUIRE(box != nullptr);
+        square->onClick();
+        REQUIRE(box->shownText() == "Limit MAX");
+        const auto generation = wiring.documentGeneration();
+        CHECK_FALSE(wiring.synth(ui::SetKeytrackingMode { 2, ui::KeytrackingMode::LimitMax, generation }).changed);
+        CHECK(*session.document()->bytes() == bytes);
+        engine.commits.clear();
+        REQUIRE(box->keyPressed(juce::KeyPress(juce::KeyPress::downKey)));
+        bytes.replace(token, 3, "3");
+        REQUIRE(engine.commits.size() == 1);
+        CHECK(*engine.commits.back().document->bytes() == bytes);
+        REQUIRE(session.save().ok);
+        REQUIRE(session.open(file).ok);
+        controller.documentReplaced();
+        std::filesystem::remove(file);
+        square->onClick();
+        CHECK(box->shownText() == "Limit MIN");
+        CHECK_FALSE(wiring.synth(ui::SetKeytrackingMode { 2, ui::KeytrackingMode::Add, generation }).ok());
+        CHECK(*session.document()->bytes() == bytes);
+
+        bytes.replace(token, 1, "7");
+        REQUIRE(session.newFromTemplate(solstice::preset::parse(bytes).document).ok);
+        controller.documentReplaced();
+        square->onClick();
+        CHECK(box->shownText() == "Mode 7");
+        CHECK(box->model().readOnly);
+        CHECK_FALSE(wiring.synth(ui::SetKeytrackingMode { 2, ui::KeytrackingMode::Add, wiring.documentGeneration() }).ok());
+        CHECK(*session.document()->bytes() == bytes);
+        controller.detach();
+    }
+}
+
 TEST_CASE("Effect chain file: desktop and plug-in round trip, cancel, invalid and stale chooser")
 {
     const juce::ScopedJuceInitialiser_GUI juce;

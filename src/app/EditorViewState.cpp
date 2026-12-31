@@ -186,7 +186,7 @@ EditResult applyControl(EditorViewState& state, const ui::ControlEvent& event)
 
 EditResult applySynthAction(EditorViewState& state, const ui::SynthPageAction& action)
 {
-    if (std::holds_alternative<ui::RenameMacro>(action))
+    if (std::holds_alternative<ui::RenameMacro>(action) || std::holds_alternative<ui::SetKeytrackingMode>(action))
         return EditResult::Ignored;
     if (const auto* control = std::get_if<ui::ControlEvent>(&action))
         return applyControl(state, *control);
