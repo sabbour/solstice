@@ -5413,6 +5413,7 @@ PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate
     releaseGateAttack = gateCoefficient (0.001);
     releaseGateDecay = gateCoefficient (0.2);
     releaseGateHold = static_cast<std::uint32_t> (0.02 * sampleRate);
+    presetBendRange = preset.mpePitchBendRange;
     midiTransformer.beginBlock (rate, 120.0, {}, 0);
     if (preset.noteSources)
     {
@@ -6176,6 +6177,7 @@ void PresetProcessor::processBlock (
         }
         dispatchMidi (event);
     };
+    midiTransformer.setBendRange (performance.bendRange < 0 ? presetBendRange : static_cast<float> (performance.bendRange));
     midiTransformer.beginBlock (rate, performance.tempoBpm, performance.config, performance.transport,
                                 performanceFrame, processMidi);
     std::array<float, maxRuntimeRoutes> globalMacroOffsets {};

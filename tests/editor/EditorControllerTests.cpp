@@ -1654,6 +1654,7 @@ TEST_CASE("Performance settings convert to the view and back without loss")
     config.chords.scale = solstice::synth::PerformanceScale::Major;
     config.chords.shapes[0] = solstice::synth::ChordShape::Triad;
     config.chords.strum = -40;
+    config.chords.gestures = {true, false, true, false, true};
     config.chords.subdivision = 0;
     config.arpeggiator = true;
     config.layers[1] = { 12, 1, 16, solstice::synth::ArpFeel::Straight, 3, 2, solstice::synth::ArpOrder::Up, 75 };

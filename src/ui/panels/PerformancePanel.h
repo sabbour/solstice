@@ -83,6 +83,7 @@ struct PerformanceSettings
     bool invert { false };
     int strum { 0 };        // -100 to 100 percent
     int subdivision { 12 }; // division index, 12 is 1/2 beat
+    bool chordPress {}, chordGlide {}, chordSlide {}, chordStrike {}, chordLift {};
 
     bool arpeggiator { false };
     int patternId { 0 };

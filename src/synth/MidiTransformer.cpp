@@ -177,7 +177,7 @@ bool samePerformanceConfig (const PerformanceConfig& a, const PerformanceConfig&
     const auto& x = a.chords;
     const auto& y = b.chords;
     if (x.enabled != y.enabled || x.root != y.root || x.scale != y.scale || x.shapes != y.shapes
-        || x.bass != y.bass || x.invert != y.invert || x.strum != y.strum
+        || x.bass != y.bass || x.invert != y.invert || x.strum != y.strum || x.gestures != y.gestures
         || x.subdivision != y.subdivision || a.arpeggiator != b.arpeggiator || a.patternId != b.patternId || a.swing != b.swing
         || a.hold != b.hold || a.sync != b.sync || a.freeBeatMs != b.freeBeatMs || a.arpStart != b.arpStart
         || a.routes != b.routes || a.audioEffects != b.audioEffects)
@@ -300,7 +300,7 @@ void MidiTransformer::beginBlockImpl (double sampleRate, double newTempo, const 
     const bool chordChange = old.chords.enabled != config.chords.enabled || (config.chords.enabled
         && (old.chords.root != config.chords.root || old.chords.scale != config.chords.scale
             || old.chords.shapes != config.chords.shapes || old.chords.bass != config.chords.bass
-            || old.chords.invert != config.chords.invert));
+            || old.chords.invert != config.chords.invert || old.chords.gestures != config.chords.gestures));
     now = frameNumber;
     blockStart = frameNumber;
     const bool switchTool = old.arpeggiator != config.arpeggiator || chordChange;
@@ -483,9 +483,22 @@ void MidiTransformer::inputImpl (const MidiEvent& event, Emit emit) noexcept
     }
     if (gesture (event))
     {
+        auto output = event;
         if (! event.globalBend)
+        {
             rememberGesture (event);
-        emit (event);
+            if (config.chords.enabled && config.chords.gestures != ChordGestures {})
+                for (auto& key : keys)
+                    if (key.active && key.held && key.channel == event.channel && key.local == event.local
+                        && key.degree >= 0)
+                    {
+                        if (voiceChord (key) && ! config.arpeggiator)
+                            updateChord (key, emit);
+                        if (event.type == MidiEvent::Type::PitchBend && key.direction != 0)
+                            output.value = 8192;
+                    }
+        }
+        emit (output);
     }
 }
 
@@ -584,6 +597,9 @@ void MidiTransformer::releaseKey (std::size_t index, int velocity, Emit emit, bo
 void MidiTransformer::pitches (Key& key) noexcept
 {
     key.count = 0;
+    key.degree = key.melody = -1;
+    key.direction = 0;
+    key.open = key.seventh = false;
     const auto add = [&] (int pitch)
     {
         if (pitch >= 0 && pitch <= 127 && key.count < key.pitches.size())
@@ -671,6 +687,79 @@ void MidiTransformer::pitches (Key& key) noexcept
         if (key.pitches[i] >= 0 && key.pitches[i] <= 127)
             key.pitches[valid++] = key.pitches[i];
     key.count = valid;
+    if (valid > 0 && config.chords.gestures != ChordGestures {})
+    {
+        key.degree = index;
+        key.original = key.pitches;
+        key.originalCount = valid;
+        key.melody = key.pitches[valid - 1];
+        voiceChord (key);
+    }
+}
+
+bool MidiTransformer::voiceChord (Key& key) noexcept
+{
+    const auto& switches = config.chords.gestures;
+    const auto seventh = switches.press && key.gesture.pressure > (key.seventh ? 80 : 95);
+    const auto open = switches.slide && key.gesture.slide > (key.open ? 80 : 95);
+    const double distance = (key.gesture.bend - 8192) * static_cast<double> (bendRange) / 8192.0;
+    const int direction = ! switches.glide ? 0
+        : distance >= 1.0 || (key.direction > 0 && distance >= 0.5) ? 1
+        : distance <= -1.0 || (key.direction < 0 && distance <= -0.5) ? -1 : 0;
+    if (key.seventh == seventh && key.open == open && key.direction == direction)
+        return false;
+    key.seventh = seventh;
+    key.open = open;
+    key.direction = direction;
+    key.count = 0;
+    const auto add = [&] (int pitch)
+    {
+        const auto end = key.pitches.begin() + key.count;
+        if (pitch >= 0 && pitch <= 127 && std::find (key.pitches.begin(), end, pitch) == end)
+            key.pitches[key.count++] = pitch;
+    };
+    const auto& intervals = config.chords.scale == PerformanceScale::Major ? major : minor;
+    const auto inner = config.chords.bass && key.note >= 12 ? 2U : 1U;
+    for (std::size_t i = 0; i < key.originalCount; ++i)
+    {
+        auto pitch = key.original[i];
+        if (i + 1 == key.originalCount)
+        {
+            if (direction != 0)
+            {
+                pitch += direction;
+                if (std::find (intervals.begin(), intervals.end(), wrap (pitch - config.chords.root)) == intervals.end())
+                    pitch += direction;
+            }
+            key.melody = pitch;
+        }
+        else if (open && i == inner)
+            pitch += 12;
+        add (pitch);
+    }
+    if (seventh)
+        add (key.note + scalePitch (key.degree + 6, config.chords) - scalePitch (key.degree, config.chords));
+    return true;
+}
+
+void MidiTransformer::updateChord (Key& key, Emit emit) noexcept
+{
+    const auto mask = static_cast<std::uint16_t> (1U << (&key - keys.data()));
+    const auto end = key.pitches.begin() + key.count;
+    for (auto& tone : tones)
+        if ((tone.owners & mask) != 0 && std::find (key.pitches.begin(), end, tone.pitch) == end)
+        {
+            tone.owners &= static_cast<std::uint16_t> (~mask);
+            if (tone.owners == 0)
+            {
+                release (tone, 0, emit);
+                tone = {};
+            }
+            else if (tone.pending)
+                if (const auto* remaining = owner (tone))
+                    schedule (tone, *remaining);
+        }
+    addTones (key, emit, true);
 }
 
 const MidiTransformer::Key* MidiTransformer::owner (const Tone& tone) const noexcept
@@ -690,7 +779,8 @@ void MidiTransformer::schedule (Tone& tone, const Key& key) noexcept
 
 std::uint64_t MidiTransformer::strumDeadline (const Key& key, int pitch, int tuningCents) const noexcept
 {
-    if (config.chords.strum == 0)
+    const bool roll = config.chords.gestures.strike && key.degree >= 0;
+    if (config.chords.strum == 0 && ! roll)
         return key.frame;
     decltype (key.pitches) sorted {};
     std::size_t count = 0;
@@ -706,7 +796,9 @@ std::uint64_t MidiTransformer::strumDeadline (const Key& key, int pitch, int tun
         if (sorted[i] == tunedPitch (pitch, tuningCents))
             position = config.chords.strum < 0 ? count - 1 - i : i;
     const auto amount = static_cast<long double> (std::abs (config.chords.strum)) / 100.0L;
-    const auto gap = static_cast<long double> (rate) * std::pow (amount, 10.0L / 3.0L);
+    auto gap = static_cast<long double> (rate) * (amount == 0 ? 0.03L : std::pow (amount, 10.0L / 3.0L));
+    if (roll)
+        gap *= (127 - key.velocity) / 126.0L;
     return static_cast<std::uint64_t> (deadline (static_cast<std::int64_t> (key.frame), gap * position));
 }
 
@@ -731,7 +823,7 @@ void MidiTransformer::emitGesture (const Key& key, std::uint64_t serial, int lay
         event.performanceLayer = static_cast<std::int8_t> (layer);
         emit (event);
     };
-    if (key.gesture.hasBend) send (MidiEvent::Type::PitchBend, key.gesture.bend);
+    if (key.gesture.hasBend) send (MidiEvent::Type::PitchBend, key.direction != 0 ? 8192 : key.gesture.bend);
     if (key.gesture.hasSlide) send (MidiEvent::Type::ControlChange, key.gesture.slide, 74);
     if (key.gesture.hasPressure) send (MidiEvent::Type::ChannelPressure, key.gesture.pressure);
 }
@@ -882,11 +974,21 @@ void MidiTransformer::keyEvent (const MidiEvent& event, Emit emit) noexcept
             key.held = false;
             return;
         }
+        if (! config.arpeggiator && config.chords.gestures.lift && event.velocity > 0)
+            for (auto& tone : tones)
+                if (tone.owners == (1U << index) && tone.pitch == key.melody && ! tone.pending)
+                {
+                    tone.owners = 0;
+                    tone.liftVelocity = event.velocity;
+                    tone.deadline = static_cast<std::uint64_t> (deadline (static_cast<std::int64_t> (now),
+                        rate * 0.2L * event.velocity / 127));
+                    break;
+                }
         releaseKey (index, event.velocity, emit);
         key = {};
         if (config.arpeggiator)
             stopEmpty (streamIndex (event.stream), emit);
-        if (! hasKeys (streamIndex (event.stream)))
+        if (config.chords.gestures != ChordGestures {} || ! hasKeys (streamIndex (event.stream)))
         {
             const bool channelHeld = std::any_of (keys.begin(), keys.end(), [&] (const Key& candidate)
                 { return candidate.active && candidate.channel == event.channel && candidate.local == event.local; });
@@ -922,38 +1024,13 @@ void MidiTransformer::keyEvent (const MidiEvent& event, Emit emit) noexcept
     pitches (key);
     if (! config.arpeggiator)
     {
-        for (std::size_t i = 0; i < key.count; ++i)
-        {
-            Tone* tone = nullptr;
-            for (auto& candidate : tones)
-                if (candidate.active && candidate.pitch == key.pitches[i] && candidate.channel == key.channel
-                    && candidate.local == key.local && candidate.stream == key.stream
-                    && candidate.tuningCents == key.outputTuningCents (key.pitches[i]))
-                { tone = &candidate; break; }
-            if (tone == nullptr)
-                for (auto& candidate : tones)
-                    if (! candidate.active) { tone = &candidate; break; }
-            if (tone == nullptr) { limit = true; continue; }
-            if (! tone->active)
+        for (auto& tone : tones)
+            if (tone.liftVelocity && tone.channel == key.channel && tone.local == key.local)
             {
-                *tone = {};
-                tone->active = true;
-                tone->pending = true;
-                tone->pitch = key.pitches[i];
-                tone->channel = key.channel;
-                tone->local = key.local;
-                tone->stream = key.stream;
-                tone->tuningCents = key.outputTuningCents (key.pitches[i]);
+                release (tone, tone.liftVelocity, emit);
+                tone = {};
             }
-            tone->owners |= static_cast<std::uint16_t> (1U << index);
-            if (const auto* first = owner (*tone))
-                schedule (*tone, *first);
-            if (tone->pending && tone->deadline <= now)
-            {
-                tone->pending = false;
-                strike (*tone, key, -1, emit);
-            }
-        }
+        addTones (key, emit, false);
         return;
     }
     auto& stream = clocks[key.stream];
@@ -977,6 +1054,58 @@ void MidiTransformer::keyEvent (const MidiEvent& event, Emit emit) noexcept
         }
 }
 
+void MidiTransformer::addTones (Key& key, Emit emit, bool moving) noexcept
+{
+    const auto mask = static_cast<std::uint16_t> (1U << (&key - keys.data()));
+    for (std::size_t i = 0; i < key.count; ++i)
+    {
+        const auto pitch = key.pitches[i];
+        Tone* tone = nullptr;
+        for (auto& candidate : tones)
+            if (candidate.active && candidate.pitch == pitch && candidate.channel == key.channel
+                && candidate.local == key.local && candidate.stream == key.stream
+                && candidate.tuningCents == key.outputTuningCents (pitch))
+            { tone = &candidate; break; }
+        if (tone == nullptr)
+            for (auto& candidate : tones)
+                if (! candidate.active) { tone = &candidate; break; }
+        if (tone == nullptr)
+            for (auto& candidate : tones)
+                if (candidate.liftVelocity)
+                {
+                    release (candidate, candidate.liftVelocity, emit);
+                    candidate = {};
+                    tone = &candidate;
+                    break;
+                }
+        if (tone == nullptr) { limit = true; continue; }
+        if ((tone->owners & mask) != 0)
+            continue;
+        if (! tone->active)
+        {
+            *tone = {};
+            tone->active = true;
+            tone->pending = true;
+            tone->pitch = pitch;
+            tone->channel = key.channel;
+            tone->local = key.local;
+            tone->stream = key.stream;
+            tone->tuningCents = key.outputTuningCents (pitch);
+        }
+        tone->liftVelocity = 0;
+        tone->owners |= mask;
+        if (moving)
+            tone->deadline = now;
+        else if (const auto* first = owner (*tone))
+            schedule (*tone, *first);
+        if (tone->pending && tone->deadline <= now)
+        {
+            tone->pending = false;
+            strike (*tone, key, -1, emit);
+        }
+    }
+}
+
 void MidiTransformer::stopEmpty (std::size_t stream, Emit emit) noexcept
 {
     if (hasKeys (stream))
@@ -990,6 +1119,16 @@ void MidiTransformer::stopEmpty (std::size_t stream, Emit emit) noexcept
 
 void MidiTransformer::clearChannel (const MidiEvent& event, Emit emit) noexcept
 {
+    for (auto& tone : tones)
+        if (tone.liftVelocity && tone.channel == event.channel && tone.local == event.local)
+        {
+            auto off = event;
+            off.performanceSerial = tone.serial;
+            off.stream = tone.stream;
+            off.note = tone.pitch;
+            emit (off);
+            tone = {};
+        }
     const auto stream = streamIndex (event.stream);
     for (std::size_t i = 0; i < keys.size(); ++i)
     {
@@ -1009,6 +1148,12 @@ void MidiTransformer::clearChannel (const MidiEvent& event, Emit emit) noexcept
 
 void MidiTransformer::clearOrigin (bool local, Emit emit) noexcept
 {
+    for (auto& tone : tones)
+        if (tone.liftVelocity && tone.local == local)
+        {
+            release (tone, 0, emit);
+            tone = {};
+        }
     for (auto& key : keys)
         if (key.active && key.local == local)
         {
@@ -1260,7 +1405,12 @@ void MidiTransformer::frameImpl (std::uint64_t frameNumber, Emit emit) noexcept
     if (! active())
         return;
     for (auto& tone : tones)
-        if (tone.active && tone.pending && frameNumber >= tone.deadline)
+        if (tone.liftVelocity && frameNumber >= tone.deadline)
+        {
+            release (tone, tone.liftVelocity, emit);
+            tone = {};
+        }
+        else if (tone.active && tone.pending && frameNumber >= tone.deadline)
         {
             const auto* key = owner (tone);
             if (key != nullptr)

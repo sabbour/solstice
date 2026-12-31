@@ -38,6 +38,11 @@ ui::PerformanceSettings performanceSettings(const synth::PerformanceConfig& conf
     result.invert = chords.invert;
     result.strum = chords.strum;
     result.subdivision = chords.subdivision;
+    result.chordPress = chords.gestures.press;
+    result.chordGlide = chords.gestures.glide;
+    result.chordSlide = chords.gestures.slide;
+    result.chordStrike = chords.gestures.strike;
+    result.chordLift = chords.gestures.lift;
 
     result.arpeggiator = config.arpeggiator;
     result.patternId = config.patternId;
@@ -79,6 +84,8 @@ synth::PerformanceConfig performanceConfig(const ui::PerformanceSettings& settin
     chords.invert = settings.invert;
     chords.strum = settings.strum;
     chords.subdivision = settings.subdivision;
+    chords.gestures = {settings.chordPress, settings.chordGlide, settings.chordSlide,
+                       settings.chordStrike, settings.chordLift};
 
     result.arpeggiator = settings.arpeggiator;
     result.patternId = settings.patternId;

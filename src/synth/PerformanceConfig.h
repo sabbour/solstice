@@ -82,6 +82,17 @@ inline constexpr std::array<BeatDivision, 17> performanceDivisions {{
     {1, 6}, {1, 4}, {1, 3}, {1, 2}, {2, 3}, {1, 1}, {3, 2}, {2, 1}
 }};
 
+/** Optional chord responses. Any thread can copy or compare these values without failure. */
+struct ChordGestures
+{
+    bool press = false, glide = false, slide = false, strike = false, lift = false;
+    [[nodiscard]] constexpr bool operator!= (const ChordGestures& other) const noexcept
+    {
+        return press != other.press || glide != other.glide || slide != other.slide
+            || strike != other.strike || lift != other.lift;
+    }
+};
+
 /** Fixed Smart Chord values. The caller owns them. Any thread can copy them without failure. */
 struct SmartChordConfig
 {
@@ -94,7 +105,22 @@ struct SmartChordConfig
     bool invert = false;
     int strum = 0;
     int subdivision = 12;
+    ChordGestures gestures;
 };
+
+/** Any thread. Returns an independent copy of the Dreamy chord settings without allocation or failure. */
+[[nodiscard]] inline constexpr SmartChordConfig dreamySmartChords() noexcept
+{
+    SmartChordConfig result;
+    result.enabled = true;
+    result.root = 0;
+    result.scale = PerformanceScale::Major;
+    result.bass = false;
+    for (std::size_t degree = 0; degree < 7; ++degree)
+        result.shapes[degree] = ChordShape::Triad;
+    result.gestures = {true, true, true, true, true};
+    return result;
+}
 
 /** One pattern layer. The caller owns it. Any thread can copy it without failure. */
 struct ArpLayer

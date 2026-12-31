@@ -711,6 +711,105 @@ TEST_CASE("a live macro update keeps a held note and the rack tail without alloc
     CHECK(std::any_of (output.left.begin(), output.left.end(), [] (float sample) { return sample != 0.0F; }));
 }
 
+TEST_CASE("Smart Chord gestures keep the original melody and leave other fingers sounding")
+{
+    Harness h;
+    h.config.chords = dreamySmartChords();
+    h.begin();
+    h.transformer.setBendRange (2);
+    allocationCount = 0;
+    countAllocations = true;
+    h.input (note (0, 60, 127));
+    h.input (note (0, 60, 127, 3));
+    h.input (gesture (MidiEvent::Type::ChannelPressure, 96, 1));
+    h.input (gesture (MidiEvent::Type::ChannelPressure, 95, 2));
+    h.input (gesture (MidiEvent::Type::ControlChange, 100, 3));
+    h.input (gesture (MidiEvent::Type::ControlChange, 90, 4));
+    h.input (gesture (MidiEvent::Type::PitchBend, 8500, 5));
+    const auto vibrato = h.output[h.count - 1].event;
+    h.input (gesture (MidiEvent::Type::PitchBend, 12288, 6));
+    h.input (gesture (MidiEvent::Type::PitchBend, 12287, 7));
+    h.input (gesture (MidiEvent::Type::PitchBend, 4096, 8));
+    h.input (gesture (MidiEvent::Type::PitchBend, 8192, 9));
+    h.input (gesture (MidiEvent::Type::ChannelPressure, 80, 10));
+    h.input (gesture (MidiEvent::Type::ControlChange, 80, 11));
+    h.input (off (12, 60, 0));
+    h.input (off (13, 60, 0, 3));
+    countAllocations = false;
+    CHECK(allocationCount == 0);
+    CHECK(vibrato.value == 8500);
+    for (std::size_t i = 0; i < h.count; ++i)
+        if (h.output[i].frame >= 6 && h.output[i].frame <= 8
+            && h.output[i].event.type == MidiEvent::Type::PitchBend)
+            CHECK(h.output[i].event.value == 8192);
+    const auto notes = h.notes();
+    std::vector<int> changes;
+    for (const auto& result : notes)
+        if (result.frame > 0 && result.frame < 12)
+        {
+            CHECK(result.event.channel == 2);
+            changes.push_back (result.event.type == MidiEvent::Type::NoteOn ? result.event.note : -result.event.note);
+        }
+    CHECK(changes == std::vector<int> {71, -64, 76, -67, 69, -69, 65, -65, 67, -71, -76, 64});
+    REQUIRE(notes.size() == 24);
+    for (std::size_t i = 0; i < 3; ++i)
+    {
+        CHECK(notes[3 + i].event.performanceSerial == notes[21 + i].event.performanceSerial);
+        CHECK(notes[21 + i].frame == 13);
+    }
+}
+
+TEST_CASE("Smart Chord Strike and Lift keep sample deadlines and cancel pending notes")
+{
+    Harness h;
+    h.config.chords = dreamySmartChords();
+    h.begin();
+    h.input (note (0, 60, 1));
+    h.play (3000, 127);
+    CHECK(h.strikes() == std::vector<std::uint64_t> {0, 1440, 2880});
+    h.key (gesture (MidiEvent::Type::PitchBend, 8400), 3000, 127);
+    h.key (off (0, 60, 127), 3001, 127);
+    h.play (12601, 127);
+    REQUIRE(h.notes().size() == 7);
+    h.play (12602, 127);
+    REQUIRE(h.notes().size() == 8);
+    CHECK(h.notes().back().event.note == 69);
+    CHECK(h.notes().back().frame == 12601);
+    h.key (note (0, 60, 1), 12602, 127);
+    h.key (off (0, 60, 127), 12603, 127);
+    h.play (16000, 127);
+    CHECK(h.notes().size() == 10);
+    h.key (note (0, 60, 127), 16000, 127);
+    h.key (off (0, 60, 127), 16001, 127);
+    h.key (gesture (MidiEvent::Type::AllSoundOff, 0), 16002, 127);
+    REQUIRE(h.output[h.count - 1].event.type == MidiEvent::Type::AllSoundOff);
+    const auto stopped = h.count;
+    h.play (27000, 127);
+    CHECK(h.count == stopped);
+    PerformanceActivity activity;
+    h.transformer.activity (activity);
+    CHECK(activity.notes == std::array<std::uint64_t, 2> {});
+}
+
+TEST_CASE("Smart Chord Press adds one scale seventh and respects shared pitches")
+{
+    Harness h;
+    h.config = chords();
+    h.config.chords.gestures.press = true;
+    h.begin();
+    h.input (note (0, 62));
+    h.input (note (0, 72));
+    h.input (gesture (MidiEvent::Type::ChannelPressure, 110, 1));
+    h.input (off (2, 72));
+    h.input (gesture (MidiEvent::Type::ChannelPressure, 0, 3));
+    const auto notes = h.notes();
+    REQUIRE(notes.size() == 11);
+    CHECK(notes[6].event.note == 83);
+    CHECK(notes.back().event.note == 72);
+    CHECK(notes.back().frame == 3);
+    CHECK(notes.back().event.performanceSerial == notes[3].event.performanceSerial);
+}
+
 TEST_CASE("Smart Chords share tones and preserve independent MPE channels")
 {
     Harness h;
