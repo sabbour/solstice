@@ -2,6 +2,12 @@
 
 Issue: [#68](https://github.com/sabbour/solstice/issues/68). Release: 0.2.0. Spec: [PRISM](../specs/PRISM.md). Architecture: [runtime threading](../ARCHITECTURE.md#runtime-threading). Visual contract: [mock gallery](../../.impeccable/mocks/README.md), PRISM mocks 30–34.
 
+## What to build next
+
+Keep the native synth and the search that adjusts preset controls. Improve how PRISM judges the sound before training larger models. Train Factory to find similar sounds across the installed library. Train From scratch to propose several different patches for one recording. Let the synth play them before choosing a winner.
+
+The [next PRISM design](phase-68-prism-match-quality.md) compares the installed models with the proposed replacements. It explains why the 200,000-patch experiment did not replace the small pilot and what to change before training again.
+
 ## What this phase delivers
 
 Mark a synth in a song and play the result in another key. The first slice selects factory presets with a model and refines copies. A later slice predicts a fresh patch from the audio. The user selects one mode per match and can compare separate runs. **Save As** creates a new Equator2 preset in **My presets**. Factory originals stay intact.
@@ -310,7 +316,7 @@ Both modes read bundled weights beside the app. Each match checks their exact si
 
 From scratch uses `scratch-model.onnx`, `scratch-match-model.json`, and `scratch-match-manifest.json`. The pin records the exact delivery manifest checksum and checkpoint SHA-256. The manifest retains output positions, active masks, dependencies, schema hashes, and feature contract. The training export writes `model.onnx` and `manifest.json`. The [delivery tool](../../tools/prism/scratch_delivery.py) reads that real export and verifies its hashes without changing it. It converts only the copied manifest to LF before hashing and writing it. Git and the package keep those same bytes.
 
-The bundled 7,500-patch checkpoint is an offline, provisional artifact, not a release selection. It preserves the pilot as the comparison control. The delivery passes the packaging and CPU inference checks. The desktop controller selects it in **From scratch** mode. The 200,000-patch training run and remaining sound-quality checks are tracked in #68 and #829.
+The desktop controller uses the bundled 7,500-patch pilot in **From scratch** mode. The [200,000-patch run](https://github.com/sabbour/solstice/issues/68#issuecomment-8216993583) finished without a clear improvement on new notes. The pilot remains the comparison model for the [next training experiments](phase-68-prism-match-quality.md).
 
 The trainer hashes the source files as checked out. Both LF and Windows CRLF hashes remain valid for the supported document schema, field schema, and scratch vocabulary. The delivery tool checks those hashes and the declared vocabulary without changing the training or dataset binding. It inspects the actual ONNX graph with the standard library, so packaging needs no new dependency. The native loader also checks the actual ONNX tensor names, types, and shapes with the installed CPU runtime. A self-reported model hash cannot turn an unrelated model into a scratch model.
 
@@ -461,14 +467,14 @@ An app test pumps the real JUCE message loop during simulated long downloads, mo
 
 ## What remains
 
-The current Factory classifier ranks presets from bundled weights. [#814](https://github.com/sabbour/solstice/pull/814) merged Factory controller integration, native CMA-ES, and the full spectral score. The From scratch trainer and export exist. The 7,500-patch training job and 200k render are separate work. The current release does not contain a trained From scratch model. The packaging path stays conditional until that artifact exists. The desktop controller connects the scratch loader, absolute-patch decoder, and mode selection. Neither mode has the target-hardware benchmark or the sealed listening acceptance in this design.
+Solstice bundles both trained models. [#814](https://github.com/sabbour/solstice/pull/814) connected Factory to the native search and spectral score. From scratch uses its own model and decoder. The remaining question is how well each saved preset plays a different melody within the available CPU budget.
 
 ## Build order
 
 Use one branch and worktree per slice. Keep training data outside Git. Bundle the trained weights and pins in Solstice. Factory weights never go to Hugging Face.
 
 1. **Factory match.** #814 merged controller integration for exact factory identities, bundled weights and pins, native CMA-ES, and full spectral scoring. Keep tests for model delivery, errors, identity, pins, stale results, original bytes, and offline loading.
-2. **Fresh patch.** Generate 50,000 to 200,000 independent valid patches and fixed-pitch renders. Train the fresh model. Export ONNX with CPU parity and copy its `model.onnx` and `manifest.json` into the delivery pin tool. Copy the tool's three output files into `tools/prism/` and commit those exact bytes. Keep checkpoints, coverage, raw audio, and training data outside Git. Materialize predictions from the neutral schema scaffold. Add mode selection and connect the scratch loader and decoder to the live controller without a Factory fallback. Test split isolation, unheard notes and velocities, output fields, assets, ranking, and both clip orders.
+2. **Fresh patch.** Compare the pilot with the [balanced training runs](phase-68-prism-match-quality.md#d-train-from-scratch-to-propose-different-instruments). Export the winning model to ONNX and compare CPU predictions with the training checkpoint. Use the delivery pin tool to package the model and its metadata together. Keep checkpoints, coverage, raw audio and training data outside Git.
 3. **Accept.** Measure speed and offline behavior for both installed models. Test **Discard**, failed saves, new UUIDs, and playback in Equator2. Add the Changeset with the user-visible implementation. Freeze the candidate and run the [blind test](#one-blind-listening-test) on reopened copies.
 
 ## Earlier work on the page and jobs

@@ -1,28 +1,51 @@
-# PRISM match quality
+# The next PRISM: Recreate the instrument behind the recording
 
-You want the synth from a song to sound right when you play your own melody. In **Best Match**, PRISM compares presets from your library with sounds it creates from scratch. You can audition the closest matches, change the notes and save the sound you prefer.
+Imagine a short synth pluck in a song. You want to play it an octave lower, hold the last note and hear the same instrument. The first few milliseconds give the pluck its bite. The filter closes as the note rings out. A quiet echo continues after you release the key.
 
-## Background
+Two presets can sound almost identical on the short note. Hold it down and one has a metallic shimmer under the tone. Play a chord and the other gets too loud. The next PRISM must tell those sounds apart, even if both score well on the original passage.
 
-This is the proposed next phase of [PRISM](PRISM.md). Today, **Factory** starts from installed presets. **From scratch** predicts a new patch. Both modes play the detected notes and adjust the sound. **Compare both** keeps the results separate so you can hear what each mode found.
+## What changes
 
-A good match on one note can fail on the next. For example, a pluck can start correctly but leave a faint metallic sound under a held note. A louder reverb can hide the difference on the original clip and overload the output on a chord. The saved preset needs to work in both situations.
+[PRISM today](PRISM.md) already plays the detected notes through the synth and adjusts the controls. Keep that part. Give it better sounds to start from and a better way to decide which changes sound right.
+
+| Today | Proposed change | What you hear |
+| --- | --- | --- |
+| Factory identifies a preset from a fixed list. | Search installed presets by how they sound. | A pluck from a new Soundpack can beat a familiar preset with the wrong decay. |
+| From scratch starts with one predicted patch. | Try several ways to produce the same tone. | A poor first guess about the waveform no longer decides the entire search. |
+| Compare both gives you two sets of results. | Best Match ranks the sounds together. | You can hear the closest alternatives without deciding which method to try first. |
 
 ## Behavior
 
-### Choose where to start
+### Follow one sound through Best Match
 
-**Best Match** gives both searches the same marked clips, notes and pins. They share one time limit. PRISM compares the sounds they produce and shows up to three distinct results in one list. Each result identifies its source. A Factory result also names the original preset and its Soundpack.
+Mark the pluck and select **Best Match**. PRISM gives both searches the same clips, notes and pinned settings. They share one time limit.
 
-**Factory** searches by sound. An installed preset can qualify even if the model never saw its name during training. After a Soundpack changes, PRISM updates its local search index. You can keep matching while it adds new entries. A removed preset cannot start a new match.
+**Factory** looks for the bite and decay of the pluck across the installed library. A preset recorded on a lower note can still be a good starting point. PRISM plays the closest presets with the notes from your clip before it decides which copies to adjust.
 
-**From scratch** tries several ways to make the sound without a factory preset. For example, a bright attack can come from a short filter sweep or a second source. Each starting patch must respect the same pinned controls. If a pin rules out one approach, PRISM tries the other valid starts.
+**From scratch** builds alternatives without a factory preset. One patch uses a bright sawtooth and a filter that closes quickly. Another combines a mellow tone with a short burst of noise. If you pin the waveform, PRISM keeps it and explores other ways to shape the attack.
+
+PRISM plays each alternative, adjusts the most promising ones and returns up to three distinct sounds. The best result can come from either search. A second Factory preset can outrank every new patch. Each result names its source, including the original preset and Soundpack for a library match.
+
+Play the results on the keyboard. Try a lower note, a harder strike and a chord. You can keep a less exact match if you prefer how it responds to your playing. **Save As** gives you an editable preset, not a recording of the phrase.
+
+### Choose a different search
 
 You can still choose either mode alone or use **Compare both** for separate results. **Best Match** becomes the default for new desktop users after acceptance. Solstice keeps an existing mode preference. The command line accepts `--mode best` and keeps `factory` as its default so existing scripts get the same search.
 
 ### Compare the sound
 
-PRISM compares the start of a note, its sustained tone and the sound after release. It also compares pitch movement, harmonics, stereo width, noise and echoes. A closer attack cannot hide a new continuous buzz under the note. Noise that belongs to the reference must remain audible.
+PRISM compares what happens over the life of a note. The same difference can be useful at one point and a defect at another.
+
+| Listen for | What a close match preserves |
+| --- | --- |
+| Attack and decay | The bite of the first strike and how quickly it softens |
+| Sustain and release | The body of a held note and what remains after key release |
+| Tone | The balance of the fundamental and its harmonics as the filter opens and closes |
+| Movement | The pitch glide, vibrato rate and depth, and changes in brightness or level |
+| Noise and distortion | A deliberate noisy attack or rough tone without a new layer of fizz under the sustain |
+| Space | Stereo width, the timing of each echo and the length of the reverb tail |
+
+For the pluck, a brief noise burst can be exactly right. The same noise throughout the sustain is a different sound. A filter that removes both also removes the bite. PRISM must prefer the result that keeps the burst and loses the unwanted layer.
 
 The comparison adjusts listening levels without changing the saved preset. PRISM checks both output channels before that adjustment. A render with a nonfinite sample or a peak above full scale cannot win. PRISM must not turn down the comparison to hide an overload.
 
@@ -35,6 +58,8 @@ The existing [time limit and playback controls](PRISM.md#mark-clips-and-start-a-
 If one search fails, **Best Match** identifies the unavailable mode and labels results from the other mode. It does not claim to have compared both. A request for a single mode never switches modes. If no valid result exists, PRISM explains why and keeps the open preset intact.
 
 ## Rules
+
+After a Soundpack changes, PRISM updates its local search index without retraining. Matching continues with the available entries. A removed preset cannot start a new match.
 
 Matching runs locally on the CPU with the installed models. It needs no first-use model download. Reference audio, Soundpack contents and the search index stay on the computer. The [PRISM data rules](PRISM.md#rules) apply to training and evaluation.
 
