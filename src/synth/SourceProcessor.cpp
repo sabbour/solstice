@@ -706,9 +706,13 @@ public:
             return item.source == SourceType::WavetableAsset && item.wavetable != nullptr
                 && item.wavetable->id == "sine";
         };
-        if (builtInSine (requested) && ! configuredBuiltInSine)
-            sineWarmupPending.fill (true);
-        configuredBuiltInSine = builtInSine (requested);
+        const auto sine = builtInSine (requested);
+        if (sine != configuredBuiltInSine || sineProcessed)
+            sineWarmupPending.fill (sine && ! configuredBuiltInSine);
+        if (! sine)
+            sineWarmup = {};
+        configuredBuiltInSine = sine;
+        sineProcessed = false;
         const auto levelRoute = [&] (const bool envelopeSource)
         {
             return std::any_of (newRoutes.begin(), newRoutes.end(), [envelopeSource] (const auto& route)
@@ -1372,6 +1376,14 @@ public:
     {
         if (same != nullptr && same->sampleRate != sampleRate)
             return;
+        // A second load primes unused slots only after the first load processed audio.
+        if (configuredBuiltInSine && same != nullptr && same->configuredBuiltInSine)
+        {
+            sineWarmupPending = same->sineWarmupPending;
+            if (same->sineProcessed)
+                sineWarmupPending.fill (false);
+            sineWarmup = same->sineWarmup;
+        }
         for (const auto* peer : peers)
             if (peer != nullptr)
                 nextVoiceSerial = std::max (nextVoiceSerial, peer->nextVoiceSerial);
@@ -1757,7 +1769,7 @@ private:
         if (config.envelopeSync && voice.ampAttackSeconds <= 0.0)
             return 1.0;
         if (usesRoutedMinimumAttack (voice))
-            return routedMinimumAttackSeconds * sampleRate;
+            return configuredBuiltInSine ? 2.0 * routedEnvelopeStep : routedMinimumAttackSeconds * sampleRate;
         // Equator2 plays an unsynced routed Attack of one tick or more for a whole number of ticks.
         // ADADR keeps the full Attack time.
         const auto samples = voice.ampAttackSeconds * sampleRate;
@@ -1770,10 +1782,16 @@ private:
     {
         const auto level = voice.attackSamples > 0.0
             ? std::max (0.0, voice.attackPosition) / voice.attackSamples : 1.0;
-        const auto input = usesRoutedMinimumAttack (voice) ? level * level : level;
+        const auto minimum = usesRoutedMinimumAttack (voice);
+        const auto first = configuredBuiltInSine && minimum
+            ? std::max (0.0, voice.attackPosition + 1.0) / routedEnvelopeStep : level;
+        const auto input = minimum ? first * first : level;
         const auto progress = config.attackCurve.progress (
             std::clamp (input, 0.0, 1.0));
-        return voice.attackStartEnvelope + (1.0 - voice.attackStartEnvelope) * progress;
+        const auto gain = voice.attackStartEnvelope + (1.0 - voice.attackStartEnvelope) * progress;
+        if (configuredBuiltInSine && voice.routedAttack && ! minimum && voice.attackPosition < routedEnvelopeStep)
+            return gain * std::max (0.0, voice.attackPosition) / routedEnvelopeStep;
+        return gain;
     }
 
     // In ADADR, Equator2 ignores Sustain. Each Decay falls to zero before the next Attack.
@@ -2288,7 +2306,7 @@ private:
         if (sineWarmupPending[index])
         {
             sineWarmupPending[index] = false;
-            sineWarmupPositions[index] = 1;
+            sineWarmup[index] = {1, 0.25F};
         }
     }
 
@@ -3134,6 +3152,7 @@ private:
     // tick then ramps to the envelope value again. Pluck has its own tick ramp.
     [[nodiscard]] double advanceAmpEnvelope (Voice& voice) const noexcept
     {
+        const bool sineAttack = configuredBuiltInSine && voice.envelopeStage == EnvelopeStage::Attack;
         const double generated = advanceEnvelope (voice);
         const auto tick = std::max<std::size_t> (
             1, static_cast<std::size_t> (routedEnvelopeStep));
@@ -3158,12 +3177,13 @@ private:
                 voice.ampTickRamp = false;
             else
             {
-                if (! voice.ampTickRamp && ! voice.ampTickResume)
+                // A held Sine attack repeats the previous sample. It resumes on the first
+                // frame of the next block and reaches the target on the last frame of the tick.
+                if (! sineAttack && ! voice.ampTickRamp && ! voice.ampTickResume)
                     voice.ampTickGain = generated;
                 voice.ampTickResume = false;
-                // The voice already holds the next frame, so the copy needs tick - 1 more frames.
                 auto ahead = voice;
-                for (std::size_t frame = 1; frame < tick; ++frame)
+                for (std::size_t frame = sineAttack ? 2 : 1; frame < tick; ++frame)
                     (void) advanceEnvelope (ahead);
                 voice.ampTickStep = (ahead.envelope - voice.ampTickGain) / static_cast<double> (tick);
                 voice.ampTickRamp = true;
@@ -3172,14 +3192,14 @@ private:
         }
         if (! voice.ampTickRamp)
         {
-            if (voice.ampTickResume)
+            if (voice.ampTickResume || sineAttack)
                 voice.ampTickGain = generated;
             return generated;
         }
         const double output = voice.ampTickGain;
         if (! voice.ampTickHeld)
             voice.ampTickGain += voice.ampTickStep;
-        return output;
+        return sineAttack ? voice.ampTickGain : output;
     }
 
     [[nodiscard]] double advanceEnvelope (Voice& voice) const noexcept
@@ -3748,14 +3768,7 @@ private:
     // for one tick, then ramps to full gain at four ticks.
     [[nodiscard]] float sineWarmupGain (const Voice& voice) const noexcept
     {
-        const auto position = sineWarmupPositions[static_cast<std::size_t> (&voice - voices.data())];
-        if (position == 0)
-            return 1.0F;
-        const auto frame = static_cast<double> (position - 1);
-        if (frame < routedEnvelopeStep)
-            return 0.25F;
-        return static_cast<float> (std::min (
-            1.0, 0.25 + (frame - routedEnvelopeStep) / (4.0 * routedEnvelopeStep)));
+        return sineWarmup[static_cast<std::size_t> (&voice - voices.data())].gain;
     }
 
     void advanceFrame() noexcept
@@ -3766,9 +3779,31 @@ private:
             for (auto& voice : voices)
                 voice.levelTickHeld = voice.pluckTickHeld = voice.ampTickHeld = false;
         }
-        for (auto& position : sineWarmupPositions)
-            if (position != 0 && static_cast<double> (position++) >= 4.0 * routedEnvelopeStep)
-                position = 0;
+        if (! configuredBuiltInSine)
+            return;
+        sineProcessed = true;
+        const auto tick = static_cast<std::size_t> (routedEnvelopeStep);
+        for (auto& ramp : sineWarmup)
+        {
+            if (! ramp.position)
+                continue;
+            const auto frame = ramp.position++;
+            if (frame >= 4 * tick)
+                ramp = {};
+            else if (frame >= tick)
+            {
+                if (frame % tick == 0)
+                {
+                    const auto target = 0.25F * static_cast<float> (frame / tick + 1);
+                    ramp.step = (target - ramp.gain) / static_cast<float> (tick);
+                    ramp.held = holdGridFrames - holdGridPosition < tick;
+                }
+                if (holdGridPosition == 0)
+                    ramp.held = false;
+                if (! ramp.held)
+                    ramp.gain += ramp.step;
+            }
+        }
     }
 
     StereoFrame renderFilteredVoice (
@@ -3820,7 +3855,7 @@ private:
             frame.left *= leftBaseGain * warmup;
             frame.right *= rightBaseGain * warmup;
         }
-        if (config.source == SourceType::WavetableAsset && voice.note <= 48
+        if (config.source == SourceType::WavetableAsset && ! configuredBuiltInSine && voice.note <= 48
             && voice.samplesSinceNote < 4096)
         {
             const auto scale = [] (float sample)
@@ -3832,7 +3867,7 @@ private:
             frame.right *= scale (frame.right);
             ++voice.samplesSinceNote;
         }
-        if (config.source == SourceType::WavetableAsset && voice.note <= 48
+        if (config.source == SourceType::WavetableAsset && ! configuredBuiltInSine && voice.note <= 48
             && sampleRate >= 40000.0)
             for (std::size_t filter = 0; filter < wavetableShape.size(); ++filter)
             {
@@ -3945,9 +3980,17 @@ private:
     bool envelopeLevelTicks = false;
     // Frames into the first note on each voice after configure for the built-in Sine table.
     // 0 means not started.
-    std::array<std::size_t, voiceCount> sineWarmupPositions {};
+    struct SineWarmup
+    {
+        std::size_t position = 0;
+        float gain = 1.0F;
+        float step = 0.0F;
+        bool held = false;
+    };
+    std::array<SineWarmup, voiceCount> sineWarmup {};
     std::array<bool, voiceCount> sineWarmupPending {};
     bool configuredBuiltInSine = false;
+    bool sineProcessed = false;
     RuntimeRouteGroups routeGroups;
     using RouteCache = std::array<std::array<RuntimeRouteCache::Entry,
         runtimeDestinationCount + 6>, voiceCount>;

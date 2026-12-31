@@ -2725,6 +2725,37 @@ TEST_CASE("the first note on the built-in Sine table starts at a quarter gain, a
     CHECK(ratio (100) == doctest::Approx (0.25).epsilon (0.02));
     CHECK(ratio (218) == doctest::Approx (0.5).epsilon (0.03));
     CHECK(ratio (600) == doctest::Approx (1.0).epsilon (0.01));
+
+    const auto handoff = [&] (std::size_t offset, bool process, bool reapply)
+    {
+        auto processor = std::make_unique<PresetProcessor> (*compiled.preset, 48000.0);
+        StereoBlock block;
+        if (process)
+            processor->processBlock (block);
+        if (reapply)
+        {
+            auto previous = std::move (processor);
+            processor = std::make_unique<PresetProcessor> (*compiled.preset, 48000.0);
+            processor->adoptVoicesFrom (*previous);
+        }
+        auto note = graphNote;
+        note.sampleOffset = offset;
+        processor->processBlock (block, &note, 1);
+        return block.left;
+    };
+    for (const auto offset : {16U, 240U})
+    {
+        const auto cold = handoff (offset, false, false);
+        CHECK(handoff (offset, false, true) == cold);
+        CHECK(handoff (offset, true, false) == cold);
+        const auto primed = handoff (offset, true, true);
+        REQUIRE(std::abs (primed[offset + 50]) > 0.0F);
+        CHECK(cold[offset + 50] / primed[offset + 50] == doctest::Approx (0.25));
+        // At offset 240 the third tick crosses the block end and holds its starting gain.
+        REQUIRE(std::abs (primed[offset + 260]) > 0.0F);
+        const auto expected = offset == 240 ? 0.5 : 261.0 / 436.0;
+        CHECK(cold[offset + 260] / primed[offset + 260] == doctest::Approx (expected).epsilon (0.001));
+    }
 }
 
 TEST_CASE("the first note on each voice on the built-in Sine table starts at a quarter gain")

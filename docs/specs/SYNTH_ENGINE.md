@@ -152,7 +152,9 @@ An Envelope 2 to 5 route to Source Level uses the same grid, but each tick ramps
 
 The Triangle LFO is 65/64 as deep as a unit triangle and starts 1/256 cycle into its rise. In bipolar mode it reads −1 at note-on and peaks at 65/64. Unipolar mode is the bipolar value shifted to the 0 to 1 range in the same way as the other shapes. Equator2 renders at 4 Hz and 8 Hz, with LFO Level and route amount exchanged, give the same depth and the same phase offset.
 
-The first note on each voice after the engine loads the built-in `sine` Wavetable plays at 1/4 gain for one tick. The gain then rises along a straight line to full gain at four ticks (436 frames at 48 kHz). Later notes on the same voice start at full gain. A note that starts while another note holds uses a new voice, so it also ramps the first time. Equator2 renders show this ramp for the built-in `sine` table only. A wavetable asset starts at full gain.
+The first note on each voice after the engine loads the built-in `sine` Wavetable plays at 1/4 gain for one tick. The gain then rises by 1/4 per tick to full gain at four ticks (436 frames at 48 kHz). If a tick crosses a block boundary, the gain holds until the next block. The next tick makes up the difference. Later notes on the same voice start at full gain. A note that starts while another note holds uses a new voice, so it also ramps the first time.
+
+If the engine processes a silent block and then loads the same Sine table again, unused voices start at full gain. Silence alone does not remove the ramp. Two loads without audio processing between them also keep the ramp. Other wavetable assets start at full gain.
 
 The five MPE curve families use the native `STRIKE`, `GLIDE`, `SLIDE`, `PRESS`, and `LIFT` blocks. Each family stores four ordered curves in fixed runtime storage. An empty stored curve gives the identity transfer. Each expression point can bend the next segment with a coefficient from −1 to 1. The engine applies the observed Slide absolute or relative coordinate mode before the modulation calculation.
 
