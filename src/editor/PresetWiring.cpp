@@ -977,6 +977,12 @@ PresetWiringResult PresetWiring::importExpressionCurve(const ui::ExpressionCurve
     return connectionPlan(action.revision, plan);
 }
 
+PresetWiringResult PresetWiring::loadMultiMod(std::size_t instance, std::uint64_t generation, std::string bytes)
+{
+    const auto file = preset::parseMultiModPreset(std::move(bytes));
+    return applyStructuralPlan(generation, preset::planMultiModLoad(*session_.document(), instance, file));
+}
+
 PresetWiringResult PresetWiring::cancelPreview(const std::string& field)
 {
     // A canceled drag sent Preview bytes, so the engine gets the stored bytes again.

@@ -251,7 +251,8 @@ EditorPanelResult applyPanelAction(EditorPanelState& state, const EditorPanelAct
             {
                 return { false, value };
             }
-            else if constexpr (std::is_same_v<Action, ExpressionCurveFileAction>)
+            else if constexpr (std::is_same_v<Action, ExpressionCurveFileAction>
+                               || std::is_same_v<Action, MultiModFileAction>)
             {
                 return { false, value };
             }

@@ -1614,6 +1614,18 @@
       "detail": "A Multi-mod plays a curve with loop and sustain points. Use it for modulation that changes in steps or loops over time. Right-click the tab or press Shift+F10 to show the connections of this source and change them."
     },
     {
+      "id": "workspace.multimod.load",
+      "title": "Load Multi-mod",
+      "summary": "Loads the shape and ten settings into this lane.",
+      "detail": "Choose an .equatormultimod file. The other lane and all connections stay unchanged."
+    },
+    {
+      "id": "workspace.multimod.save",
+      "title": "Save Multi-mod as",
+      "summary": "Saves this lane to a new .equatormultimod file.",
+      "detail": "Load the file in either lane to reuse the shape and settings."
+    },
+    {
       "id": "workspace.lfos.all",
       "title": "LFOS 1-5",
       "summary": "Shows the controls of all five LFOs side by side.",

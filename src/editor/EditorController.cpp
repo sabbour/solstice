@@ -498,6 +498,7 @@ void EditorController::attach(EditorView& view)
     parts.saveDocument = [this](std::function<void()> after) { saveDocument(std::move(after)); };
     parts.routeCurveFile = [this](const ui::RouteCurveFileAction& action) { routeCurveFile(action); };
     parts.expressionCurveFile = [this](const ui::ExpressionCurveFileAction& action) { expressionCurveFile(action); };
+    parts.multiModFile = [this](ui::MultiModFileAction action) { multiModFile(action); };
     parts.candidate = &candidate_;
     parts.browser = &view.browser();
     parts.seaboard = &view.seaboard();
@@ -1261,13 +1262,16 @@ void EditorController::chooseFile(FileRequest request, std::function<void(const 
     const auto chain = request == FileRequest::OpenEffectChain || request == FileRequest::SaveEffectChain;
     const auto effect = request == FileRequest::LoadEffectPreset || request == FileRequest::SaveEffectPreset;
     const auto expression = request == FileRequest::LoadExpressionCurve || request == FileRequest::SaveExpressionCurve;
+    const auto multiMod = request == FileRequest::LoadMultiMod || request == FileRequest::SaveMultiMod;
     const auto save = request == FileRequest::SavePreset || request == FileRequest::SaveEffectChain
-        || request == FileRequest::SaveEffectPreset || request == FileRequest::SaveExpressionCurve;
+        || request == FileRequest::SaveEffectPreset || request == FileRequest::SaveExpressionCurve
+        || request == FileRequest::SaveMultiMod;
     chooser_ = std::make_unique<juce::FileChooser>(
-        expression ? (save ? "Save curve" : "Load curve")
+        multiMod ? (save ? "Save Multi-mod as" : "Load Multi-mod")
+            : expression ? (save ? "Save curve" : "Load curve")
             : chain ? (save ? "Save effect chain" : "Load effect chain")
             : effect ? (save ? "Save effect preset" : "Load effect preset") : (save ? "Save preset" : "Open preset"),
-        start, expression ? "*.equatorcurve" : chain ? "*.equatoreffectchain"
+        start, multiMod ? "*.equatormultimod" : expression ? "*.equatorcurve" : chain ? "*.equatoreffectchain"
             : effect ? "*.equatoreffect" : "*.equatorpreset", true);
     chooser_->launchAsync(
         (save ? juce::FileBrowserComponent::saveMode : juce::FileBrowserComponent::openMode)
@@ -1430,6 +1434,59 @@ void EditorController::expressionCurveFile(const ui::ExpressionCurveFileAction& 
                 finishEdit(attachment_->parts, result);
             else if (!result.ok())
                 report(result.error);
+        });
+}
+
+void EditorController::multiModFile(ui::MultiModFileAction action)
+{
+    if (!attachment_)
+        return;
+    const std::weak_ptr<bool> window = attachment_->alive;
+    const auto report = [this](const std::string& message)
+    {
+        if (attachment_ && attachment_->parts.showMessage)
+            attachment_->parts.showMessage(message);
+    };
+    const auto generation = session_.documentGeneration();
+    const auto revision = session_.revision();
+    const auto engineRevision = engine_.documentRevision();
+    const auto current = [this, action, generation, revision, engineRevision, window]
+    {
+        return !window.expired() && action.lane >= 0 && action.lane < 2
+            && attachment_->parts.panel.lfo == ui::editorLfoTabCount - 2 + action.lane
+            && generation == session_.documentGeneration() && revision == session_.revision()
+            && engineRevision && engineRevision == engine_.documentRevision();
+    };
+    if (!current())
+        return report("The selected Multi-mod changed. Select it again.");
+    const auto save = action.operation == ui::MultiModFileAction::Operation::Save;
+    if (!save && !session_.editable())
+        return report("This preset is read-only.");
+    const auto instance = static_cast<std::size_t>(action.lane + 1);
+    const auto output = save ? preset::exportMultiModPreset(*session_.document(), instance) : std::nullopt;
+    if (save && !output)
+        return report("The selected Multi-mod cannot be saved.");
+    chooseFile(save ? FileRequest::SaveMultiMod : FileRequest::LoadMultiMod,
+        [this, current, report, instance, generation, output](std::filesystem::path path)
+        {
+            if (!current())
+                return report("The selected Multi-mod changed. Select it again.");
+            if (path.extension().empty())
+                path += ".equatormultimod";
+            if (!juce::String(path.extension().wstring().c_str()).equalsIgnoreCase(".equatormultimod"))
+                return report("Choose an .equatormultimod file.");
+            if (output)
+            {
+                if (const auto error = publishCurveFile(path, *output); !error.empty())
+                    report(error);
+                return;
+            }
+            auto bytes = readFileBytes(path);
+            if (!bytes)
+                return report("The Multi-mod file could not be read.");
+            const auto result = wiring_.loadMultiMod(instance, generation, std::move(*bytes));
+            if (attachment_)
+                finishEdit(attachment_->parts, result);
         });
 }
 

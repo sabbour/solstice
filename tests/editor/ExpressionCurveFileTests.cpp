@@ -130,6 +130,134 @@ struct TestCleanup
 };
 } // namespace
 
+TEST_CASE("Multi-mod file: save lane 1 and load lane 2 in both editors")
+{
+    juce::ScopedJuceInitialiser_GUI initialiser;
+    for (const auto profile : { ui::ShellProfile::Desktop, ui::ShellProfile::Plugin })
+    {
+        CAPTURE(static_cast<int>(profile));
+        ExpressionFileEngine engine;
+        editor::EditorPlatform platform;
+        platform.profile = profile;
+        editor::FileRequest request {};
+        std::function<void(std::optional<std::filesystem::path>)> chooser;
+        platform.chooseFile = [&](editor::FileRequest value, std::function<void(std::optional<std::filesystem::path>)> done)
+        {
+            request = value;
+            chooser = std::move(done);
+        };
+        std::vector<std::string> messages;
+        editor::EditorController controller(engine, platform);
+        editor::EditorView view;
+        TestCleanup cleanup { controller, {} };
+        auto& session = controller.session();
+        auto initial = markerPreset(*session.document()->bytes());
+        const auto change = [&initial](const std::string& original, const std::string& replacement)
+        {
+            const auto index = initial.find(original);
+            REQUIRE(index != std::string::npos);
+            initial.replace(index, original.size(), replacement);
+        };
+        change("Multi-mod 1 Mode\" value=\"2.0", "Multi-mod 1 Mode\" value=\"1.0");
+        change("Multi-mod 1 Trigger Enabled\" value=\"0.0", "Multi-mod 1 Trigger Enabled\" value=\"1.0");
+        change("Multi-mod 1 Release Enabled\" value=\"0.0", "Multi-mod 1 Release Enabled\" value=\"1.0");
+        change("Multi-mod 1 Level\" value=\"1.0", "Multi-mod 1 Level\" value=\"0.375");
+        change("Multi-mod 1 BPM Sync Enabled\" value=\"0.0", "Multi-mod 1 BPM Sync Enabled\" value=\"1.0");
+        change("Multi-mod 1 Polarity\" value=\"0.0", "Multi-mod 1 Polarity\" value=\"1.0");
+        change("Multi-mod 1 Loop Start Position\" value=\"0.0", "Multi-mod 1 Loop Start Position\" value=\"0.125");
+        change("Multi-mod 1 Loop End Position\" value=\"1.0", "Multi-mod 1 Loop End Position\" value=\"0.875");
+        change("Multi-mod 1 Sustain Position\" value=\"0.5", "Multi-mod 1 Sustain Position\" value=\"1.0");
+        change("Multi-mod 1 Frequency\" value=\"0.4999999701976776", "Multi-mod 1 Frequency\" value=\"0.10007018595933914");
+        change("<NODE x=\"0.5\" y=\"1.0\" coef=\"0.0\"/>",
+               "<NODE x=\"0.5714285969734192\" y=\"0.3684210479259491\" coef=\"-0.25\"/>");
+        const auto document = cleanup.path("instrument.equatorpreset");
+        write(document, initial);
+        REQUIRE(session.open(document).ok);
+        controller.wiring().documentReplaced();
+        controller.attach(view);
+        view.shell().setSize(1461, 972);
+        controller.showPage(ui::EditorTab::Synth);
+        controller.parts()->showMessage = [&](const std::string& text) { messages.push_back(text); };
+        const auto select = [&](int index)
+        {
+            controller.parts()->panelAction(ui::SelectModulator { { ui::ModulatorKind::Lfo, index + 5 } });
+        };
+        select(0);
+        auto& save = icon(view, "workspace.multimod.save.0");
+        REQUIRE(save.isEnabled());
+        save.press();
+        REQUIRE(chooser);
+        CHECK(request == editor::FileRequest::SaveMultiMod);
+        std::exchange(chooser, {})(std::nullopt);
+        const auto path = cleanup.path("shape.equatormultimod");
+        save.press();
+        REQUIRE(chooser);
+        std::exchange(chooser, {})(path.parent_path() / path.stem());
+        const auto saved = read(path);
+        const auto file = preset::parseMultiModPreset(saved);
+        REQUIRE(file.valid());
+        const auto settings = preset::decodeMultiModSettings(file);
+        REQUIRE(settings);
+        CHECK(settings->mode == 1);
+        CHECK(settings->sustainPosition == 1.0);
+        CHECK(settings->frequency == 0.10007018595933914);
+        CHECK(file.curve->points.at(1).x.value == "0.5714285969734192");
+        CHECK(*session.document()->bytes() == initial);
+        save.press();
+        REQUIRE(chooser);
+        std::exchange(chooser, {})(path);
+        CHECK(read(path) == saved);
+        CHECK_FALSE(messages.empty());
+
+        select(1);
+        auto& load = icon(view, "workspace.multimod.load.1");
+        REQUIRE(load.isEnabled());
+        const auto before = engine.edits.size();
+        load.press();
+        REQUIRE(chooser);
+        CHECK(request == editor::FileRequest::LoadMultiMod);
+        std::exchange(chooser, {})(std::nullopt);
+        const auto invalid = cleanup.path("invalid.equatormultimod");
+        write(invalid, "<WRONG/>");
+        messages.clear();
+        load.press();
+        REQUIRE(chooser);
+        std::exchange(chooser, {})(invalid);
+        CHECK_FALSE(messages.empty());
+        load.press();
+        REQUIRE(chooser);
+        select(0);
+        std::exchange(chooser, {})(path);
+        select(1);
+        load.press();
+        REQUIRE(chooser);
+        ++*engine.liveRevision;
+        std::exchange(chooser, {})(path);
+        CHECK(*session.document()->bytes() == initial);
+        CHECK(engine.edits.size() == before);
+        CHECK_FALSE(controller.history().canUndo());
+
+        messages.clear();
+        load.press();
+        REQUIRE(chooser);
+        std::exchange(chooser, {})(path);
+        REQUIRE(messages.empty());
+        CHECK(engine.edits.size() == before + 1);
+        const auto restored = preset::exportMultiModPreset(*session.document(), 2);
+        REQUIRE(restored);
+        const auto second = preset::parseMultiModPreset(*restored);
+        REQUIRE(second.valid());
+        CHECK(second.uuid->value != file.uuid->value);
+        CHECK(restored->substr(second.uuid->valueSpan.end) == saved.substr(file.uuid->valueSpan.end));
+        CHECK(session.document()->bytes()->find("<UNKNOWN_EXPRESSION_TEST keep=\"yes\"/>") != std::string::npos);
+        CHECK(view.workspace().model().structure.multiModNodes[1].at(1).x == 0.5714285969734192);
+        CHECK(read(document) == initial);
+        REQUIRE(controller.history().undo(session).ok);
+        CHECK(*session.document()->bytes() == initial);
+        CHECK_FALSE(controller.history().canUndo());
+    }
+}
+
 TEST_CASE("Expression curve file: selected slots, atomic save and stale chooser in both profiles")
 {
     juce::ScopedJuceInitialiser_GUI initialiser;

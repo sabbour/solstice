@@ -234,6 +234,13 @@ TEST_CASE("Each Multi-mod graph shows its stored shape and moves existing nodes 
             auto& graph = dynamic_cast<ui::CurveGraph&>(
                 control(*fixture, "workspace.multimod.graph." + juce::String(index)));
             const auto& points = shapes[static_cast<std::size_t>(index)];
+            for (const auto* action : { "load", "save" })
+            {
+                auto& button = control(*fixture, "workspace.multimod." + juce::String(action) + "." + juce::String(index));
+                CHECK(shown(button));
+                CHECK(button.isEnabled());
+                CHECK_FALSE(canvasBounds(*fixture, button).intersects(canvasBounds(*fixture, graph)));
+            }
             CHECK(shown(graph));
             CHECK(graph.model().trace == points);
             CHECK_FALSE(graph.model().editsNodes);
@@ -268,6 +275,8 @@ TEST_CASE("Each Multi-mod graph shows its stored shape and moves existing nodes 
 
     model.structure.structuralEdits = false;
     fixture->workspace().setModel(model);
+    CHECK_FALSE(control(*fixture, "workspace.multimod.load.1").isEnabled());
+    CHECK(control(*fixture, "workspace.multimod.save.1").isEnabled());
     const auto before = fixture->edits().size();
     graph.beginDrag(4);
     graph.dragTo({ 0.2, 0.5 });
@@ -1355,7 +1364,7 @@ juce::String expectedHelp(juce::Component& component)
     for (int macro = 0; macro < ui::liveMacroCount; ++macro)
         if (id == ui::liveMacroId(macro))
             return juce::String("workspace.macro.") + macros[static_cast<std::size_t>(macro)];
-    static const std::array<std::pair<const char*, const char*>, 13> prefixes { {
+    static const std::array<std::pair<const char*, const char*>, 15> prefixes { {
         { "workspace.expression.load.", "workspace.expression.load" },
         { "workspace.expression.save.", "workspace.expression.save" },
         { "workspace.expression.dot.", "workspace.expression.dot" },
@@ -1365,6 +1374,8 @@ juce::String expectedHelp(juce::Component& component)
         { "workspace.lfo.dot.", "workspace.lfo.dot" },
         { "workspace.lfo.waveform.", "workspace.lfo.waveform" },
         { "workspace.multimod.graph.", "workspace.multimod.graph" },
+        { "workspace.multimod.load.", "workspace.multimod.load" },
+        { "workspace.multimod.save.", "workspace.multimod.save" },
         { "workspace.random.dot.", "workspace.random.dot" },
         { "workspace.keytracking.curve.", "workspace.keytracking.square" },
         { "workspace.lfos.multimod.", "workspace.multimod.tab" },
