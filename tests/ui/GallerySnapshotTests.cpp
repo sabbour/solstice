@@ -985,18 +985,61 @@ TEST_CASE("The PRISM match mode row matches the committed snapshots on the full 
         running.activityProgress = 0.4;
         running.activeMatchRun = 42;
         running.activeMatchSeconds = 300;
-        running.match.scores = { { 1, 0.4, 34, 34 }, { 5, 2.1, 53, 53 }, { 16, 6.5, 70, 70 },
-                                 { 24, 9.8, 81, 81 }, { 42, 17.2, 75, 81 } };
+        running.match.scores = { { 1, 0.4, 34, 34 }, { 5, 2.1, 53, 53 }, { 16, 6.5, 62, 62 },
+                                 { 24, 9.8, 67, 67 }, { 32, 13.1, 58, 67 }, { 46, 18.9, 72, 72 },
+                                 { 57, 23.4, 69, 72 }, { 67, 27.5, 76, 76 }, { 74, 30.3, 81, 81 },
+                                 { 81, 33.2, 75, 81 } };
         running.matchMode = "both";
         running.canSwitchResult = true;
         running.resultMode = "scratch";
         running.canPlayReference = true;
-        running.match.search = { 4, "Cutoff", "Resonance",
-                                 { { 0.55, 0.38 }, { 0.64, 0.62 }, { 0.52, 0.5 }, { 0.76, 0.52 }, { 0.66, 0.45 } },
-                                 { { 0.28, 0.23 }, { 0.56, 0.36 }, { 0.35, 0.49 }, { 0.41, 0.41 }, { 0.49, 0.55 } },
-                                 { 0.64, 0.62 }, { 0.62, 0.48 }, 0.14, 0.09, 0.6 };
-        running.previews = { running.match.scores[3], running.match.scores[2], running.match.scores[1] };
-        running.playingRender = 16;
+        auto& map = running.match.search;
+        map.generation = 8;
+        map.explained = 0.682;
+        map.xLabel = "PC 1";
+        map.yLabel = "PC 2";
+        map.controls = { "Amp Envelope Attack", "Amp Envelope Release", "Filter 1 Cutoff",
+                         "Filter 1 Resonance", "Source 1 Level", "Source 1 Pan", "Source 2 Level" };
+        map.heatmap = { { 0.35, 0.25, 0.21, 0.11, 0.86, 0.50, 0.11 },
+                        { 0.22, 0.23, 0.36, 0.16, 0.78, 0.54, 0.24 },
+                        { 0.14, 0.32, 0.41, 0.22, 0.71, 0.49, 0.35 },
+                        { 0.19, 0.41, 0.56, 0.35, 0.69, 0.48, 0.32 },
+                        { 0.09, 0.38, 0.62, 0.47, 0.65, 0.52, 0.42 },
+                        { 0.05, 0.46, 0.83, 0.39, 0.61, 0.49, 0.55 },
+                        { 0.07, 0.51, 0.75, 0.31, 0.65, 0.46, 0.53 },
+                        { 0.03, 0.57, 0.71, 0.27, 0.72, 0.50, 0.61 } };
+        map.trail = { { 0.08, 0.28 }, { 0.14, 0.42 }, { 0.22, 0.37 }, { 0.29, 0.54 },
+                      { 0.38, 0.64 }, { 0.42, 0.58 }, { 0.51, 0.49 }, { 0.65, 0.55 } };
+        map.center = map.trail.back();
+        map.majorRadius = 0.25;
+        map.minorRadius = 0.16;
+        map.angleRadians = 0.68;
+        map.previous = { { 0.24, 0.19, 0.46 }, { 0.35, 0.24, 0.51 }, { 0.36, 0.46, 0.34 }, { 0.40, 0.78, 0.39 },
+                         { 0.50, 0.33, 0.31 }, { 0.53, 0.71, 0.38 }, { 0.57, 0.58, 0.24 }, { 0.61, 0.21, 0.42 },
+                         { 0.65, 0.41, 0.36 }, { 0.71, 0.70, 0.33 } };
+        map.samples = { { 0.43, 0.42, 0.40 }, { 0.50, 0.57, 0.32 }, { 0.68, 0.69, 0.19 }, { 0.55, 0.29, 0.44 },
+                        { 0.61, 0.72, 0.29 }, { 0.63, 0.46, 0.22 }, { 0.73, 0.36, 0.39 }, { 0.78, 0.81, 0.37 },
+                        { 0.88, 0.61, 0.45 }, { 0.76, 0.55, 0.25 } };
+        for (auto* points : { &map.previous, &map.samples })
+        {
+            const auto generation = points == &map.samples ? map.generation : map.generation - 1;
+            for (std::size_t i = 0; i < points->size(); ++i)
+            {
+                auto& point = (*points)[i];
+                point.generation = generation;
+                point.draw = i;
+                point.render = (generation - 1) * points->size() + i + 2;
+                point.values = map.heatmap[generation - 1];
+                if (point.render != 74 && point.render != 68)
+                {
+                    point.values[2] = point.x;
+                    point.values[3] = point.y;
+                }
+            }
+        }
+        map.best = map.samples[2];
+        running.previews = { running.match.scores[8], running.match.scores[7], running.match.scores[5] };
+        running.playingRender = 67;
         prism.setModel(running);
         auto& page = *prism.waveformView().getParentComponent();
         auto* first = page.findChildWithID("Play 1");
@@ -1040,6 +1083,20 @@ TEST_CASE("The PRISM match mode row matches the committed snapshots on the full 
         CHECK(prism.playReferenceButton().getRight() <= first->getX());
         CHECK(prism.changeRow(0).getHeight() == ui::tokens::size::compactControlHeight);
         checkSnapshot(shell, "prism-match-paused-" + (width == 0 ? juce::String("canvas") : juce::String(width)), update);
+        running.resultMode = "factory";
+        running.match.scratch = false;
+        running.match.factoryPreset = "Glass Horizon";
+        running.playingRender = 74;
+        prism.setModel(running);
+        auto* toggle = dynamic_cast<ui::ActionButton*>(page.findChildWithID("prism.heatmap"));
+        REQUIRE(toggle != nullptr);
+        toggle->onClick();
+        auto* viewport = prism.waveformView().findParentComponentOfClass<juce::Viewport>();
+        REQUIRE(viewport != nullptr);
+        auto* plot = page.findChildWithID("prism.searchMap");
+        REQUIRE(plot != nullptr);
+        viewport->setViewPosition(0, plot->getY() - ui::tokens::space::xxl * 2);
+        checkSnapshot(shell, "prism-match-heatmap-" + (width == 0 ? juce::String("canvas") : juce::String(width)), update);
         shell.setPage(nullptr, {});
     }
 }

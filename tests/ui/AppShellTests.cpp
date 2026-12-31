@@ -1512,6 +1512,72 @@ TEST_CASE("PRISM separates search mode, viewed result and ranked playback across
     CHECK(panel.playReferenceButton().isVisible());
 }
 
+TEST_CASE("PRISM identifies the Factory start and auditions search trials by run and result")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    PrismPanel panel;
+    panel.setSize(tokens::size::workflowMinWidth, tokens::canvas::height);
+    PrismPanelModel model;
+    model.sourceId = "source";
+    model.activeMatchRun = 56;
+    model.match.factoryPreset = "Amber Pluck";
+    std::vector<PrismAction> actions;
+    panel.setActionCallback([&](const auto& action) { actions.push_back(action); });
+    panel.setModel(model);
+    auto& page = *panel.waveformView().getParentComponent();
+    auto* start = page.findChildWithID("prism.factoryPreset");
+    auto* map = page.findChildWithID("prism.searchMap");
+    auto* trial = page.findChildWithID("prism.trial");
+    auto* toggle = dynamic_cast<ActionButton*>(page.findChildWithID("prism.heatmap"));
+    REQUIRE(start != nullptr);
+    REQUIRE(map != nullptr);
+    REQUIRE(trial != nullptr);
+    REQUIRE(toggle != nullptr);
+    CHECK(start->isVisible());
+    CHECK(start->getTitle().contains("Amber Pluck"));
+    CHECK_FALSE(toggle->isVisible());
+    auto& search = model.match.search;
+    search.generation = 2;
+    search.controls = { "Source 2 Level", "Filter 1 Cutoff", "Source 2 Pan" };
+    search.best = { 0.8, 0.4, 0.11, 2, 0, { 0.5, 0.1, 0.7 }, 16 };
+    search.samples = { search.best, { 0.5, 0.5, 0.23, 2, 1, { 0.4, 0.8, 0.2 }, 17 } };
+    search.previous = { { 0.2, 0.3, 0.35, 1, 2, { 0.1, 0.9, 0.6 }, 0 } };
+    search.heatmap = { search.previous.front().values, search.best.values };
+    panel.setModel(model);
+    CHECK(start->getBottom() <= map->getY());
+    CHECK(map->getWantsKeyboardFocus());
+    CHECK(trial->getRight() <= toggle->getX());
+    CHECK(page.getLocalBounds().contains(toggle->getBounds()));
+    click(*map);
+    REQUIRE(actions.size() == 1);
+    CHECK(actions.back().kind == PrismActionKind::PreviewImprovement);
+    CHECK(actions.back().value == "factory");
+    CHECK(actions.back().run == 56);
+    CHECK(actions.back().render == 17);
+    CHECK(toggle->getButtonText() == "Hide heatmap");
+    CHECK(map->keyPressed(juce::KeyPress(juce::KeyPress::downKey)));
+    CHECK(map->getDescription().contains("Filter 1 Cutoff  0.800"));
+    panel.setModel(model);
+    CHECK(map->getDescription().contains("Filter 1 Cutoff  0.800"));
+    CHECK(map->keyPressed(juce::KeyPress(juce::KeyPress::rightKey)));
+    CHECK(map->keyPressed(juce::KeyPress(juce::KeyPress::returnKey)));
+    CHECK(map->getDescription().contains("No audio"));
+    CHECK(actions.size() == 1);
+    model.resultMode = "scratch";
+    model.match.scratch = true;
+    panel.setModel(model);
+    CHECK_FALSE(start->isVisible());
+    CHECK(toggle->getButtonText() == "Show heatmap");
+    CHECK(map->keyPressed(juce::KeyPress(juce::KeyPress::returnKey)));
+    REQUIRE(actions.size() == 2);
+    CHECK(actions.back().value == "scratch");
+    CHECK(actions.back().render == 16);
+    model.match.search = {};
+    panel.setModel(model);
+    CHECK_FALSE(toggle->isVisible());
+    CHECK_FALSE(map->getWantsKeyboardFocus());
+}
+
 TEST_CASE("The PRISM header names the stage, the selected clip and stem, and the next action")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
