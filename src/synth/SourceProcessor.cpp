@@ -1603,12 +1603,12 @@ private:
         {
             const auto offset = oscillatorCount == 1 ? 0.0F
                 : 2.0F * static_cast<float> (i) / static_cast<float> (oscillatorCount - 1) - 1.0F;
-            const auto voicePosition =
-                static_cast<float> (i) - 0.5F * static_cast<float> (oscillatorCount - 1);
+            // From left to right: root, up one step, down one, up two, down two.
+            const auto ratio = 1.0 + ((i + 1) / 2) * 0.05 * detune;
             const auto angle = static_cast<float> ((1.0 + offset * spread) * (pi / 4.0));
             // A stereo stack pans each oscillator, then the reference raises the stack by sqrt(2).
             voice.oscillators[static_cast<std::size_t> (i)] = {
-                std::exp2 (voicePosition * detune * (85.0 / 1200.0)),
+                i % 2 == 0 ? 1.0 / ratio : ratio,
                 singleWavetableGain * panCosine (angle) / inverseSqrt2,
                 singleWavetableGain
                     * panCosine (static_cast<float> (pi / 2.0) - angle) / inverseSqrt2

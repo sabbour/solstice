@@ -160,7 +160,11 @@ Branch `synth/source-engine`. Add the engine boundary, runtime compiler, determi
 
 The standalone source processor borrows immutable decoded data from its caller. Configuration prepares the sample regions before the audio callback. Sampler and Granular both select the first valid region that matches the MIDI note and velocity.
 
-The Wavetable source interpolates within cycles and between adjacent cycles. Symmetry maps the cycle phase through two lines with a knee at `(0.5 + 0.3s, 0.5 - 0.3s)` for Symmetry `s`. Pulse Width leaves stored cycles unchanged. Unison starts up to ten oscillators in phase. The old Oscillator control used one to five voices. The upgrade scales its value by `4/9` to keep that count on the current control. Detune moves the outer oscillators up to 45 cents from the center pitch. Stereo Spread pans them across the two channels with equal power.
+The Wavetable source interpolates within cycles and between adjacent cycles. Symmetry maps the cycle phase through two lines with a knee at `(0.5 + 0.3s, 0.5 - 0.3s)` for Symmetry `s`. Pulse Width leaves stored cycles unchanged.
+
+The editor shows up to ten Unison voices. The old Oscillator control used one to five voices. The upgrade scales its value by `4/9` to keep that count on the current control.
+
+Playback starts up to five oscillators in phase. Stereo Spread pans them from left to right in the order that Equator2 adds them. The first stays at the root pitch. Each pair adds a higher pitch and its reciprocal below the root. The [synth specification](../specs/SYNTH_ENGINE.md) gives the measured frequency ratios.
 
 The Sampler plays from a region-relative offset at a rate set by the root note, pitch, and decoded sample rate. It interpolates across the loop boundary while the voice plays. The Sampler keeps the Amp Envelope Release stage after note-off. This rule stays in effect when Lift meets or exceeds Strike and Strike drives Amp Envelope Level. The d7e306cc Analog Monster render proves the `48` and `64` velocity case with exact repeats. A generated sampler test gives a portable proof with Release `0.2`. The Granular source follows the same rule. In Equator2, Dreaming of Bali keeps a release tail at Lift `100`, and its `Lift 2:0` to Release route changes that tail.
 

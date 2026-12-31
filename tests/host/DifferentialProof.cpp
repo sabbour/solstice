@@ -4079,6 +4079,77 @@ TEST_CASE("source matrix fixtures")
     }
 }
 
+static differential::CaseMeasurement measureWavetable (
+    const ReferencePlugin& reference, const synth::LocalAssetResolver& assets,
+    const differential::DifferentialCase& definition, const preset::PresetDocument& document)
+{
+    using namespace differential;
+    const auto midi = fixedMidi (definition.midi);
+    const auto compiled = synth::compileRuntimePreset (document, assets);
+    REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (document));
+    ReferenceReadback readback;
+    PerformanceReadback performance;
+    bool matches = true;
+    std::string error;
+    const auto host = renderReferenceBatch (
+        reference, document, definition, midi, readback, performance,
+        deterministicRepeats, error, matches);
+    REQUIRE_MESSAGE(error.empty(), error);
+    REQUIRE(matches);
+    REQUIRE(host.renders.size() == deterministicRepeats);
+    if (definition.id != anchorCase().id)
+        REQUIRE(exactRepeats (host.renders));
+    CaseMeasurement measurement;
+    std::vector<RenderResult> nativeRenders;
+    for (std::size_t i = 0; i < deterministicRepeats; ++i)
+    {
+        nativeRenders.push_back (renderNative (
+            *compiled.preset, midi, performanceSnapshot (definition.performance)));
+        REQUIRE(host.latency[i] >= 0);
+        const auto a = measure (host.renders[i], preRollFrames + host.latency[i], frames, soft, loud);
+        const auto b = measure (nativeRenders.back(), preRollFrames, frames, soft, loud);
+        REQUIRE(a);
+        REQUIRE(b);
+        REQUIRE_FALSE(a->silent);
+        REQUIRE_FALSE(b->silent);
+        measurement.equator2.push_back (*a);
+        measurement.solstice.push_back (*b);
+    }
+    measurement.exactSolsticeRepeats = exactRepeats (nativeRenders);
+    REQUIRE(measurement.exactSolsticeRepeats);
+    return measurement;
+}
+
+TEST_CASE("wavetable unison keeps the reference pitch order across the stereo field")
+{
+    using namespace differential;
+    juce::ScopedJuceInitialiser_GUI juce;
+    juce::DynamicLibrary referenceModule;
+    const auto reference = inspectReferencePlugin (referenceModule, referencePath, false);
+    REQUIRE_MESSAGE(reference.error.empty(), reference.error);
+    const synth::LocalAssetResolver assets;
+    const auto cases = selectedManifest ("source-matrix/wavetable/Wavetable Stereo Spread/1");
+    REQUIRE(cases.size() == 1);
+    const auto base = buildCampaignPreset (cases.front());
+    REQUIRE_MESSAGE(base.ok(), base.error);
+    std::string error;
+    for (const std::string unison : {"0.25", "0.5", "0.75", "1"})
+    {
+        CAPTURE(unison);
+        auto definition = cases.front();
+        definition.id = "unison-probe/" + unison;
+        definition.sourceFixture.reset();
+        definition.controlCaseId.clear();
+        definition.fieldIds.push_back ("Source 1 Wavetable Detune");
+        auto doc = updateParameter (base.value->document, {"Source 1 Wavetable Unison", unison}, error);
+        REQUIRE_MESSAGE(doc, error);
+        doc = updateParameter (doc, {"Source 1 Wavetable Detune", "0.5"}, error);
+        REQUIRE_MESSAGE(doc, error);
+        const auto strict = judgeCase (measureWavetable (reference, assets, definition, *doc), {}, {});
+        CHECK_MESSAGE(strict.status == CaseStatus::MetricPass, strict.message);
+    }
+}
+
 TEST_CASE("active pulse width moves both engines in the same direction")
 {
     using namespace differential;
@@ -4114,45 +4185,13 @@ TEST_CASE("active pulse width moves both engines in the same direction")
     const auto batch = executeBatch ({low, high}, [&] (const DifferentialCase& definition)
     {
         const bool isAnchor = definition.id == anchorCase().id;
-        const auto midi = fixedMidi (definition.midi);
         const auto document = isAnchor ? anchor.value->document
                                        : updateParameter (pulse, definition.parameters.front(), error);
         REQUIRE_MESSAGE(document, error);
         if (! isAnchor)
             REQUIRE(document->wavetableSlots().front().id.value == "pulse");
-        const auto compiled = synth::compileRuntimePreset (*document, assets);
-        REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*document));
-        ReferenceReadback readback;
-        PerformanceReadback performance;
-        bool matches = true;
-        const auto host = renderReferenceBatch (
-            reference, *document, definition, midi, readback, performance,
-            deterministicRepeats, error, matches);
-        REQUIRE_MESSAGE(error.empty(), error);
-        REQUIRE(matches);
-        REQUIRE(host.renders.size() == deterministicRepeats);
-        if (! isAnchor)
-            REQUIRE(exactRepeats (host.renders));
-        CaseMeasurement measurement;
-        std::vector<RenderResult> nativeRenders;
-        for (std::size_t i = 0; i < deterministicRepeats; ++i)
-        {
-            nativeRenders.push_back (renderNative (
-                *compiled.preset, midi, performanceSnapshot (definition.performance)));
-            REQUIRE(host.latency[i] >= 0);
-            const auto a = measure (host.renders[i], preRollFrames + host.latency[i], frames, soft, loud);
-            const auto b = measure (nativeRenders.back(), preRollFrames, frames, soft, loud);
-            REQUIRE(a);
-            REQUIRE(b);
-            REQUIRE_FALSE(a->silent);
-            REQUIRE_FALSE(b->silent);
-            measurement.equator2.push_back (*a);
-            measurement.solstice.push_back (*b);
-        }
-        measurement.exactSolsticeRepeats = exactRepeats (nativeRenders);
-        REQUIRE(measurement.exactSolsticeRepeats);
         return CaseResult {CaseStatus::Blocked, {}, {}, emptyCaseEvidence (definition, reference),
-                           std::move (measurement)};
+                           measureWavetable (reference, assets, definition, *document)};
     });
     REQUIRE(batch.anchors.size() == 2);
     for (const auto& item : batch.anchors)
