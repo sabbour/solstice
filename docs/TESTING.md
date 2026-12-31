@@ -157,6 +157,8 @@ The FX MOD values are raw float RMS before clipping. Route `Strike 1:0` to `Effe
 
 For the Retrigger fade, set Duration to `0.18420157493201936` and turn Sync off. Play notes 60 and 72 at frames 4800 and 28800. Shift each note independently by 0 or 256 frames. First confirm that a repeated render matches. With the second note fixed, changing the first note changed the first 48 frames of the transition in both engines. The samples within each engine then matched through 200 ms. This checks the outgoing voice, not the onset of the new attack.
 
+In the four shifted pairs, the first nonzero sample of the incoming attack was at frame 128 after the key change in both engines. The RMS error over frames 48–255 fell from 0.061465 to 0.000057. Change the glide time to 64 and 65 frames to check the transition from a 64-frame wait to a 128-frame wait. Repeat with the same pitch and with zero glide time. Neither control should add the glide wait.
+
 ### Equator2 clock reference
 
 For #717, use the same six glides in Equator2 VST3 2.5.2. The component stores `MasterClock` beside `EQUATOR_PRESET` in `Eq2CoreState`. Set `Mode` to `0` and `UserBpm` to `101.0` once. Run the sequence. Change only `Mode` to `1`, repeat the sequence, then return to `0` and repeat it. Save each mode after the render. Open each state in a separate fresh instance and repeat the sequence without changing the clock.

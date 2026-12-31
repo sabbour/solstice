@@ -552,7 +552,7 @@ private:
     MidiEvent monoSounding {};
     std::uint64_t monoStartFrame = 0;
     std::uint64_t monoRetriggerAt = 0;
-    std::uint32_t monoFadeFrames = 0;
+    std::uint16_t monoFadeFrames = 0;
     // A legato key change before this frame is held only. Equator2 fades a releasing voice for
     // 48 frames at 48 kHz before it starts the new key, and drops legato changes in that time.
     std::uint64_t monoLegatoHoldUntil = 0;

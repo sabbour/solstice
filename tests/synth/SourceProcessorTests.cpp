@@ -3885,6 +3885,33 @@ TEST_CASE("Mono Retrigger fades the held voice across a block before restarting"
                        [] (float sample) { return sample == 0.0F; }));
 }
 
+TEST_CASE("Mono Retrigger holds a routed attack only for a pitch glide")
+{
+    const GeneratedAssets assets;
+    const auto onset = [&] (const char* duration, int note, const char* attack = "0")
+    {
+        auto document = graphDocument (0x01U, "1", "0", "0", {
+            {"Voice Mode", "1"}, {"Source 1 Pitch Keytracking Enabled", "1"},
+            {"Output to Dry Mixer Gain", "0"}, {"Amp Envelope Attack", attack},
+            {"Portamento Duration", duration}});
+        document = withRoute (*document, "Amp Envelope:0", "Output Mixer Gain:2", "1");
+        const auto compiled = compileRuntimePreset (*document, assets);
+        REQUIRE(compiled.preset);
+        const auto result = routeTimeline (*compiled.preset, 4608, {
+            {MidiEvent::Type::NoteOn, 0, 60, 100, 2},
+            {MidiEvent::Type::NoteOn, 4080, note, 100, 3}});
+        const auto start = result.left.begin() + 4080;
+        return std::find_if (start + 48, result.left.end(),
+                             [] (float sample) { return sample != 0.0F; }) - start;
+    };
+    CHECK(onset ("0.25", 72) == 128);
+    CHECK(onset ("0.25", 48) == 128);
+    CHECK(onset ("0.02", 72) == 64);
+    CHECK(onset ("0.25", 72, "0.01") == 256);
+    CHECK(onset ("0", 72) < 64);
+    CHECK(onset ("0.25", 60) < 64);
+}
+
 TEST_CASE("Portamento Duration changes mono legato pitch motion")
 {
     const GeneratedAssets assets;

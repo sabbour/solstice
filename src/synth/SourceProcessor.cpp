@@ -546,6 +546,7 @@ public:
         bool inPreset = false, routedAttack = false, sampleEnded = false;
         // The first modulation update after note-on sets the onset hold from the routed Attack.
         bool attackHoldPending = false;
+        double glideAttackHold = 0.0;
         const PreparedRegion* sample = nullptr;
         double samplePosition = 0.0;
         double sampleStep = 0.0;
@@ -1212,8 +1213,8 @@ public:
             // until its Amp Envelope ends.
             const auto fullLevel = ! hasRoutes && ! config.legacyOutputEnvelope;
             const auto audible = fullLevel || envelope > 0.0 || voice.heldAfterEnvelope
-                || (voice.attackPosition <= 0.0 && routedAttackHold (
-                    static_cast<float> (voice.ampAttackSeconds), voice.routedAttack) > 0.0);
+                || (voice.attackPosition <= 0.0 && (voice.glideAttackHold > 0.0 || routedAttackHold (
+                    static_cast<float> (voice.ampAttackSeconds), voice.routedAttack) > 0.0));
             // Under FM, the reference renders the carrier stack in mono, even with a silent modulator.
             std::optional<float> phaseModulation;
             for (std::size_t source = 0; source < fmSources.size(); ++source)
@@ -1836,7 +1837,7 @@ private:
                     ? voice.attackPosition / voice.attackSamples
                     : 1.0;
             voice.attackSamples = attackDuration (voice);
-            if (voice.attackPosition >= 0.0 || hold == 0.0)
+            if (voice.attackPosition >= 0.0 || (hold == 0.0 && voice.glideAttackHold == 0.0))
                 voice.attackPosition = std::clamp (progress, 0.0, 1.0) * voice.attackSamples;
             voice.envelope = attackLevel (voice);
             return;
@@ -1919,7 +1920,7 @@ private:
             {
                 auto& voice = voices[static_cast<std::size_t> (event.presetVoice)];
                 if (voice.active && voice.channel == event.channel && voice.note == event.note)
-                    beginPortamento (voice, currentPitch);
+                    beginPortamento (voice, currentPitch, event.monoFadeFrames);
             }
             return;
         }
@@ -1975,7 +1976,7 @@ private:
         beginPortamento (voice, currentPitch);
     }
 
-    void beginPortamento (Voice& voice, const double currentPitch) noexcept
+    void beginPortamento (Voice& voice, const double currentPitch, std::uint16_t faded = 0) noexcept
     {
         const auto durationSeconds = config.portamentoSync
             ? portamentoSyncSeconds (config.portamentoDuration, currentTempoBpm)
@@ -1983,6 +1984,12 @@ private:
                 * config.portamentoDuration;
         const auto frames = static_cast<std::uint64_t> (std::llround (
             std::clamp (durationSeconds, 0.0, 60.0) * sampleRate));
+        if (faded != 0 && voice.routedAttack && currentPitch != voice.note && durationSeconds > 0.0)
+        {
+            // A glide holds the gain, not the oscillator. The measured onset includes the old voice fade.
+            const auto segment = std::round (64.0 * sampleRate / defaultSampleRate);
+            voice.glideAttackHold = (frames <= segment ? segment : 2.0 * segment) - faded;
+        }
         voice.portamentoOffsetSemitones = frames > 0
             ? currentPitch - static_cast<double> (voice.note) : 0.0;
         voice.portamentoStep = frames > 0
@@ -2665,6 +2672,15 @@ private:
             voice.ampAttackSeconds = attackSeconds;
             voice.attackPosition = attackHoldStart (attackSeconds, voice.routedAttack);
             voice.attackSamples = attackDuration (voice);
+            if (voice.glideAttackHold > 0.0 && voice.attackPosition == 0.0)
+            {
+                voice.attackPosition = 1.0 - voice.glideAttackHold;
+                if (usesRoutedMinimumAttack (voice))
+                    voice.attackSamples = routedEnvelopeStep;
+            }
+            else if (voice.glideAttackHold > 64.0 * sampleRate / defaultSampleRate)
+                voice.attackPosition = 1.0 - voice.glideAttackHold
+                    - std::round (128.0 * sampleRate / defaultSampleRate);
             voice.envelope = attackLevel (voice);
         }
         else if (voice.ampAttackSeconds != attackSeconds
