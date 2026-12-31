@@ -326,10 +326,20 @@ A Stable or Dev release build of the desktop app adds `Check for Updates` after 
 - **Goal:** Choose the audio output, sample rate, and buffer size, test the output, and enable MIDI inputs with their MPE state.
 - **Issue:** #5, for #66, #428, and #488
 - **Specs:** [EDITOR_UI.md](../../docs/specs/EDITOR_UI.md#top-bar), [VST3_HOST.md](../../docs/specs/VST3_HOST.md)
-- **Regions:** AUDIO OUTPUT, Driver type, Output device, Sample rate, Buffer size, Test tone, MIDI INPUTS, MPE, Zone, Member channels, Tuning mode, Reset to Defaults, Done
+- **Regions:** AUDIO OUTPUT, Driver type, Output device, Sample rate, Buffer size, Test tone, MIDI INPUTS, MPE, Zone, Member channels, Tuning mode, Reset to Defaults, PRISM settings, Done
 - **States:** modal open, input enabled, input disabled, meter active, Standard tuning
 
 The modal opens over the current page with a scrim. `Play Test Tone` sends a short tone to the selected output, and the meter shows its level. `MPE`, `Zone`, and `Member channels` set one MPE layout for all inputs. `Tuning mode` sits on its own line under them, because it applies with and without MPE. It starts in `Standard`. While the hosted Studio Player plays, the selector is disabled and `Tuning modes require the Solstice engine` shows at its right. [Maqam tuning](#maqam-tuning) shows the Maqam state. Each MIDI input has a check box. A green dot shows an input that sends notes now.
+
+## PRISM settings
+
+![First use of MuScriptor Small](85-prism-token-needed.png)
+
+![PRISM settings](86-prism-settings.png)
+
+If the model and token are missing, [PRISM](../../docs/specs/PRISM.md) shows **Open Settings** above the source controls. It opens the same section as **PRISM settings** in Audio and MIDI Settings.
+
+The license and token links sit above the masked field. **Save token** becomes **Replace token** after a save. **Remove token** deletes the credential from Windows Credential Manager. The field stays empty when you return. **Done** closes Settings.
 
 <a id="new-preset"></a>
 ## New preset
