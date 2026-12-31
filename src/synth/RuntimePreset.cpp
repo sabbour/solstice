@@ -3980,6 +3980,44 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
             curve.curve, sourceTarget, parameter, connection.inherited,
             compileMacroRoute (source, destination, sharedClock)};
     }
+    if (legacy)
+    {
+        for (std::size_t i = 0; i < runtime.sources.size(); ++i)
+        {
+            auto& source = runtime.sources[i];
+            if (! source.enabled || source.config.source != SourceType::Sampler)
+                continue;
+            const auto toLevel = [i] (const RuntimeModulationRoute& route)
+            {
+                return route.target == i && route.destination == RuntimeModulationDestination::SourceLevel;
+            };
+            bool envelope = false, keytracking = false;
+            for (std::size_t j = 0; j < runtime.modulationRouteCount; ++j)
+            {
+                const auto& route = runtime.modulationRoutes[j];
+                if (toLevel (route))
+                {
+                    envelope |= route.source == RuntimeModulationSource::AmpEnvelope && route.weight > 0.0F;
+                    if (route.source == RuntimeModulationSource::Keytracking)
+                    {
+                        const auto mode = runtime.noteSources->keytracking[route.sourceTarget].mode;
+                        keytracking |= mode == KeytrackingMode::Scale || mode == KeytrackingMode::LimitMax;
+                    }
+                }
+            }
+            if (! envelope || ! keytracking)
+                continue;
+            // The converted sampler uses a zero base and scales each route before Keytracking combines them.
+            for (std::size_t j = 0; j < runtime.modulationRouteCount; ++j)
+            {
+                auto& route = runtime.modulationRoutes[j];
+                if (toLevel (route))
+                    route.weight *= source.config.performance.normalizedLevel;
+            }
+            source.config.performance.normalizedLevel = source.config.level = 0.0F;
+            source.config.legacyLevelGate = false;
+        }
+    }
     if (! compileModulationOrder (
             runtime, envelopeCompiled, lfoCompiled, mathCompiled, multiModCompiled))
         result.diagnostics.push_back ({RuntimePresetError::UnsupportedRoute});

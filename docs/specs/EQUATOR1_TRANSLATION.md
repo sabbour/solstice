@@ -48,6 +48,8 @@ The native engine plays these Equator 1 features with the rules that Studio Play
 - Envelope times in the Equator 1 range. For the same value, an Attack, Decay or Release takes 5/32 of the Equator2 time, about `5 × v²` seconds. Solstice multiplies the stored value and the weights of routes to these times by `√(5/32)`. A synced Attack or Decay keeps its Equator2 beat division. Release uses the Equator 1 range in both Sync states.
 - The effects, the macros and the modulation connections that the [native compiler](SYNTH_ENGINE.md) supports.
 
+If an enabled Sampler has a positive Amp Envelope route and a Keytracking Scale or ceiling route to Level, Solstice follows Equator2. It sets the playback Level to zero and multiplies each Level route weight by the stored Sampler Level. This applies the stored Level before Keytracking combines the routes. Solstice keeps the original preset bytes.
+
 The native sound can still differ from Studio Player. For example, some Sampler presets play more quietly, and Happy Bass plays about 9 dB louder. [#271](https://github.com/sabbour/solstice/issues/271) tracks the level comparison.
 
 ### Recover from a load error
