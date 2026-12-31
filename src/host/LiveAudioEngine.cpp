@@ -294,7 +294,7 @@ public:
             {
                 processor->releaseResources();
                 // Offline renders use the fixed session format. Without this, Equator2 renders silence.
-                processor->prepareToPlay (HostSession::sampleRate, HostSession::blockSize);
+                processor->prepareToPlay (HostSession::sampleRate, session->offlineBlockSize);
             }
         }
         prepared = false;

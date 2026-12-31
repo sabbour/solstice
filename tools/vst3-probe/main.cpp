@@ -62,6 +62,7 @@ struct Step
 struct Options
 {
     std::filesystem::path pluginPath = defaultPlugin;
+    int blockSize = solstice::host::HostSession::blockSize;
     std::vector<Step> steps {Step {}};
     bool dumpParameters = false;
     bool proveFields = false;
@@ -114,6 +115,17 @@ bool parseOptions (const std::vector<std::string>& arguments, Options& options)
         if (arguments[index] == "--plugin"
             && takeValue (arguments, index, options.pluginPath))
             continue;
+        if (arguments[index] == "--block-size")
+        {
+            if (++index == arguments.size()
+                || (arguments[index] != "128" && arguments[index] != "256" && arguments[index] != "512"))
+            {
+                std::cerr << "--block-size needs 128, 256 or 512 frames.\n";
+                return false;
+            }
+            options.blockSize = std::stoi (arguments[index]);
+            continue;
+        }
         if (arguments[index] == "--dump-params")
         {
             options.dumpParameters = true;
@@ -625,7 +637,7 @@ int runProof (const Options& options)
         std::cerr << "Could not parse the baseline preset.\n";
         return 1;
     }
-    const auto loaded = solstice::host::HostSession::load (options.pluginPath);
+    const auto loaded = solstice::host::HostSession::load (options.pluginPath, options.blockSize);
     if (! loaded.ok())
     {
         std::cerr << loaded.error << '\n';
@@ -660,7 +672,7 @@ int run (const Options& options)
 {
     if (options.proveFields)
         return runProof (options);
-    const auto loaded = solstice::host::HostSession::load (options.pluginPath);
+    const auto loaded = solstice::host::HostSession::load (options.pluginPath, options.blockSize);
     if (! loaded.ok())
     {
         std::cerr << loaded.error << '\n';

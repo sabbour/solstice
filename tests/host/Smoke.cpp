@@ -172,3 +172,34 @@ TEST_CASE("host session reports a missing plugin path")
     CHECK_FALSE(result.ok());
     CHECK(result.error.find ("not found") != std::string::npos);
 }
+
+TEST_CASE("offline block size is checked before plugin loading")
+{
+    const auto missing = std::filesystem::path (SOLSTICE_SOURCE_DIR) / "missing-plugin.vst3";
+    for (const int size : {128, 256, 512})
+        CHECK(solstice::host::HostSession::load (missing, size).error.find ("not found") != std::string::npos);
+    for (const int size : {-1, 0, 127, 384, 1024})
+        CHECK(solstice::host::HostSession::load (missing, size).error.find ("block size") != std::string::npos);
+}
+
+TEST_CASE("offline block boundaries keep each MIDI event at its original frame")
+{
+    for (const std::size_t size : {128U, 256U, 512U})
+    {
+        CAPTURE(size);
+        const auto note = juce::MidiMessage::noteOn (2, 60, 0.8F);
+        const std::vector<solstice::host::MidiRenderEvent> events {
+            {size - 1, note}, {size, note}, {size + 1, note}, {size + 2, note}};
+        juce::MidiBuffer first, tail;
+        for (const auto& event : events)
+        {
+            event.addToBlock (first, 0, size);
+            event.addToBlock (tail, size, 2);
+        }
+        REQUIRE(first.getNumEvents() == 1);
+        CHECK(first.getFirstEventTime() == static_cast<int> (size - 1));
+        REQUIRE(tail.getNumEvents() == 2);
+        CHECK(tail.getFirstEventTime() == 0);
+        CHECK(tail.getLastEventTime() == 1);
+    }
+}
