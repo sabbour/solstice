@@ -95,7 +95,7 @@ const DecodedWavetable* builtInWavetable(std::string_view id)
                 else if (tableId == "sawtooth")
                     sample = 2.0 * phase - 1.0;
                 else if (tableId == "square")
-                    sample = phase < 0.5 ? 1.0 : -1.0;
+                    sample = phase < 0.5 ? -1.0 : 1.0;
                 else if (tableId == "triangle")
                     sample = 1.0 - 4.0 * std::abs(phase - 0.5);
                 else if (tableId == "pulse")

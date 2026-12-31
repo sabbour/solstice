@@ -62,6 +62,8 @@ Both kinds of table use the same position, symmetry, unison, detune, stereo spre
 
 The built-in `pulse` waveform uses Pulse Width as its duty cycle. The high part ends at the cycle boundary. At 25% width, the pulse starts low and rises three quarters of the way through the cycle. Before band limiting, the engine subtracts the offset from the unequal high and low times of the built-in `pulse`. At 25% width, a unit pulse runs from −0.5 to +1.5. At 50%, it runs from −1 to +1. Installed wavetable cycles keep their stored shape and offset.
 
+The built-in `square` table and Equator 1 waveform `2` start low and switch high halfway through the cycle. This polarity makes Square reinforce Sawtooth when both start together at the same pitch.
+
 Equator 1 oscillator waveform `0` starts low and ends high. Its high time ranges from 0.5% to 99.5% of the cycle as Pulse Width increases from 0 to 1. Solstice removes the cycle offset before band limiting.
 
 An FM input adds the first channel of the selected source to the Wavetable phase. The input is taken after Source Level and before Pan and the Amp Envelope. One unit of input moves the phase by 16 cycles at full FM amount. When a routed Amp Envelope starts with its shortest attack, the source output follows the square of a linear ramp, and the FM input follows the ramp itself. When an FM modulator is selected and its amount is above zero, the carrier stack renders in mono without the stereo spread gain, even if the modulator is silent. An FM source renders even when it has no direct mixer send. If an FM input has zero amount and no route can raise it, the input does not affect source order.
