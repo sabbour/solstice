@@ -873,12 +873,56 @@ TEST_CASE("plugin applies Lower, Upper, and Standard MIDI layouts")
     };
 
     CHECK(render (solstice::plugin::PluginMpeMode::Lower, 15, 2) > 0.000001);
-    CHECK(render (solstice::plugin::PluginMpeMode::Lower, 15, 1) == 0.0);
+    CHECK(render (solstice::plugin::PluginMpeMode::Lower, 15, 1) > 0.000001);
+    CHECK(render (solstice::plugin::PluginMpeMode::Lower, 2, 4) == 0.0);
+    CHECK(render (solstice::plugin::PluginMpeMode::Upper, 2, 13) == 0.0);
     CHECK(render (solstice::plugin::PluginMpeMode::Upper, 6, 10) > 0.000001);
     CHECK(render (solstice::plugin::PluginMpeMode::Upper, 6, 9) == 0.0);
     CHECK(
         render (solstice::plugin::PluginMpeMode::Standard, 15, 1)
         > 0.000001);
+}
+
+TEST_CASE("Both MPE endpoints play and release, but only the selected endpoint follows the global wheel")
+{
+    using namespace solstice::plugin;
+    Processor processor;
+    processor.prepareToPlay (48000.0, 8192);
+    const auto sine = test::assetFreeSinePreset (processor.requestedPresetBytes());
+    const auto parsed = solstice::preset::parse (sine);
+    REQUIRE(parsed.valid());
+    const auto plan = solstice::preset::planParamValue (*parsed.document, "Amp Envelope Release", "0");
+    REQUIRE(plan.valid());
+    const auto preset = solstice::preset::apply (*parsed.document, plan.plan);
+    REQUIRE(preset.valid());
+    REQUIRE(processor.loadPresetBytes (*preset.document->bytes()));
+    waitForCandidate (processor);
+
+    juce::AudioBuffer<float> output (2, 8192);
+    const auto play = [&](const juce::MidiMessage& message)
+    {
+        juce::MidiBuffer midi;
+        midi.addEvent (message, 0);
+        processor.processBlock (output, midi);
+        return frequency (output.getReadPointer (0, 4096), 4096);
+    };
+    for (const int master : {1, 16})
+    {
+        const bool lower = master == 1;
+        processor.setMpeLayout ({lower ? PluginMpeMode::Lower : PluginMpeMode::Upper,
+            2, {0, 2, lower ? 12 : 24, lower ? 24 : 12}});
+        for (const int channel : {1, 16})
+        {
+            CAPTURE(master);
+            CAPTURE(channel);
+            play (juce::MidiMessage::pitchWheel (master, 8192));
+            CHECK(play (juce::MidiMessage::noteOn (channel, 69, 1.0F)) == doctest::Approx (440.0).epsilon (0.002));
+            const double expected = channel != master ? 440.0 : lower ? 880.0 : 622.25;
+            CHECK(play (juce::MidiMessage::pitchWheel (master, 12288)) == doctest::Approx (expected).epsilon (0.002));
+            play (juce::MidiMessage::noteOff (channel, 69));
+            CHECK(output.getMagnitude (4096, 4096) == 0.0F);
+        }
+    }
 }
 
 TEST_CASE("Note Configuration filters Standard channels and adds global bend to the member bend")
