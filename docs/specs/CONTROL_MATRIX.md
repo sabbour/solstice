@@ -32,7 +32,7 @@ Parameters: 20
 | `Voice Count` | `16.0` | `read-only` | `integer` |  | 1.0 | Voices | raw |
 | `Portamento Duration` | `0.0` | `editable` | `float` | 0.0 to 1.0 |  | s | cubic |
 | `Portamento Sync` | `0.0` | `editable` | `boolean` | 0: Off, 1: On | 1.0 |  | choice |
-| `Effect Routing Type` | `0.0` | `read-only` | `enum` | 0: Mixed, 1: Parallel, 2: Mixed with Feedback, 3: Parallel with Feedback | 1.0 |  | choice |
+| `Effect Routing Type` | `0.0` | `editable` | `enum` | 0: Mixed, 1: Parallel, 2: Mixed with Feedback, 3: Parallel with Feedback | 1.0 |  | choice |
 | `Effect Routing Feedback` | `0.0` | `editable` | `float` | 0.0 to 1.0 |  | % | linear |
 | `Flip Flop 1` | `0.0` | `editable` | `enum` | 0: Bipolar, 1: Unipolar | 1.0 |  | choice |
 | `Effects Bypass` | `0.0` | `editable` | `boolean` | 0: Off, 1: On | 1.0 |  | choice |

@@ -401,7 +401,6 @@ TEST_CASE("A read-only choice field shows its choice label in a selector that op
         { "Source 4 Type", "Sampler" },
         { "Source 6 Type", "Noise" },
         { "Effect 1 Type", "Empty" },
-        { "Effect Routing Type", "Mixed" },
     };
 
     std::vector<const ControlSpec*> specs;

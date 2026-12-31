@@ -430,8 +430,13 @@ TEST_CASE("The chain header and the input rail send the schema IDs of their fiel
     CHECK(events.controls[1].id == "Output to FX 1 Mixer Gain");
     CHECK(events.controls[2].id == "Output to FX 2 Mixer Gain");
 
-    // The chain routing and the effect type are read-only in preset format 2.0.11. The file controls have no owner.
-    CHECK(dynamic_cast<ui::ComboBox&>(byId(page, "effects.configuration")).model().readOnly);
+    auto& configuration = dynamic_cast<ui::ComboBox&>(byId(page, "effects.configuration"));
+    configuration.keyPressed(juce::KeyPress(juce::KeyPress::downKey));
+    REQUIRE(events.controls.size() == 4);
+    CHECK(events.controls.back().id == "Effect Routing Type");
+    CHECK(events.controls.back().value == 1.0);
+    CHECK(events.controls.back().gesture == ui::ControlGesture::Commit);
+
     CHECK(page.inspectorType().model().readOnly);
     CHECK_FALSE(dynamic_cast<ui::ComboBox&>(byId(page, "effects.chain.load")).model().enabled);
     CHECK_FALSE(dynamic_cast<ui::IconButton&>(byId(page, "effects.chain.save")).model().enabled);
