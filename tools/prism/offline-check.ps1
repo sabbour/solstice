@@ -1,7 +1,7 @@
 <#
 Runs the PRISM offline smoke test for spec acceptance 10.
 
-Save a Hugging Face read token in Settings before the first run. The first run downloads HTDemucs and MuScriptor Small.
+Save a Hugging Face read token in Settings before the first run. The first run downloads HTDemucs and MuScriptor Large.
 The script records the remote TCP addresses of the test process and its worker.
 The second run copies only the models to a new cache and runs the same test in
 Windows Sandbox with networking disabled. The sandbox run separates, analyzes, matches, and plays a local file again.
@@ -70,6 +70,7 @@ shutdown /s /t 5
 "@ | Set-Content (Join-Path $offline 'go.cmd') -Encoding ascii
 @"
 <Configuration>
+  <MemoryInMB>24576</MemoryInMB>
   <Networking>Disable</Networking>
   <vGPU>Disable</vGPU>
   <MappedFolders>

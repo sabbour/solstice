@@ -8,6 +8,7 @@
 #include "PrismMatch.h"
 #include "PrismSeparation.h"
 #include "Preset.h"
+#include "Win.h"
 
 #include <doctest/doctest.h>
 #include <juce_audio_formats/juce_audio_formats.h>
@@ -105,6 +106,19 @@ void writeTone(
     writePhrase(path, tones, seconds);
 }
 
+void writeMelody(const std::filesystem::path& path)
+{
+    std::vector<Tone> tones;
+    double start = 0.08;
+    for (const auto hz : { 440.0, 523.251, 659.255, 523.251 }) {
+        tones.push_back({start, start + 0.38, hz, 0.45});
+        tones.push_back({start, start + 0.32, hz * 2, 0.18});
+        tones.push_back({start, start + 0.22, hz * 3, 0.08});
+        start += 0.48;
+    }
+    writePhrase(path, tones, 2.0);
+}
+
 std::filesystem::path writeCachedStem(
     const std::filesystem::path& root,
     std::string_view id,
@@ -122,7 +136,7 @@ std::filesystem::path writeCachedStem(
 
 } // namespace
 
-TEST_CASE("MuScriptor Small opens masked Settings and refreshes the first-use link")
+TEST_CASE("MuScriptor Large opens masked Settings and refreshes the first-use link")
 {
     juce::ScopedJuceInitialiser_GUI initialiser;
     SmokeDirectory directory;
@@ -140,9 +154,9 @@ TEST_CASE("MuScriptor Small opens masked Settings and refreshes the first-use li
     solstice::ui::AppShell shell;
     shell.setSize(1200, 800);
     app::PrismController prism(shell, directory.path() / "cache");
-    app::DesktopAudioSettings settings(shell, host, {}, [&] { prism.refreshTokenSettings(); }, tokens);
+    app::DesktopAudioSettings settings(shell, host, {}, tokens);
     prism.useTokenSettings([&] {
-        settings.show();
+        settings.show(&prism);
         settings.panel().showPrismSettings();
     }, tokens);
     prism.open();
@@ -150,8 +164,8 @@ TEST_CASE("MuScriptor Small opens masked Settings and refreshes the first-use li
     prism.panel().tokenSettingsButton().onClick();
     REQUIRE(shell.modal() == &settings.panel());
     auto controls = settings.panel().controls();
-    REQUIRE(controls.size() == 7);
-    auto& field = dynamic_cast<juce::TextEditor&>(*controls[2]);
+    REQUIRE(controls.size() == 8);
+    auto& field = dynamic_cast<juce::TextEditor&>(*controls[3]);
     CHECK(field.getPasswordCharacter() != 0);
     for (auto draft : { "first-test-value", "replacement-test-value" }) {
         field.setText(draft);
@@ -161,12 +175,12 @@ TEST_CASE("MuScriptor Small opens masked Settings and refreshes the first-use li
         CHECK_FALSE(prism.panel().model().needsHuggingFaceToken);
         CHECK_FALSE(properties.getUserSettings()->getAllProperties().getAllValues().contains(draft));
     }
-    dynamic_cast<juce::Button&>(*controls[4]).onClick();
+    dynamic_cast<juce::Button&>(*controls[5]).onClick();
     CHECK_FALSE(tokens.present());
     CHECK(prism.panel().model().needsHuggingFaceToken);
 }
 
-TEST_CASE("MuScriptor Small refuses an empty offline cache and leaves no note entry")
+TEST_CASE("MuScriptor Large refuses an empty offline cache and leaves no note entry")
 {
     SmokeDirectory directory;
     app::PrismCache cache(directory.path() / "cache");
@@ -178,13 +192,39 @@ TEST_CASE("MuScriptor Small refuses an empty offline cache and leaves no note en
     CHECK_FALSE(std::filesystem::exists(cache.root() / "sources" / "synthetic" / "analysis"));
 }
 
-TEST_CASE("MuScriptor Small cancels an active worker and retries offline")
+TEST_CASE("MuScriptor reuses the original Small notes offline but never for a different model")
+{
+    SmokeDirectory directory;
+    app::PrismCache cache(directory.path() / "cache");
+    const auto stem = writeCachedStem(cache.root(), "other", 0, 22050, { 440.0 }, 1);
+    const auto hash = juce::String(solstice::win::sha256File(stem).sha256).toLowerCase().toStdString();
+    REQUIRE(hash.size() == 64);
+    const auto relative = std::filesystem::path("sources") / "synthetic" / "analysis" / "0-22050"
+        / ("other-" + hash.substr(0, 16) + "-bbd482c786b895cf-muscriptor-small-v1.json");
+    const auto entry = R"({"schemaVersion":1,"analysisVersion":"muscriptor-small-v1","provider":"CPU","stemSha256":")"
+        + hash + R"(","modelSha256":"bbd482c786b895cf7d8f44185073d951adae2ebb8a66f82ca84cd1f84569549c","notes":[]})";
+    REQUIRE(cache.publish(relative, entry).state == app::PrismCacheWrite::Published);
+    const auto manifest = std::filesystem::path(SOLSTICE_SOURCE_DIR) / "tools" / "prism" / "note-model.json";
+    const auto analyze = [&](app::PrismNoteModel model) {
+        return app::analyzePrismStem(cache, manifest, "synthetic", {stem, "other", 0, 22050, model},
+                                     {}, app::PrismModelDownload::Refused);
+    };
+    CHECK(analyze(app::PrismNoteModel::Small).fromCache);
+    CHECK(analyze(app::PrismNoteModel::Medium).status == app::PrismNoteAnalysisStatus::ModelUnavailable);
+    CHECK(analyze(app::PrismNoteModel::Large).status == app::PrismNoteAnalysisStatus::ModelUnavailable);
+    const auto small = analyze(app::PrismNoteModel::Small);
+    REQUIRE(small.fromCache);
+    CHECK(small.modelPath == cache.root() / "models" / "muscriptor-small" / "model.safetensors");
+}
+
+TEST_CASE("MuScriptor Large cancels an active worker and retries offline")
 {
     const auto root = juce::SystemStats::getEnvironmentVariable("SOLSTICE_PRISM_OFFLINE_CACHE", {});
     if (root.isEmpty())
         return;
     app::PrismCache cache(std::filesystem::u8path(root.toStdString()));
-    const auto stem = writeCachedStem(cache.root(), "other", 0, 44100, { 440.0, 880.0 }, 2);
+    const auto stem = cache.root() / "sources" / "synthetic" / "clips" / "0-44100" / "melody.wav";
+    writeMelody(stem);
     const auto manifest = std::filesystem::path(SOLSTICE_SOURCE_DIR) / "tools" / "prism" / "note-model.json";
     const auto start = static_cast<std::uint64_t>(juce::Time::currentTimeMillis());
     const app::PrismNoteAnalysisInput input { stem, "other", start, start + 44100 };
@@ -233,7 +273,7 @@ TEST_CASE("PRISM accepts Cancel at the serialized note cache boundary")
 }
 
 // Opt-in: SOLSTICE_PRISM_OFFLINE_CACHE names a persistent PRISM cache. The first run downloads HTDemucs and MuScriptor
-// Small to it. Later runs must work with the network off: spec acceptance 10. The test runs the app flow from a local
+// Large to it. Later runs must work with the network off: spec acceptance 10. The test runs the app flow from a local
 // WAV file to separation, the automatic stem choice, notes, a match, and candidate playback.
 TEST_CASE("PRISM separates, finds notes, matches, and plays a local file from the cached models")
 {
@@ -250,7 +290,7 @@ TEST_CASE("PRISM separates, finds notes, matches, and plays a local file from th
     namespace preset = solstice::preset;
     SmokeDirectory directory;
     const auto song = directory.path() / "song.wav";
-    writeTone(song, { 440.0, 880.0 }, 2.0);
+    writeMelody(song);
     juce::MemoryBlock songBytes;
     REQUIRE(juce::File(song.wstring().c_str()).loadFileAsData(songBytes));
     const auto tools = std::filesystem::path(SOLSTICE_SOURCE_DIR) / "tools" / "prism";
@@ -276,8 +316,8 @@ TEST_CASE("PRISM separates, finds notes, matches, and plays a local file from th
     app::PrismStemChooser chooser = [analyzer](app::PrismCache& cache, std::string_view sourceId,
                                                app::PrismSeparationClip clip,
                                                const std::vector<std::filesystem::path>& stems,
-                                               const std::function<bool()>& cancelled) {
-        return app::choosePrismStemForClip(cache, sourceId, clip, stems, analyzer, cancelled);
+                                               const std::function<bool()>& cancelled, app::PrismNoteModel model) {
+        return app::choosePrismStemForClip(cache, sourceId, clip, stems, analyzer, cancelled, model);
     };
     auto parsed = preset::parse(preset::emitInitMpe("00000000000000000000000000006810"));
     REQUIRE(parsed.valid());

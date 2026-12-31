@@ -203,7 +203,7 @@ Other tools use their own local roots. The isolated transfer campaigns write und
 
 PRISM keeps audio on the computer, and it must work without a network after its models download. Spec acceptance 10 asks for proof of both rules. `tools\prism\offline-check.ps1` gives that proof with the opt-in smoke test `PRISM separates, finds notes, matches, and plays a local file from the cached models` in `solstice_tests_prism_note_analysis_smoke`.
 
-Accept the [MuScriptor Small terms](https://huggingface.co/MuScriptor/muscriptor-small) and save a Hugging Face read token in Settings. Enable Windows Sandbox. The first run downloads HTDemucs and MuScriptor Small. The script lists the remote TCP addresses of the test process and its worker. Each download uses an HTTPS GET without a request body.
+Accept the [MuScriptor Large terms](https://huggingface.co/MuScriptor/muscriptor-large). Save a Hugging Face read token in Settings. Enable Windows Sandbox. The first run downloads HTDemucs and MuScriptor Large. The script lists the remote TCP addresses of the test process and its worker. Each download uses an HTTPS GET without a request body.
 
 The script copies the models and CPU runtime to a new cache. It runs the test again in Windows Sandbox with networking disabled. That run imports a local WAV file, separates it, chooses the stem, and finds the notes. The native field matcher starts from the init preset because the sandbox has no factory library. If the score improves, the test plays the reference and candidate. It also checks that the source file and the starting preset keep their bytes. The run folder stays under `%USERPROFILE%\SolsticeLocal\prism-offline`.
 

@@ -11,6 +11,24 @@ import muscriptor_worker as worker
 
 
 class MuScriptorTests(unittest.TestCase):
+    def test_worker_distinguishes_missing_access_from_memory_exhaustion(self):
+        args = ["model.safetensors", "clip.wav", "download"]
+        denied = worker.urllib.error.HTTPError("https://huggingface.co", 403, "", {}, None)
+        with patch.object(worker, "prepare", side_effect=denied) as prepare:
+            with self.assertRaises(SystemExit) as stopped:
+                worker.main(args)
+            self.assertEqual(stopped.exception.code, 2)
+            prepare.assert_called_once_with(Path(args[0]), False, "large")
+        with patch.object(worker, "prepare"), patch.object(worker, "transcribe") as transcribe:
+            for error in (MemoryError(), RuntimeError("DefaultCPUAllocator: not enough memory")):
+                transcribe.side_effect = error
+                with self.assertRaises(SystemExit) as stopped:
+                    worker.main(args)
+                self.assertEqual(stopped.exception.code, 4)
+            transcribe.side_effect = RuntimeError("Invalid audio")
+            with self.assertRaises(RuntimeError):
+                worker.main(args)
+
     def test_missing_token_stops_before_download(self):
         with TemporaryDirectory(dir=".") as folder, \
                 patch.object(worker, "read_token", return_value=""), \
@@ -36,7 +54,7 @@ class MuScriptorTests(unittest.TestCase):
     def test_retry_after_interrupted_transfer_and_reuse_without_credentials(self):
         data = b"verified checkpoint"
         with TemporaryDirectory(dir=".") as folder, \
-                patch.dict(worker.MODELS, small=("revision", len(data), hashlib.sha256(data).hexdigest(), {})), \
+                patch.dict(worker.MODELS, large=("revision", len(data), hashlib.sha256(data).hexdigest(), {})), \
                 patch.object(worker, "read_token", return_value="test-value") as token, \
                 patch.object(worker.urllib.request, "build_opener") as build:
             weights = Path(folder) / "model.safetensors"
@@ -50,6 +68,7 @@ class MuScriptorTests(unittest.TestCase):
             self.assertFalse(weights.exists())
             worker.prepare(weights, False)
             request = opener.open.call_args.args[0]
+            self.assertIn("/muscriptor-large/", request.full_url)
             self.assertEqual(request.get_header("Range"), "bytes=4-")
             self.assertEqual(request.get_header("Authorization"), "Bearer test-value")
             redirect = worker.OfficialRedirect().redirect_request

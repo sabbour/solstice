@@ -495,7 +495,7 @@ Run a trained-model listening test on local references:
 python tools/prism/synthesis/listening.py --model <model-folder> --candidates <references> --output <listening-folder>
 ```
 
-The script reads MuScriptor Small notes from the selected stem and uses the trained
+The script reads MuScriptor notes from the selected stem and uses the trained
 model's top four available factory classes. It renders each original and
 predicted edit, then refines the best copy. The distance adds an onset envelope,
 an octave penalty, and a penalty for gain above 6 dB to the design distance.

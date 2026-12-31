@@ -849,7 +849,7 @@ TEST_CASE("The PRISM job tray Cancel keeps the job of the mouse press when the n
     CHECK(fixture.actions[2].value == "9");
 }
 
-TEST_CASE("MuScriptor Small links to Settings while the model and token are missing")
+TEST_CASE("MuScriptor links to Settings while the model and token are missing")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
     PrismPanel panel;
@@ -874,7 +874,7 @@ TEST_CASE("MuScriptor Small links to Settings while the model and token are miss
     CHECK_FALSE(banner->isVisible());
 }
 
-TEST_CASE("MuScriptor Small settings mask the token and discard the draft after each action")
+TEST_CASE("MuScriptor settings select the note model and protect the token")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
     AudioMidiSettings panel;
@@ -883,10 +883,11 @@ TEST_CASE("MuScriptor Small settings mask the token and discard the draft after 
     std::vector<Kind> actions;
     panel.showPrismSettings();
     auto controls = panel.controls();
-    REQUIRE(controls.size() == 7);
-    auto& field = dynamic_cast<juce::TextEditor&>(*controls[2]);
-    auto& save = dynamic_cast<juce::Button&>(*controls[3]);
-    auto& remove = dynamic_cast<juce::Button&>(*controls[4]);
+    REQUIRE(controls.size() == 8);
+    auto& selector = dynamic_cast<ComboBox&>(*controls[0]);
+    auto& field = dynamic_cast<juce::TextEditor&>(*controls[3]);
+    auto& save = dynamic_cast<juce::Button&>(*controls[4]);
+    auto& remove = dynamic_cast<juce::Button&>(*controls[5]);
     for (auto* control : controls)
     {
         CHECK(panel.cardBounds().contains(control->getBounds()));
@@ -897,6 +898,13 @@ TEST_CASE("MuScriptor Small settings mask the token and discard the draft after 
     panel.setActionCallback([&](const AudioMidiAction& action)
     {
         CHECK(field.isEmpty());
+        if (action.kind == Kind::NoteModel)
+        {
+            CHECK(action.index == 1);
+            auto changed = panel.model();
+            changed.noteModel = action.index;
+            panel.setModel(changed);
+        }
         if (action.kind == Kind::SaveHuggingFaceToken)
             CHECK(action.huggingFaceToken == "test-value");
         else
@@ -905,8 +913,17 @@ TEST_CASE("MuScriptor Small settings mask the token and discard the draft after 
     });
     CHECK_FALSE(save.isEnabled());
     CHECK_FALSE(remove.isEnabled());
-    dynamic_cast<juce::Button&>(*controls[0]).onClick();
+    CHECK(selector.getTitle() == "Note model");
+    CHECK(selector.shownText() == "Large (5.47 GB)");
+    CHECK(selector.keyPressed(juce::KeyPress(juce::KeyPress::upKey)));
+    CHECK(selector.shownText() == "Medium (1.23 GB)");
+    auto locked = panel.model();
+    locked.noteModelLocked = true;
+    panel.setModel(locked);
+    selector.keyPressed(juce::KeyPress(juce::KeyPress::downKey));
+    CHECK(selector.shownText() == "Medium (1.23 GB)");
     dynamic_cast<juce::Button&>(*controls[1]).onClick();
+    dynamic_cast<juce::Button&>(*controls[2]).onClick();
     field.setText(" test-value ");
     REQUIRE(field.getPasswordCharacter() != 0);
     const auto handler = field.createAccessibilityHandler();
@@ -928,7 +945,7 @@ TEST_CASE("MuScriptor Small settings mask the token and discard the draft after 
     remove.onClick();
     field.setText("discard");
     panel.keyPressed(juce::KeyPress(juce::KeyPress::escapeKey));
-    const std::vector<Kind> expected { Kind::OpenMuScriptorLicense, Kind::OpenHuggingFaceTokens,
+    const std::vector<Kind> expected { Kind::NoteModel, Kind::OpenMuScriptorLicense, Kind::OpenHuggingFaceTokens,
                                       Kind::SaveHuggingFaceToken, Kind::SaveHuggingFaceToken,
                                       Kind::RemoveHuggingFaceToken, Kind::Done };
     CHECK(actions == expected);

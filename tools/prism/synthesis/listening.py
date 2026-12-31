@@ -82,7 +82,7 @@ def match_level(reference, audio):
 
 def notes_from_native(probe, manifest, cache, target, path, frames):
     if not Path(manifest).exists():
-        raise ValueError("MuScriptor Small manifest not found: " + str(manifest))
+        raise ValueError("MuScriptor manifest not found: " + str(manifest))
     source = "listening-" + target
     folder = Path(cache) / "sources" / source
     folder.mkdir(parents=True, exist_ok=True)
@@ -95,7 +95,7 @@ def notes_from_native(probe, manifest, cache, target, path, frames):
     probe.stdin.flush()
     reply = probe.stdout.readline().strip()
     if not reply.startswith("ok "):
-        raise ValueError("MuScriptor Small: " + reply)
+        raise ValueError("MuScriptor: " + reply)
     notes = []
     for pitch, start, end in sorted(json.loads(reply[3:]), key=lambda n: (n[1], n[0])):
         if end - start < .08:
@@ -428,7 +428,7 @@ def run(args):
             shutil.copyfile(paths[target], folder / "1-reference.wav")
             notes = notes_from_native(native, args.manifest, args.cache, target, paths[target], len(ref))
             if not notes:
-                raise ValueError("no MuScriptor Small notes for " + target)
+                raise ValueError("no MuScriptor notes for " + target)
             (folder / "notes.json").write_text(json.dumps(notes, indent=2))
             feature = data.pooled(ref)
             grid = data.note_grid(notes)
@@ -495,7 +495,7 @@ def run(args):
             before_path = folder / "5-predicted.equatorpreset"
             renderer.render(before_ops, notes, len(ref), save=str(before_path), preset=before["path"])
             publish_preset(before_path, before["path"], target, "predicted")
-            lines = [target, "Reference: " + str(paths[target]), "MuScriptor Small notes: " + json.dumps(notes),
+            lines = [target, "Reference: " + str(paths[target]), "MuScriptor notes: " + json.dumps(notes),
                      "Model: " + str(args.model), "Distance: fit + 0.35 onset envelope + 0.4 octave + 0.015 per dB above 6.",
                      "Chosen: " + chosen["name"] + " (" + chosen["mode"] + ")",
                      "Chosen loss: %.6f; predicted-before-refine loss: %.6f" % (refined["loss"], before["loss"]),

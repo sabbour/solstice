@@ -61,7 +61,7 @@ def verified(path, size, digest):
         return hashlib.file_digest(stream, "sha256").hexdigest() == digest
 
 
-def prepare(weights, offline, variant="small"):
+def prepare(weights, offline, variant="large"):
     revision, size, digest, architecture = MODELS[variant]
     if not verified(weights, size, digest):
         if offline:
@@ -154,15 +154,31 @@ def transcribe(weights, stem):
         return notes(events, len(samples) / rate)
 
 
-if __name__ == "__main__":
-    weights, stem = map(Path, sys.argv[1:3])
+def main(args):
+    weights, stem = map(Path, args[:2])
     try:
-        prepare(weights, sys.argv[3] == "offline", sys.argv[4] if len(sys.argv) > 4 else "small")
+        prepare(weights, args[2] == "offline", args[3] if len(args) > 3 else "large")
     except urllib.error.HTTPError as error:
         raise SystemExit(2 if error.code in (401, 403) else 3) from None
+    except MemoryError:
+        raise SystemExit(4) from None
     except Exception:
         raise SystemExit(3) from None
     # MuScriptor prints timing details. Reserve stdout for the native JSON reader.
-    with redirect_stdout(sys.stderr):
-        result = transcribe(weights, stem)
+    try:
+        with redirect_stdout(sys.stderr):
+            result = transcribe(weights, stem)
+    except MemoryError:
+        raise SystemExit(4) from None
+    except (RuntimeError, OSError) as error:
+        # PyTorch reports CPU allocation failures as RuntimeError.
+        if getattr(error, "winerror", None) in (8, 14, 1455) or any(
+                marker in str(error).lower() for marker in ("not enough memory", "out of memory", "bad allocation",
+                                                           "can't allocate memory", "cannot allocate memory")):
+            raise SystemExit(4) from None
+        raise
     print(json.dumps(result, allow_nan=False))
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

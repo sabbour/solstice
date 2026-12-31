@@ -1,5 +1,6 @@
 #include "DesktopAudioSettings.h"
 
+#include "PrismController.h"
 #include "TuningView.h"
 
 #include <utility>
@@ -48,8 +49,8 @@ bool hasActiveNote(const host::HostMidiFeedbackSnapshot& feedback, const juce::S
 DesktopAudioSettings::DesktopAudioSettings(ui::AppShell& shell,
                                            HostService& host,
                                            std::function<void(const std::string&)> showMessage,
-                                           std::function<void()> tokenChanged, PrismTokenStore tokens)
-    : shell_(shell), host_(host), showMessage_(std::move(showMessage)), tokenChanged_(std::move(tokenChanged)),
+                                           PrismTokenStore tokens)
+    : shell_(shell), host_(host), showMessage_(std::move(showMessage)),
       tokens_(std::move(tokens))
 {
     audio_.setActionCallback([this](const ui::AudioMidiAction& action) { audioAction(action); });
@@ -62,8 +63,9 @@ DesktopAudioSettings::~DesktopAudioSettings()
         shell_.closeModal();
 }
 
-void DesktopAudioSettings::show()
+void DesktopAudioSettings::show(PrismController* prism)
 {
+    prism_ = prism;
     audio_.setModel(audioModel());
     shell_.showModal(&audio_, &shell_.menuButton());
     startTimerHz(20);
@@ -72,6 +74,9 @@ void DesktopAudioSettings::show()
 ui::AudioMidiModel DesktopAudioSettings::audioModel()
 {
     ui::AudioMidiModel model;
+    if (prism_)
+        model.noteModel = static_cast<int>(prism_->noteModel());
+    model.noteModelLocked = !prism_ || prism_->noteModelLocked();
     model.hasHuggingFaceToken = tokens_.present();
     auto* devices = host_.audioDevices();
     if (devices == nullptr)
@@ -154,6 +159,11 @@ void DesktopAudioSettings::timerCallback()
         return;
     }
 
+    if (prism_ && audio_.model().noteModelLocked != prism_->noteModelLocked()) {
+        auto model = audio_.model();
+        model.noteModelLocked = prism_->noteModelLocked();
+        audio_.setModel(std::move(model));
+    }
     const auto feedback = host_.feedback();
     std::vector<bool> active;
     for (const auto& input : audio_.model().inputs)
@@ -175,8 +185,16 @@ void DesktopAudioSettings::audioAction(const ui::AudioMidiAction& action)
 
     switch (action.kind)
     {
+        case ui::AudioMidiAction::Kind::NoteModel:
+            if (prism_) {
+                prism_->selectNoteModel(action.index);
+                auto model = audio_.model();
+                model.noteModel = static_cast<int>(prism_->noteModel());
+                audio_.setModel(std::move(model));
+            }
+            return;
         case ui::AudioMidiAction::Kind::OpenMuScriptorLicense:
-            juce::URL("https://huggingface.co/MuScriptor/muscriptor-small").launchInDefaultBrowser();
+            juce::URL(juce::String(prismNoteTerms(static_cast<PrismNoteModel>(audio_.model().noteModel)))).launchInDefaultBrowser();
             return;
         case ui::AudioMidiAction::Kind::OpenHuggingFaceTokens:
             juce::URL("https://huggingface.co/settings/tokens").launchInDefaultBrowser();
@@ -190,8 +208,8 @@ void DesktopAudioSettings::audioAction(const ui::AudioMidiAction& action)
             if (!saved)
                 model.huggingFaceTokenError = "Windows Credential Manager cannot update the token.";
             audio_.setModel(model);
-            if (saved && tokenChanged_)
-                tokenChanged_();
+            if (saved && prism_)
+                prism_->refreshTokenSettings();
             return;
         }
         case ui::AudioMidiAction::Kind::Driver:

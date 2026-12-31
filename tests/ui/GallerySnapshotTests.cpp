@@ -581,7 +581,7 @@ TEST_CASE("The SYNTH page shows a live trace for each source on the full canvas"
     shell.setPage(nullptr, {});
 }
 
-TEST_CASE("MuScriptor Small first use and token settings match the committed snapshots")
+TEST_CASE("MuScriptor first use and note model settings match the committed snapshots")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
     const auto update = updateSnapshots();
@@ -616,6 +616,11 @@ TEST_CASE("MuScriptor Small first use and token settings match the committed sna
         shell.showModal(&settings, &shell.menuButton());
         settings.showPrismSettings();
         checkSnapshot(shell, juce::String("dialog-prism-token-") + suffix, update);
+        auto& selector = dynamic_cast<ui::ComboBox&>(*settings.controls().front());
+        selector.showMenu();
+        REQUIRE(selector.openMenu() != nullptr);
+        checkSnapshot(shell, juce::String("dialog-prism-note-model-") + suffix, update);
+        selector.openMenu()->keyPressed(juce::KeyPress(juce::KeyPress::escapeKey));
         shell.closeModal();
         shell.setPage(nullptr, {});
     }

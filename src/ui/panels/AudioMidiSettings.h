@@ -151,6 +151,8 @@ struct AudioMidiModel
     MpeSettingsModel mpe;
     TuningModel tuning;
     std::vector<MidiInputModel> inputs;
+    int noteModel { 2 }; // Small, Medium, Large.
+    bool noteModelLocked { false };
     bool hasHuggingFaceToken { false };
     juce::String huggingFaceTokenError; // A safe message from the owner, never the token.
 };
@@ -180,6 +182,7 @@ struct AudioMidiAction
         MaqamTonic,
         MidiInput,
         ResetDefaults,
+        NoteModel,
         OpenMuScriptorLicense,
         OpenHuggingFaceTokens,
         SaveHuggingFaceToken,
@@ -310,6 +313,7 @@ private:
     std::vector<std::unique_ptr<InputRow>> inputs_;
     ActionButton reset_ { "Reset to Defaults", ActionButton::Variant::Secondary };
     ActionButton prism_ { "PRISM settings", ActionButton::Variant::Secondary };
+    ComboBox noteModel_;
     ActionButton license_ { "Review model license", ActionButton::Variant::Secondary };
     ActionButton tokens_ { "Get a read token", ActionButton::Variant::Secondary };
     juce::TextEditor token_;

@@ -12,6 +12,12 @@
 
 namespace solstice::app {
 
+/** The Settings menu uses this order. Workers receive a copy for each clip. */
+enum class PrismNoteModel { Small, Medium, Large };
+
+/** Returns the fixed Hugging Face terms URL by value. Any thread can call it. Invalid sizes select Large. */
+[[nodiscard]] std::string prismNoteTerms(PrismNoteModel model);
+
 enum class PrismNoteAnalysisStatus
 {
     Ready,
@@ -41,6 +47,7 @@ struct PrismNoteAnalysisInput
     std::string stemId;
     std::uint64_t clipStartFrame = 0;
     std::uint64_t clipEndFrame = 0;
+    PrismNoteModel model = PrismNoteModel::Large;
 };
 
 /**
@@ -64,7 +71,7 @@ struct PrismNoteAnalysisResult
 };
 
 /**
- * Analyzes at most four seconds of a cached mix or stem with MuScriptor Small.
+ * Analyzes at most four seconds of a cached mix or stem with the selected MuScriptor model.
  *
  * A worker can call this function. The cache must outlive the call. The model
  * and result are pinned by SHA-256. The stem must be a regular file below the
@@ -93,7 +100,7 @@ struct PrismTokenStore
     [[nodiscard]] bool present() const;
     [[nodiscard]] bool save(std::string_view token) const;
     [[nodiscard]] bool remove() const;
-    [[nodiscard]] bool needed(const PrismCache& cache) const;
+    [[nodiscard]] bool needed(const PrismCache& cache, PrismNoteModel model = PrismNoteModel::Large) const;
 };
 
 } // namespace solstice::app

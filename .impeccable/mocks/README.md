@@ -333,13 +333,15 @@ The modal opens over the current page with a scrim. `Play Test Tone` sends a sho
 
 ## PRISM settings
 
-![First use of MuScriptor Small](85-prism-token-needed.png)
+![First use of MuScriptor](85-prism-token-needed.png)
 
 ![PRISM settings](86-prism-settings.png)
 
+![MuScriptor sizes and downloads](87-prism-note-model.png)
+
 If the model and token are missing, [PRISM](../../docs/specs/PRISM.md) shows **Open Settings** above the source controls. It opens the same section as **PRISM settings** in Audio and MIDI Settings.
 
-The license and token links sit above the masked field. **Save token** becomes **Replace token** after a save. **Remove token** deletes the credential from Windows Credential Manager. The field stays empty when you return. **Done** closes Settings.
+**Note model** shows the download size for each option. **Review model license** opens the selected model beside **Get a read token**. Both links sit above the masked field. **Save token** becomes **Replace token** after a save. **Remove token** deletes the credential from Windows Credential Manager. The field stays empty when you return. **Done** closes Settings.
 
 <a id="new-preset"></a>
 ## New preset

@@ -73,7 +73,7 @@ using PrismNoteAnalyzer = std::function<PrismNoteAnalysisResult(
  */
 using PrismStemChooser = std::function<PrismStemChoice(
     PrismCache&, std::string_view sourceId, PrismSeparationClip, const std::vector<std::filesystem::path>& stems,
-    const std::function<bool()>& cancelled)>;
+    const std::function<bool()>& cancelled, PrismNoteModel model)>;
 
 /**
  * One snapshot of the editor preset. generation changes with each edit and
@@ -408,6 +408,11 @@ public:
     /** Reads the desktop match limit and writes later changes to settings. The caller owns settings
      * through controller destruction. Call on the message thread. Invalid values use the default. */
     void useMatchSettings(juce::PropertySet& settings);
+    /** Settings reads these values on the message thread. A job locks the size through stem analysis. */
+    PrismNoteModel noteModel() const noexcept { return noteModel_; }
+    bool noteModelLocked() const noexcept { return busy(); }
+    /** On the message thread, save the size and reset both clips. Ignore changes during a job or outside the menu. */
+    void selectNoteModel(int index);
     /** The desktop owns the callback target through controller destruction.
      * Call on the message thread. An empty callback hides the settings link. */
     void useTokenSettings(std::function<void()> openSettings, PrismTokenStore tokens = {});
@@ -720,6 +725,7 @@ private:
     std::shared_ptr<std::atomic<std::uint64_t>> pairRevision_ { std::make_shared<std::atomic<std::uint64_t>>(0) };
     ui::PrismPanelModel model_;
     juce::PropertySet* matchSettings_ = nullptr;
+    PrismNoteModel noteModel_ = PrismNoteModel::Large;
     std::function<void()> openTokenSettings_;
     PrismTokenStore tokens_;
     bool listed_ = false;

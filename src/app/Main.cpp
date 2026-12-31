@@ -124,8 +124,8 @@ app::PrismStemChooser prismStemChooser(app::PrismModelDownload download = app::P
     return [analyze = prismNoteAnalyzer(download)](app::PrismCache& cache, std::string_view sourceId,
                                            app::PrismSeparationClip clip,
                                            const std::vector<std::filesystem::path>& stems,
-                                           const std::function<bool()>& cancelled) {
-        return app::choosePrismStemForClip(cache, sourceId, clip, stems, analyze, cancelled);
+                                           const std::function<bool()>& cancelled, app::PrismNoteModel model) {
+        return app::choosePrismStemForClip(cache, sourceId, clip, stems, analyze, cancelled, model);
     };
 }
 
@@ -288,7 +288,7 @@ public:
     {
         configureSettings();
         prism_.useTokenSettings([this] {
-            audioSettings_.show();
+            audioSettings_.show(&prism_);
             audioSettings_.panel().showPrismSettings();
         });
         if (auto* settings = settings_.getUserSettings())
@@ -456,7 +456,7 @@ private:
     editor::EditorPlatform makePlatform()
     {
         editor::EditorPlatform platform;
-        platform.openDeviceSettings = [this] { audioSettings_.show(); };
+        platform.openDeviceSettings = [this] { audioSettings_.show(&prism_); };
         platform.openInstall = [this] { showEditorPage(ui::EditorTab::Install); };
         platform.openRoliSetup = [this] { showRoliSetup(); };
         platform.editorShown = [this] { startEditorHost(); scheduleUpdateCheck(); };
@@ -1062,8 +1062,7 @@ private:
         [this](const std::string& message) { showMessage(message); }
     };
     app::DesktopAudioSettings audioSettings_ {
-        shell_, hostService_, [this](const std::string& message) { showMessage(message); },
-        [this] { prism_.refreshTokenSettings(); }
+        shell_, hostService_, [this](const std::string& message) { showMessage(message); }
     };
     editor::EditorController editorController_;
     editor::PresetSession& session_ { editorController_.session() };

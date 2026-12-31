@@ -1074,6 +1074,47 @@ TEST_CASE("PRISM separates a marked clip on a worker, lists six cached stems, an
     CHECK(fake.calls() == 2);
 }
 
+TEST_CASE("PRISM restores the note model and clears both clips when the size changes")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    TestDirectory directory;
+    const auto source = directory.path() / "lead.wav";
+    writeWav(source);
+    juce::PropertySet settings;
+    settings.setValue("prism.noteModel", juce::var(0));
+    FakeSeparator separator;
+    FakeAnalyzer analyzer;
+    ui::AppShell shell;
+    prepare(shell);
+    app::PrismController prism(shell, directory.path() / "cache", {}, {}, separator.separator(), analyzer.analyzer());
+    prism.useMatchSettings(settings);
+    REQUIRE(prism.noteModel() == app::PrismNoteModel::Small);
+    importSource(prism, source);
+    const auto& model = prism.panel().model();
+    const auto idle = [&] { return model.state != ui::PrismImportState::Importing; };
+    for (const auto* range : { "0-1800", "2400-4800" }) {
+        if (!model.clips.empty())
+            prism.act({ ui::PrismActionKind::AddClip, {} });
+        markAndSeparate(prism, range);
+        waitFor(prism, idle);
+        prism.act({ ui::PrismActionKind::SelectStem, "bass" });
+        waitFor(prism, idle);
+        REQUIRE_FALSE(model.notes.empty());
+        CHECK(analyzer.inputs.back().model == app::PrismNoteModel::Small);
+    }
+    CHECK(app::prismNoteTerms(prism.noteModel()) == "https://huggingface.co/MuScriptor/muscriptor-small");
+    prism.selectNoteModel(2);
+    CHECK(settings.getIntValue("prism.noteModel") == 2);
+    CHECK(model.notes.empty());
+    CHECK(model.pendingClips == 2);
+    prism.act({ ui::PrismActionKind::SelectClip, "0" });
+    CHECK(model.notes.empty());
+    CHECK(model.clipEnd == 1800);
+    CHECK(model.selectedStem.isEmpty());
+    prism.selectNoteModel(0);
+    CHECK(settings.getValue("prism.noteModel") == "0");
+}
+
 TEST_CASE("PRISM analyzes one selected cached stem, shows its notes, and clears stale note work")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
@@ -4707,6 +4748,7 @@ TEST_CASE("PRISM chooses the stem with the most energy at the stable clip pitch,
 TEST_CASE("PRISM chooses a stem after separation, lets a chip replace it, and keeps a cancelled choice manual")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    juce::PropertySet settings;
     TestDirectory directory;
     const auto source = directory.path() / "lead.wav";
     writeWav(source, 48000);
@@ -4752,19 +4794,30 @@ TEST_CASE("PRISM chooses a stem after separation, lets a chip replace it, and ke
     app::PrismStemChooser chooser = [mixAnalyzer](app::PrismCache& cache, std::string_view sourceId,
                                                   app::PrismSeparationClip clip,
                                                   const std::vector<std::filesystem::path>& stems,
-                                                  const std::function<bool()>& cancelled) {
-        return app::choosePrismStemForClip(cache, sourceId, clip, stems, mixAnalyzer, cancelled);
+                                                  const std::function<bool()>& cancelled, app::PrismNoteModel model) {
+        return app::choosePrismStemForClip(cache, sourceId, clip, stems, mixAnalyzer, cancelled, model);
     };
     FakeAnalyzer analyzer;
     ui::AppShell shell;
     prepare(shell);
     app::PrismController prism(shell, directory.path() / "cache", {}, {}, separator, analyzer.analyzer(), {}, {}, {},
                                {}, chooser);
+    prism.useMatchSettings(settings);
+    CHECK(prism.noteModel() == app::PrismNoteModel::Large);
+    settings.setValue("prism.noteModel", 99);
+    prism.useMatchSettings(settings);
+    CHECK(prism.noteModel() == app::PrismNoteModel::Large);
+    prism.selectNoteModel(1);
+    CHECK(settings.getIntValue("prism.noteModel") == 1);
+    CHECK(app::prismNoteTerms(prism.noteModel()) == "https://huggingface.co/MuScriptor/muscriptor-medium");
     importSource(prism, source);
     const auto& model = prism.panel().model();
     const auto idle = [&model] { return model.state != ui::PrismImportState::Importing; };
 
     markAndSeparate(prism, "0-24000");
+    REQUIRE(prism.noteModelLocked());
+    prism.selectNoteModel(2);
+    CHECK(prism.noteModel() == app::PrismNoteModel::Medium);
     waitFor(prism, [&analyzer] { return analyzer.calls() == 1; });
     waitFor(prism, idle);
     INFO(model.error);
@@ -4773,11 +4826,13 @@ TEST_CASE("PRISM chooses a stem after separation, lets a chip replace it, and ke
     CHECK(model.stemChoice == ui::PrismStemChoiceState::Measured);
     CHECK(prism.panel().stemChip(5).isSelected());
     CHECK(analyzer.inputs.front().stemPath == prism.selectedStemPath());
+    CHECK(analyzer.inputs.front().model == app::PrismNoteModel::Medium);
     CHECK(model.notesState == ui::PrismNotesState::Ready);
     {
         // The chooser analyzes only the marked range of the source mix, from a WAV file in the clip cache.
         const std::lock_guard lock(mutex);
         REQUIRE(mixInputs.size() == 1);
+        CHECK(mixInputs.front().model == app::PrismNoteModel::Medium);
         CHECK(mixInputs.front().stemId == "mix");
         CHECK(mixInputs.front().clipStartFrame == 0);
         CHECK(mixInputs.front().clipEndFrame == 24000);
@@ -4796,10 +4851,17 @@ TEST_CASE("PRISM chooses a stem after separation, lets a chip replace it, and ke
     CHECK(separations == 1);
 
     // A new mark of the same clip reuses the stems, and the choice runs again for it.
+    prism.selectNoteModel(2);
+    CHECK(model.notes.empty());
+    CHECK(model.selectedStem.isEmpty());
+    CHECK_FALSE(model.canStartMatch);
+    CHECK(app::prismNoteTerms(prism.noteModel()) == "https://huggingface.co/MuScriptor/muscriptor-large");
     markAndSeparate(prism, "0-24000");
     CHECK(model.selectedStem.isEmpty());
     waitFor(prism, [&analyzer] { return analyzer.calls() == 3; });
     waitFor(prism, idle);
+    CHECK(analyzer.inputs.back().model == app::PrismNoteModel::Large);
+    CHECK(mixInputs.back().model == app::PrismNoteModel::Large);
     CHECK(model.selectedStem == "piano");
     CHECK(model.stemChoice == ui::PrismStemChoiceState::Measured);
 
@@ -4869,7 +4931,7 @@ TEST_CASE("PRISM drops a stem choice that finishes after Cancel")
     std::atomic<bool> release { false };
     // This chooser ignores the cancel and returns a measured choice late, like a slow step without a safe point.
     app::PrismStemChooser chooser = [&](app::PrismCache&, std::string_view, app::PrismSeparationClip,
-                                        const std::vector<std::filesystem::path>&, const std::function<bool()>&) {
+                                        const std::vector<std::filesystem::path>&, const std::function<bool()>&, app::PrismNoteModel) {
         running = true;
         while (!release)
             std::this_thread::sleep_for(std::chrono::milliseconds(2));

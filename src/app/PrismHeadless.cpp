@@ -387,7 +387,7 @@ PrismHeadlessResult runPrismHeadless(
     if (command.stem.empty()) {
         if (!services.choose)
             return failure(object, "stem", "runtime_error", "The PRISM stem chooser is unavailable.");
-        const auto choice = services.choose(cache, source.source->sourceId, clip, stems.stems, cancelled);
+        const auto choice = services.choose(cache, source.source->sourceId, clip, stems.stems, cancelled, PrismNoteModel::Large);
         if (choice.status == PrismStemChoiceStatus::Cancelled || cancelledNow(cancelled))
             return stopped();
         if (choice.status != PrismStemChoiceStatus::Measured && choice.status != PrismStemChoiceStatus::Estimate)
