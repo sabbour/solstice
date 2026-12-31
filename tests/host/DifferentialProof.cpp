@@ -4097,14 +4097,29 @@ TEST_CASE("active pulse width moves both engines in the same direction")
     std::string error;
     const auto pulse = applyPlan (digital, preset::planWavetableChoice (digital, 1, "pulse", "Pulse"), error);
     REQUIRE_MESSAGE(pulse, error);
-    const auto midi = fixedMidi (cases.front().midi);
-    const auto render = [&] (const std::string& width)
+    const auto anchor = buildCampaignPreset (anchorCase());
+    REQUIRE_MESSAGE(anchor.ok(), anchor.error);
+    const auto pulseCase = [&] (const std::string& width)
     {
         auto definition = cases.front();
         definition.id = "active-pulse-width/" + width;
-        const auto document = updateParameter (pulse, {"Source 1 Wavetable Pulse Width", width}, error);
+        definition.parameters = {{"Source 1 Wavetable Pulse Width", width}};
+        definition.controlCaseId.clear();
+        definition.sourceFixture.reset();
+        return definition;
+    };
+    const auto low = pulseCase ("0.25");
+    auto high = pulseCase ("0.5");
+    high.controlCaseId = low.id;
+    const auto batch = executeBatch ({low, high}, [&] (const DifferentialCase& definition)
+    {
+        const bool isAnchor = definition.id == anchorCase().id;
+        const auto midi = fixedMidi (definition.midi);
+        const auto document = isAnchor ? anchor.value->document
+                                       : updateParameter (pulse, definition.parameters.front(), error);
         REQUIRE_MESSAGE(document, error);
-        REQUIRE(document->wavetableSlots().front().id.value == "pulse");
+        if (! isAnchor)
+            REQUIRE(document->wavetableSlots().front().id.value == "pulse");
         const auto compiled = synth::compileRuntimePreset (*document, assets);
         REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*document));
         ReferenceReadback readback;
@@ -4116,39 +4131,61 @@ TEST_CASE("active pulse width moves both engines in the same direction")
         REQUIRE_MESSAGE(error.empty(), error);
         REQUIRE(matches);
         REQUIRE(host.renders.size() == deterministicRepeats);
-        REQUIRE(exactRepeats (host.renders));
+        if (! isAnchor)
+            REQUIRE(exactRepeats (host.renders));
         CaseMeasurement measurement;
+        std::vector<RenderResult> nativeRenders;
         for (std::size_t i = 0; i < deterministicRepeats; ++i)
         {
-            const auto native = renderNative (*compiled.preset, midi, performanceSnapshot (definition.performance));
+            nativeRenders.push_back (renderNative (
+                *compiled.preset, midi, performanceSnapshot (definition.performance)));
             REQUIRE(host.latency[i] >= 0);
             const auto a = measure (host.renders[i], preRollFrames + host.latency[i], frames, soft, loud);
-            const auto b = measure (native, preRollFrames, frames, soft, loud);
+            const auto b = measure (nativeRenders.back(), preRollFrames, frames, soft, loud);
             REQUIRE(a);
             REQUIRE(b);
             REQUIRE_FALSE(a->silent);
             REQUIRE_FALSE(b->silent);
-            if (i != 0)
-                REQUIRE(b->fingerprint == measurement.solstice.front().fingerprint);
             measurement.equator2.push_back (*a);
             measurement.solstice.push_back (*b);
         }
-        return measurement;
-    };
-    const auto control = render ("0.25");
-    const auto target = render ("0.5");
-    const auto change = audibleChange (target, control, {}, false);
-    REQUIRE(change);
+        measurement.exactSolsticeRepeats = exactRepeats (nativeRenders);
+        REQUIRE(measurement.exactSolsticeRepeats);
+        return CaseResult {CaseStatus::Blocked, {}, {}, emptyCaseEvidence (definition, reference),
+                           std::move (measurement)};
+    });
+    REQUIRE(batch.anchors.size() == 2);
+    for (const auto& item : batch.anchors)
+        REQUIRE_MESSAGE(item.result.measurement, item.result.firstFailure);
+    for (const auto& item : batch.cases)
+    {
+        REQUIRE_MESSAGE(item.result.measurement, item.result.firstFailure);
+        // Anchor variation can hide the low-band error from a pulse with the wrong phase.
+        const auto strict = judgeCase (*item.result.measurement, {}, {});
+        CHECK_MESSAGE(strict.status == CaseStatus::MetricPass, item.definition.id, ": ", strict.message);
+        std::cout << item.definition.id << " " << statusName (item.result.status)
+                  << ", " << strict.metrics.size() << " metrics without load history: "
+                  << statusName (strict.status) << '\n';
+    }
+    CHECK(batch.cases.front().result.status == CaseStatus::MetricPass);
+    CHECK(batch.cases.back().result.status == CaseStatus::AudiblePass);
+    const auto& control = *batch.cases.front().result.measurement;
+    const auto& target = *batch.cases.back().result.measurement;
     const auto native = compareRenders (target.solstice, control.solstice, {}, {}, false);
-    const auto same = std::find_if (native.begin(), native.end(),
-        [&] (const auto& metric) { return metric.name == change->name; });
-    REQUIRE(same != native.end());
-    const auto referenceDelta = change->equator2 - change->solstice;
-    const auto nativeDelta = same->equator2 - same->solstice;
-    std::cout << "Pulse Width 0.25 to 0.5: " << change->name << " Equator2 "
-              << referenceDelta << ", Solstice " << nativeDelta << '\n';
-    CHECK_FALSE(same->matches());
-    CHECK(referenceDelta * nativeDelta > 0.0);
+    for (const auto& history : {History {}, batch.equator2History})
+    {
+        const auto change = audibleChange (target, control, history, false);
+        REQUIRE(change);
+        const auto same = std::find_if (native.begin(), native.end(),
+            [&] (const auto& metric) { return metric.name == change->name; });
+        REQUIRE(same != native.end());
+        const auto referenceDelta = change->equator2 - change->solstice;
+        const auto nativeDelta = same->equator2 - same->solstice;
+        std::cout << "Pulse Width 0.25 to 0.5: " << change->name << " Equator2 "
+                  << referenceDelta << ", Solstice " << nativeDelta << ", limit " << change->tolerance() << '\n';
+        CHECK_FALSE(same->matches());
+        CHECK(referenceDelta * nativeDelta > 0.0);
+    }
 }
 
 TEST_CASE("reference future wait completes and times out")
