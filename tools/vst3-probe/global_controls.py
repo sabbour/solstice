@@ -121,6 +121,8 @@ def probe_arguments(probe, preset, state, render, case):
                  "--pump-ms", "2000", "--render", str(render), "--render-frames", str(case["frames"])]
     if case["tempo"] > 0:
         arguments += ["--tempo", f"{case['tempo']:g}"]
+    for offset, mode, tempo in case.get("transport", ()):
+        arguments += ["--transport", str(offset), mode, "none" if tempo is None else f"{tempo:g}"]
     return arguments + note_arguments(case["notes"])
 
 
@@ -314,10 +316,41 @@ def clock_sequence():
     return cases
 
 
+def running_clock_sequence():
+    """Repeat the same notes in one render. Keep the playhead attached even without a tempo."""
+    stride = ((GLIDE_FRAMES + 511) // 512) * 512
+    changes = [("stopped", None), ("stopped", 93.5), ("running", 93.5),
+               ("running", 145.25), ("running", None), ("running", 93.5)]
+    transport = [(i * stride, mode, tempo) for i, (mode, tempo) in enumerate(changes)]
+    notes = [(offset + on, offset + off, *note)
+             for offset, _, _ in transport for on, off, *note in GLIDE_NOTES]
+    return {"running-clock": dict(plan()["sync-legato-0.5-120"], notes=notes, tempo=0,
+                                  frames=stride * len(changes), transport=transport)}
+
+
 def prepare_case(probe, work, name, case, source):
     preset, state, render = (work / f"{name}{suffix}" for suffix in (".equatorpreset", ".state", ".wav"))
     preset.write_bytes(make_variant(source, case["writes"], connections=case.get("connections", ())))
     return probe_arguments(probe, preset, state, render, case)
+
+
+def measure_glide(samples, case, record):
+    track = pitch_track(samples, GLIDE_START - 4800, GLIDE_MEASURE_END)
+    record.update(glide_metrics(track))
+    record["errors"] += glide_errors(track, record)
+    if not record["errors"]:
+        check_ramp(case, track, record)
+
+
+def measure_transport(samples, case, record):
+    record["steps"] = []
+    expected = 120.0
+    for offset, mode, tempo in case["transport"]:
+        expected = tempo or expected
+        step = dict(frame=offset, mode=mode, tempo=tempo, expectedTempo=expected, errors=[])
+        measure_glide(samples[offset:offset + GLIDE_FRAMES], dict(case, expectedTempo=expected), step)
+        record["steps"].append(step)
+        record["errors"].extend(f"Frame {offset}: {error}" for error in step["errors"])
 
 
 def measure_case(work, name, case, record):
@@ -328,12 +361,10 @@ def measure_case(work, name, case, record):
     if record["errors"]:
         return
     samples = read_mono(render)
-    if case["measure"] == "glide":
-        track = pitch_track(samples, GLIDE_START - 4800, GLIDE_MEASURE_END)
-        record.update(glide_metrics(track))
-        record["errors"] += glide_errors(track, record)
-        if not record["errors"]:
-            check_ramp(case, track, record)
+    if "transport" in case:
+        measure_transport(samples, case, record)
+    elif case["measure"] == "glide":
+        measure_glide(samples, case, record)
     elif case["measure"] == "level":
         block = samples[FX_WINDOW[0]:FX_WINDOW[1]]
         record["rms"] = float((block * block).mean() ** 0.5)
@@ -365,6 +396,8 @@ def main():
     selection = parser.add_mutually_exclusive_group()
     selection.add_argument("--cases", default="", help="Regular expression that selects case names.")
     selection.add_argument("--clock-sequence", action="store_true", help="Remove and restore tempo in one instance.")
+    selection.add_argument("--running-clock-sequence", action="store_true",
+                           help="Start playback, change, remove and restore tempo without reloading.")
     parser.add_argument("--plan-only", action="store_true", help="Write the presets and commands, and do not run the probe.")
     arguments = parser.parse_args()
     work = check_work(arguments.work)
@@ -372,10 +405,13 @@ def main():
     source = INIT.read_bytes()
 
     summary = {}
-    cases = selected_cases(plan(), "^voices-" if arguments.clock_sequence else arguments.cases)
+    clock = arguments.clock_sequence or arguments.running_clock_sequence
+    cases = selected_cases(plan(), "^voices-" if clock else arguments.cases)
     groups = [{name: case} for name, case in cases.items()]
     if arguments.clock_sequence:
         groups.append(clock_sequence())
+    if arguments.running_clock_sequence:
+        groups.append(running_clock_sequence())
     for group in groups:
         for name, record in run_cases(arguments.probe, work, group, source, not arguments.plan_only):
             summary[name] = record

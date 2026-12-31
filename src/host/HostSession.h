@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -94,6 +95,14 @@ struct MidiRenderEvent
         if (sampleOffset >= start && sampleOffset - start < frames)
             midi.addEvent (message, static_cast<int> (sampleOffset - start));
     }
+};
+
+// Owned offline render values. An empty tempo clears the tempo flag, not the play head.
+struct TransportStep
+{
+    std::size_t sampleOffset;
+    bool playing;
+    std::optional<double> bpm;
 };
 
 /**
@@ -193,6 +202,14 @@ public:
         std::size_t frames,
         double beatsPerMinute = 120.0,
         bool realTime = false);
+
+    // Dedicated offline thread. Borrows both lists for one continuous render without pre-roll.
+    // Steps must start at zero and increase on block boundaries. Invalid steps, tempos,
+    // MIDI offsets and live or unloaded sessions return an error without audio.
+    [[nodiscard]] RenderResult renderTransport (
+        const std::vector<MidiRenderEvent>& events,
+        std::size_t frames,
+        const std::vector<TransportStep>& steps);
 
     // Any thread when no render runs. Returns the plugin-reported latency in
     // frames, or 0 for an unloaded session.

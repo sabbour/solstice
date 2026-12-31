@@ -10,6 +10,7 @@
 #include <psapi.h>
 
 #include <algorithm>
+#include <charconv>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -55,7 +56,8 @@ struct Step
     std::size_t renderFrames = 48000U * 2U;
     std::size_t noteOnFrame = 0;
     std::size_t noteOffFrame = 48000U;
-    double tempoBpm = 0.0;
+    std::optional<double> tempoBpm;
+    std::vector<solstice::host::TransportStep> transport;
     std::vector<Note> notes;
 };
 
@@ -104,6 +106,14 @@ bool parseNote (const std::string& text, Note& note)
     note = {static_cast<std::size_t> (values[0]), static_cast<std::size_t> (values[1]),
             static_cast<int> (values[2]), static_cast<int> (values[3]), static_cast<int> (values[4])};
     return true;
+}
+
+template <typename T>
+bool parseNumber (const std::string& text, T& value)
+{
+    const auto end = text.data() + text.size();
+    const auto result = std::from_chars (text.data(), end, value);
+    return result.ec == std::errc {} && result.ptr == end;
 }
 
 bool parseOptions (const std::vector<std::string>& arguments, Options& options)
@@ -189,8 +199,25 @@ bool parseOptions (const std::vector<std::string>& arguments, Options& options)
             ++index;
             continue;
         }
-        if (arguments[index] == "--tempo"
-            && index + 1 < arguments.size())
+        if (arguments[index] == "--transport" && index + 3 < arguments.size())
+        {
+            auto& step = options.steps.back();
+            const auto& frame = arguments[++index];
+            const auto& mode = arguments[++index];
+            const auto& tempo = arguments[++index];
+            solstice::host::TransportStep change {0, mode == "running", {}};
+            if (step.tempoBpm || ! parseNumber (frame, change.sampleOffset)
+                || (! change.playing && mode != "stopped")
+                || (tempo != "none" && ! parseNumber (tempo, change.bpm.emplace())))
+            {
+                std::cerr << "Use --transport FRAME running|stopped BPM|none instead of --tempo.\n";
+                return false;
+            }
+            step.transport.push_back (change);
+            continue;
+        }
+        if (arguments[index] == "--tempo" && index + 1 < arguments.size()
+            && options.steps.back().transport.empty())
         {
             options.steps.back().tempoBpm =
                 std::stod (arguments[++index]);
@@ -757,8 +784,9 @@ int run (const Options& options)
             // Events at the same frame keep their argument order.
             std::stable_sort (events.begin(), events.end(), [] (const auto& a, const auto& b)
                 { return a.sampleOffset < b.sampleOffset; });
-            const auto render = loaded.session->renderMidi (
-                events, step.renderFrames, step.tempoBpm);
+            const auto render = step.transport.empty()
+                ? loaded.session->renderMidi (events, step.renderFrames, step.tempoBpm.value_or (0.0))
+                : loaded.session->renderTransport (events, step.renderFrames, step.transport);
             if (! render.ok())
             {
                 std::cerr << render.error << '\n';

@@ -7,6 +7,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import global_controls as probe  # noqa: E402
@@ -193,6 +194,41 @@ class GlobalControlProbeTests(unittest.TestCase):
             record = {"errors": []}
             probe.check_ramp(cases[f"clock-{index}"], fallback, record)
             self.assertEqual(not record["errors"], index == 0)
+
+    def test_running_clock_changes_validity_in_one_render(self):
+        case = probe.running_clock_sequence()["running-clock"]
+        command = probe.probe_arguments("probe", "preset", "state", "render", case)
+        self.assertEqual(command.count("--load-preset"), 1)
+        self.assertEqual(command.count("--render"), 1)
+        self.assertNotIn("--tempo", command)
+        changes = [command[i + 1:i + 4] for i, arg in enumerate(command) if arg == "--transport"]
+        self.assertEqual([(mode, tempo) for _, mode, tempo in changes],
+                         [("stopped", "none"), ("stopped", "93.5"), ("running", "93.5"),
+                          ("running", "145.25"), ("running", "none"), ("running", "93.5")])
+        offsets = [int(frame) for frame, _, _ in changes] + [case["frames"]]
+        self.assertEqual(offsets[0], 0)
+        for start, end in zip(offsets, offsets[1:]):
+            self.assertEqual(start % BLOCK_SIZE, 0)
+            self.assertGreaterEqual(end - start, probe.GLIDE_FRAMES)
+            notes = [(on - start, off - start, *note) for on, off, *note in case["notes"] if start <= on < end]
+            self.assertEqual(notes, probe.GLIDE_NOTES)
+
+    def test_running_clock_rejects_a_reset_to_120_after_losing_tempo(self):
+        case = probe.running_clock_sequence()["running-clock"]
+        samples = range(case["frames"])
+
+        def track(block, *_):
+            # Simulate a player that uses 120 BPM whenever the host drops the tempo.
+            tempo = next(bpm for offset, _, bpm in case["transport"] if offset == block.start) or 120
+            return [(probe.GLIDE_START + 480 * i, 60 + min(12, max(0, i * tempo * 0.003)))
+                    for i in range(-5, 60)]
+
+        record = {"errors": []}
+        with patch.object(probe, "pitch_track", track):
+            probe.measure_transport(samples, case, record)
+        self.assertEqual([i for i, step in enumerate(record["steps"]) if step["errors"]], [4])
+        self.assertEqual(len(record["errors"]), 1)
+        self.assertAlmostEqual(record["steps"][4]["expectedRampSeconds"], 40 / 145.25)
 
     def test_unfinished_glide_has_no_settle_time(self):
         track = [(probe.GLIDE_START + 480 * index, 60.0 + 0.01 * index) for index in range(100)]

@@ -349,19 +349,35 @@ RenderResult HostSession::renderMidi (
 
 namespace
 {
-// A stopped transport at a fixed tempo. The time follows the rendered frame.
 class TimelinePlayHead final : public juce::AudioPlayHead
 {
 public:
     explicit TimelinePlayHead (double beatsPerMinuteIn) : beatsPerMinute (beatsPerMinuteIn) {}
+    explicit TimelinePlayHead (const std::vector<TransportStep>& stepsIn) : steps (&stepsIn) {}
+
+    void advance (std::size_t position)
+    {
+        frame = position;
+        if (steps && step + 1 < steps->size() && (*steps)[step + 1].sampleOffset == frame)
+            ++step;
+    }
 
     juce::Optional<PositionInfo> getPosition() const override
     {
         PositionInfo info;
         info.setTimeInSamples (static_cast<juce::int64> (frame));
         info.setTimeInSeconds (static_cast<double> (frame) / HostSession::sampleRate);
-        info.setBpm (beatsPerMinute);
         info.setTimeSignature (juce::AudioPlayHead::TimeSignature {4, 4});
+        if (steps)
+        {
+            // Leave PPQ unset throughout so a missing tempo changes only kTempoValid.
+            const auto& current = (*steps)[step];
+            if (current.bpm)
+                info.setBpm (*current.bpm);
+            info.setIsPlaying (current.playing);
+            return info;
+        }
+        info.setBpm (beatsPerMinute);
         const auto beats = static_cast<double> (frame) / HostSession::sampleRate
             * beatsPerMinute / 60.0;
         info.setPpqPosition (beats);
@@ -372,10 +388,11 @@ public:
         return info;
     }
 
-    std::size_t frame = 0;
-
 private:
-    double beatsPerMinute;
+    std::size_t frame = 0;
+    double beatsPerMinute = 0;
+    const std::vector<TransportStep>* steps = nullptr;
+    std::size_t step = 0;
 };
 } // namespace
 
@@ -389,6 +406,26 @@ RenderResult HostSession::renderTimeline (
         return {{"Render needs a positive tempo."}, 0, 0, 0, {}};
     TimelinePlayHead playHead (beatsPerMinute);
     return renderBlocks (events, frames, false, &playHead, realTime);
+}
+
+RenderResult HostSession::renderTransport (
+    const std::vector<MidiRenderEvent>& events,
+    const std::size_t frames,
+    const std::vector<TransportStep>& steps)
+{
+    if (steps.empty() || steps.front().sampleOffset != 0)
+        return {{"Transport must start at frame zero."}, 0, 0, 0, {}};
+    for (std::size_t i = 0; i < steps.size(); ++i)
+    {
+        const auto& [offset, playing, bpm] = steps[i];
+        if (offset >= frames || offset % offlineBlockSize != 0
+            || (i && offset <= steps[i - 1].sampleOffset))
+            return {{"Transport steps need increasing block offsets inside the render."}, 0, 0, 0, {}};
+        if (bpm && (! std::isfinite (*bpm) || *bpm <= 0))
+            return {{"Transport needs a positive tempo or no tempo."}, 0, 0, 0, {}};
+    }
+    TimelinePlayHead playHead (steps);
+    return renderBlocks (events, frames, false, &playHead);
 }
 
 int HostSession::latencyFrames() const noexcept
@@ -468,7 +505,7 @@ RenderResult HostSession::renderBlocks (
                 event.addToBlock (midi, position, blockFrames);
 
             if (timeline != nullptr)
-                timeline->frame = position;
+                timeline->advance (position);
             impl->instance->processBlock (buffer, midi);
             for (const auto metadata : midi)
                 result.midiEvents.push_back ({
