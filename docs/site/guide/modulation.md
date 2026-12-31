@@ -1,3 +1,7 @@
+<script setup>
+import GuideVideo from '../.vitepress/theme/GuideVideo.vue'
+</script>
+
 # Modulation and expression
 
 A modulation route changes a control while a note plays. The source makes the change. The destination is the control that changes. The amount sets the size and direction of the change.
@@ -61,6 +65,8 @@ To compare Press with Slide, set the Press route to zero. Repeat the connection 
 
 ## Smooth a gesture with Math
 
+<GuideVideo clip="math" title="Use Lag to smooth changes in pressure" />
+
 **Math** changes control values. In this exercise, **Lag** makes a control follow Press more slowly. Use an MPE controller for a clear comparison.
 
 1. Keep the filter exercise sound open.
@@ -80,6 +86,8 @@ To compare Press with Slide, set the Press route to zero. Repeat the connection 
 With more lag, brightness follows pressure more slowly. The route into **Source 1** supplies the input, even with its base knob at zero. If nothing moves, check both routes. The first route supplies the gesture. The second route sends the result to the sound.
 
 ## Repeat a shape with Multi-mod
+
+<GuideVideo clip="multi-mod" title="Turn a filter sweep into a pulse" />
 
 **Multi-mod** reads a curve from left to right. The height of that curve becomes a control value. Start with an editable preset with a visible, non-flat **MULTI-MOD 1** shape and an active filter path.
 
@@ -157,6 +165,8 @@ Phase is the position within the cycle. With `TRIGGER` on, each note restarts th
 `Sustain`, `Loop Start`, and `Loop End` mark positions along the curve, not output levels. `Level` scales the output, and polarity sets its range around zero.
 
 ## Random values and macro gestures
+
+<GuideVideo clip="modulation" title="Move a sound between speakers with a macro" />
 
 `RANDOM` chooses a fresh control value at note-on and holds it for the note. `FLIP FLOP` alternates between two values on successive notes. Polarity sets whether those values use one side or both sides of zero.
 

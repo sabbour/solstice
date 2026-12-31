@@ -1,8 +1,14 @@
+<script setup>
+import GuideVideo from '../.vitepress/theme/GuideVideo.vue'
+</script>
+
 # Effects
 
 Effects change audio after the voice paths join. A delay adds echoes. A reverb adds a tail like the sound in a room. Each slot receives the output of the slot before it.
 
 ## Add a room tail
+
+<GuideVideo clip="effects" title="Compare dry notes with Chorus and Room Reverb" />
 
 1. Select **NEW** and create `init MPE`.
 2. Play a short note so you know the starting sound.
@@ -29,6 +35,8 @@ The input rail shows the `FX 1`, `FX 2`, and `DRY` gains. `FX 1` uses slots 1 to
 Each lane processes active slots from left to right. An `Empty` slot passes audio through, as does a slot with its power off. `EFFECTS BYPASS` bypasses both lanes at once. The inspector shows the selected slot. `Dry / Wet` blends the signal into that slot with its processed output, then passes the blend to the next slot.
 
 ## Time, phase, and space
+
+<GuideVideo clip="delay" title="Set the gap and number of echoes with Simple Delay" />
 
 A delay stores audio and reads it back later. `Time` sets the gap between the input and the first repeat. Feedback returns part of the delayed signal to the input. Each trip through that loop creates a new repeat. Less feedback gives fewer audible repeats.
 
@@ -105,6 +113,8 @@ Start with a preset that has an active delay or reverb. A fresh `init MPE` prese
 7. Save the result with `SAVE AS`.
 
 ### Example: Balance an effect lane against the dry signal
+
+<GuideVideo clip="parallel" title="Keep the attack clear with parallel reverb" />
 
 1. Open an editable preset with a dry path and a separate delay or reverb lane.
 2. Play a short phrase. Listen to the attack and the tail.

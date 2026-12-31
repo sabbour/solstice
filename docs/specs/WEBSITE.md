@@ -30,6 +30,8 @@ The guide organizes tasks in the order that a user meets Solstice:
 | Soundpacks | Build a Soundpack from presets, set metadata and cover art, resolve file collisions, and install or recover a pack. | [Soundpack installation](SOUNDPACKS.md) |
 | Help and diagnostics | Read tooltips and the Info panel with F1, and locate local log files when a preset or plugin fails. | [Tooltips and context help](HELP.md) |
 
+Short videos beside the exercises show each control and play the result. Readers can start, pause, replay, and turn on English captions. The player waits for the reader to start the video so opening a guide does not download every lesson.
+
 ### Static search and navigation
 
 A static search index builds at compile time from all guide pages and headings. Visitors open search from the top bar and filter results inside the browser without a backend server.

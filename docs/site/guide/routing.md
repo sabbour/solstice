@@ -1,3 +1,7 @@
+<script setup>
+import GuideVideo from '../.vitepress/theme/GuideVideo.vue'
+</script>
+
 # Routing
 
 Routing sends audio from one part of the synth to another. A send controls how much audio goes into one path. One source can feed several paths at once.
@@ -54,6 +58,8 @@ You can edit supported sends, VCA levels, and **FILTER CONFIGURATION**. In **SER
 ## Examples
 
 ### Example: Hear what the filter adds
+
+<GuideVideo clip="routing" title="Blend a filtered sawtooth with the direct sound" />
 
 1. Follow [Make one note darker](/guide/edit-sounds#make-one-note-darker). Leave **Cut** near 450 Hz.
 2. Open `ROUTING`. Leave `OUTPUTS (VCAS)` at the stored values.

@@ -1,3 +1,7 @@
+<script setup>
+import GuideVideo from '../.vitepress/theme/GuideVideo.vue'
+</script>
+
 # Find and save presets
 
 A preset is a saved sound. Use the preset browser to listen to sounds before you change them. Use **SAVE AS** to keep the original sound.
@@ -48,6 +52,8 @@ If the list has no sounds, close the browser. Select **NEW**. Select **Blank pre
 Each row shows a type icon. The blue icon marks an `MPE` preset, and the orange icon marks a `Standard` preset. A dot and a version number mark a preset in an older format.
 
 ## Keep favorites and playlists
+
+<GuideVideo clip="playlists" title="Put three presets in concert order" />
 
 Click the heart on a row to add the preset to your favorites. Solstice keeps favorites in its local data folder. Solstice reads the factory and user playlists. You can create, rename, reorder, edit, and delete user playlists.
 
