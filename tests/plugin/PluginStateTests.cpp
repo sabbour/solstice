@@ -1,6 +1,7 @@
 #include <doctest/doctest.h>
 
 #include "PluginState.h"
+#include "Preset.h"
 
 #include <algorithm>
 #include <string>
@@ -35,6 +36,25 @@ TEST_CASE("project state keeps each Smart Chord gesture and opens version 9 with
         gestures = {};
         CHECK(samePerformanceConfig (state.performanceConfig, legacy.state.performanceConfig));
     }
+}
+
+TEST_CASE("Dreamy restores the edited sound and gesture switches")
+{
+    using namespace solstice;
+    const auto dreamy = preset::makeDreamyPreset();
+    REQUIRE(dreamy.get() != nullptr);
+    const auto edited = preset::apply(*dreamy, preset::planParamValue(*dreamy, "Source 1 Level", "0.42").plan);
+    REQUIRE(edited.valid());
+    plugin::PluginState state;
+    state.requestedPreset = state.acceptedPreset = *edited.document->bytes();
+    state.performanceConfig.chords = synth::dreamySmartChords();
+    state.performanceConfig.chords.gestures.glide = false;
+    const auto bytes = plugin::encodePluginState(state);
+    const auto decoded = plugin::decodePluginState(bytes.data(), bytes.size());
+    REQUIRE(decoded.valid());
+    CHECK(decoded.state.requestedPreset == state.requestedPreset);
+    CHECK(decoded.state.acceptedPreset == state.acceptedPreset);
+    CHECK(synth::samePerformanceConfig(decoded.state.performanceConfig, state.performanceConfig));
 }
 
 TEST_CASE("plugin state round trips exact preset bytes and controls")

@@ -743,5 +743,8 @@ std::string emitCanonical(const Baseline& source, const std::string& uuid);
 /// the slot edit cannot change throws std::runtime_error. Allocation exceptions propagate.
 /// The returned string owns its bytes.
 std::string emitInitMpe(const std::string& uuid);
+/// Builds Dreamy with a fresh UUID on any non-audio thread. The caller shares the immutable document.
+/// Returns null for invalid edits. Allocation and UUID errors propagate.
+std::shared_ptr<const PresetDocument> makeDreamyPreset();
 
 } // namespace solstice::preset

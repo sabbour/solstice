@@ -283,7 +283,7 @@ TEST_CASE("The Standard template sets the type of the new preset before its hist
     fixture.shell.newButton().onClick();
     auto* chooser = dynamic_cast<ui::NewPresetPanel*>(fixture.shell.modal());
     REQUIRE(chooser != nullptr);
-    REQUIRE(chooser->model().templates.size() == 1);
+    REQUIRE(chooser->model().templates.size() == 2);
     chooser->row(0).select();
     CHECK(chooser->model().selected == 0);
     chooser->createButton().onClick();
@@ -316,12 +316,12 @@ TEST_CASE("A Factory Library template opens as a new preset with the template na
         fixture.shell.newButton().onClick();
         auto* chooser = dynamic_cast<ui::NewPresetPanel*>(fixture.shell.modal());
         REQUIRE(chooser != nullptr);
-        REQUIRE(chooser->model().templates.size() == 2);
+        REQUIRE(chooser->model().templates.size() == 3);
         CHECK(chooser->model().templates[0].name == "init Standard");
-        CHECK(chooser->model().templates[1].name == "FM Pluck");
-        CHECK(chooser->model().templates[1].type == "MPE");
+        CHECK(chooser->model().templates[2].name == "FM Pluck");
+        CHECK(chooser->model().templates[2].type == "MPE");
 
-        chooser->row(1).select();
+        chooser->row(2).select();
         chooser->createButton().onClick();
         REQUIRE(fixture.documents == std::vector { ui::DocumentCommand::New });
 
@@ -356,8 +356,8 @@ TEST_CASE("A template file that does not read keeps the open preset and its edit
         fixture.shell.newButton().onClick();
         auto* chooser = dynamic_cast<ui::NewPresetPanel*>(fixture.shell.modal());
         REQUIRE(chooser != nullptr);
-        REQUIRE(chooser->model().templates.size() == 2);
-        chooser->row(1).select();
+        REQUIRE(chooser->model().templates.size() == 3);
+        chooser->row(2).select();
         // The file goes away after the chooser lists it.
         std::filesystem::remove(folder / "Broken.equatorpreset");
         chooser->createButton().onClick();

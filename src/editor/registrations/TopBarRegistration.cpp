@@ -28,6 +28,8 @@ const juce::String playOnlyHistoryAction { "Open or make a preset in a supported
 
 // The first template is a blank Standard preset. The blank row is init MPE. The Factory Library templates follow.
 const ui::PresetTemplateModel standardTemplate { "standard", "init Standard", "Standard" };
+const ui::PresetTemplateModel dreamyTemplate { "dreamy", "Dreamy", "MPE" };
+constexpr int firstFileTemplate = 2;
 
 std::string errorText(const PresetSessionResult& result)
 {
@@ -282,7 +284,7 @@ private:
         model.blankDetail = juce::String::fromUTF8("init MPE \xc2\xb7 MPE");
         // The list reads the Factory Library each time, so a new install shows at once.
         templates_ = findPresetTemplates(parts_.session.factoryRoot());
-        model.templates = { standardTemplate };
+        model.templates = { standardTemplate, dreamyTemplate };
         for (const auto& item : templates_)
             model.templates.push_back({ juce::String(juce::CharPointer_UTF8(item.file.u8string().c_str())),
                                         juce::String(juce::CharPointer_UTF8(item.name.c_str())),
@@ -309,11 +311,19 @@ private:
             case ui::NewPresetAction::Kind::Create:
             {
                 parts_.shell.closeModal();
+                if (action.index == 1)
+                {
+                    createDreamy();
+                    return;
+                }
                 // Solstice reads the template before NEW, so a bad template file keeps the open preset.
                 std::shared_ptr<const preset::PresetDocument> document;
-                if (action.index > 0 && static_cast<std::size_t>(action.index) <= templates_.size())
+                if (action.index >= firstFileTemplate)
                 {
-                    auto read = PresetSession::readTemplate(templates_[static_cast<std::size_t>(action.index - 1)].file);
+                    const auto file = static_cast<std::size_t>(action.index - firstFileTemplate);
+                    if (file >= templates_.size())
+                        return;
+                    auto read = PresetSession::readTemplate(templates_[file].file);
                     if (!read.result.ok)
                     {
                         if (parts_.showMessage)
@@ -331,6 +341,32 @@ private:
                 return;
             }
         }
+    }
+
+    void createDreamy()
+    {
+        pending_.reset();
+        pendingDocument_.reset();
+        const auto document = preset::makeDreamyPreset();
+        if (!document)
+        {
+            if (parts_.showMessage)
+                parts_.showMessage("Solstice could not create Dreamy.");
+            return;
+        }
+        parts_.continueAfterUnsaved([this, document]
+        {
+            auto config = parts_.engine.performanceConfig();
+            config.chords = synth::dreamySmartChords();
+            config.arpeggiator = false;
+            if (const auto result = parts_.engine.setPerformanceConfig(config); !result.ok())
+            {
+                if (parts_.showMessage)
+                    parts_.showMessage(result.error);
+                return;
+            }
+            finishTemplate(parts_.session.newFromTemplate(document), dreamyTemplate.name);
+        });
     }
 
     void applyPendingTemplate()
@@ -354,14 +390,20 @@ private:
             : parts_.session.applyEdit(
                   parts_.session.revision(),
                   preset::planRootPresetType(*parts_.session.document(), preset::PresetType::Standard));
+        finishTemplate(result, fromFile
+            ? juce::String(juce::CharPointer_UTF8(templates_[static_cast<std::size_t>(index - firstFileTemplate)].name.c_str()))
+            : standardTemplate.name);
+    }
+
+    void finishTemplate(const PresetSessionResult& result, const juce::String& name)
+    {
         if (!result.ok)
         {
             if (parts_.showMessage)
                 parts_.showMessage(errorText(result));
             return;
         }
-        templateName_ = fromFile ? juce::String(juce::CharPointer_UTF8(templates_[static_cast<std::size_t>(index - 1)].name.c_str()))
-                                 : standardTemplate.name;
+        templateName_ = name;
         templateRevision_ = parts_.session.revision();
         history() = PresetHistory();
         parts_.wiring.documentReplaced();
