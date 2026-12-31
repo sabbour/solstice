@@ -1490,12 +1490,14 @@ private:
         if (pulse)
         {
             const auto height = std::abs (table->samples.front());
+            const auto offset = table->id == "pulse"
+                ? height * (2.0F * config.wavetablePulseWidth - 1.0F) : 0.0F;
             pulseCycle.resize (cycleLength);
             for (std::size_t index = 0; index < cycleLength; ++index)
                 pulseCycle[index] =
                     static_cast<double> (index) / static_cast<double> (cycleLength)
                         < config.wavetablePulseWidth
-                    ? height : -height;
+                    ? height - offset : -height - offset;
         }
         cycles = selectCycles (
             pulse ? pulseCycle.data() : table->samples.data(),

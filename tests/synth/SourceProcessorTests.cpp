@@ -9582,7 +9582,9 @@ TEST_CASE("pulse width sets the duty cycle of the native pulse waveform")
     const auto half = render (config, on, 8192);
     REQUIRE(rms (quarter.left) > 0.0);
     REQUIRE(rms (half.left) > 0.0);
-    CHECK(quarter.left != half.left);
+    const auto mean = std::accumulate (quarter.left.begin(), quarter.left.end(), 0.0) / quarter.left.size();
+    CHECK(std::abs (mean) < 0.02 * rms (quarter.left));
+    CHECK(rms (quarter.left) < rms (half.left));
 }
 
 TEST_CASE("Granular BPM Sync uses tempo for grain launches")
