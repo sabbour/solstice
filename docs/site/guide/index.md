@@ -12,6 +12,7 @@ Solstice is a synthesizer for Windows. A synthesizer makes sound from the notes 
 
 ## Go further
 
+- [Sound design listening lab](/guide/sound-design): Start with one sine wave. Change one knob at a time and listen for the difference.
 - [Play and audition](/guide/play-and-audition): Play a controller, use touch gestures, or change tuning.
 - [Routing](/guide/routing) and [Effects](/guide/effects): Send a sound to a filter or add a tail.
 - [Match audio with PRISM](/guide/prism): Mark a short sound in a recording and compare a preset with it.

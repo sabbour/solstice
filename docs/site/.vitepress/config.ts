@@ -44,6 +44,7 @@ export default defineConfig({
           collapsed: false,
           items: [
             { text: 'Edit sounds', link: '/guide/edit-sounds' },
+            { text: 'Sound design listening lab', link: '/guide/sound-design' },
             { text: 'Sources', link: '/guide/sources' },
             { text: 'Filters', link: '/guide/filters' },
             { text: 'Routing', link: '/guide/routing' },
