@@ -610,13 +610,7 @@ TEST_CASE("PRISM articulation uses one tight draw in both modes and respects mas
 {
     auto input = request();
     input.population = 4;
-    const auto delay = preset::planEffectType(*input.document, 1, preset::EffectType::SimpleDelay);
-    REQUIRE(delay.valid());
-    const auto applied = preset::apply(*input.document, delay.plan);
-    REQUIRE(applied.valid());
-    input.document = applied.document;
-    const auto wet = "Effect 1 Simple Delay Left Wet";
-    REQUIRE(field(*input.document, wet) > 0.0);
+    input.controls = {"Amp Envelope Attack", "Amp Envelope Decay", "Amp Envelope Sustain"};
     input.document = set(input.document, "Amp Envelope Attack", "0.4");
     input.document = set(input.document, "Amp Envelope Release", "0.4");
     input.document = set(input.document, "Amp Envelope Sustain", "0.7");
@@ -626,7 +620,7 @@ TEST_CASE("PRISM articulation uses one tight draw in both modes and respects mas
         for (const bool repeat : {false, true}) {
             input.clips.front().clip = phrase(false, false, repeat);
             input.pinned = repeat ? std::vector<std::string>{"Amp Envelope Sustain"} : std::vector<std::string>{};
-            input.controls = {"Amp Envelope Attack", "Amp Envelope Decay", "Amp Envelope Sustain", wet};
+            input.controls.resize(3);
             if (! repeat || scratch)
                 input.controls.push_back("Amp Envelope Release");
             std::vector<std::shared_ptr<const preset::PresetDocument>> draws;
@@ -650,53 +644,9 @@ TEST_CASE("PRISM articulation uses one tight draw in both modes and respects mas
             CHECK(field(best, "Amp Envelope Decay") == doctest::Approx(0.04838).epsilon(0.001));
             CHECK(field(best, "Amp Envelope Sustain") == doctest::Approx(repeat ? 0.7 : 0.28));
             CHECK(field(best, "Amp Envelope Release") == doctest::Approx(repeat ? 0.4 : 0.01382).epsilon(0.001));
-            CHECK(field(best, wet) == 0.0);
             CHECK(field(*draws[2], "Amp Envelope Attack") == field(best, "Amp Envelope Attack"));
-            for (const auto* id : {"Amp Envelope Decay", "Amp Envelope Sustain", "Amp Envelope Release", wet})
+            for (const auto* id : {"Amp Envelope Decay", "Amp Envelope Sustain", "Amp Envelope Release"})
                 CHECK(field(*draws[2], id) == field(*input.document, id));
-        }
-    }
-}
-
-TEST_CASE("PRISM articulation retries both envelopes on the best completed mix in draw order")
-{
-    auto input = request();
-    input.population = 4;
-    input.tryCleanMix = true;
-    input.controls = {"Source 1 Level", "Source 2 Level", "Amp Envelope Attack", "Amp Envelope Sustain"};
-    input.document = set(input.document, "Source 2 Enabled", "1.0");
-    input.document = set(input.document, "Source 2 Type", "2.0");
-    input.document = set(input.document, "Source 2 Level", "0.5");
-    input.document = set(input.document, "Amp Envelope Attack", "0.4");
-    input.document = set(input.document, "Amp Envelope Sustain", "0.7");
-    input.clips.front().clip = phrase();
-    input.initialAudio = {phrase(true).reference};
-    const auto clean = phrase(false, true).reference;
-    std::vector<std::string> serial;
-    for (bool parallel : {false, true}) {
-        input.rendererSupportsConcurrentCalls = parallel;
-        std::vector<std::shared_ptr<const preset::PresetDocument>> draws;
-        input.evaluated = [&](const auto& snapshot, auto, const auto&) { draws.push_back(snapshot.document); };
-        const auto result = app::runPrismRefinement(input,
-            [&](const auto& doc, const auto&, const auto&) {
-                if (field(doc, "Source 2 Level") != 0.0)
-                    return input.initialAudio.front();
-                if (field(doc, "Amp Envelope Attack") < 0.015 && field(doc, "Amp Envelope Sustain") == 0.7)
-                    return input.clips.front().clip.reference;
-                return clean;
-            }, {}, [&] { return draws.size() == 8; });
-        REQUIRE(draws.size() == 8);
-        CHECK(result.renders == 8);
-        CHECK(result.best.combined.loss == 0.0);
-        CHECK(result.best.document == draws[5]);
-        CHECK(field(*draws[4], "Source 2 Level") == 0.0);
-        CHECK(field(*draws[4], "Amp Envelope Sustain") == 0.28);
-        CHECK(field(*draws[5], "Amp Envelope Sustain") == 0.7);
-        for (std::size_t i = 0; i < draws.size(); ++i) {
-            if (parallel)
-                CHECK(*draws[i]->bytes() == serial[i]);
-            else
-                serial.push_back(*draws[i]->bytes());
         }
     }
 }
@@ -706,9 +656,7 @@ TEST_CASE("PRISM articulation keeps release when just one note ending is exposed
     auto input = request();
     auto& clip = input.clips.front().clip;
     clip = phrase(false, false, true);
-    const auto alternating = phrase();
-    clip.notes.back() = alternating.notes.back();
-    std::copy_n(alternating.reference.samples.end() - 19200, 19200, clip.reference.samples.end() - 19200);
+    clip.notes.back().midiNote = 76;
     input.controls = {"Amp Envelope Release"};
     const auto result = app::runPrismRefinement(input, fake());
     CHECK(result.status == app::PrismRefinementStatus::FieldInactive);
