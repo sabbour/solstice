@@ -580,8 +580,10 @@ std::optional<double> fixedNumber(const std::string& token)
 // that the engine rejects shows no line. Each stored point stays in the line in file order, so a repeated X shows
 // as a vertical step. The engine evaluator gives the samples inside each bent segment. Outside the stored X range, the
 // line holds the end values to x = 0 and x = 1.
-std::vector<ui::GraphPoint> multiModShape(const preset::PresetDocument& document, std::size_t instance)
+std::vector<ui::GraphPoint> multiModShape(const preset::PresetDocument& document, std::size_t instance,
+                                         std::vector<ui::GraphPoint>& nodes)
 {
+    nodes.clear();
     const auto& curves = document.multiModCurves();
     const auto matches = [instance](const preset::MultiModCurve& curve) { return curve.instance == instance; };
     const auto found = std::find_if(curves.begin(), curves.end(), matches);
@@ -590,6 +592,7 @@ std::vector<ui::GraphPoint> multiModShape(const preset::PresetDocument& document
         return {};
 
     std::array<synth::ModulationCurveInput, synth::maxMultiModCurvePoints> input {};
+    std::vector<ui::GraphPoint> stored;
     for (std::size_t index = 0; index < found->points.size(); ++index)
     {
         const auto& point = found->points[index];
@@ -598,11 +601,13 @@ std::vector<ui::GraphPoint> multiModShape(const preset::PresetDocument& document
         const auto coefficient = point.coef ? fixedNumber(point.coef->value) : std::optional<double>(0.0);
         if (!x || !y || !coefficient)
             return {};
+        stored.push_back({ *x, *y });
         input[index] = { static_cast<float>(*x), static_cast<float>(*y), static_cast<float>(*coefficient) };
     }
     const auto compiled = synth::compileMultiModCurve(input.data(), found->points.size());
     if (!compiled.valid())
         return {};
+    nodes = std::move(stored);
 
     constexpr int pieces = 32;
     const auto& points = compiled.curve.points;
@@ -797,7 +802,8 @@ StructureChoices projectStructure(const preset::PresetDocument& document,
     projectSpans(document, structure, values);
     projectExpression(document, structure, choices, revision, generation);
     projectKeytracking(document, structure);
-    structure.multiModShapes = { multiModShape(document, 1), multiModShape(document, 2) };
+    for (std::size_t lane = 0; lane < structure.multiModShapes.size(); ++lane)
+        structure.multiModShapes[lane] = multiModShape(document, lane + 1, structure.multiModNodes[lane]);
     projectWavetables(document, wavetables, structure, choices);
     projectInstruments(document, instruments, structure, choices);
     // Equator2 stores the per-source Pitch Bend or Glide switch as the Glidetracking:0 -> Source N:1 connection.

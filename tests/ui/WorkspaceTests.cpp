@@ -207,7 +207,7 @@ TEST_CASE("CP05 an LFO tab shows that LFO and a Multi-mod tab shows its own cont
     }
 }
 
-TEST_CASE("Each Multi-mod graph shows its stored shape as a read-only line in the normal and expanded views")
+TEST_CASE("Each Multi-mod graph shows its stored shape and moves existing nodes in normal and expanded views")
 {
     juce::ScopedJuceInitialiser_GUI initialiser;
     auto fixture = makeFixture();
@@ -217,35 +217,62 @@ TEST_CASE("Each Multi-mod graph shows its stored shape as a read-only line in th
         std::vector<ui::GraphPoint> { { 0.0, 1.0 }, { 0.3, 1.0 }, { 0.3, 0.0 }, { 1.0, 0.4 } }
     };
     model.structure.multiModShapes = shapes;
+    model.structure.multiModNodes = shapes;
+    model.structure.structuralEdits = true;
     fixture->workspace().setModel(model);
 
-    const auto check = [&fixture, &shapes](int index)
+    for (const auto expanded : { false, true })
     {
-        CAPTURE(index);
-        click(*fixture, index == 0 ? "workspace.lfo.5" : "workspace.lfo.6");
-        auto* graph = dynamic_cast<ui::CurveGraph*>(&control(*fixture, "workspace.multimod.graph." + juce::String(index)));
-        REQUIRE(graph != nullptr);
-        CHECK(shown(*graph));
-        CHECK(graph->model().trace == shapes[static_cast<std::size_t>(index)]);
-        CHECK_FALSE(graph->model().editsNodes);
-        CHECK_FALSE(graph->model().bends);
-        // The three position handles stay. The shape points get no handle.
-        CHECK(graph->model().nodes.size() == 3);
-    };
-    check(0);
-    check(1);
+        if (expanded)
+            click(*fixture, "workspace.lfos.expand");
+        for (int index = 0; index < 2; ++index)
+        {
+            CAPTURE(expanded);
+            CAPTURE(index);
+            click(*fixture, expanded ? "workspace.lfos.multimod." + juce::String(index)
+                                     : "workspace.lfo." + juce::String(index + 5));
+            auto& graph = dynamic_cast<ui::CurveGraph&>(
+                control(*fixture, "workspace.multimod.graph." + juce::String(index)));
+            const auto& points = shapes[static_cast<std::size_t>(index)];
+            CHECK(shown(graph));
+            CHECK(graph.model().trace == points);
+            CHECK_FALSE(graph.model().editsNodes);
+            CHECK_FALSE(graph.model().bends);
+            REQUIRE(graph.model().nodes.size() == 3 + points.size());
+            CHECK(graph.model().nodes[4].position == points[1]);
 
-    click(*fixture, "workspace.lfos.expand");
-    for (int index = 0; index < 2; ++index)
-    {
-        CAPTURE(index);
-        click(*fixture, "workspace.lfos.multimod." + juce::String(index));
-        auto* graph = dynamic_cast<ui::CurveGraph*>(&control(*fixture, "workspace.multimod.graph." + juce::String(index)));
-        REQUIRE(graph != nullptr);
-        CHECK(shown(*graph));
-        CHECK(graph->model().trace == shapes[static_cast<std::size_t>(index)]);
+            const auto start = graph.toLocal(points[1]);
+            const auto end = graph.toLocal({ 0.75, 0.25 });
+            const auto before = fixture->edits().size();
+            graph.mouseDown(mouseEvent(graph, start, start));
+            graph.mouseDrag(mouseEvent(graph, end, start));
+            graph.mouseUp(mouseEvent(graph, end, start));
+            REQUIRE(fixture->edits().size() > before);
+            const auto* event = std::get_if<ui::NodeEvent>(&fixture->edits().back());
+            REQUIRE(event != nullptr);
+            CHECK(event->id == "Multi-mod " + juce::String(index + 1));
+            CHECK(event->gesture == ui::ControlGesture::Commit);
+            CHECK(event->node == 1);
+            CHECK(event->position.x == doctest::Approx(index == 0 ? 0.75 : 0.3));
+            CHECK(event->position.y == doctest::Approx(0.25));
+        }
     }
-    CHECK(fixture->presetWrites() == 0);
+    auto& graph = dynamic_cast<ui::CurveGraph&>(control(*fixture, "workspace.multimod.graph.1"));
+    const auto writes = fixture->presetWrites();
+    graph.beginDrag(4);
+    graph.dragTo({ 0.2, 0.5 });
+    ++model.structure.documentGeneration;
+    fixture->workspace().setModel(model);
+    graph.endDrag();
+    CHECK(fixture->presetWrites() == writes);
+
+    model.structure.structuralEdits = false;
+    fixture->workspace().setModel(model);
+    const auto before = fixture->edits().size();
+    graph.beginDrag(4);
+    graph.dragTo({ 0.2, 0.5 });
+    graph.endDrag();
+    CHECK(fixture->edits().size() == before);
 }
 
 TEST_CASE("The shipped LowerWorkspace maps each known LFO shape to two deterministic cycles")

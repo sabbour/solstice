@@ -598,6 +598,53 @@ TEST_CASE("a loaded preset gives its stored macro names to the macro knobs")
     CHECK(structure.macroDescriptions.empty());
 }
 
+TEST_CASE("Multi-mod moves change only the selected coordinates and reopen in the desktop editor")
+{
+    TestDirectory directory;
+    for (std::size_t lane = 0; lane < 2; ++lane)
+    {
+        CAPTURE(lane);
+        app::PresetSession session;
+        auto editor = app::makeEditorViewState();
+        std::vector<std::shared_ptr<const preset::PresetDocument>> sent;
+        app::PresetWiring wiring(session, editor, std::make_unique<NativeEditorEngine>(sent));
+        auto expected = *session.document()->bytes();
+        const auto& point = session.document()->multiModCurves().at(lane).points.at(1);
+        ui::NodeEvent move { lane == 0 ? "Multi-mod 1" : "Multi-mod 2", 1,
+                             ui::ControlGesture::Preview, { 0.375, 0.25 } };
+        CHECK_FALSE(wiring.synth(move).changed);
+        move.gesture = ui::ControlGesture::Cancel;
+        CHECK_FALSE(wiring.synth(move).changed);
+        CHECK(sent.empty());
+        CHECK(*session.document()->bytes() == expected);
+
+        expected.replace(point.y.valueSpan.start, point.y.valueSpan.end - point.y.valueSpan.start, "0.25");
+        expected.replace(point.x.valueSpan.start, point.x.valueSpan.end - point.x.valueSpan.start, "0.375");
+        move.gesture = ui::ControlGesture::Commit;
+        REQUIRE(wiring.synth(move).changed);
+        CHECK(*session.document()->bytes() == expected);
+        REQUIRE(sent.size() == 1);
+        CHECK(*sent.back()->bytes() == expected);
+        CHECK(editor.synth.multiModNodes[lane].at(1) == move.position);
+        CHECK_FALSE(wiring.synth(move).changed);
+        move.change = ui::NodeChange::Bend;
+        CHECK_FALSE(wiring.synth(move).ok());
+        CHECK_FALSE(preset::planMultiModPointMove(*session.document(), lane + 1, 0, 0.5, 0.1).valid());
+        CHECK(*session.document()->bytes() == expected);
+
+        const auto file = directory.path() / (std::to_string(lane) + ".equatorpreset");
+        REQUIRE(session.save(file, false).ok);
+        app::PresetSession reopened;
+        REQUIRE(reopened.open(file).ok);
+        CHECK(*reopened.document()->bytes() == *session.document()->bytes());
+        ui::SynthStructure restored;
+        auto values = ui::documentControlValues(*reopened.document());
+        (void) app::projectStructure(*reopened.document(), {}, {}, true, restored, values);
+        CHECK(restored.multiModNodes == editor.synth.multiModNodes);
+        CHECK(restored.multiModShapes == editor.synth.multiModShapes);
+    }
+}
+
 TEST_CASE("Multi-mod projection gives the line that the engine plays for each stored shape")
 {
     app::PresetSession session;
@@ -622,6 +669,10 @@ TEST_CASE("Multi-mod projection gives the line that the engine plays for each st
         auto values = ui::documentControlValues(*parsed.document);
         (void) app::projectStructure(*parsed.document, {}, {}, true, structure, values);
         CHECK(*parsed.document->bytes() == changed);
+        if (structure.multiModShapes[1].empty())
+            CHECK(structure.multiModNodes[1].empty());
+        else
+            CHECK(structure.multiModNodes[1].size() == parsed.document->multiModCurves().at(1).points.size());
         return structure.multiModShapes;
     };
 
@@ -659,6 +710,18 @@ TEST_CASE("Multi-mod projection gives the line that the engine plays for each st
     CHECK(inner[inner.size() - 3] == ui::GraphPoint { 0.75, 0.2f });
     CHECK(inner[inner.size() - 2] == ui::GraphPoint { 0.75, 0.6f });
     CHECK(inner.back() == ui::GraphPoint { 1.0, 0.6f });
+
+    auto asymmetric = withNodes("      <NODE x=\"0.0\" y=\"0.0\"/>\n"
+                                "      <NODE x=\"0.37500\" y=\"0.80\" coef=\"-0.5\" extra=\"keep\"/>\n"
+                                "      <NODE x=\"1.0\" y=\"1.0\"/>\n");
+    const auto source = preset::parse(asymmetric);
+    REQUIRE(source.valid());
+    const auto move = preset::planMultiModPointMove(*source.document, 2, 1, 0.375, 0.25);
+    REQUIRE(move.valid());
+    const auto moved = preset::apply(*source.document, move.plan);
+    REQUIRE(moved.valid());
+    asymmetric.replace(asymmetric.find("0.80", block), 4, "0.25");
+    CHECK(*moved.document->bytes() == asymmetric);
 
     const auto scientific = withNodes("      <NODE x=\"0.0\" y=\"0.0\" coef=\"2e-1\"/>\n"
                                       "      <NODE x=\"1.0\" y=\"1.0\"/>\n");

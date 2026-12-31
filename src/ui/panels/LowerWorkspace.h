@@ -111,6 +111,9 @@ enum class WorkspacePanel
  * piano sends its gestures to the piano callback. When the workspace leaves
  * its parent, the piano ends each gesture.
  *
+ * A Multi-mod node move sends a NodeEvent with the lane name and the zero-based
+ * point index in file order. The three position handles send ControlEvents.
+ *
  * The Info panel shows the VOICE MODE and PRESET SLIDE MODE readout from
  * the values. The shell draws control help over the Info panel. The
  * workspace does not draw help.

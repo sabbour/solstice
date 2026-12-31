@@ -75,6 +75,8 @@ struct SynthStructure
     // The line that the sound engine plays for the stored shape of Multi-mod 1 and Multi-mod 2, in graph space. An
     // empty line means that the preset has no shape that the engine can play. The graph then shows only its three handles.
     std::array<std::vector<GraphPoint>, 2> multiModShapes;
+    // Stored nodes exclude trace samples and the held values at the graph edges.
+    std::array<std::vector<GraphPoint>, 2> multiModNodes;
     // True when the schema confirms edits for the modulation connections, the 5D curves, and the keytracking
     // curves. The preset format 2.0.11 schema has no edit evidence for these blocks, so they are read-only. The piano still plays.
     bool structureEditable { false };

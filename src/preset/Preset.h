@@ -585,6 +585,11 @@ PlanResult planWavetableChoice(const PresetDocument& document, std::size_t sourc
 /// The planner never invents references for unselected modules.
 PlanResult planSamplerInstrumentChoice(const PresetDocument& document, std::size_t source,
     std::string uuid, std::string name);
+/// Any non-audio thread can plan a move of one existing point in lane 1 or 2.
+/// The plan owns its edits. Missing or ambiguous points, coordinates outside the
+/// unit square and moves past a neighbor return a diagnostic.
+PlanResult planMultiModPointMove(const PresetDocument& document, std::size_t instance,
+    std::size_t point, double x, double y);
 /// Plans one mode token change on a numbered curve. Missing, ambiguous or unknown modes return a diagnostic.
 PlanResult planKeytrackingMode(const PresetDocument& document, std::size_t curve, int mode);
 /// Adds one Keytracking point at the position selected by pitch order.

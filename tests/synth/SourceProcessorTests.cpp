@@ -11375,10 +11375,10 @@ TEST_CASE("Multi-mod playback follows only the stored nodes of the lane routed t
         {
             REQUIRE(curves[index].instance == index + 1);
             REQUIRE(curves[index].points.size() == 3);
-            const auto span = curves[index].points[1].y.valueSpan;
-            auto bytes = *routed->bytes();
-            bytes.replace (span.start, span.end - span.start, "0.0");
-            const auto reopened = preset::parse (std::move (bytes));
+            const auto move = preset::planMultiModPointMove (*routed, index + 1, 1, 0.5, 0.0);
+            REQUIRE(move.valid());
+            REQUIRE(move.plan.edits.size() == 1);
+            const auto reopened = preset::apply (*routed, move.plan);
             REQUIRE(reopened.valid());
             return render (*reopened.document);
         };

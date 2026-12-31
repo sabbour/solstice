@@ -14,6 +14,7 @@
 #include "SolsticeAudioProcessor.h"
 #include "SolsticeAudioProcessorEditor.h"
 #include "Win.h"
+#include "components/CurveGraph.h"
 #include "panels/AppMenu.h"
 #include "panels/MidiSettingsPanel.h"
 #include "theme/Tokens.h"
@@ -322,6 +323,49 @@ TEST_CASE ("Effects Configuration: a fresh plug-in instance restores each editor
         restored.setStateInformation (state.getData(), static_cast<int> (state.getSize()));
         CHECK ((*restored.editorController().session().document()->bytes() == bytes));
     }
+}
+
+TEST_CASE ("Multi-mod moves restore both stored shapes in a fresh plug-in instance")
+{
+    namespace ui = solstice::ui;
+    const juce::ScopedJuceInitialiser_GUI juce;
+    juce::MemoryBlock state;
+    std::string bytes;
+    {
+        Processor source;
+        auto window = openWindow (source);
+        auto& controller = source.editorController();
+        auto* parts = controller.parts();
+        REQUIRE (parts != nullptr);
+        for (const int lane : { 0, 1 })
+        {
+            parts->panelAction (ui::SelectModulator { { ui::ModulatorKind::Lfo, lane + 5 } });
+            if (lane == 1)
+                parts->panelAction (ui::ToggleExpansion { ui::WorkspaceExpansion::Lfos });
+            auto* graph = dynamic_cast<ui::CurveGraph*> (
+                parts->workspace.findControl ("workspace.multimod.graph." + juce::String (lane)));
+            REQUIRE (graph != nullptr);
+            REQUIRE (graph->model().nodes.size() == 6);
+            const ui::GraphPoint target { 0.5, 0.25 * (lane + 1) };
+            graph->beginDrag (4);
+            graph->dragTo (target);
+            graph->endDrag();
+            CHECK (graph->model().trace.at (1) == target);
+        }
+        bytes = *controller.session().document()->bytes();
+        CHECK (source.requestedPresetBytes() == bytes);
+        source.getStateInformation (state);
+    }
+    Processor restored;
+    restored.setStateInformation (state.getData(), static_cast<int> (state.getSize()));
+    auto window = openWindow (restored);
+    const auto& document = *restored.editorController().session().document();
+    CHECK (*document.bytes() == bytes);
+    CHECK (document.multiModCurves().at (0).points.at (1).y.value == "0.25");
+    CHECK (document.multiModCurves().at (1).points.at (1).y.value == "0.5");
+    const auto& structure = restored.editorController().parts()->workspace.model().structure;
+    CHECK (structure.multiModShapes[0].at (1).y == 0.25);
+    CHECK (structure.multiModShapes[1].at (1).y == 0.5);
 }
 
 TEST_CASE ("Keytracking mode edit restores curve 2 in a fresh plug-in instance")

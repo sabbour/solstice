@@ -335,6 +335,16 @@ PresetWiringResult PresetWiring::synth(
     }
     if (const auto* node = std::get_if<ui::NodeEvent>(&action))
     {
+        if (node->id == "Multi-mod 1" || node->id == "Multi-mod 2")
+        {
+            if (node->gesture != ui::ControlGesture::Commit)
+                return {};
+            if (node->change != ui::NodeChange::Move || node->node < 0 || !session_.editable())
+                return { false, "Cannot move this Multi-mod point." };
+            return applyStructuralPlan(documentGeneration(), preset::planMultiModPointMove(
+                *session_.document(), node->id == "Multi-mod 1" ? 1 : 2,
+                static_cast<std::size_t>(node->node), node->position.x, node->position.y));
+        }
         if (node->id.startsWith("route."))
         {
             const auto index = indexAfter(node->id, "route.");

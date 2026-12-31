@@ -1175,7 +1175,8 @@ private:
 class MultiModView
 {
 public:
-    MultiModView(int index, SchemaControls& controls, ControlEventCallback send)
+    MultiModView(int index, SchemaControls& controls, ControlEventCallback send,
+                 NodeEventCallback sendNode)
         : section_("Multi-mod " + juce::String(index + 1)),
           send_(std::move(send)),
           mode_(controls.selector(section_ + " Mode", "Multi-mod mode")),
@@ -1192,9 +1193,16 @@ public:
         // The three handles of the graph set the loop and sustain positions.
         graph_.getProperties().set(fieldsKey, fieldList({ section_ + " Loop Start Position", section_ + " Sustain Position",
                                                           section_ + " Loop End Position" }));
-        graph_.setEventCallback([this](const NodeEvent& event)
+        graph_.setEventCallback([this, sendNode = std::move(sendNode)](const NodeEvent& event)
         {
-            if (event.node >= 0 && event.node < static_cast<int>(handles().size()))
+            const auto offset = static_cast<int>(handles().size());
+            if (event.node >= offset)
+            {
+                auto move = event;
+                move.node -= offset;
+                sendNode(move);
+            }
+            else if (event.node >= 0)
                 send_(ControlEvent { section_ + " " + handles()[static_cast<std::size_t>(event.node)].field, event.gesture,
                                      event.position.x });
         });
@@ -1238,13 +1246,13 @@ public:
         graphRegion_.place(graph_, rect(geometry::expandedMultiModGraph));
     }
 
-    void update(const ControlValues& values, const std::vector<GraphPoint>& shape, bool enabled)
+    void update(const ControlValues& values, const std::vector<GraphPoint>& shape,
+                const std::vector<GraphPoint>& nodes, bool enabled, bool editable)
     {
         CurveModel model;
         model.id = section_;
         model.label = "Multi-mod curve";
         model.enabled = enabled;
-        // The stored shape is read-only. The graph shows the line that the engine plays and takes no shape edit.
         model.trace = shape;
         for (const auto& handle : handles())
         {
@@ -1257,6 +1265,18 @@ public:
             node.readOnly = spec == nullptr || !fieldEditable(*spec, field);
             // A missing field has no position, so its handle does not show.
             node.hidden = spec == nullptr || !field.present;
+            model.nodes.push_back(std::move(node));
+        }
+        for (std::size_t index = 0; index < nodes.size(); ++index)
+        {
+            CurveNode node;
+            node.label = "Point " + juce::String(static_cast<int>(index + 1));
+            node.position = nodes[index];
+            node.readOnly = !editable;
+            if (index > 0)
+                node.minimum.x = nodes[index - 1].x;
+            if (index + 1 < nodes.size())
+                node.maximum.x = nodes[index + 1].x;
             model.nodes.push_back(std::move(node));
         }
         showCurve(graph_, std::move(model), "Multi-mod curve");
@@ -2382,7 +2402,8 @@ LowerWorkspace::Parts::Parts(LowerWorkspace& workspace)
     }
     for (int index = 0; index < multiModCount; ++index)
     {
-        multiMods.push_back(std::make_unique<MultiModView>(index, controls, send));
+        multiMods.push_back(std::make_unique<MultiModView>(index, controls, send,
+            [&workspace](const NodeEvent& event) { workspace.send(event); }));
         lfos.addAndMakeVisible(multiMods.back()->region());
         lfos.addAndMakeVisible(multiMods.back()->graphRegion());
     }
@@ -3236,7 +3257,8 @@ void LowerWorkspace::Parts::update(const LowerWorkspaceModel& model, const Edito
     for (auto& lfo : lfoViews)
         lfo->update(model.values, enabled, state);
     for (std::size_t index = 0; index < multiMods.size(); ++index)
-        multiMods[index]->update(model.values, model.structure.multiModShapes[index], enabled);
+        multiMods[index]->update(model.values, model.structure.multiModShapes[index],
+                                 model.structure.multiModNodes[index], enabled, model.structure.structuralEdits);
 
     voiceMode.setValue(choiceText(model.values, "Voice Mode"));
     slideMode.setValue(choiceText(model.values, "Slide Absolute To Relative Mode Enabled"));
@@ -3262,6 +3284,10 @@ LowerWorkspace::~LowerWorkspace() = default;
 
 void LowerWorkspace::setModel(LowerWorkspaceModel model)
 {
+    for (std::size_t lane = 0; lane < parts_->multiMods.size(); ++lane)
+        if (model.structure.documentGeneration != model_.structure.documentGeneration
+            || model.structure.multiModNodes[lane] != model_.structure.multiModNodes[lane])
+            parts_->multiMods[lane]->graph().cancelDrag();
     model_ = std::move(model);
     shownMacros_ = model_.liveMacros.values;
     update();
