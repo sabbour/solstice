@@ -417,6 +417,25 @@ TEST_CASE("The app pop-up adds a route and a duplicate add selects the existing 
     CHECK(popup->model().rows.size() == rows + 1);
 }
 
+TEST_CASE("The Cutoff pop-up distinguishes macro output indices")
+{
+    Fixture fixture(true);
+    REQUIRE(fixture.wiring.addConnection("Macro:0", "Filter 1:0", fixture.wiring.documentGeneration(), 0.5).changed);
+    REQUIRE(fixture.wiring.addConnection("Macro:1", "Filter 1:0", fixture.wiring.documentGeneration(), -0.25).changed);
+    fixture.parts.panelAction(ui::OpenModulation { { ui::FocusArea::Page, "Filter 1 Cutoff" } });
+    const auto* popup = fixture.popup();
+    REQUIRE(popup != nullptr);
+    const auto& rows = popup->model().rows;
+    for (int index = 0; index < 2; ++index)
+    {
+        const auto row = std::find_if(rows.begin(), rows.end(), [index](const auto& candidate)
+            { return candidate.source == "Macro " + juce::String(index + 1); });
+        REQUIRE(row != rows.end());
+        CHECK(row->storedSource == "Macro:" + juce::String(index));
+        CHECK(row->amount == doctest::Approx(index == 0 ? 50.0 : -25.0));
+    }
+}
+
 TEST_CASE("The app pop-up rejects an amount change in a read-only preset")
 {
     Fixture fixture(true);

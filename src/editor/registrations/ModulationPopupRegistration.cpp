@@ -29,8 +29,7 @@ std::optional<ui::ModulationSourceId> sourceId(const juce::String& name)
         if (ui::modulationSourceName(source).equalsIgnoreCase(name))
             return true;
         const auto stored = routeSourceText(source);
-        return stored
-            && juce::String(*stored).upToLastOccurrenceOf(":", false, false).equalsIgnoreCase(name);
+        return stored && juce::String(*stored).equalsIgnoreCase(name);
     };
     for (const auto& category : ui::modulationSourceCategories())
         for (const auto& source : category.instances)
@@ -231,7 +230,7 @@ ui::ModulationPopupModel project(const EditorParts& parts, PopupState& state)
         if (source.fromLastOccurrenceOf(":", false, false).containsOnly("0123456789"))
             source = source.upToLastOccurrenceOf(":", false, false);
         const auto weight = juce::String(connection.weight.value).getDoubleValue();
-        const auto id = sourceId(source);
+        const auto id = sourceId(juce::String(connection.source));
         ui::ModulationPopupRow row;
         row.source = id ? ui::modulationSourceName(*id) : source;
         row.id = id;

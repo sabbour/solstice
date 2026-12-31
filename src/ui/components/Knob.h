@@ -153,6 +153,7 @@ private:
     void requestContext(ContextSource source);
     // Writes the modulation span of the model to the slider properties that drawRotarySlider reads.
     void showModulation();
+    void refreshContextHelp();
 
     ValueControl control_;
     ControlContextCallback context_;

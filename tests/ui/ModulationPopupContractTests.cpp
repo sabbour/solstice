@@ -386,7 +386,7 @@ TEST_CASE("C-mod-popup: each visible pop-up control gives its own help with a su
 
         const auto amount = pointerTopic(shell, popup.amountSlider(0));
         REQUIRE(amount.has_value());
-        CHECK(amount->value == juce::String("50"));
+        CHECK(amount->value == juce::String("+50%"));
         CHECK(std::holds_alternative<ui::HelpEndpoints>(amount->domain));
         CHECK(std::holds_alternative<ui::HelpChoices>(pointerTopic(shell, popup.sourceSelector(0))->domain));
 
@@ -412,6 +412,7 @@ TEST_CASE("C-mod-popup: the SOURCE submenu gives the selector help and a chosen 
     popup.setModel(oneConnection());
 
     auto& selector = popup.addSourceSelector();
+    CHECK(selector.shownText() == "Choose source");
     selector.showMenu();
     auto* menu = selector.openMenu();
     REQUIRE(menu != nullptr);

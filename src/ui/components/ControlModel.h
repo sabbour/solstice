@@ -82,7 +82,7 @@ struct ControlModel
     bool compact { false };
     // Short text in the middle of a Knob dial, for example the number of a macro. Other primitives ignore it.
     juce::String capText;
-    // If true, the Knob text line always shows the value. The owner shows the name. Other primitives ignore it.
+    // Show the value instead of the knob label, or beside a horizontal track. The owner shows the name.
     bool valueLine { false };
     juce::String note;
     juce::String errorText;

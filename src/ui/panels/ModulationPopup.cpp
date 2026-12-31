@@ -19,7 +19,7 @@ const juce::Identifier occurrenceKey { "solstice.occurrence" };
 const juce::Identifier pageKey { "solstice.page" };
 const juce::Identifier controlKey { "solstice.control" };
 
-const juce::String noModulation { "No Modulation" };
+const juce::String noModulation { "Choose source" };
 const juce::String noDestination { "No Destination" };
 
 juce::String dash()
@@ -470,6 +470,8 @@ juce::String modulationSourceName(const ModulationSourceId& source)
                 return "LFO " + number;
             return source.index < 7 ? "Multi-mod " + juce::String(source.index - 4) : juce::String();
         case ModulatorKind::Macro:
+            if (source.index == 3 || source.index == 4)
+                return source.index == 3 ? "Macro X" : "Macro Y";
             return source.index >= 0 && source.index < 5 ? "Macro " + number : juce::String();
         case ModulatorKind::Expression:
         {
@@ -609,6 +611,15 @@ public:
         source.setBounds(rect(layout::addSource));
         destination.setBounds(rect(layout::addDestination));
         add.setBounds(rect(transfer ? layout::addInAmount : layout::add));
+    }
+
+    void paint(juce::Graphics& graphics) override
+    {
+        if (!transfer && add.button.isEnabled())
+            drawText(graphics, "Initial amount: +50%", rect(layout::addInAmount), tokens::type::caption);
+        else if (!transfer && source.control.model().enabled && !source.control.model().readOnly)
+            drawText(graphics, "Choose a source, then add the connection.",
+                     getLocalBounds().withLeft(layout::amount.x), tokens::type::caption);
     }
 
     Bare<ComboBox> source;
@@ -1120,7 +1131,12 @@ void ModulationPopup::sync()
         amount.maximum = 100.0;
         amount.defaultValue = 0.0;
         amount.value = data.amount;
-        amount.format = [](double value) { return juce::String(juce::roundToInt(value)); };
+        amount.valueLine = true;
+        amount.format = [](double value)
+        {
+            const auto percent = juce::roundToInt(value);
+            return juce::String(percent > 0 ? "+" : "") + juce::String(percent) + "%";
+        };
         amount.enabled = model_.enabled;
         amount.readOnly = model_.readOnly;
         amount.compact = true;
@@ -1162,6 +1178,7 @@ void ModulationPopup::sync()
                                           : blocked));
     }
 
+    addRow_->repaint();
     // The transfer function editor of the edited row.
     curve_.setVisible(editing_.has_value());
     curveTools_->exportCurve.setVisible(editing_.has_value());

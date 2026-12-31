@@ -5,6 +5,7 @@
 
 #include "schema/ControlValue.h"
 #include "panels/SchemaControls.h"
+#include "panels/ModulationPopup.h"
 
 #include <algorithm>
 #include <charconv>
@@ -566,9 +567,12 @@ PresetWiringResult PresetWiring::route(
         if (source >= choices_.sources.size()
             || destination >= choices_.destinations.size())
             return { false, "The new connection endpoints are not available." };
-        return setConnection(
-            choices_.sources[source], choices_.destinations[destination],
-            std::nullopt);
+        const auto& target = choices_.destinations[destination];
+        if (findConnection(choices_.sources[source], target))
+            return {};
+        const auto field = preset::routeDestinationField(target);
+        return addConnection(choices_.sources[source], target, documentGeneration(),
+                             ui::newConnectionAmount / 100.0 / (field ? field->amountScale : 1.0));
     }
     if (event.id == "route.add")
     {

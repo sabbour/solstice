@@ -2,6 +2,7 @@
 
 #include "Modulation.h"
 #include "RuntimePreset.h"
+#include "panels/ModulationPopup.h"
 
 #include <algorithm>
 #include <array>
@@ -36,6 +37,8 @@ std::vector<std::string> knownSources()
     result.push_back("Note On Flip Flop 1:0");
     for (int index = 1; index <= 4; ++index)
         result.push_back("Keytracking " + std::to_string(index) + ":0");
+    for (int index = 0; index < 5; ++index)
+        result.push_back("Macro:" + std::to_string(index));
     return result;
 }
 
@@ -84,6 +87,8 @@ const std::vector<std::pair<std::string, std::string>>& destinationTable()
 juce::String sourceName(const std::string& text)
 {
     auto name = juce::String(text);
+    if (text.size() == 7 && text.compare(0, 6, "Macro:") == 0 && text.back() >= '0' && text.back() <= '4')
+        return ui::modulationSourceName({ ui::ModulatorKind::Macro, text.back() - '0' });
     if (name.fromLastOccurrenceOf(":", false, false).containsOnly("0123456789"))
         name = name.upToLastOccurrenceOf(":", false, false);
     // The document calls the Glide source Glidetracking and the Strike source Strike 1.

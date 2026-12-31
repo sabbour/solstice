@@ -492,7 +492,7 @@ If the current preset has edits, the dialog opens before a browser load, `<` or 
 
 To assign Macro 1 to Filter 1 Cutoff, right-click Cutoff or press Shift+F10 on the knob. Select `Choose source`, then `Macro`, then `Macro 1`. Click `ADD NEW CONNECTION`. The row shows the source, the destination and the signed amount. Drag the amount to change the depth. The knob keeps a connection mark after you close the pop-up.
 
-Right-click a modulation target knob or use its keyboard context action to open the pop-up. A close `X` sits at the top right. The header names the source, destination, and amount columns. Each existing connection to the target gets one row. An empty row follows the connections. It has a source selector that shows `No Modulation` and an `ADD NEW CONNECTION` button that stays disabled until a source is chosen. To add a connection, open the selector, choose a category such as `LFO`, then choose an instance such as `LFO 1` in its submenu, then click `ADD NEW CONNECTION`. Equator2 adds the row with amount 50, and a new empty row appears below it. The rows read from left to right:
+The header names the destination. Each connection has a row. The last row has a `Choose source` selector. The `ADD NEW CONNECTION` button stays disabled until you choose a source. A new connection starts at +50%. The rows read from left to right:
 
 | Column or action | Type | Action |
 | --- | --- | --- |
@@ -508,9 +508,9 @@ In the app, the pop-up reads the connections of the open preset. `preset::routeD
 
 ### Inspect routes in MOD MATRIX
 
-`MOD MATRIX` shows a flat, searchable list across the first row of the lower workspace. It replaces Macros, the Expression panels and Math while you inspect connections. The upper page and piano stay available. The desktop application and Solstice VST3 use this same view.
+`MOD MATRIX` replaces the Expression panels between Macros and Math. The desktop application and Solstice VST3 use this same view. The source menu lists macros first. The destination menu lists filters first. To connect Macro 1 to Filter 1 Cutoff, choose both names and click `ADD NEW CONNECTION`.
 
-The `SOURCE` column shows a disclosure button and source name once per group, for example `Amp Envelope`, `LFO 1` or `LFO 2`. Expand a source to show one line per route. Collapse it to hide its lines without muting them. Blank space between controls has no action. A focused control identifies its route. There is no separate row selection or drag to reorder routes.
+Each row shows the source name. The first row for each source has a disclosure button. Collapse a source to hide its routes without muting them. A focused control identifies its route. Blank space between controls has no action.
 
 Search matches any part of a source or destination name and ignores case. A source match reveals its routes. A destination match reveals the matching lines under their sources. Search temporarily expands matching groups. Clear the query to restore the previous groups and scroll position. An empty result shows `No matching connections` and keeps the add controls available.
 
@@ -1238,8 +1238,8 @@ These rows apply under `SYNTH`, `ROUTING`, and `EFFECTS`. A normal fixture uses 
 | Lower workspace | Matrix | Modulation/Matrix | Center | Each connection | `DESTINATION` | Selector |
 | Lower workspace | Matrix | Modulation/Matrix | Center | Each connection | `AMOUNT` | Bipolar slider |
 | Lower workspace | Matrix | Modulation/Matrix | Center | Each connection | `DELETE` | Button |
-| Lower workspace | Matrix | Modulation/Add connection | Center | — | `No Modulation` | Selector |
-| Lower workspace | Matrix | Modulation/Add connection | Center | — | `No Destination` | Selector |
+| Lower workspace | Matrix | Modulation/Add connection | Center | — | `Choose source` | Selector |
+| Lower workspace | Matrix | Modulation/Add connection | Center | — | `Choose destination` | Selector |
 | Lower workspace | Matrix | Modulation/Add connection | Center | — | `ADD NEW CONNECTION` | Button |
 | Lower workspace | Matrix | Modulation/Transfer function | Center | Open route | Transfer function | Editable graph |
 | Lower workspace | Matrix | Modulation/Transfer function | Center | Open route | `Reset curve` | Icon button |
