@@ -29,6 +29,15 @@ Each of the six source rows and the `RING MOD` row can send audio to the two fil
 
 The source header controls the same layer as the header on [Sources](/guide/sources). Power controls the source itself, while `M` removes its direct signal from the sends. A dashed ring around a send marks an existing modulation route to its gain.
 
+## Follow a send through release
+
+1. In the Solstice engine, open **ROUTING**. Choose a send with a modulation route from an LFO or envelope.
+2. Hold a note. Compare the moving marker with the tick for the stored level.
+3. Watch the routed knobs in the lower workspace on the same page.
+4. Release the key. The markers follow the note through its release and disappear at the end.
+
+The span shows the range of the route. The desktop Studio Player engine shows the span alone. To connect the two effect lanes, use [EFFECTS > CONFIGURATION](/guide/effects#series-parallel-and-feedback-paths).
+
 ## Set the gain before each branch
 
 A send multiplies its input by a gain and passes the result to one destination. Lowering one send leaves the other sends unchanged. `0 dB` gives unity gain, which means the signal keeps its amplitude. `−6 dB` gives approximately half the amplitude. At minimum, the send passes no signal.

@@ -60,7 +60,7 @@ Use the top bar to switch between **SYNTH**, **ROUTING**, and **EFFECTS**. Selec
 - A Noise source shows the noise type, `Width`, and `Density`.
 - A Sampler or Granular source shows its sample set and the common source controls. The Solstice engine plays the samples from your ROLI installation.
 
-Click the selected source number again to show the **WAVEFORM** and **SPECTRUM**. The waveform shows the sound over time. The spectrum shows which frequencies it contains. Read [Sources](/guide/sources) and [Filters](/guide/filters) for the controls.
+Before you play, each source row shows a preview. During playback, watch each active source separately. Click the selected source number again to show **WAVEFORM** and **SPECTRUM** for the mix. Read [Sources](/guide/sources) and [Filters](/guide/filters) for the controls.
 
 ## ROUTING
 
@@ -68,7 +68,7 @@ Click the selected source number again to show the **WAVEFORM** and **SPECTRUM**
   <img src="/images/routing.png" alt="The ROUTING page with send knobs for each source and the filter configuration diagrams">
 </figure>
 
-Each source row has `Filter 1`, `Filter 2`, `FX 1`, `FX 2`, and `Dry` send knobs. The center shows the stored filter configuration. In the `SERIAL` configuration, sends to `Filter 2` are dimmed. A dashed ring marks a send with a modulation connection. Read [Routing](/guide/routing) to follow the full signal path.
+Each source row has `Filter 1`, `Filter 2`, `FX 1`, `FX 2`, and `Dry` send knobs. Choose the filter configuration in the center. In `SERIAL`, direct sends to `Filter 2` are dim. A dashed ring marks a modulation connection. [Follow the live marker](/guide/routing#follow-a-send-through-release) to see how the send changes.
 
 ## EFFECTS
 
@@ -76,7 +76,7 @@ Each source row has `Filter 1`, `Filter 2`, `FX 1`, `FX 2`, and `Dry` send knobs
   <img src="/images/effects.png" alt="The EFFECTS page with the input rail, effect slots, and the inspector">
 </figure>
 
-`EFFECTS` shows the `FX 1`, `FX 2`, and `DRY` input rail, two lanes of six effect slots, and the inspector of the selected slot. Select a slot to show its controls in the inspector. Read [Effects](/guide/effects) for lane configurations and the 17 effect types.
+`EFFECTS` shows the `FX 1`, `FX 2`, and `DRY` inputs and two lanes of six effect slots. Select a slot to show its controls. Use `CONFIGURATION` to choose [how the two lanes connect](/guide/effects#series-parallel-and-feedback-paths).
 
 ## GLOBAL
 

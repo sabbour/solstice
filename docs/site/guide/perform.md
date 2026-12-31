@@ -88,7 +88,7 @@ Listen to C and F with Smart Chords. Switch to **Triplets** to hear the same not
 Use **Chord Repeat** on one layer to strike the whole chord on each hit. The other layers keep their own note order.
 
 1. In your DAW, set the tempo to **128 BPM** and the meter to **4/4**.
-2. Create a track with Solstice VST3. Load [Glass Arcade Bass](/guide/tutorials#glass-arcade-bass). In [GLOBAL](/guide/global-settings#choose-a-clock), select **EXTERNAL** and **Poly**. Set **Voice Count** to at least **3 Voices**.
+2. Create a track with Solstice VST3. Load [Glass Arcade Bass](/guide/tutorials#glass-arcade-bass). In [GLOBAL](/guide/global-settings#choose-a-clock), select **EXTERNAL** and **Poly**. Set **Voice Count** to at least **3 Voices**. Press Escape.
 3. Open **SEABOARD** > **Perform**. Turn off **Smart Chords**. Turn on the **Arpeggiator**. Turn off **Hold**.
 4. Set **Arp start** to **Key press**. Turn **Sync** on. Set **Swing** to **0%**.
 5. On **Layer 1**, select **Chord Repeat**. Set **Hits** to **16** and **Offset** to **0**.
@@ -103,6 +103,8 @@ Count sixteenth notes from **1** to **16**. The pulses start on **1, 4, 7, 10 an
 Set **Octave** to **2**. Each hit now alternates between the original chord and the chord an octave higher. A rest preserves the next octave.
 
 For a one-finger version, turn on **Smart Chords**. Choose C Major and set the D fader to **Triad**. Center **Strum** and turn off **Strike** for a full first hit. Hold D. Each hit includes the tones that have started by that step. Changes from **Press**, **Slide** and **Glide** enter on the next hit.
+
+To return to ordinary keyboard input, turn off **Smart Chords** and the **Arpeggiator**. Loading another preset keeps the current performance settings.
 
 ## Compare three maqam profiles
 
