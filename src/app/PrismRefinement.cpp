@@ -438,7 +438,7 @@ std::vector<std::vector<double>> cleanMixes(const preset::PresetDocument& docume
             && field(document, "Source " + std::to_string(source) + " Wavetable Unison").value_or(0.0) > 0.0;
         layered.push_back(bounded(detune ? 0.04 : value));
     }
-    if ((! wavetable || ! noise) && (! shape || activeNoise))
+    if ((! wavetable || ! noise) && (synced || ! shape || activeNoise))
         return {};
     std::vector<std::vector<double>> mixes{values};
     if (synced)

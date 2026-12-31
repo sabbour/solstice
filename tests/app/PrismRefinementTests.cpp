@@ -439,6 +439,16 @@ TEST_CASE("PRISM scratch tries a clean mix within the first pair and respects pi
     input.tryCleanMix = false;
     run();
     CHECK(*trials[0]->bytes() == first);
+
+    input.document = set(input.document, "Source 2 Enabled", "0.0");
+    input.document = set(input.document, "Amp Envelope BPM Sync Enabled", "1.0");
+    input.controls = {"Amp Envelope Sustain", "Source 1 Level"};
+    input.pinned.clear();
+    run();
+    const auto synced = *trials[0]->bytes();
+    input.tryCleanMix = true;
+    run();
+    CHECK(*trials[0]->bytes() == synced);
 }
 
 TEST_CASE("PRISM scratch tries short and sustained notes without forcing a clean winner")
@@ -509,6 +519,51 @@ TEST_CASE("PRISM scratch tries note shapes without a noise source")
     CHECK(field(*trials[32], "Amp Envelope Release") < field(*trials[0], "Amp Envelope Release"));
     CHECK(field(*trials[33], "Amp Envelope Sustain") > field(*trials[0], "Amp Envelope Sustain"));
     CHECK(result.best.document == input.document);
+}
+
+TEST_CASE("PRISM selects a shorter release for a clean lead and a repeated phrase")
+{
+    auto input = request();
+    input.population = 2;
+    input.tryCleanMix = true;
+    input.document = set(input.document, "Source 2 Enabled", "0.0");
+    input.document = set(input.document, "Amp Envelope Attack", "0.3751");
+    input.document = set(input.document, "Amp Envelope Decay", "0.4824");
+    input.document = set(input.document, "Amp Envelope Sustain", "0.8725");
+    input.document = set(input.document, "Amp Envelope Release", "0.333");
+    input.controls = {"Amp Envelope Attack", "Amp Envelope Decay",
+                      "Amp Envelope Sustain", "Amp Envelope Release"};
+    auto target = set(input.document, "Amp Envelope Attack", "0.03");
+    target = set(target, "Amp Envelope Decay", "0.16");
+    target = set(target, "Amp Envelope Release", "0.05");
+    auto& clip = input.clips.front().clip;
+    clip.notes = {{0.0, 0.35, 77, 698.456, 123.0F / 127.0F}};
+    for (int phrase = 0; phrase < 2; ++phrase) {
+        if (phrase)
+            clip.notes.push_back({0.4, 0.75, 79, 783.991, 0.9F});
+        const std::size_t offset = phrase ? 19200 : 0;
+        const app::PrismRenderRequest render {clip.notes, 0, 48000, offset + 36000};
+        clip.reference = app::renderPrismNotes(*target, render, {});
+        REQUIRE(clip.reference.ok());
+        input.initialAudio = {app::renderPrismNotes(*input.document, render, {})};
+        std::size_t completed = 0;
+        input.search = [&](const auto& plot) { completed = plot.generation; };
+        const auto result = app::runPrismRefinement(
+            input, app::renderPrismNotes, {}, [&] { return completed == 5; });
+        REQUIRE(result.improved);
+        REQUIRE(result.best.audio.size() == 1);
+        const auto power = [&](std::size_t begin, std::size_t end) {
+            double sum = 0;
+            for (auto i = (offset + begin) * 2; i < (offset + end) * 2; ++i) {
+                const auto sample = result.best.audio.front().samples.at(i);
+                sum += sample * sample;
+            }
+            return sum / (end - begin);
+        };
+        const auto tail = power(28800, 31200);
+        CHECK(tail < power(0, 2400));
+        CHECK(tail < power(9600, 16800));
+    }
 }
 
 TEST_CASE("PRISM keeps a deliberate pad envelope when alternate note shapes score worse")
