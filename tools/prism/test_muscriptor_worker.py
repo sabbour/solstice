@@ -18,7 +18,7 @@ class MuScriptorTests(unittest.TestCase):
         module = SimpleNamespace(load_file=read)
         module.TranscriptionModel = SimpleNamespace(load_model=lambda path, device: module.load_file(path, device))
         with patch.dict("sys.modules", muscriptor=SimpleNamespace(transcription_model=module)), \
-                patch.object(worker.sysconfig, "get_platform", side_effect=["win-arm64", "win-amd64"]):
+                patch("sysconfig.get_platform", side_effect=["win-arm64", "win-amd64"]):
             self.assertEqual(worker.load_model("large"), ("large", "cpu", "pread"))
             self.assertIs(module.load_file, read)
             self.assertEqual(worker.load_model("large"), ("large", "cpu", "mmap"))
