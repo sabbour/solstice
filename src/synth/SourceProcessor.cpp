@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <limits>
 #include <optional>
+#include <random>
 #include <utility>
 #include <vector>
 
@@ -341,6 +342,32 @@ float noiseSample (std::uint32_t& state) noexcept
     state ^= state << 5;
     return static_cast<float> (state >> 8) * noiseBinWidth - 1.0F;
 }
+
+struct GrainRandom
+{
+    using Generator = std::linear_congruential_engine<std::uint64_t, 0x5deece66dULL, 11, 1ULL << 48>;
+    Generator settings {1};
+    Generator direction {0};
+
+    static float next (Generator& generator) noexcept
+    {
+        const auto value = static_cast<float> (generator() >> 16) * 0x1p-32F;
+        return value < 1.0F ? value : 1.0F - std::numeric_limits<float>::epsilon();
+    }
+
+    struct Draw
+    {
+        float start, pitch, direction;
+    };
+
+    Draw grain (float shared, float depth) noexcept
+    {
+        const auto start = shared + 0.999F * depth * next (settings);
+        const auto pitch = next (settings);
+        settings(); // The stereo draw advances the sequence even at full width.
+        return {start, pitch, next (direction)};
+    }
+};
 
 float pinkSample (NoiseGenerator& generator) noexcept
 {
@@ -766,6 +793,7 @@ public:
     void reset() noexcept
     {
         voices = {};
+        grainGenerators = {};
         noiseGenerators.fill (noiseSlotGenerator (config.noiseSeedSalt));
         invalidateRoutes();
         clearRouteCache();
@@ -1369,6 +1397,7 @@ public:
             if (continues)
             {
                 voice = *held;
+                grainGenerators[slot] = same->grainGenerators[slot];
                 voice.pitchValid = false;
                 if (voice.sample != nullptr)
                     voice.sample = &regions[static_cast<std::size_t> (voice.sample - same->regions.data())];
@@ -3305,8 +3334,16 @@ private:
         return voice.sample;
     }
 
-    void startGrain (Voice& voice, double scanStep) const noexcept
+    void startGrain (Voice& voice, double scanStep) noexcept
     {
+        std::array<GrainRandom::Draw, grainsPerLaunch> draws {};
+        if (voice.inPreset)
+        {
+            auto& slot = grainGenerators[static_cast<std::size_t> (&voice - voices.data())];
+            const auto shared = 0.001F * GrainRandom::next (slot.settings);
+            for (auto& draw : draws)
+                draw = slot.grain (shared, voice.granularStartRandom);
+        }
         std::array<Grain*, grainsPerLaunch> free {};
         std::size_t found = 0;
         for (auto& grain : voice.grains)
@@ -3320,29 +3357,26 @@ private:
         // The first grain reads the left sample channel and the second grain reads the right
         // channel. Stereo Width moves the first grain to the left and the second to the right.
         const auto width = voice.inPreset ? voice.granularStereoWidth : config.grainWidth;
-        launchGrain (voice, *free[0], -width, scanStep);
-        launchGrain (voice, *free[1], width, scanStep);
+        launchGrain (voice, *free[0], -width, scanStep, draws[0]);
+        launchGrain (voice, *free[1], width, scanStep, draws[1]);
         free[0]->rightChannel = false;
         free[1]->rightChannel = true;
     }
 
-    void launchGrain (Voice& voice, Grain& grain, float pan, double scanStep) const noexcept
+    void launchGrain (Voice& voice, Grain& grain, float pan, double scanStep,
+                      GrainRandom::Draw draw) const noexcept
     {
-        const auto pitchRandom = noiseSample (voice.noiseState) + noiseBinWidth * 0.5F;
-        const auto reverseChance = 1.0F - voice.granularDirection;
+        const auto pitchRandom = voice.inPreset ? draw.pitch
+            : noiseSample (voice.noiseState) + noiseBinWidth * 0.5F;
         const bool reverse = voice.inPreset
-            ? reverseChance >= 1.0F
-                || (reverseChance > 0.0F
-                    && noiseSample (voice.noiseState)
-                        < 2.0F * reverseChance - 1.0F)
+            ? draw.direction >= voice.granularDirection
             : config.grainDirection == GrainDirection::Reverse
                 || (config.grainDirection == GrainDirection::Random
                     && noiseSample (voice.noiseState)
                         < 2.0F * config.grainReverseChance - 1.0F);
-        const auto depth = voice.inPreset
-            ? voice.granularPitchRandom : config.grainRandomDepth;
-        // At depth d, Equator2 spreads grain pitches over 12 x log2(1 + d) semitones to each side.
-        double octaves = pitchRandom * std::log2 (1.0 + static_cast<double> (depth));
+        const auto upper = 1.0F + voice.granularPitchRandom;
+        double pitch = voice.inPreset ? interpolate (1.0F / upper, upper, pitchRandom)
+            : std::exp2 (pitchRandom * std::log2 (1.0 + static_cast<double> (config.grainRandomDepth)));
         if (config.mpe.lfoPitch.weight != 0.0F)
         {
             // With Update Grain Pitch off, each launch keeps the current pitch through its window.
@@ -3350,9 +3384,8 @@ private:
             const auto triangle = static_cast<float> (1.0 - 4.0 * std::abs (voice.lfoPhase - 0.5));
             const auto& route = config.mpe.lfoPitch;
             const auto value = evaluateModulationCurve (route.curve, 0.5F + 0.5F * level * triangle);
-            octaves += 4.0 * route.weight * (2.0F * value - 1.0F);
+            pitch *= std::exp2 (4.0 * route.weight * (2.0F * value - 1.0F));
         }
-        const auto pitch = std::exp2 (octaves);
         const auto& region = *granularRegion (voice);
         // A routed index can play a region other than the note-on region. Equator2 plays it at the same note pitch.
         const auto regionRatio = &region == voice.sample ? 1.0
@@ -3373,33 +3406,19 @@ private:
                     / routedGrainRate)
                 * sampleRate + 1.0);
         const auto voiceSpan = voice.inPreset ? routedGrainSpan : grainSpan;
-        // Equator2 moves the grain start over the sample minus the grain size at the grain pitch.
+        // The reverse lead is the nominal window length, independent of the read step.
         const auto travel = voice.inPreset
-            ? std::min (last, (voiceSpan - 1.0) * step * sampleRate / region.sampleRate)
+            ? std::min (last * 0.999, voiceSpan - 1.0)
             : std::min (last, step * voiceSpan);
-        auto start = voice.inPreset ? voice.granularPosition : config.grainPosition;
-        const auto startRandom = voice.inPreset
-            ? voice.granularStartRandom : config.grainStartRandomDepth;
-        const bool negativeScan = scanStep < 0.0;
-        if (startRandom > 0.0F)
-        {
-            const auto unit = 0.5F * (noiseSample (voice.grainStartSeed) + 1.0F);
-            // The start offset follows scan direction, not grain playback direction.
-            if (voice.inPreset)
-                start += (negativeScan ? -startRandom : startRandom) * unit;
-            else
-                start = interpolate (std::max (0.0F, start - startRandom),
-                                     std::min (1.0F, start + startRandom), unit);
-        }
         const auto range = last - travel;
         double offset = 0.0;
         if (voice.inPreset)
         {
             voice.grainScanRange = range;
-            auto base = start * range + voice.grainScanOffset;
-            // A stationary endpoint stays in range when start randomness is on.
-            if (scanStep == 0.0 && voice.grainScanOffset == 0.0 && voice.granularPosition == 1.0F)
-                base = range;
+            const auto start = voice.granularPosition * range;
+            const auto jitter = (range - start) * draw.start;
+            const bool negativeScan = scanStep < 0.0;
+            auto base = start + voice.grainScanOffset + (negativeScan ? -jitter : jitter);
             // Wrap a negative scan before the grain reads. A positive overflow still skips the grain.
             if (negativeScan && base < 0.0 && range > 0.0)
                 base = std::min (base + range + 1.0, range);
@@ -3409,6 +3428,12 @@ private:
         }
         else
         {
+            auto start = config.grainPosition;
+            const auto startRandom = config.grainStartRandomDepth;
+            if (startRandom > 0.0F)
+                start = interpolate (std::max (0.0F, start - startRandom),
+                                     std::min (1.0F, start + startRandom),
+                                     0.5F * (noiseSample (voice.grainStartSeed) + 1.0F));
             offset = start * range + (reverse ? travel : 0.0) + voice.grainScanOffset;
             if (offset < 0.0)
                 offset += last + 1.0;
@@ -3442,7 +3467,7 @@ private:
         return 0.001 * sampleRate;
     }
 
-    StereoFrame renderGrains (Voice& voice, float ampLevel) const noexcept
+    StereoFrame renderGrains (Voice& voice, float ampLevel) noexcept
     {
         const auto grainPeak = grainTilt (voice);
         const auto grainShape = voice.inPreset
@@ -3934,6 +3959,7 @@ private:
     std::array<float, wavetableSize> sineTable {};
     std::array<float, wavetableSize> sawTable {};
     std::array<Voice, voiceCount> voices {};
+    std::array<GrainRandom, voiceCount> grainGenerators {};
     std::array<NoiseGenerator, voiceCount> noiseGenerators = []
     {
         std::array<NoiseGenerator, voiceCount> generators {};
