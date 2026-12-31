@@ -1296,12 +1296,21 @@ public:
             out.left = voice.outputMuted ? 0.0F : frame.left;
             out.right = voice.outputMuted ? 0.0F : frame.right;
             const auto leftPan = sourcePanGain (-voice.pan);
+            if (config.ringInput)
+            {
+                out.ringLeft = frame.left;
+                out.ringRight = frame.right;
+                out.left *= leftPan;
+                out.right *= sourcePanGain (voice.pan);
+            }
             // The reference reads FM from the first channel of the modulator before pan.
-            out.fmInput = audible && leftPan > 0.0F ? frame.left / leftPan : 0.0F;
+            out.fmInput = ! audible ? 0.0F : config.ringInput ? frame.left
+                : leftPan > 0.0F ? frame.left / leftPan : 0.0F;
             // During the routed minimum attack, the reference output follows the square of a
             // linear ramp, and the FM input follows the ramp itself.
-            if (voice.envelopeStage == EnvelopeStage::Attack && usesRoutedMinimumAttack (voice))
-                out.fmInput *= static_cast<float> (std::sqrt (std::max (0.0, envelope)));
+            const auto inputRamp = voice.envelopeStage == EnvelopeStage::Attack && usesRoutedMinimumAttack (voice)
+                ? static_cast<float> (std::sqrt (std::max (0.0, envelope))) : 1.0F;
+            out.fmInput *= inputRamp;
             for (std::size_t bus = 0; bus < out.outputGains.size(); ++bus)
             {
                 auto gain = modulation.bases[bus];
@@ -1324,7 +1333,7 @@ public:
                 }
                 out.outputGains[bus] = velocity * gain;
             }
-            out.ringModAmount = std::clamp (
+            out.ringModAmount = inputRamp * std::clamp (
                 routedValue (
                     RuntimeModulationDestination::SourceRingModAmount,
                     0, 0, values, config.ringModAmount, 0.0F, level),
@@ -1643,8 +1652,8 @@ private:
         const float level = gain
             * (config.source == SourceType::Sampler && config.normalizeSample
                 ? 3.9810717F : 1.0F);
-        leftBaseGain = level * sourcePanGain (-config.pan);
-        rightBaseGain = level * sourcePanGain (config.pan);
+        leftBaseGain = config.ringInput ? level : level * sourcePanGain (-config.pan);
+        rightBaseGain = config.ringInput ? level : level * sourcePanGain (config.pan);
     }
 
     void updateVoicePitch (Voice& voice) const noexcept
@@ -3799,8 +3808,8 @@ private:
             auto level = voice.levelTickGain * sineWarmupGain (voice);
             if (config.source == SourceType::Sampler && config.normalizeSample)
                 level *= 3.9810717F;
-            frame.left *= level * sourcePanGain (-voice.pan);
-            frame.right *= level * sourcePanGain (voice.pan);
+            frame.left *= config.ringInput ? level : level * sourcePanGain (-voice.pan);
+            frame.right *= config.ringInput ? level : level * sourcePanGain (voice.pan);
         }
         else if (voice.normalizedLevelOffset != 0.0F || voice.pan != config.pan)
         {
@@ -3808,8 +3817,8 @@ private:
                 normalizedLevel + voice.normalizedLevelOffset, 0.0F, 1.0F)) * sineWarmupGain (voice);
             if (config.source == SourceType::Sampler && config.normalizeSample)
                 level *= 3.9810717F;
-            frame.left *= level * sourcePanGain (-voice.pan);
-            frame.right *= level * sourcePanGain (voice.pan);
+            frame.left *= config.ringInput ? level : level * sourcePanGain (-voice.pan);
+            frame.right *= config.ringInput ? level : level * sourcePanGain (voice.pan);
         }
         else
         {

@@ -4120,6 +4120,45 @@ static differential::CaseMeasurement measureWavetable (
     return measurement;
 }
 
+TEST_CASE("isolated ring modulation follows both source levels but ignores their pan")
+{
+    using namespace differential;
+    juce::ScopedJuceInitialiser_GUI juce;
+    juce::DynamicLibrary referenceModule;
+    const auto reference = inspectReferencePlugin (referenceModule, referencePath, false);
+    REQUIRE_MESSAGE(reference.error.empty(), reference.error);
+    const synth::LocalAssetResolver assets;
+    const auto cases = selectedManifest ("source-matrix/wavetable/Ring Mod Source/1");
+    REQUIRE(cases.size() == 1);
+    const auto base = buildCampaignPreset (cases.front());
+    REQUIRE_MESSAGE(base.ok(), base.error);
+    std::string error;
+    auto wet = updateParameter (base.value->document, {"Source 1 to Dry Mixer Gain", "0"}, error);
+    REQUIRE_MESSAGE(wet, error);
+    for (const std::string field : {"Source 1 Pan", "Source 2 Pan", "Source 1 Level", "Source 2 Level"})
+    {
+        CAPTURE(field);
+        auto definition = cases.front();
+        definition.id = "isolated ring " + field;
+        definition.sourceFixture.reset();
+        definition.controlCaseId.clear();
+        definition.fieldIds.push_back (field);
+        auto doc = updateParameter (wet, {field, "0.75"}, error);
+        REQUIRE_MESSAGE(doc, error);
+        const auto pair = measureWavetable (reference, assets, definition, *doc);
+        const auto judgement = judgeCase (pair, {}, {});
+        int checked = 0;
+        for (const auto& metric : judgement.metrics)
+            if (metric.name == "outputRmsDb" || metric.name == "midRmsDb" || metric.name == "sideRmsDb")
+            {
+                CAPTURE(metric.name);
+                CHECK(metric.matches());
+                ++checked;
+            }
+        CHECK(checked == 3);
+    }
+}
+
 TEST_CASE("wavetable unison keeps the reference pitch order across the stereo field")
 {
     using namespace differential;

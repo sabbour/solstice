@@ -204,6 +204,7 @@ struct SourceProcessorConfig
     std::array<float, 2> fmAmounts {}; // Per-source phase modulation depth (0 to 1).
     std::size_t ringModSource = 0; // Zero-based source slot that supplies the ring carrier.
     float ringModAmount = 0.0F; // Ring modulation depth (0 to 1).
+    bool ringInput = false; // The preset needs both filtered channels before source pan.
     float grainStartRandomDepth = 0.0F; // Start position variation (0 to 1).
     float granularSamplerIndex = 0.0F; // Normalized region index (0 to 1).
     bool mpeSlideRelative = true;
@@ -311,6 +312,7 @@ struct SourceVoiceFrame
     int note = 60;
     float left = 0.0F, right = 0.0F;
     float fmInput = 0.0F; // First channel before pan, in FM input units.
+    float ringLeft = 0.0F, ringRight = 0.0F; // Filtered channels before pan and direct-output mute.
     float cutoffOffset = 0.0F;
     std::array<std::array<float, 10>, 2> filterOffsets {};
     std::array<float, 2> cutoffOffsets {};

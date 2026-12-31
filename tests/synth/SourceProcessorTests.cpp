@@ -7748,6 +7748,47 @@ TEST_CASE("a fast Lift mutes a Noise modulator and keeps its FM input in the rel
     CHECK(fast.left[256] != plain.left[256]);
 }
 
+TEST_CASE("ring modulation keeps its Noise input through a fast Lift and ignores source pan")
+{
+    const GeneratedAssets assets;
+    const auto render = [&] (const char* pan, int liftVelocity)
+    {
+        const auto base = graphDocument (0x03U, "0", "0", "0", {
+            {"Source 1 to Filter 1 Mixer Gain", "0"},
+            {"Source 2 to Filter 2 Mixer Gain", "0"},
+            {"Source 1 Ring Mod Source", "1"},
+            {"Source 1 Ring Mod Amount", "0.5"},
+            {"Source 2 Pan", pan},
+            {"Ring Mod to Dry Mixer Gain", "1"},
+            {"Output to Dry Mixer Gain", "0"},
+            {"Amp Envelope Level", "0.25"},
+            {"Amp Envelope Sustain", "1"},
+            {"Amp Envelope Release", "1"},
+        });
+        auto bytes = withAmpEnvelopeRoute (*base->bytes(), 2, "1");
+        bytes.insert (bytes.find ("</MODMATRIX>"),
+            connection ("Strike 1:0", "Amp Envelope:4", "0.5"));
+        const auto document = preset::parse (std::move (bytes));
+        REQUIRE(document.valid());
+        const auto compiled = compileRuntimePreset (*document.document, assets);
+        REQUIRE(compiled.preset);
+        REQUIRE(compiled.preset->sources[1].config.source == SourceType::Noise);
+        const std::array<MidiEvent, 2> events {{
+            MidiEvent {MidiEvent::Type::NoteOn, 0, 60, 48},
+            MidiEvent {MidiEvent::Type::NoteOff, 128, 60, liftVelocity}
+        }};
+        return renderGraph (*compiled.preset, events.data(), events.size());
+    };
+    const auto slow = render ("0.5", 0);
+    const auto fast = render ("0.5", 64);
+    const auto hardRight = render ("1", 64);
+    CHECK(std::abs (fast.left[256]) > 0.0F);
+    CHECK(fast.left == slow.left);
+    CHECK(fast.right == slow.right);
+    CHECK(fast.left == hardRight.left);
+    CHECK(fast.right == hardRight.right);
+}
+
 TEST_CASE("a fast Lift keeps a generated Wavetable on its Release stage")
 {
     const GeneratedAssets assets;
