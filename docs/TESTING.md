@@ -136,6 +136,10 @@ Run `python tools\vst3-probe\global_controls.py --work <new-folder>` with the Re
 
 Add `--clock-sequence` to measure tempo changes in one Studio Player instance after the voice checks. Each step reloads the same Mono Legato settings with a new UUID. The first step has no playhead and expects 120 BPM. The probe supplies 93.5 BPM, removes the playhead, supplies 145.25 BPM, removes the playhead again and restores 93.5 BPM. Each step without a playhead after a valid tempo must keep the previous rate.
 
+Use `--running-clock-sequence` instead to keep one playhead and one preset throughout the six glides. The stopped playhead starts without a tempo, then supplies 93.5 BPM. Playback starts at 93.5 BPM, changes to 145.25 BPM, loses the tempo and returns to 93.5 BPM. Check `running-clock.steps` in `summary.json`. The first glide must match 120 BPM. The glide after tempo loss must keep 145.25 BPM.
+
+For a custom sequence, repeat `--transport FRAME running|stopped BPM|none` on one probe render instead of `--tempo`. Start at frame zero and use increasing block boundaries. `none` clears the VST3 tempo flag. Sample time continues, and the host omits the beat position throughout the sequence.
+
 In `summary.json`, `rampSeconds` measures the octave time from the slope between MIDI pitches 63 and 69. `rampOffsetSeconds` gives the time where that line crosses pitch 60, relative to note-on. The actual pitch starts to change before that point. The probe compares the slope with the [free or synced duration](specs/SYNTH_ENGINE.md) to within one 10 ms measurement step. At zero Duration, the pitch must settle within half a pitch window.
 
 ## Run host acceptance
