@@ -50,6 +50,7 @@
   --sol-slide: #a8dc3c;
   --sol-press: #27cbdd;
   --sol-lift: #7b6dff;
+  --sol-signal: #aa8aff;
 
   --sol-success: #46cb75;
   --sol-warning: #f7b84c;
@@ -121,21 +122,14 @@
 /* Wordmark tracking from DESIGN.md: uppercase site title with 0.5 em tracking. */
 .VPNavBarTitle .title {
   font-weight: 700;
-  letter-spacing: 0.5em;
+  letter-spacing: clamp(0.22em, 3vw - 4px, 0.5em);
   text-transform: uppercase;
   font-size: 15px;
 }
 
-.VPHero .name {
-  font-weight: 700;
-}
-
-.VPHero .text {
-  font-weight: 600;
-}
-
-.VPFeature {
-  border-radius: var(--sol-radius-tile);
+/* Leave room for the scrollbar on a 320px display. */
+body {
+  min-width: 0;
 }
 
 .vp-doc :is(h1, h2, h3) {
@@ -196,181 +190,259 @@
   border-radius: 5px;
 }
 
-/* Home page: studio control-room scale and rhythm. */
-.VPHome {
-  padding-bottom: 72px !important;
-}
-
-.VPHero {
-  padding-top: 48px !important;
-  padding-bottom: 32px !important;
-}
-
-.VPHero .name {
-  font-size: 13px !important;
-  font-weight: 700 !important;
-  letter-spacing: 0.45em !important;
-  text-transform: uppercase;
-  color: var(--sol-glide) !important;
-  margin-bottom: 12px;
-}
-
-.VPHero .text {
-  font-size: clamp(2.25rem, 4.4vw, 3.5rem) !important;
-  line-height: 1.06 !important;
-  letter-spacing: -0.025em !important;
-  font-weight: 700 !important;
-  max-width: 16ch;
-}
-
-.VPHero .tagline {
-  font-size: 18px !important;
-  line-height: 1.5 !important;
-  color: var(--sol-ink-2) !important;
-  max-width: 54ch;
-}
-
-/* 5D signal bar: 2 px trace across the five MPE dimension hues. */
-.sol-signal-bar {
-  display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  gap: 4px;
-  height: 2px;
-  margin: 0 0 24px;
-}
-
-.sol-signal-bar span:nth-child(1) { background: var(--sol-strike); }
-.sol-signal-bar span:nth-child(2) { background: var(--sol-glide); }
-.sol-signal-bar span:nth-child(3) { background: var(--sol-slide); }
-.sol-signal-bar span:nth-child(4) { background: var(--sol-press); }
-.sol-signal-bar span:nth-child(5) { background: var(--sol-lift); }
-
-/* Hero stage: recessed studio display well with subtle elevation. */
-.sol-hero-stage {
-  margin: 16px 0 64px;
-  padding: 10px;
-  background: var(--sol-display);
-  border: 1px solid var(--sol-hairline);
-  border-radius: var(--sol-radius-tile);
-  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
-}
-
-.sol-hero-stage img {
-  display: block;
-  width: 100%;
-  height: auto;
-  border-radius: var(--sol-radius-control);
-}
-
-.sol-hero-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 2px 4px 10px;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-  color: var(--sol-caption);
-}
-
-.sol-hero-status {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
+.studio {
+  --space: clamp(36px, 5vw, 80px);
+  width: min(92%, 1320px);
+  margin-inline: auto;
   color: var(--sol-ink-2);
+  font-size: clamp(1.0625rem, 1.35vw, 1.25rem);
+  line-height: 1.55;
 }
 
-.sol-hero-status::before {
-  content: '';
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--sol-success);
-}
-
-/* Feature bands on the landing page. */
-.sol-band {
+.studio > * {
   display: grid;
-  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
-  gap: 36px;
   align-items: center;
-  margin: 64px 0;
-  padding-top: 36px;
+  gap: 28px var(--space);
+  padding-block: var(--space);
+}
+
+.studio > * + * {
   border-top: 1px solid var(--sol-hairline);
 }
 
-.sol-band.reverse > :first-child {
-  order: 2;
+.studio :is(h1, h2) {
+  color: var(--sol-ink);
+  font-weight: 700;
+  text-wrap: balance;
+  letter-spacing: -0.035em;
+  line-height: 1.06;
 }
 
-.sol-band h2,
-.sol-peak h2 {
-  margin-top: 0 !important;
-  padding-top: 0 !important;
-  border-top: 0 !important;
-  font-size: clamp(1.5rem, 2.4vw, 2rem) !important;
-  line-height: 1.15 !important;
-  letter-spacing: -0.02em !important;
-  font-weight: 600 !important;
+.studio h1 {
+  font-size: clamp(2.75rem, 5vw, 4.6rem);
 }
 
-/* Full-width peak band for the horizontal lower workspace. */
-.sol-peak {
-  margin: 64px 0;
-  padding: 28px;
-  background: var(--sol-panel);
-  border: 1px solid var(--sol-hairline);
-  border-radius: var(--sol-radius-tile);
+.studio h2 {
+  font-size: clamp(2rem, 3vw, 2.8rem);
 }
 
-.sol-peak-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 20px;
-  margin-bottom: 20px;
+.studio p {
+  margin-block: 16px;
+  max-width: 55ch;
+  text-wrap: pretty;
 }
 
-.sol-peak-head p {
-  max-width: 60ch;
-  margin: 8px 0 0;
-  color: var(--sol-ink-2);
+.studio a:not(.capture, .download, nav a) {
+  color: var(--sol-press);
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.25em;
 }
 
-.sol-peak .sol-frame {
-  margin: 0;
-}
-
-/* FAQ two-column grid on desktop. */
-.sol-faq-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 20px 32px;
-  margin-top: 24px;
-}
-
-.sol-faq-item {
-  padding: 16px 20px;
-  background: var(--sol-panel);
-  border: 1px solid var(--sol-hairline);
-  border-radius: var(--sol-radius-tile);
-}
-
-.sol-faq-item h3 {
-  margin: 0 0 8px !important;
-  font-size: 16px !important;
-  font-weight: 600 !important;
+.studio a:not(.capture, .download):hover {
   color: var(--sol-ink);
 }
 
-.sol-faq-item p {
-  margin: 0 !important;
-  color: var(--sol-ink-2);
-  font-size: 14px;
-  line-height: 1.55;
+.studio :is(section, .library > div) > a:not(.capture) {
+  display: block;
+  width: fit-content;
+  padding-block: 6px;
+}
+
+.studio .capture {
+  display: block;
+  cursor: zoom-in;
+  border-radius: var(--sol-radius-tile);
+}
+
+.capture img {
+  width: 100%;
+  height: auto;
+  border-radius: inherit;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.25);
+  transition: box-shadow 220ms ease-out;
+}
+
+.capture:hover img {
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+}
+
+.instrument {
+  grid-template-columns: 4fr 6fr;
+  column-gap: 3.5%;
+}
+
+.instrument p {
+  max-width: 39ch;
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  margin-top: 28px;
+  font-size: 1.0625rem;
+}
+
+.actions a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+
+.download {
+  gap: 10px;
+  padding: 13px 20px;
+  border-radius: var(--sol-radius-tile);
+  background: var(--sol-glide);
+  color: var(--sol-display);
+  font-weight: 700;
+}
+
+.download:hover {
+  background: var(--sol-warning);
+}
+
+.instrument .release {
+  color: var(--sol-caption);
+  margin: 14px 0 0;
+  font-size: 0.9375rem;
+}
+
+.lessons,
+.library {
+  grid-template-columns: 2fr 3fr;
+}
+
+.lessons nav a {
+  display: grid;
+  grid-template-columns: clamp(56px, 7vw, 96px) 1fr 12px;
+  gap: clamp(16px, 2vw, 32px);
+  align-items: center;
+  padding: 18px 8px;
+  font-size: 1rem;
+}
+
+.lessons nav a + a,
+.library details + details {
+  border-top: 1px solid var(--sol-hairline);
+}
+
+.lessons svg {
+  fill: none;
+  stroke: var(--sol-glide);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
+.lessons a:nth-child(2) svg {
+  stroke: var(--sol-press);
+}
+
+.lessons a:nth-child(3) svg {
+  stroke: var(--sol-signal);
+}
+
+.lessons strong {
+  display: block;
+  color: var(--sol-ink);
+  font-size: 1.375rem;
+  font-weight: 600;
+}
+
+.lessons nav a::after {
+  content: '';
+  width: 10px;
+  height: 10px;
+  border: solid var(--sol-press);
+  border-width: 2px 2px 0 0;
+  transform: rotate(45deg);
+}
+
+.lessons nav a:hover,
+.library summary:hover {
+  background: var(--sol-panel);
+}
+
+.expression {
+  grid-template-columns: 1fr auto;
+  align-items: end;
+}
+
+.expression .capture {
+  grid-column: 1 / -1;
+}
+
+.sessions {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 44px;
+}
+
+.sessions h2 {
+  margin-top: 28px;
+}
+
+.library {
+  align-items: start;
+}
+
+.library summary {
+  padding: 16px 8px;
+  color: var(--sol-ink);
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.library summary::marker {
+  color: var(--sol-glide);
+}
+
+.library details p {
+  margin: 0 8px 16px;
+  font-size: 1.0625rem;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 1100px) {
+  .expression {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+}
+
+@media (max-width: 900px) {
+  .studio {
+    width: min(90%, 680px);
+  }
+
+  .studio > * {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .studio h1 {
+    max-width: 14ch;
+    font-size: clamp(2.5rem, 9vw, 3.75rem);
+  }
+
+  .instrument p {
+    max-width: 52ch;
+  }
+
+  .actions {
+    margin-top: 20px;
+    gap: 4px 16px;
+  }
+
+  .lessons nav a {
+    padding-inline: 0 6px;
+  }
+
+  .lessons strong {
+    font-size: 1.125rem;
+  }
 }
 
 /* Annotated image frame: a recessed display well with an optional caption. */
@@ -459,39 +531,6 @@
   text-transform: uppercase;
 }
 
-/* Spec grid: label and value tiles for requirements and specifications. */
-.sol-specs {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: var(--sol-gutter);
-  margin: 24px 0;
-}
-
-.sol-spec {
-  padding: 12px 16px;
-  background: var(--sol-panel);
-  border: 1px solid var(--sol-hairline);
-  border-radius: var(--sol-radius-tile);
-}
-
-.sol-spec dt,
-.sol-spec .sol-spec-label {
-  color: var(--sol-caption);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.22em;
-  text-transform: uppercase;
-}
-
-.sol-spec dd,
-.sol-spec .sol-spec-value {
-  margin: 4px 0 0;
-  color: var(--sol-ink);
-  font-size: 15px;
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-}
-
 /* 5D dimension chips. The name always shows, so color is not the only cue. */
 .sol-dims {
   display: flex;
@@ -530,18 +569,8 @@
 .sol-dim.lift::before { background: var(--sol-lift); }
 
 @media (max-width: 768px) {
-  .sol-band,
-  .sol-compare,
-  .sol-faq-grid {
+  .sol-compare {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .sol-peak {
-    padding: 18px;
-  }
-
-  .sol-band.reverse > :first-child {
-    order: 0;
   }
 }
 
