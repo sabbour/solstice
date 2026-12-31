@@ -424,7 +424,9 @@ public:
         bool gate = false;
         int note = 0;
         double portamentoOffsetSemitones = 0.0;
-        std::uint64_t portamentoFramesRemaining = 0;
+        double portamentoStep = 0.0;
+        double portamentoDrive = 0.0;
+        double portamentoSpeed = 0.0;
         int channel = 1;
         float velocity = 0.0F;
         float velocityGain = 0.0F;
@@ -625,6 +627,7 @@ public:
         const auto nextEnvelopeStep = std::max (1.0, std::round (routedReleaseStepSeconds * nextRate));
         for (auto& voice : voices)
         {
+            voice.portamentoStep *= sampleRate / nextRate;
             if (voice.attackPosition < 0.0)
                 voice.attackPosition *= nextRate / sampleRate;
             if (voice.releasePosition < 0.0)
@@ -1508,6 +1511,9 @@ private:
 
     void updatePreparedState (const bool updateVoices = false)
     {
+        // Two speed stages fit the onset of the 1.25 s Mono Legato glide in #692.
+        portamentoDriveRate = -std::expm1 (-1.0 / (sampleRate * 0.01545));
+        portamentoSpeedRate = -std::expm1 (-1.0 / (sampleRate * 0.00475));
         normalizedLevel = config.performance.normalizedLevel;
         pinkGridFrames = std::max<std::size_t> (1, static_cast<std::size_t> (
             std::lround (sampleRate * pinkGridSeconds)));
@@ -1658,12 +1664,14 @@ private:
 
     [[nodiscard]] bool advancePortamento (Voice& voice) const noexcept
     {
-        if (voice.portamentoFramesRemaining == 0)
+        if (voice.portamentoOffsetSemitones == 0.0)
             return false;
-        voice.portamentoOffsetSemitones *=
-            static_cast<double> (voice.portamentoFramesRemaining - 1)
-            / static_cast<double> (voice.portamentoFramesRemaining);
-        --voice.portamentoFramesRemaining;
+        // Ease the speed, not the pitch. The glide keeps its steady rate up to the target.
+        voice.portamentoDrive += portamentoDriveRate * (1.0 - voice.portamentoDrive);
+        voice.portamentoSpeed += portamentoSpeedRate * (voice.portamentoDrive - voice.portamentoSpeed);
+        const auto step = voice.portamentoStep * voice.portamentoSpeed;
+        voice.portamentoOffsetSemitones = std::abs (step) >= std::abs (voice.portamentoOffsetSemitones)
+            ? 0.0 : voice.portamentoOffsetSemitones - step;
         return true;
     }
 
@@ -1977,7 +1985,10 @@ private:
             std::clamp (durationSeconds, 0.0, 60.0) * sampleRate));
         voice.portamentoOffsetSemitones = frames > 0
             ? currentPitch - static_cast<double> (voice.note) : 0.0;
-        voice.portamentoFramesRemaining = frames;
+        voice.portamentoStep = frames > 0
+            ? voice.portamentoOffsetSemitones / static_cast<double> (frames) : 0.0;
+        voice.portamentoDrive = 0.0;
+        voice.portamentoSpeed = 0.0;
         updateVoicePitch (voice);
     }
 
@@ -3883,6 +3894,8 @@ private:
     double grainSpan = 0.0;
     float grainGain = 1.0F;
     double sampleRate = defaultSampleRate;
+    double portamentoDriveRate = 0.0;
+    double portamentoSpeedRate = 0.0;
     double routedEnvelopeStep = routedReleaseStepSeconds * defaultSampleRate;
     std::array<double, 128> phaseSteps {};
     std::array<double, 128> noteFrequencies {};

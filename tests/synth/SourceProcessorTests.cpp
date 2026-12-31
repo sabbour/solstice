@@ -3836,6 +3836,42 @@ TEST_CASE("standalone source processing keeps portamento ramp behavior")
     CHECK_FALSE(noGlide.left == glide.left);
 }
 
+TEST_CASE("Portamento eases into the glide rate and stops at the target in both mono modes")
+{
+    for (const auto rate : {48000U, 96000U})
+    {
+        for (const bool legato : {false, true})
+        {
+            CAPTURE(rate);
+            CAPTURE(legato);
+            SourceProcessorConfig config;
+            // Both settings give 62.5 ms at the default 120 BPM.
+            config.portamentoSync = legato;
+            config.portamentoDuration = legato ? 0.25F : 0.184201575F;
+            const auto change = rate / 10;
+            MidiEvent up {MidiEvent::Type::NoteOn, change, 72, 100};
+            up.presetVoice = 0;
+            up.monoTransfer = true;
+            up.legato = legato;
+            auto down = up;
+            down.sampleOffset += change;
+            down.note = 60;
+            const auto audio = render (config, {{MidiEvent::Type::NoteOn, 0, 60, 100}, up, down},
+                                       3 * change, rate);
+            const auto hz = [&] (unsigned start, unsigned ms)
+            {
+                return frequency (audio.left.data() + start + ms * rate / 1000, 12 * rate / 1000, rate);
+            };
+            // The pitch already moves before 20 ms, but is still below the target at 62.5 ms.
+            CHECK(hz (change, 12) == doctest::Approx (276.0).epsilon (0.02));
+            CHECK(hz (change, 60) == doctest::Approx (437.0).epsilon (0.025));
+            CHECK(hz (change, 88) == doctest::Approx (523.25).epsilon (0.001));
+            CHECK(hz (2 * change, 60) == doctest::Approx (314.0).epsilon (0.025));
+            CHECK(hz (2 * change, 88) == doctest::Approx (261.63).epsilon (0.001));
+        }
+    }
+}
+
 TEST_CASE("Portamento Sync follows the host tempo")
 {
     const GeneratedAssets assets;
