@@ -666,10 +666,14 @@ void SourceCard::paintOverChildren(juce::Graphics& graphics)
 {
     if (poweredOff())
     {
+        juce::Path veil;
+        veil.setUsingNonZeroWinding(false);
+        veil.addRoundedRectangle(getLocalBounds().toFloat(), tokens::size::tileRadius);
+        // Cut the switch out of the painted shape, including when only the switch repaints.
         if (const auto* power = fields_.placed(section_ + " Enabled"))
-            graphics.excludeClipRegion(getLocalArea(power, power->getLocalBounds()));
+            veil.addRectangle(getLocalArea(power, power->getLocalBounds()).toFloat());
         graphics.setColour(colour(tokens::colour::inactiveVeil));
-        graphics.fillRoundedRectangle(getLocalBounds().toFloat(), tokens::size::tileRadius);
+        graphics.fillPath(veil);
     }
 }
 
