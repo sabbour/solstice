@@ -45,6 +45,12 @@ struct PrismAudioScore {
 using PrismScoreProgress = std::function<void(std::size_t, double, double)>;
 /** The worker lends each accepted improvement's exact renders for this call. The receiver must not throw. */
 using PrismPreviewProgress = std::function<void(std::size_t, const std::vector<PrismRenderAudio>&)>;
+/** The worker lends each complete trial's audio in clip order. Arguments are generation
+ * (zero for the baseline), zero-based draw, render count and audio. Do not throw. */
+using PrismTrialProgress = std::function<void(std::size_t, std::size_t, std::size_t,
+                                              const std::vector<PrismRenderAudio>&)>;
+/** The worker lends the original Factory name when refinement starts. Do not throw. */
+using PrismFactorySelection = std::function<void(const std::string&)>;
 
 struct PrismRankedCandidate;
 /** The match worker lends the best three distinct sounds in ascending loss order
@@ -231,6 +237,8 @@ struct PrismFieldMatchRequest {
     PrismPreviewProgress preview;
     PrismRankedProgress ranked;
     prism::PrismSearchProgress search;
+    PrismTrialProgress trial;
+    PrismFactorySelection factorySelected;
 };
 
 /**
@@ -359,6 +367,8 @@ struct PrismPairMatchRequest {
     PrismPreviewProgress preview;
     PrismRankedProgress ranked;
     prism::PrismSearchProgress search;
+    PrismTrialProgress trial;
+    PrismFactorySelection factorySelected;
 };
 
 /** The most renders of a pair match: the start and each Cut and R candidate, once for each clip. */

@@ -178,6 +178,8 @@ struct PrismProposalMatchRequest
     PrismPreviewProgress preview;
     PrismRankedProgress ranked;
     prism::PrismSearchProgress search;
+    PrismTrialProgress trial;
+    PrismFactorySelection factorySelected;
 };
 
 /** The pair-shaped result of one local proposal search. */

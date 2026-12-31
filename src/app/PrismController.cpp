@@ -425,10 +425,17 @@ struct PrismController::MatchRun
         ui::PrismMatchModel::ScorePoint point;
         std::shared_ptr<const PrismRenderAudio> audio;
     };
+    struct Trial
+    {
+        std::size_t generation, draw, render;
+        std::shared_ptr<const PrismRenderAudio> audio;
+    };
     struct Result
     {
         std::vector<ui::PrismMatchModel::ScorePoint> scores;
         std::vector<Preview> previews;
+        std::vector<Trial> trials;
+        juce::String factoryPreset;
         ui::PrismSearchGeneration search;
         Outcome latest;
         bool changed = false;
@@ -438,8 +445,13 @@ struct PrismController::MatchRun
     std::array<Result, 2> results;
 
     template<class Request>
-    void observe(Request& request, Result& result, std::size_t launch, bool listen)
+    void observe(Request& request, Result& result, std::size_t launch, std::vector<Trial>& pending)
     {
+        request.factorySelected = [this, &result](const std::string& name) {
+            const std::lock_guard lock(mutex);
+            result.factoryPreset = fromUtf8(name);
+            result.changed = true;
+        };
         request.scored = [this, &result](std::size_t renders, double score, double best) {
             const auto elapsed = clock.elapsed();
             const std::lock_guard lock(mutex);
@@ -454,35 +466,76 @@ struct PrismController::MatchRun
             points.push_back({ renders, elapsed, static_cast<int>(score), static_cast<int>(best) });
             result.scoresChanged = true;
         };
-        request.search = [this, &result](const prism::PrismSearchGeneration& value) {
+        request.search = [this, &result, &pending](const prism::PrismSearchGeneration& value) {
             ui::PrismSearchGeneration plot;
             plot.generation = value.generation;
             plot.xLabel = fromUtf8(value.xLabel);
             plot.yLabel = fromUtf8(value.yLabel);
-            for (const auto& point : value.samples)
-                plot.samples.push_back({ point.x, point.y });
-            for (const auto& point : value.previous)
-                plot.previous.push_back({ point.x, point.y });
-            plot.best = { value.best.x, value.best.y };
-            plot.center = { value.center.x, value.center.y };
+            plot.explained = value.explained;
+            for (const auto& control : value.controls)
+                plot.controls.push_back(fromUtf8(control));
+            const auto point = [](const prism::PrismSearchPoint& p) {
+                return ui::PrismSearchPoint { p.x, p.y, p.loss, p.generation, p.draw, p.values, 0 };
+            };
+            for (const auto& center : value.trail)
+                plot.trail.push_back(point(center));
+            plot.center = point(value.center);
             plot.majorRadius = value.majorRadius;
             plot.minorRadius = value.minorRadius;
             plot.angleRadians = value.angleRadians;
             const std::lock_guard lock(mutex);
+            // Keep the last complete plot playable until all draws of its successor arrive.
+            auto& trials = result.trials;
+            trials.insert(trials.end(), pending.begin(), pending.end());
+            pending.clear();
+            trials.erase(std::remove_if(trials.begin(), trials.end(), [&](const Trial& trial) {
+                return (trial.generation == 0 || trial.generation + 1 < value.generation)
+                    && !(trial.generation == value.best.generation && trial.draw == value.best.draw);
+            }), trials.end());
+            const auto playable = [&](const prism::PrismSearchPoint& p) {
+                auto sample = point(p);
+                for (const auto& trial : trials)
+                    if (trial.generation == p.generation && trial.draw == p.draw)
+                        sample.render = trial.render;
+                return sample;
+            };
+            for (const auto& sample : value.samples)
+                plot.samples.push_back(playable(sample));
+            for (const auto& sample : value.previous)
+                plot.previous.push_back(playable(sample));
+            plot.best = playable(value.best);
+            plot.heatmap = std::move(result.search.heatmap);
+            if (!value.winner.empty())
+                plot.heatmap.push_back(value.winner);
             result.search = std::move(plot);
             result.changed = true;
         };
-        if (!listen)
+        if (!reference)
             return;
-        request.ranked = [this, &result, launch](const std::vector<PrismRankedCandidate>& ranked) {
+        const auto prepare = [this, launch](const std::vector<PrismRenderAudio>& audio) {
+            if (launch >= audio.size() || !audio[launch].ok() || audio[launch].frames != reference->frames)
+                return std::shared_ptr<PrismRenderAudio> {};
+            auto source = *reference;
+            auto clip = std::make_shared<PrismRenderAudio>(audio[launch]);
+            levelPrismAudition(source, *clip);
+            return clip;
+        };
+        request.trial = [&pending, prepare](std::size_t generation, std::size_t draw, std::size_t render,
+                                           const std::vector<PrismRenderAudio>& audio) {
+            // A search without a projection does not publish generations.
+            if (!pending.empty() && pending.back().generation != 0 && pending.back().generation != generation)
+                pending.clear();
+            if (!render || draw >= 64)
+                return;
+            if (auto clip = prepare(audio))
+                pending.push_back({ generation, draw, render, std::move(clip) });
+        };
+        request.ranked = [this, &result, prepare](const std::vector<PrismRankedCandidate>& ranked) {
             std::vector<Preview> previews;
             for (const auto& candidate : ranked) {
-                if (launch >= candidate.audio.size() || !candidate.audio[launch].ok()
-                    || candidate.audio[launch].frames != reference->frames || !candidate.match.renders)
+                auto audio = prepare(candidate.audio);
+                if (!audio || !candidate.match.renders)
                     continue;
-                auto source = *reference;
-                auto audio = std::make_shared<PrismRenderAudio>(candidate.audio[launch]);
-                levelPrismAudition(source, *audio);
                 const auto score = static_cast<int>(candidate.match.after.score);
                 previews.push_back({ { candidate.match.renders, clock.elapsed(), score, score }, std::move(audio) });
                 if (previews.size() == ui::PrismPanelModel::maximumPreviews)
@@ -506,7 +559,8 @@ struct PrismController::MatchRun
                 outcome.error = scratch ? kScratchModelUnavailable : kMatchModelUnavailable;
                 return;
             }
-            observe(request, result, launch, reference != nullptr);
+            std::vector<Trial> pending;
+            observe(request, result, launch, pending);
             auto proposed = timedMatch(matcher, request, factory, renderer, current, cancelled, clock,
                 outcome.timedOut, outcome.kept, [&](const PrismPairMatchResult& snapshot) {
                     const std::lock_guard lock(mutex);
@@ -897,9 +951,13 @@ void PrismController::act(const ui::PrismAction& action)
                 std::shared_ptr<const PrismRenderAudio> audio;
                 {
                     const std::lock_guard lock(matchRun_->mutex);
-                    for (const auto& preview : matchRun_->results[model_.resultMode == "scratch"].previews)
+                    const auto& result = matchRun_->results[model_.resultMode == "scratch"];
+                    for (const auto& preview : result.previews)
                         if (preview.point.renders == action.render)
                             audio = preview.audio;
+                    for (const auto& trial : result.trials)
+                        if (trial.render == action.render)
+                            audio = trial.audio;
                 }
                 if (!audio)
                     return;
@@ -2418,6 +2476,7 @@ void PrismController::launchMatch(bool pair)
     model_.resultMode = scratch ? "scratch" : "factory";
     model_.previews.clear();
     model_.match.search = {};
+    model_.match.factoryPreset.clear();
     const auto kind = pair ? JobKind::Pair : JobKind::Match;
     submit(kind, [run = matchRun_, shared, revision, launch, scratch, stems, request = std::move(request),
                   factory = std::move(factory), renderer = renderer_, listen = audition_.ready(), matchers = jointMatchers_]
@@ -2516,6 +2575,7 @@ void PrismController::readMatch(bool switching)
     auto source = latest.referenceAudio;
     auto candidate = latest.candidateAudio;
     auto plot = result.search;
+    auto factoryPreset = result.factoryPreset;
     if (active && error.isNotEmpty())
         model_.error = error;
     if (switching) {
@@ -2545,6 +2605,7 @@ void PrismController::readMatch(bool switching)
         }
     }
     model_.match.search = std::move(plot);
+    model_.match.factoryPreset = std::move(factoryPreset);
     if (active || switching)
         publish();
 }

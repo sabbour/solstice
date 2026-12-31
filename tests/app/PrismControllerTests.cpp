@@ -1925,6 +1925,7 @@ TEST_CASE("PRISM match time limit keeps the best Factory snapshot and distinguis
         if (request.scored)
             for (std::size_t render = 1; render <= 300; ++render)
                 request.scored(render, render == 1 ? 90 : 60, 90);
+        request.factorySelected("Warm Keys");
         app::PrismPairMatchResult snapshot;
         snapshot.status = app::PrismFieldMatchStatus::Improved;
         snapshot.before = { true, 0.5, 50 };
@@ -1976,6 +1977,8 @@ TEST_CASE("PRISM match time limit keeps the best Factory snapshot and distinguis
     limit.finishEdit("300");
     waitFor(prism, [&] { return model.matchPaused; });
     REQUIRE_FALSE(model.match.scores.empty());
+    CHECK(model.match.factoryPreset == "Warm Keys");
+    CHECK(model.match.search.samples.empty());
     CHECK(model.match.scores.back().renders == 300);
     CHECK(prism.matchResult().candidateDocument == best);
     CHECK(prism.matchResult().refinementIncomplete);
@@ -1995,6 +1998,7 @@ TEST_CASE("PRISM match time limit keeps the best Factory snapshot and distinguis
     prism.act({ ui::PrismActionKind::StopAndKeep, {}, 0, firstRun });
     waitForMatch(prism);
     CHECK(prism.matchResult().candidateDocument == best);
+    CHECK(model.match.factoryPreset == "Warm Keys");
     prism.act({ ui::PrismActionKind::ContinueMatch, {}, 0, firstRun });
     CHECK(model.activeMatchRun == 0);
 
@@ -2003,6 +2007,7 @@ TEST_CASE("PRISM match time limit keeps the best Factory snapshot and distinguis
     startMatch(prism);
     waitFor(prism, [&] { return model.matchPaused; });
     CHECK_FALSE(model.match.hasCandidate);
+    CHECK(model.match.factoryPreset.isEmpty());
     CHECK(model.match.scores.empty());
     const auto pausedRun = model.activeMatchRun;
     prism.act({ ui::PrismActionKind::Cancel, {} });
@@ -2188,11 +2193,23 @@ TEST_CASE("PRISM compares the same notes in parallel and switches independent ra
             std::fill(audio.samples.begin(), audio.samples.end(), fromScratch ? -0.1f : 0.1f);
             request.ranked({ { snapshot, { audio } } });
             request.scored(1, snapshot.after.score, snapshot.after.score);
+            if (!fromScratch)
+                request.factorySelected("Bright Bells");
+            request.trial(0, 0, 1, { audio });
             solstice::prism::PrismSearchGeneration generation;
-            generation.generation = fromScratch ? 4 : 2;
-            generation.samples = { { 0.1, 0.8 } };
+            generation.controls = { "Cut", "Level", "Release" };
+            generation.explained = 0.82;
             generation.majorRadius = 0.25;
-            request.search(generation);
+            for (std::size_t i = 1; i <= (fromScratch ? 4u : 2u); ++i) {
+                std::fill(audio.samples.begin(), audio.samples.end(), i % 2 == 0 ? 0.1f : -0.1f);
+                request.trial(i, 0, i + 1, { audio });
+                generation.generation = i;
+                generation.previous = generation.samples;
+                generation.winner = { 0.2, 0.3, i * 0.125 };
+                generation.samples = { { 0.1, 0.8, 0.4, i, 0, generation.winner } };
+                generation.trail.push_back(generation.center);
+                request.search(generation);
+            }
             progress(snapshot);
             while (!release && !stop())
                 std::this_thread::sleep_for(std::chrono::milliseconds(2));
@@ -2244,12 +2261,41 @@ TEST_CASE("PRISM compares the same notes in parallel and switches independent ra
     REQUIRE(model.match.search.samples.size() == 1);
     CHECK(model.match.search.samples.front().y == 0.8);
     CHECK(model.match.search.majorRadius == 0.25);
+    CHECK(model.match.factoryPreset.isEmpty());
+    const auto& plot = model.match.search;
+    CHECK(plot.explained == 0.82);
+    REQUIRE(plot.controls.size() == 3);
+    CHECK(plot.controls.back() == "Release");
+    REQUIRE(plot.heatmap.size() == 4);
+    CHECK(plot.heatmap.front().back() == 0.125);
+    CHECK(plot.heatmap.back().back() == 0.5);
+    REQUIRE(plot.trail.size() == 4);
+    CHECK(plot.trail.front().render == 0);
+    CHECK(plot.samples.front().values == plot.heatmap.back());
+    CHECK(plot.samples.front().loss == 0.4);
+    CHECK(plot.samples.front().render == 5);
+    REQUIRE(plot.previous.size() == 1);
+    CHECK(plot.previous.front().render == 4);
+    CHECK(plot.best.render == 1);
     CHECK(model.previews.front().current == 92);
     prism.act({ ui::PrismActionKind::PreviewImprovement, "factory", 0, run, 1 });
     CHECK(plays.size() == 1);
     prism.act({ ui::PrismActionKind::PreviewImprovement, "scratch", 0, run, 1 });
     REQUIRE(plays.size() == 2);
     CHECK(plays.back() < 0);
+    prism.act({ ui::PrismActionKind::PreviewImprovement, "scratch", 0, run, 3 });
+    prism.act({ ui::PrismActionKind::PreviewImprovement, "scratch", 0, run + 1, 5 });
+    prism.act({ ui::PrismActionKind::PreviewImprovement, "factory", 0, run, 5 });
+    CHECK(plays.size() == 2);
+    prism.act({ ui::PrismActionKind::PreviewImprovement, "scratch", 0, run, plot.previous.front().render });
+    REQUIRE(plays.size() == 3);
+    CHECK(plays.back() < 0);
+    prism.act({ ui::PrismActionKind::PreviewImprovement, "scratch", 0, run, plot.samples.front().render });
+    REQUIRE(plays.size() == 4);
+    CHECK(plays.back() > 0);
+    CHECK(flow.renders.load() == 0);
+    CHECK(model.previews.size() == 1);
+    CHECK(model.match.scores.size() == 1);
     release = true;
     waitForMatch(prism);
     CHECK(model.matchMode == "both");
@@ -2261,6 +2307,8 @@ TEST_CASE("PRISM compares the same notes in parallel and switches independent ra
     } else {
         CHECK(prism.matchResult().candidateDocument == factory);
         CHECK(model.match.search.generation == 2);
+        CHECK(model.match.factoryPreset == "Bright Bells");
+        CHECK(model.match.search.heatmap.size() == 2);
         REQUIRE(model.previews.size() == 1);
         CHECK(model.previews.front().current == 85);
         prism.act({ ui::PrismActionKind::PreviewImprovement, "factory", 0, 0, 1 });
@@ -2269,6 +2317,11 @@ TEST_CASE("PRISM compares the same notes in parallel and switches independent ra
     prism.act({ ui::PrismActionKind::SelectResultMode, "scratch" });
     CHECK(model.error.isEmpty());
     CHECK(prism.matchResult().candidateDocument == scratch);
+    CHECK(model.match.factoryPreset.isEmpty());
+    const auto renders = flow.renders.load();
+    prism.act({ ui::PrismActionKind::PreviewImprovement, "scratch", 0, 0, 5 });
+    CHECK(model.playingRender == 5);
+    CHECK(flow.renders.load() == renders);
     CHECK(started.load() == 2);
 }
 
@@ -4035,6 +4088,15 @@ TEST_CASE("PRISM match time limit keeps a From scratch pair result and restores 
     matchers.scratchPair = [&](const auto& request, const auto&, const auto&, const auto&, const auto& stop, const auto&) {
         if (request.scored)
             request.scored(2, 90, 90);
+        auto first = request.clips[0].reference;
+        auto second = request.clips[1].reference;
+        std::fill(first.samples.begin(), first.samples.end(), 0.1f);
+        std::fill(second.samples.begin(), second.samples.end(), -0.1f);
+        request.trial(1, 0, 4, { first, second });
+        solstice::prism::PrismSearchGeneration plot;
+        plot.generation = 1;
+        plot.samples = { { 0.2, 0.4, 0.5, 1, 0, { 0.2, 0.4 } } };
+        request.search(plot);
         while (!stop())
             std::this_thread::sleep_for(std::chrono::milliseconds(2));
         app::PrismPairMatchResult result;
@@ -4046,10 +4108,18 @@ TEST_CASE("PRISM match time limit keeps a From scratch pair result and restores 
     };
     juce::PropertySet settings;
     settings.setValue("prism.matchSeconds", 1);
+    float played = 0.0f;
+    app::PrismAuditionOutput output;
+    output.play = [&](const app::PrismRenderAudio& audio, std::size_t, bool) {
+        played = audio.samples.front();
+        return std::string {};
+    };
+    output.stop = [] {};
+    output.status = [] { return solstice::host::LivePreviewStatus {}; };
     ui::AppShell shell;
     prepare(shell);
     app::PrismController prism(shell, directory.path() / "cache", {}, {}, flow.separator(), flow.analyzer(),
-                               flow.presetSource(), flow.renderer(), {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, matchers);
+                               flow.presetSource(), flow.renderer(), {}, output, {}, {}, {}, {}, {}, {}, {}, {}, {}, matchers);
     prism.useMatchSettings(settings);
     importSource(prism, source);
     CHECK(prism.panel().matchTimeLimit().model().value == 1);
@@ -4057,6 +4127,13 @@ TEST_CASE("PRISM match time limit keeps a From scratch pair result and restores 
     markBothClips(prism);
     prism.act({ ui::PrismActionKind::MatchBothClips, {} });
     waitFor(prism, [&] { return prism.panel().model().matchPaused; });
+    REQUIRE(prism.panel().model().match.search.samples.size() == 1);
+    CHECK(prism.panel().model().match.search.samples.front().render == 4);
+    played = 0.0f;
+    const auto before = flow.renders.load();
+    prism.act({ ui::PrismActionKind::PreviewImprovement, "scratch", 0, prism.panel().model().activeMatchRun, 4 });
+    CHECK(played < 0.0f);
+    CHECK(flow.renders.load() == before);
     prism.act({ ui::PrismActionKind::StopAndKeep, {}, 0, prism.panel().model().activeMatchRun });
     waitForMatch(prism);
     const auto& match = prism.panel().model().match;
