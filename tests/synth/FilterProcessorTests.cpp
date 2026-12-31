@@ -313,6 +313,26 @@ TEST_CASE("SV HP12 pass band rises with cutoff and damping as in Equator2")
     }
 }
 
+TEST_CASE("moving the Comb delay keeps a steady stereo return across sample boundaries")
+{
+    auto config = enabled (FilterType::Comb);
+    config.additiveComb = true;
+    config.combDelaySeconds = 0.00515;
+    config.combMix = 1.0;
+    FilterProcessor filter (config, sampleRate);
+    std::array<float, 1024> left, right;
+    left.fill (0.25F);
+    right.fill (-0.125F);
+    filter.processBlock (left.data(), right.data(), 512);
+    for (std::size_t i = 512; i < left.size(); ++i)
+    {
+        filter.modulateCombDelay (static_cast<float> (i - 512) * 0.00001F);
+        filter.processBlock (&left[i], &right[i], 1);
+    }
+    CHECK(std::all_of (left.begin() + 512, left.end(), [] (float x) { return x == 0.5F; }));
+    CHECK(std::all_of (right.begin() + 512, right.end(), [] (float x) { return x == -0.25F; }));
+}
+
 TEST_CASE("an integer Comb delay clears the fractional return on both channels")
 {
     auto config = enabled (FilterType::Comb);
