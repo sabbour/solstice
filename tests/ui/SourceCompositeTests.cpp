@@ -46,7 +46,7 @@ void checkInactivePanel(const juce::Image& on, const juce::Image& off)
             {
                 ++ink;
                 const auto ratio = inactive.getBrightness() / active.getBrightness();
-                dimmedInk += ratio > 0.60f && ratio < 0.80f;
+                dimmedInk += ratio > 0.55f && ratio < 0.65f;
             }
         }
     REQUIRE(surface > 0);
@@ -374,8 +374,7 @@ TEST_CASE("A source row has one header line and dims all controls when power is 
     // The off switch puts its thumb at the left end of the track.
     const auto thumb = inRow.getPixelAt(tokens::size::switchHeight / 2, inRow.getHeight() / 2).getBrightness();
     const auto caption = juce::Colour(tokens::colour::caption).getBrightness();
-    CHECK(thumb > caption * 0.60f);
-    CHECK(thumb < caption * 0.80f);
+    CHECK(thumb == doctest::Approx(caption * 0.60f).epsilon(0.02));
 }
 
 TEST_CASE("Turning off the expanded source dims its settings but does not dim its off filter twice")

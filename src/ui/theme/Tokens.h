@@ -30,8 +30,8 @@ inline constexpr std::uint32_t caption { 0xff8c8c88 };
 inline constexpr std::uint32_t scrim { 0xcc0e0e10 };
 /** The panel surface under 50% black. */
 inline constexpr std::uint32_t inactivePanel { 0xff0d0d0f };
-/** Black at 30% opacity dims the whole inactive panel, including its controls. */
-inline constexpr std::uint32_t inactiveVeil { 0x4d000000 };
+/** Black at 40% opacity leaves inactive controls at 60% of their active brightness. */
+inline constexpr std::uint32_t inactiveVeil { 0x66000000 };
 /** Black at 7% and at 70% opacity. Studio Player and Equator2 shade a pack card from top to bottom with these values. */
 inline constexpr std::uint32_t coverShadeTop { 0x12000000 };
 inline constexpr std::uint32_t coverShadeBottom { 0xb3000000 };
