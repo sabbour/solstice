@@ -641,6 +641,9 @@ void EditorController::startContentJob(std::optional<ui::ContentImport> request)
         {
             if (alive.expired())
                 return;
+            ++previewGeneration_;
+            previewCatalog_.reset();
+            previewSources_.reset();
             wiring_.setUserContentFolders(roots.userWavetables, roots.userInstruments);
             if (!job.wavetables.empty() || !job.instruments.empty())
             {
@@ -816,6 +819,69 @@ void EditorController::changeClock(const ui::GlobalClockEvent& event)
     refresh();
 }
 
+void EditorController::updateSourcePreviews()
+{
+    if (platform_.content && previewGeneration_ == 0)
+        return;
+    const auto sources = previewSources(*session_.document(), state_.values);
+    auto changed = sources;
+    auto& shown = state_.synth.sourcePreviews;
+    shown.resize(sources.size());
+    for (std::size_t i = 0; i < sources.size(); ++i)
+    {
+        if (previewSources_ && (*previewSources_)[i] == sources[i])
+        {
+            shown[i] = previewTraces_[i];
+            changed[i] = {};
+        }
+        else
+            shown[i].clear();
+    }
+    if (previewRunning_ || (previewSources_ && *previewSources_ == sources))
+        return;
+
+    // One worker serves the latest selection. A change during a load replaces the pending request.
+    previewRunning_ = true;
+    std::weak_ptr<bool> alive = alive_;
+    juce::Thread::launch([this, alive, sources, changed, generation = previewGeneration_, catalog = previewCatalog_,
+                          roots = platform_.content.value_or(ContentRoots{})]() mutable
+    {
+        std::vector<std::vector<ui::GraphPoint>> traces;
+        try
+        {
+            traces = sourcePreviews(changed, roots, catalog);
+        }
+        catch (const std::exception&)
+        {
+            traces.resize(sources.size());
+        }
+        if (alive.expired())
+            return;
+        juce::MessageManager::callAsync([this, alive, generation, sources, catalog = std::move(catalog),
+                                         traces = std::move(traces)]() mutable
+        {
+            if (alive.expired())
+                return;
+            previewRunning_ = false;
+            if (generation == previewGeneration_)
+            {
+                previewCatalog_ = std::move(catalog);
+                if (previewSources_)
+                    for (std::size_t i = 0; i < sources.size(); ++i)
+                        if (sources[i] == (*previewSources_)[i])
+                            traces[i] = std::move(previewTraces_[i]);
+                previewSources_ = sources;
+                previewTraces_ = std::move(traces);
+            }
+            if (attachment_)
+            {
+                updateSourcePreviews();
+                attachment_->view.synth().setModel({ state_.values, state_.synth, true });
+            }
+        });
+    });
+}
+
 void EditorController::refresh()
 {
     if (attachment_ == nullptr)
@@ -831,6 +897,7 @@ void EditorController::refresh()
         : hostState == ui::HostState::Error
             ? juce::String(plugin ? "Engine unavailable" : "VST3 unavailable")
             : juce::String(plugin ? "Waiting for engine..." : "Waiting for VST3...");
+    updateSourcePreviews();
     view.synth().setModel({ state_.values, state_.synth, true });
     view.workspace().setModel({ state_.values, state_.synth, true, live, pianoReady, pianoStatus,
                                 engine_.mpe(), engine_.engineChoice() == EngineChoice::Solstice });

@@ -792,8 +792,7 @@ StructureChoices projectStructure(const preset::PresetDocument& document,
                                   std::uint64_t revision, std::uint64_t generation)
 {
     StructureChoices choices;
-    // The editor state starts from the layout fixture. The document has no source previews that Solstice reads,
-    // so a fixture preview must not stay after a preset opens.
+    // Discard fixture waves. The controller supplies the matching decoded previews before it updates the view.
     structure.sourcePreviews.clear();
     structure.documentGeneration = generation;
     projectMacroDescriptions(document, structure);
