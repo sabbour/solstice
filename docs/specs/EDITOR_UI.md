@@ -296,7 +296,9 @@ The `CONFIGURATION` selector shows the stored routing choice but does not accept
 
 To change the order of the effects, drag a loaded slot to another position in either lane. The drop highlight shows the destination. A drop on an empty slot moves the effect. A drop on a loaded slot swaps the two effects. The slot menu gives the same move from the keyboard. After the move, the selection and the keyboard focus follow the effect.
 
-To change the type, click the effect name on a slot card or the type selector in the inspector. A `SELECT EFFECT TYPE` panel of tiles opens over the lanes, and the tile of the current type has the accent fill. Click a tile to load that type into the slot, or click `EMPTY` to remove the effect. From the keyboard, press Alt+Down on a focused card, or Return or Space on the inspector selector. Use the arrow keys to move between tiles and Return to choose one. Esc closes the panel and keeps the type.
+To change the type, click the effect name on a slot card or the type selector in the inspector. The card opens `SELECT EFFECT TYPE` to its right or, near the right edge, to its left. The inspector opens the same panel over the lanes. The panel stays inside the visible editor after you zoom or scroll.
+
+The tile of the current type has the accent fill. Click a tile to load that type into the slot, or click `EMPTY` to remove the effect. From the keyboard, press Alt+Down on a focused card, or Return or Space on the inspector selector. Use the arrow keys to move between tiles and Return to choose one. Esc closes the panel and keeps the type.
 
 When you change the type of the selected slot, the slot stays selected. The new type can remove settings that routes use. In that case, the inspector names the affected routes and offers **Apply** and **Cancel**.
 
