@@ -556,7 +556,8 @@ std::vector<std::vector<double>> cleanMixes(const preset::PresetDocument& docume
     return mixes;
 }
 
-void proposeAttacks(prism::PrismCmaEsRequest& search, double duration)
+void proposeAttacks(prism::PrismCmaEsRequest& search, double duration, std::size_t generation,
+                    const preset::PresetDocument& base)
 {
     const auto time = [](double seconds, double minimum = 0.0001) {
         return std::sqrt((seconds - minimum) / (32.0 - minimum));
@@ -568,7 +569,8 @@ void proposeAttacks(prism::PrismCmaEsRequest& search, double duration)
     bool faster = false;
     for (const auto& control : search.controls) {
         const auto& id = control.id;
-        auto value = control.initial;
+        const auto original = field(base, id).value_or(control.initial);
+        auto value = original;
         fast.push_back(id == "Amp Envelope Attack" ? std::min(attack, value) : value);
         faster |= fast.back() != value;
         if (id == "Amp Envelope Attack")
@@ -583,15 +585,17 @@ void proposeAttacks(prism::PrismCmaEsRequest& search, double duration)
                  && id.compare(id.size() - 4, 4, " Wet") == 0)
             value = control.minimum;
         values.push_back(std::clamp(value, control.minimum, control.maximum));
-        changed |= values.back() != control.initial;
+        changed |= values.back() != original;
     }
+    // Leave the first slot for the scratch clean mix. Later pairs share one completed winner.
+    const std::size_t slot = generation == 0 ? 1 : 0;
     if (changed)
-        search.proposals[{0, 1}] = std::move(values);
+        search.proposals[{generation, slot}] = std::move(values);
     if (faster) {
-        if (search.population == 2)
+        if (generation == 0 && search.population == 2)
             search.proposals[{1, 0}] = std::move(fast);
         else
-            search.proposals[{0, 2}] = std::move(fast);
+            search.proposals[{generation, slot + 1}] = std::move(fast);
     }
 }
 
@@ -829,8 +833,20 @@ PrismRefinementResult runPrismRefinement(
         for (std::size_t i = 1; i < mixes.size() && (search.population == 0 || i <= search.population); ++i)
             search.proposals[{4, i - 1}] = std::move(mixes[i]);
     }
-    if (! synced && std::all_of(phrases.begin(), phrases.end(), [](const auto& phrase) { return ! phrase.empty(); }))
-        proposeAttacks(search, duration);
+    if (! synced && std::all_of(phrases.begin(), phrases.end(), [](const auto& phrase) { return ! phrase.empty(); })) {
+        proposeAttacks(search, duration, 0, *request.document);
+        search.search = [&, previous = request.document](const auto& plot) mutable {
+            const auto next = plot.generation;
+            // Schedule only future slots, after both workers have published in draw order.
+            if (result.best.document && result.best.document != previous && next < search.generations
+                && (next == 1 || next == 5 || next % 10 == 0 || next + 1 == search.generations)) {
+                previous = result.best.document;
+                proposeAttacks(search, duration, next, *previous);
+            }
+            if (request.search)
+                request.search(plot);
+        };
+    }
     if (! request.initialAudio.empty()) {
         if (request.initialAudio.size() != request.clips.size())
             return fail(PrismRefinementStatus::InvalidInput, "The PRISM refinement baseline clips are invalid.");

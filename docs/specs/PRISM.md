@@ -139,7 +139,7 @@ Both modes compare the level and timing of the sound energy at each frequency. A
 
 When several notes have distinct attacks and lose energy before they end, both modes compare the attack and decay at each pitch. PRISM also compares how much sound continues after a note ends when it can separate that pitch from the next note. This gives PRISM release evidence inside a phrase, even if the last note ends with the clip.
 
-For these phrases, PRISM tries a faster attack and a tight envelope with less delay within the same render budget. The faster attack keeps the original mix. The score decides which version wins. Smooth or unclear phrases keep the usual search. Both proposals respect pins and envelope sync.
+For these phrases, PRISM tries a faster attack and a tight envelope with less delay within the same render budget. The faster attack keeps the original mix. As the match improves, PRISM also tries both changes on the best sound so far. The score decides which version wins. Smooth or unclear phrases keep the usual search. Both proposals respect pins and envelope sync.
 
 When a lead stands out above the background, PRISM checks how much of the sound stays near its pitch as the notes change. Noise at the same level cannot replace the lead. A noisy reference still favors a noisy sound.
 
