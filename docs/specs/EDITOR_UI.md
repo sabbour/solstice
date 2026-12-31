@@ -490,6 +490,8 @@ If the current preset has edits, the dialog opens before a browser load, `<` or 
 
 ### Right-click modulation pop-up
 
+To assign Macro 1 to Filter 1 Cutoff, right-click Cutoff or press Shift+F10 on the knob. Select `Choose source`, then `Macro`, then `Macro 1`. Click `ADD NEW CONNECTION`. The row shows the source, the destination and the signed amount. Drag the amount to change the depth. The knob keeps a connection mark after you close the pop-up.
+
 Right-click a modulation target knob or use its keyboard context action to open the pop-up. A close `X` sits at the top right. The header names the source, destination, and amount columns. Each existing connection to the target gets one row. An empty row follows the connections. It has a source selector that shows `No Modulation` and an `ADD NEW CONNECTION` button that stays disabled until a source is chosen. To add a connection, open the selector, choose a category such as `LFO`, then choose an instance such as `LFO 1` in its submenu, then click `ADD NEW CONNECTION`. Equator2 adds the row with amount 50, and a new empty row appears below it. The rows read from left to right:
 
 | Column or action | Type | Action |
@@ -519,7 +521,7 @@ Search matches any part of a source or destination name and ignores case. A sour
 | `AMOUNT` | Drag the bipolar slider or use the arrow keys. Its signed value, the destination ring and the pop-up use the same scale. Zero keeps the route. |
 | `DELETE` | Remove this connection. Focus moves to the next visible route or the add row. An unsafe removal stays disabled with a reason. |
 
-The last row starts at `No Modulation` and `No Destination`. Choose a source and a destination in either order. `ADD NEW CONNECTION` stays disabled until the pair is valid. Activate it to add a straight curve at +50%. Clear the draft, reveal the resulting route and focus its amount. If a filter hides the result, clear the search and expand the group. A duplicate reveals the existing amount without changing it.
+The fixed add row starts at `Choose source` and `Choose destination`. Choose a source and a destination in either order. `ADD NEW CONNECTION` stays disabled until the pair is valid. Activate it to add a straight curve at +50%. Clear the draft, reveal the resulting route and focus its amount. If a filter hides the result, clear the search and expand the group. A duplicate reveals the existing amount without changing it.
 
 Switching to `MOD PANELS` restores the selected source tabs, active source, MPE or Standard mode and Expression lanes. Inspecting a group never arms a source for ring edits. Returning to `MOD MATRIX` restores the search, collapsed groups, draft, scroll position and focused route control. Changes from either view, pop-ups, rings, undo and redo update the [same connections](MODULATION_CONNECTIONS.md#show-one-route-in-every-view). A new preset clears the old route selection and draft.
 
