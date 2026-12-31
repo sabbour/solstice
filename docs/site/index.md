@@ -2,18 +2,74 @@
 layout: page
 title: Solstice
 titleTemplate: MPE synthesizer for Windows · Standalone and VST3
-description: Solstice is a free MPE synthesizer for Windows. Play it as a standalone app or a VST3 plug-in.
+description: Solstice is a free MPE synthesizer for Windows with six sound sources, audio matching, and per-note expression. Available standalone and as a VST3 plug-in.
 ---
 
 <script setup>
 import GuideVideo from './.vitepress/theme/GuideVideo.vue'
+import FeatureViews from './.vitepress/theme/FeatureViews.vue'
+
+const engine = [
+  {
+    name: 'Six sound sources',
+    text: 'A patch can combine wavetables, samples, granular synthesis, and noise. FM and ring modulation let one source change the tone of another.',
+    image: 'hero-synth.png',
+    alt: 'Six source waveforms around the output display'
+  },
+  {
+    name: 'Modulation',
+    text: 'Envelopes, LFOs, and custom curves give each note its own movement. One macro can control several parameters at once.',
+    image: 'modulation-popup.png',
+    alt: 'Modulation controls for a synth parameter'
+  },
+  {
+    name: 'Filters and routing',
+    text: 'Each layer has its own filter and sends. Two shared filters can shape several layers together while others pass through unchanged.',
+    image: 'routing.png',
+    alt: 'Routing matrix with sends to filters, effects, and the dry output'
+  },
+  {
+    name: 'Two effects lanes',
+    text: 'Effects run in series or in parallel. A bass layer can stay dry while a second layer echoes through delay and reverb.',
+    image: 'effects.png',
+    alt: 'Two effects lanes and controls for the selected effect'
+  }
+]
+
+const performance = [
+  {
+    name: 'Per-note expression',
+    text: 'An MPE controller or the on-screen Seaboard lets you bend one note in a chord and brighten another with pressure.',
+    image: 'seaboard-playing.webp',
+    alt: 'Seaboard with individual touches on the playing surface'
+  },
+  {
+    name: 'Smart Chords',
+    text: 'Each key can play a different chord in the selected scale. Strum spreads the notes out in time.',
+    image: 'perform-chord.webp',
+    alt: 'Smart Chords with chord shapes assigned to individual keys'
+  },
+  {
+    name: 'Arpeggiator',
+    text: 'Held notes become rhythmic patterns with controls for tempo, note order, gate, and feel.',
+    image: 'perform-pulse.webp',
+    alt: 'Arpeggiator timing controls and active notes on the piano'
+  },
+  {
+    name: 'Maqam tuning',
+    text: 'Rast, Bayati, and Hijaz profiles change the intervals between notes. The keyboard shows the pitch offset for each key.',
+    image: 'perform-maqam.webp',
+    alt: 'Maqam tuning with pitch offsets above the keys'
+  }
+]
 </script>
 
 <main class="studio">
 <header class="instrument">
   <div>
     <h1>A free MPE synth for Windows</h1>
-    <p>Play Solstice on its own or in your DAW as a VST3 plug-in.</p>
+    <p>Layer six sound sources, match a synth from a recording, and shape each note with touch.</p>
+    <p>Standalone app and VST3 plug-in.</p>
     <div class="actions">
       <a class="download" href="https://github.com/sabbour/solstice/releases/download/dev/Solstice-dev-windows-x64-setup.exe">
         <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M10 2v11m-5-5 5 5 5-5M3 13v4h14v-4"/></svg>
@@ -29,73 +85,29 @@ import GuideVideo from './.vitepress/theme/GuideVideo.vue'
   </div>
 </header>
 
-<section class="lessons">
-  <div>
-    <h2>Build your first patch</h2>
-    <a href="./guide/tutorials">See all six tutorials</a>
-  </div>
-  <nav aria-label="Featured sound design tutorials">
-    <a href="./guide/tutorials#sunburst-brass">
-      <svg viewBox="0 0 72 32" aria-hidden="true"><path d="M0 28 23 4v24L47 4v24L71 4"/></svg>
-      <span><strong>Sunburst Brass</strong>Detune two sawtooth waves for a bright chord.</span>
-    </a>
-    <a href="./guide/tutorials#glass-arcade-bass">
-      <svg viewBox="0 0 72 32" aria-hidden="true"><path d="m0 16 9-12 18 24L45 4l18 24 9-12"/></svg>
-      <span><strong>Glass Arcade Bass</strong>Use FM to sharpen the attack.</span>
-    </a>
-    <a href="./guide/tutorials#violet-horizon">
-      <svg viewBox="0 0 72 32" aria-hidden="true"><path d="M0 28 23 4v24L47 4v24L71 4"/><path opacity=".55" d="M0 24 20 4v24L43 4v24L66 4v24l6-6"/></svg>
-      <span><strong>Violet Horizon</strong>Press harder to brighten the pad.</span>
-    </a>
-  </nav>
-</section>
+<FeatureViews title="Inside the synth" :views="engine" />
 
-<section class="expression">
-  <div>
-    <h2>Bend one note in a chord</h2>
-    <p>With MPE, you can bend the G while the C stays in tune.</p>
-    <a href="./guide/play-and-audition#play-the-on-screen-piano">Try the on-screen piano</a>
-  </div>
-  <div class="sol-dims">
-    <span class="sol-dim strike">Strike</span>
-    <span class="sol-dim glide">Glide</span>
-    <span class="sol-dim slide">Slide</span>
-    <span class="sol-dim press">Press</span>
-    <span class="sol-dim lift">Lift</span>
-  </div>
-  <a class="capture" href="./images/lower-workspace.png">
-    <img src="/images/lower-workspace.png" loading="lazy" width="2192" height="753" alt="Open the full modulation workspace with macros, envelopes and the keytracking piano">
+<section class="prism">
+  <a class="capture" href="./images/prism-heatmap.png">
+    <img src="/images/prism-heatmap.png" loading="lazy" width="1461" height="972" alt="PRISM showing how the match score changes as it adjusts the patch">
   </a>
+  <div>
+    <h2>From a recording to a playable preset</h2>
+    <p>PRISM isolates an instrument in a WAV file or YouTube clip, detects the notes, and searches for a matching synth sound on your computer.</p>
+    <p>It can adapt a factory preset or build a patch from scratch. You can edit the result and play your own melody.</p>
+    <a href="./guide/prism">How PRISM works</a>
+  </div>
 </section>
 
-<div class="sessions">
-  <section>
-    <a class="capture" href="./images/perform-maqam.webp">
-      <img src="/images/perform-maqam.webp" loading="lazy" width="1461" height="972" alt="Open Perform with Maqam tuning and pitch offsets above the keys">
-    </a>
-    <h2>Play a chord with one key</h2>
-    <p>Smart Chords turns a single C into a chord. The arpeggiator plays each note in turn.</p>
-    <a href="./guide/perform#play-a-progression">Play a chord progression</a>
-    <a href="./guide/perform#pulse-a-chord-at-128-bpm">Pulse a chord at 128 BPM</a>
-    <a href="./guide/perform#compare-three-maqam-profiles">Compare three maqam tunings</a>
-  </section>
-  <section>
-    <a class="capture" href="./images/prism-heatmap.png">
-      <img src="/images/prism-heatmap.png" loading="lazy" width="1461" height="972" alt="Open the PRISM heatmap to see how the controls change during a search">
-    </a>
-    <h2>Match a sound with PRISM</h2>
-    <p>Choose a clip from a recording. Compare PRISM’s matches and save the one you like as a preset.</p>
-    <a href="./guide/prism#match-a-lead-and-shorten-its-release">Recreate a synth lead</a>
-    <a href="./guide/prism">Read the PRISM guide</a>
-  </section>
-</div>
+<FeatureViews title="Expression and performance" :views="performance" />
 
 <section class="library">
   <div>
-    <h2>Organize your presets</h2>
-    <p>Group presets into a Soundpack and add cover art.</p>
-    <a href="./guide/find-and-save-presets">Find and save presets</a>
-    <a href="./guide/manage-soundpacks">Build and install a Soundpack</a>
+    <h2>Presets and Soundpacks</h2>
+    <p>Solstice plays and edits your Equator2 presets. The browser keeps factory sounds, personal presets, and playlists together.</p>
+    <p>You can build and install Soundpacks with your own cover art.</p>
+    <a href="./guide/find-and-save-presets">Preset library</a>
+    <a href="./guide/manage-soundpacks">Soundpacks</a>
   </div>
   <div>
     <details>
