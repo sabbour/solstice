@@ -5269,7 +5269,7 @@ PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate
     if (! std::isfinite (sampleRate) || sampleRate < 1.0 || sampleRate > 384000.0)
         sampleRate = 48000.0;
     rate = sampleRate;
-    monoFadeFrames = static_cast<std::uint32_t> (std::lround (0.001 * rate));
+    monoFadeFrames = static_cast<std::uint16_t> (std::lround (0.001 * rate));
     // Equator2 follows the released voice with a 1 ms attack and a 200 ms decay.
     // The voice stops after 20 ms below -80 dB.
     const auto gateCoefficient = [sampleRate] (const double seconds)
@@ -5931,11 +5931,12 @@ void PresetProcessor::processBlock (
                 sources[i].processPresetEvent (annotated, hasRoutes, routedAttack);
         return annotated;
     };
-    const auto startMono = [&] (MidiEvent next, std::size_t offset, bool legato)
+    const auto startMono = [&] (MidiEvent next, std::size_t offset, bool legato, std::uint16_t faded = 0)
     {
         next.sampleOffset = offset;
         next.monoTransfer = monoVoice >= 0;
         next.legato = legato;
+        next.monoFadeFrames = faded;
         const auto annotated = dispatchMidi (next);
         if (annotated.presetVoice >= 0)
         {
@@ -6286,7 +6287,7 @@ void PresetProcessor::processBlock (
             // Keys can change during the fade. Start the last one still down.
             monoRetriggerAt = 0;
             if (monoHeldCount != 0)
-                startMono (monoHeld[monoHeldCount - 1], frame, false);
+                startMono (monoHeld[monoHeldCount - 1], frame, false, monoFadeFrames);
             else
             {
                 const auto voice = static_cast<std::size_t> (monoVoice);

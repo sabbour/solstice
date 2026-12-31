@@ -46,6 +46,8 @@ Voice Mode `Mono Retrigger` and `Mono Legato` play one voice, as in Equator2. Th
 
 When a held key changes in Mono Retrigger, the old voice fades linearly for 1 ms (48 frames at 48 kHz). Then the envelopes start again for the last key still down. If all keys went up during the fade, the voice stops. Keys on the same frame do not wait for a fade.
 
+When the pitch glides, the oscillator starts after the fade while the routed Amp Envelope waits. At 48 kHz, the shortest attack starts 64 frames after the key change for a glide of up to 64 frames. For longer glides it starts at frame 128. A longer routed attack that normally waits one tick starts at frame 256 on those longer glides. A repeated pitch or zero glide time skips the extra wait.
+
 Mono Legato keeps the envelopes and changes only the pitch, the filter note and the note modulation key. A key after all keys are up starts the same voice again and cuts its release tail. In Mono Legato, if that voice is still in its release, Equator2 fades it for 48 frames at 48 kHz before the new key starts. A legato key change in those 48 frames does not move the voice, and the key only stays in the held list.
 
 Duration sets the speed of the straight part of a glide. In both mono modes, the pitch starts to move slowly, reaches that speed and stops at the target key. The [measured pitch curves](https://github.com/sabbour/solstice/issues/692) explain why the glide reaches the target later than the selected duration. A new key during a glide starts from the current pitch. Zero Duration skips the glide.

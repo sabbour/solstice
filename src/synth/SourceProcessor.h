@@ -371,6 +371,8 @@ struct MidiEvent
     // voice keeps its envelopes and changes pitch. Without legato the voice starts again.
     bool monoTransfer = false;
     bool legato = false;
+    // Frames already spent fading the outgoing Mono Retrigger voice.
+    std::uint16_t monoFadeFrames = 0;
 };
 
 /**
