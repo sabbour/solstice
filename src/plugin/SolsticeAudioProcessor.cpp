@@ -886,11 +886,7 @@ public:
                 buffer,
                 midi,
                 performance,
-                {
-                    static_cast<synth::MidiChannelMode> (
-                        mpeMode.load (std::memory_order_acquire)),
-                    mpeMembers.load (std::memory_order_acquire)
-                },
+                synth::MidiChannelLayout::unpack (midiLayout.load (std::memory_order_acquire)),
                 current.data(),
                 currentCount);
             const auto counts =
@@ -1075,10 +1071,8 @@ public:
             }
             return synth::MidiChannelMode::Lower;
         }();
-        mpeMode.store (static_cast<int> (mode), std::memory_order_release);
-        mpeMembers.store (
-            std::clamp (layout.memberChannels, 1, 15),
-            std::memory_order_release);
+        const synth::MidiChannelLayout snapshot {mode, layout.memberChannels, layout.notes};
+        midiLayout.store (snapshot.pack(), std::memory_order_release);
     }
 
     void setCompilePublishHookForTesting (
@@ -1254,9 +1248,7 @@ public:
     std::atomic<float> internalBpm {0.0F};
     // Audio thread only. A fresh instance starts without the previous project's host tempo.
     double lastHostTempoBpm = 120.0;
-    std::atomic<int> mpeMode {
-        static_cast<int> (synth::MidiChannelMode::Lower)};
-    std::atomic<int> mpeMembers {15};
+    std::atomic<std::uint32_t> midiLayout {0};
     double sampleRate = initialSampleRate;
     std::mutex workerMutex_;
     std::condition_variable workerWake_;
@@ -1558,7 +1550,8 @@ void SolsticeAudioProcessor::setMpeLayout (const PluginMpeLayout& layout)
         copy.mode = PluginMpeMode::Lower;
     copy.memberChannels = std::clamp (
         copy.memberChannels, 1, 15);
-    impl_->setMpe (copy);
+    if (copy.notes.valid())
+        impl_->setMpe (copy);
 }
 
 void SolsticeAudioProcessor::setQuarterTones (const bool enabled)

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "../midi/NoteConfiguration.h"
+
 #include <cstdint>
 #include <array>
 #include <memory>
@@ -36,6 +38,7 @@ struct MpeLayout
     bool enabled = true;
     bool upperZone = false;
     int memberChannels = 15;
+    midi::NoteSettings notes;
 
     // Any thread. Returns the first channel that the piano strip uses.
     [[nodiscard]] int firstChannel() const noexcept;

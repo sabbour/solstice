@@ -2,6 +2,7 @@
 
 #include "panels/EditorPanelState.h"
 #include "panels/SynthStructure.h"
+#include "../../midi/NoteConfiguration.h"
 
 #include <array>
 #include <cstdint>
@@ -27,6 +28,8 @@ struct LowerWorkspaceModel
     LiveMacros liveMacros; // performance state from the plugin, not preset data
     bool pianoEnabled { true }; // false dims the piano and shows pianoStatus until VST3 is ready
     juce::String pianoStatus;
+    midi::NoteConfiguration input;
+    bool nativeInput = true;
 };
 
 /** The control type of the five macros. */
@@ -63,7 +66,6 @@ struct WorkspaceView
     ExpressionBank bank { ExpressionBank::Mpe };
     int math { 0 };               // MATH 1 to MATH 4 is 0 to 3
     bool noteConfiguration { false };
-    ExpressionBank noteMode { ExpressionBank::Mpe };
     int keytrackingCurve { 0 };   // the shown Keytracking curve, 0 to 3
     std::array<int, 5> expressionCurve {}; // the shown instance of each expression curve, 0 to 3
     std::optional<int> matrixCurve; // the open MOD MATRIX connection
@@ -188,6 +190,8 @@ public:
      * action.
      */
     void setMacroCallback(MacroActionCallback callback);
+    /** Message thread. Replace the input settings callback. An empty callback drops edits. */
+    void setNoteCallback(std::function<void(midi::NoteConfiguration)> callback);
     /** Shows the feedback notes on the piano. A model update keeps them. */
     void setPianoFeedback(std::vector<PianoNoteFeedback> feedback);
     /**
@@ -247,6 +251,7 @@ private:
     EditorPanelCallback panelCallback_;
     PianoGestureCallback pianoCallback_;
     MacroActionCallback macroCallback_;
+    std::function<void(midi::NoteConfiguration)> noteCallback_;
     std::array<double, liveMacroCount> shownMacros_ {};
     std::array<std::uint64_t, liveMacroCount> macroGestures_ {};
     std::uint64_t nextMacroGesture_ { 1 };

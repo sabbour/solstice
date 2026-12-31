@@ -159,6 +159,43 @@ juce::Component& visibleMacro(WorkspaceFixture& fixture, int macro)
 }
 } // namespace
 
+TEST_CASE("Note Configuration edits both input modes and keeps their separate ranges")
+{
+    juce::ScopedJuceInitialiser_GUI initialiser;
+    auto fixture = makeFixture();
+    auto& workspace = fixture->workspace();
+    workspace.setNoteCallback([&](const auto& input)
+    {
+        auto model = workspace.model();
+        model.input = input;
+        workspace.setModel(model);
+    });
+    click(*fixture, "workspace.expression.notes");
+    const auto row = [&](int index) -> ui::ComboBox&
+    {
+        return dynamic_cast<ui::ComboBox&>(control(*fixture, "workspace.notes." + juce::String(index)));
+    };
+    row(0).keyPressed(juce::KeyPress(juce::KeyPress::downKey));
+    row(1).keyPressed(juce::KeyPress(juce::KeyPress::upKey));
+    row(2).keyPressed(juce::KeyPress(juce::KeyPress::upKey));
+    row(3).keyPressed(juce::KeyPress(juce::KeyPress::downKey));
+    REQUIRE(workspace.model().input.upperZone);
+    CHECK(workspace.model().input.memberChannels == 14);
+    CHECK(workspace.model().input.notes.memberBend == 36);
+    CHECK(workspace.model().input.notes.globalBend == 24);
+    click(*fixture, "workspace.notes.standard");
+    REQUIRE_FALSE(workspace.model().input.enabled);
+    CHECK(row(0).shownText().equalsIgnoreCase("All"));
+    CHECK_FALSE(shown(row(2)));
+    row(0).keyPressed(juce::KeyPress(juce::KeyPress::downKey));
+    row(1).keyPressed(juce::KeyPress(juce::KeyPress::downKey));
+    CHECK(workspace.model().input.notes.standardChannel == 1);
+    CHECK(workspace.model().input.notes.standardBend == 3);
+    click(*fixture, "workspace.notes.mpe");
+    CHECK(row(0).shownText() == "16");
+    CHECK(row(2).shownText() == "36");
+}
+
 TEST_CASE("CP04 an envelope tab shows that envelope in the same rectangles and keeps the rest of the workspace")
 {
     juce::ScopedJuceInitialiser_GUI initialiser;
@@ -1592,10 +1629,11 @@ TEST_CASE("C-workspace unavailable workspace controls give the reason and the ne
         return help->notices;
     };
 
+    CHECK(notices("workspace.notes.0").empty());
     CHECK(notices("workspace.expression.0.curve.1").empty());
     CHECK(notices("workspace.keytracking.dot").empty());
     for (const auto* id : { "workspace.expression.0.curve.2", "workspace.expression.load.0", "workspace.expression.save.0",
-                            "workspace.notes.0", "workspace.keytracking.mode" })
+                            "workspace.keytracking.mode" })
     {
         CAPTURE(id);
         const auto found = notices(id);

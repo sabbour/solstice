@@ -164,6 +164,8 @@ struct PerformanceSnapshot
     // One resolved pitch table and its mode revision at the audio block boundary.
     TuningSettings tuning;
     bool hasTuning = false;
+    int bendRange = -1; // A direct render without a MIDI layout uses the compiled preset range.
+    int globalBendRange = 12;
 };
 
 /** Identifies a compile error. Any thread can copy this value without failure. */

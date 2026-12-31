@@ -473,7 +473,8 @@ void MidiTransformer::inputImpl (const MidiEvent& event, Emit emit) noexcept
     }
     if (gesture (event))
     {
-        rememberGesture (event);
+        if (! event.globalBend)
+            rememberGesture (event);
         emit (event);
     }
 }

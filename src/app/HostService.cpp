@@ -890,6 +890,13 @@ host::MpeLayout HostService::mpeLayout() const
         layout.enabled = file->getBoolValue(mpeEnabledKey, layout.enabled);
         layout.upperZone = file->getBoolValue(mpeUpperZoneKey, layout.upperZone);
         layout.memberChannels = file->getIntValue(mpeChannelsKey, layout.memberChannels);
+        auto& notes = layout.notes;
+        notes.standardChannel = file->getIntValue("midi.standardChannel", notes.standardChannel);
+        notes.standardBend = file->getIntValue("midi.standardBend", notes.standardBend);
+        notes.memberBend = file->getIntValue("midi.memberBend", notes.memberBend);
+        notes.globalBend = file->getIntValue("midi.globalBend", notes.globalBend);
+        if (!notes.valid())
+            notes = {};
     }
     layout.memberChannels = layout.members();
     return layout;
@@ -902,6 +909,10 @@ host::HostResult HostService::setMpeLayout(const host::MpeLayout& layout)
         file->setValue(mpeEnabledKey, layout.enabled);
         file->setValue(mpeUpperZoneKey, layout.upperZone);
         file->setValue(mpeChannelsKey, layout.members());
+        file->setValue("midi.standardChannel", layout.notes.standardChannel);
+        file->setValue("midi.standardBend", layout.notes.standardBend);
+        file->setValue("midi.memberBend", layout.notes.memberBend);
+        file->setValue("midi.globalBend", layout.notes.globalBend);
         file->saveIfNeeded();
     }
     ignoredPianoVoices_.insert(activePianoVoices_.begin(), activePianoVoices_.end());
@@ -1068,6 +1079,10 @@ void HostService::resetAudioSettings()
         file->removeValue(mpeEnabledKey);
         file->removeValue(mpeUpperZoneKey);
         file->removeValue(mpeChannelsKey);
+        file->removeValue("midi.standardChannel");
+        file->removeValue("midi.standardBend");
+        file->removeValue("midi.memberBend");
+        file->removeValue("midi.globalBend");
         file->removeValue(quarterTonesKey);
         file->removeValue(tuningModeKey);
         file->removeValue(maqamProfileKey);
@@ -1113,6 +1128,13 @@ host::HostMidiCommandResult HostService::pianoGesture(
         return next.accepted;
     };
     const auto voiceId = pianoVoice(action.pointer);
+    const auto bendRange = [this]
+    {
+        if (activeAudioEngine_ != AudioEngine::Solstice)
+            return liveAudio_->pitchBendRange();
+        const auto layout = mpeLayout();
+        return layout.enabled ? layout.notes.memberBend : layout.notes.standardBend;
+    };
     if (action.phase == ui::PianoGesturePhase::Start
         && ! pianoReady_)
     {
@@ -1136,7 +1158,7 @@ host::HostMidiCommandResult HostService::pianoGesture(
         command.startPressure = std::clamp(action.press, 0, 127);
         command.quarterTone = action.quarterTone;
         command.startPitchBend = pitchBendValue(
-            action.glide, liveAudio_->pitchBendRange());
+            action.glide, bendRange());
         command.startSlide = std::clamp(action.slide, 0, 127);
         if (! send(command))
         {
@@ -1182,7 +1204,7 @@ host::HostMidiCommandResult HostService::pianoGesture(
                 voiceId, action.note,
                 pitchBendValue(
                     action.glide,
-                    liveAudio_->pitchBendRange())}))
+                    bendRange())}))
         return abandon();
     if (! send({host::HostMidiCommand::Kind::Slide,
                 voiceId, action.note, action.slide}))

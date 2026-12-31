@@ -292,7 +292,7 @@ public:
     void updateLayout (const MpeLayout& layout) noexcept
     {
         midiLayout = {layout.enabled ? (layout.upperZone ? synth::MidiChannelMode::Upper
-            : synth::MidiChannelMode::Lower) : synth::MidiChannelMode::Standard, layout.members()};
+            : synth::MidiChannelMode::Lower) : synth::MidiChannelMode::Standard, layout.members(), layout.notes};
         if (auto* engine = handoff.active())
             engine->setMidiLayout (midiLayout);
     }

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PerformanceConfig.h"
+#include "../midi/NoteConfiguration.h"
 
 #include <array>
 #include <cstddef>
@@ -10,7 +11,7 @@
 
 namespace solstice::plugin
 {
-inline constexpr std::uint32_t stateFormatVersion = 7;
+inline constexpr std::uint32_t stateFormatVersion = 8;
 
 inline constexpr std::array<const char*, 6> performanceParameterIds {
     "solstice.performance.macro1",
@@ -36,6 +37,8 @@ struct PluginMpeLayout
 {
     PluginMpeMode mode = PluginMpeMode::Lower;
     int memberChannels = 15;
+    midi::NoteSettings notes;
+    bool standardUpperZone = false; // MPE zone to restore when leaving Standard.
 };
 
 /** Names the source of the open editor document in the plug-in state. */

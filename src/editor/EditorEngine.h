@@ -1,5 +1,7 @@
 #pragma once
 
+#include "../midi/NoteConfiguration.h"
+
 #include "EditorState.h"
 #include "LiveOutput.h"
 #include "PerformanceConfig.h"
@@ -56,12 +58,7 @@ enum class GestureEdge
 };
 
 /** One processor-independent MPE layout. */
-struct MpeLayout
-{
-    bool enabled { true };
-    bool upperZone { false };
-    int memberChannels { 15 };
-};
+using MpeLayout = midi::NoteConfiguration;
 
 inline constexpr std::size_t engineFeedbackCapacity { 80 };
 
@@ -209,8 +206,12 @@ public:
     virtual std::string masterText(double) const { return {}; }
     /** Returns true when new piano notes can start. */
     virtual bool pianoReady() const { return liveMacros().available; }
-    /** Returns the pitch bend range of the MPE member channels in semitones. */
-    virtual int pitchBendRange() const { return 48; }
+    /** Returns the active note pitch bend range in semitones. Zero disables bend. */
+    virtual int pitchBendRange() const
+    {
+        const auto input = mpe();
+        return input.enabled ? input.notes.memberBend : input.notes.standardBend;
+    }
     /**
      * Returns true when the native Solstice synth plays the document. The
      * editor then disables each field that the synth does not read. The

@@ -225,7 +225,7 @@ std::vector<std::uint8_t> encodePluginState (const PluginState& state)
     if (state.mpe.mode < PluginMpeMode::Standard
         || state.mpe.mode > PluginMpeMode::Upper
         || state.mpe.memberChannels < 1
-        || state.mpe.memberChannels > 15)
+        || state.mpe.memberChannels > 15 || ! state.mpe.notes.valid())
         throw std::invalid_argument (
             "The Solstice MPE layout is not valid.");
     if (! synth::validPerformanceConfig (state.performanceConfig))
@@ -254,7 +254,7 @@ std::vector<std::uint8_t> encodePluginState (const PluginState& state)
     std::vector<std::uint8_t> bytes;
     bytes.reserve (
         fixedHeaderSize + requestedSize + acceptedSize + documentHeaderSize
-        + document.path.size() + document.savedDigest.size() + 5 + performanceSize + clockSize);
+        + document.path.size() + document.savedDigest.size() + 10 + performanceSize + clockSize);
     bytes.insert (bytes.end(), magic.begin(), magic.end());
     appendUint32 (bytes, stateFormatVersion);
     appendUint64 (bytes, requestedSize);
@@ -291,6 +291,11 @@ std::vector<std::uint8_t> encodePluginState (const PluginState& state)
     bytes.push_back (static_cast<std::uint8_t> (state.maqamTonic));
     bytes.push_back (state.clock.external);
     appendFloat (bytes, state.clock.userBpm);
+    bytes.push_back (static_cast<std::uint8_t> (state.mpe.notes.standardChannel));
+    bytes.push_back (static_cast<std::uint8_t> (state.mpe.notes.standardBend));
+    bytes.push_back (static_cast<std::uint8_t> (state.mpe.notes.memberBend));
+    bytes.push_back (static_cast<std::uint8_t> (state.mpe.notes.globalBend));
+    bytes.push_back (state.mpe.standardUpperZone);
     return bytes;
 }
 
@@ -371,7 +376,7 @@ PluginStateDecode decodePluginState (
         const auto recordSize = version >= 6 ? performanceSize : legacyPerformanceSize;
         const std::size_t tailSize = 2 + recordSize
             + (version >= 5 ? 3 : version == 4 ? 1 : 0)
-            + (version >= 7 ? clockSize : 0);
+            + (version >= 7 ? clockSize : 0) + (version >= 8 ? 5 : 0);
         if (size - documentEnd != tailSize || readUint16 (bytes + documentEnd) != recordSize
             || ! readPerformance (bytes + documentEnd + 2, recordSize, state.performanceConfig))
             return corrupt ("The Solstice performance settings are not valid.");
@@ -400,10 +405,18 @@ PluginStateDecode decodePluginState (
         }
         if (version >= 7)
         {
-            const auto* clock = bytes + size - clockSize;
+            const auto* clock = bytes + documentEnd + 2 + recordSize + 3;
             state.clock = {clock[0] == 1, readFloat (clock + 1)};
             if (clock[0] > 1 || ! state.clock.valid())
                 return corrupt ("The Solstice clock settings are not valid.");
+            if (version >= 8)
+            {
+                const auto* notes = clock + clockSize;
+                state.mpe.notes = {notes[0], notes[1], notes[2], notes[3]};
+                if (! state.mpe.notes.valid() || notes[4] > 1)
+                    return corrupt ("The Solstice note settings are not valid.");
+                state.mpe.standardUpperZone = notes[4] != 0;
+            }
         }
     }
     const auto* const path = tail + documentHeaderSize;

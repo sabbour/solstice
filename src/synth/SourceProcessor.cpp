@@ -753,7 +753,8 @@ public:
         config.grainReverseChance = bounded (config.grainReverseChance, 0.0F, 1.0F, 0.5F);
         config.noiseWidth = bounded (config.noiseWidth, 0.0F, 1.0F);
         config.noiseDensity = bounded (config.noiseDensity, 0.0F, 1.0F, 1.0F);
-        config.mpePitchBendRange = bounded (config.mpePitchBendRange, 0.0F, 48.0F);
+        config.mpePitchBendRange = bounded (config.mpePitchBendRange, 0.0F, 96.0F);
+        presetBendRange = config.mpePitchBendRange;
         if (! std::isfinite (config.mpe.glidePitchWeight))
             config.mpe.glidePitchWeight = 0.0F;
         if (! std::isfinite (config.mpe.strikeAmpEnvelopeWeight))
@@ -770,6 +771,7 @@ public:
         clearRouteCache();
         channelSlide.fill (detail::defaultMpeSlide);
         channelGlide = {};
+        channelGlobalBend = {};
         channelPress = {};
         nextVoiceSerial = 0;
     }
@@ -844,8 +846,19 @@ public:
     }
 
     void beginPresetBlock (
-        const std::array<float, 5>& performance, const double tempoBpm) noexcept
+        const std::array<float, 5>& performance, const double tempoBpm,
+        const int bendRange, const int globalRange) noexcept
     {
+        const float range = bendRange < 0 ? presetBendRange : static_cast<float> (bendRange);
+        if (range != config.mpePitchBendRange || globalRange != globalBendRange)
+        {
+            config.mpePitchBendRange = range;
+            globalBendRange = globalRange;
+            invalidateRoutes();
+            for (auto& voice : voices)
+                if (voice.active)
+                    updateVoicePitch (voice);
+        }
         for (std::size_t i = 0; i < performanceValues.size(); ++i)
         {
             const auto value = std::isfinite (performance[i])
@@ -1339,6 +1352,7 @@ public:
         {
             channelSlide = slidePeer->channelSlide;
             channelGlide = slidePeer->channelGlide;
+            channelGlobalBend = slidePeer->channelGlobalBend;
             channelPress = slidePeer->channelPress;
         }
         for (std::size_t slot = 0; slot < voices.size(); ++slot)
@@ -1608,6 +1622,7 @@ private:
                 * static_cast<double> (config.mpe.glidePitchWeight)
                 * static_cast<double> (2.0F * routeValue - 1.0F);
         }
+        pitchBend += channelGlobalBend[static_cast<std::size_t> (voice.channel - 1)] * globalBendRange;
         pitchBend += voice.portamentoOffsetSemitones;
         // Equator2 adds Fine routes as 99 cents per unit on top of the cubic stored Fine.
         const auto fineCents = 99.0 * (static_cast<double> (voice.fineValue)
@@ -1926,7 +1941,7 @@ private:
         }
         case MidiEvent::Type::PitchBend:
             if (event.value >= 0 && event.value <= 16383)
-                pitchBend (event.channel, event.value, event.performanceSerial);
+                pitchBend (event.channel, event.value, event.performanceSerial, event.globalBend);
             return;
         case MidiEvent::Type::ControlChange:
             if (event.controller == 74 && event.value >= 0 && event.value <= 127)
@@ -2322,15 +2337,16 @@ private:
         voice.releaseStartEnvelope = voice.envelope;
     }
 
-    void pitchBend (const int channel, const int value, const std::uint64_t serial = 0) noexcept
+    void pitchBend (const int channel, const int value, const std::uint64_t serial, const bool global) noexcept
     {
         const auto bend = static_cast<float> (value - 8192) / 8192.0F;
         if (serial == 0)
-            channelGlide[static_cast<std::size_t> (channel - 1)] = bend;
+            (global ? channelGlobalBend : channelGlide)[static_cast<std::size_t> (channel - 1)] = bend;
         for (auto& voice : voices)
             if (voice.active && voice.gate && voice.channel == channel && (serial == 0 || voice.serial == serial))
             {
-                voice.mpe.glide = bend;
+                if (! global)
+                    voice.mpe.glide = bend;
                 updateVoicePitch (voice);
             }
     }
@@ -3928,6 +3944,9 @@ private:
     bool noiseSegmentPending = false;
     std::array<int, 16> channelSlide {};
     std::array<float, 16> channelGlide {};
+    std::array<float, 16> channelGlobalBend {};
+    float presetBendRange = 48.0F;
+    int globalBendRange = 12;
     std::array<float, 16> channelPress {};
     std::unique_ptr<VoiceFilters> filters;
     std::array<detail::Biquad, 2> wavetableShape;
@@ -3978,9 +3997,10 @@ void SourceProcessor::processBlock (
 }
 
 void SourceProcessor::beginPresetBlock (
-    const std::array<float, 5>& performance, const double tempoBpm) noexcept
+    const std::array<float, 5>& performance, const double tempoBpm,
+    const int bendRange, const int globalRange) noexcept
 {
-    impl->beginPresetBlock (performance, tempoBpm);
+    impl->beginPresetBlock (performance, tempoBpm, bendRange, globalRange);
 }
 
 void SourceProcessor::processPresetEvent (
