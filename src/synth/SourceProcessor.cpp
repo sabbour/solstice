@@ -1593,6 +1593,12 @@ private:
         rightBaseGain = level * sourcePanGain (config.pan);
     }
 
+    [[nodiscard]] float sourceLevelGain (const float normalized) const noexcept
+    {
+        const auto bounded = std::clamp (normalized, 0.0F, 1.0F);
+        return config.legacyLevelGate ? bounded : mixerGain (bounded);
+    }
+
     void updateVoicePitch (Voice& voice) const noexcept
     {
         double pitchBend = 0.0;
@@ -2213,7 +2219,7 @@ private:
             selected->noiseState = 1;
         selected->serial = serial;
         // The first tick ramps from the unmodulated Source Level gain.
-        selected->levelTickGain = mixerGain (normalizedLevel);
+        selected->levelTickGain = sourceLevelGain (normalizedLevel);
         const auto index = static_cast<std::size_t> (selected - voices.data());
         if (sineWarmupPending[index])
         {
@@ -3711,8 +3717,7 @@ private:
             {
                 const auto offset = envelopeLevelTicks
                     ? voice.levelTickOffset : voice.normalizedLevelOffset;
-                const auto target = mixerGain (std::clamp (
-                    normalizedLevel + offset, 0.0F, 1.0F));
+                const auto target = sourceLevelGain (normalizedLevel + offset);
                 voice.levelTickStep = (target - voice.levelTickGain) / static_cast<float> (tick);
                 voice.levelTickCountdown = tick;
                 voice.levelTickHeld = holdGridFrames - holdGridPosition < tick;
@@ -3732,8 +3737,8 @@ private:
         }
         else if (voice.normalizedLevelOffset != 0.0F || voice.pan != config.pan)
         {
-            auto level = mixerGain (std::clamp (
-                normalizedLevel + voice.normalizedLevelOffset, 0.0F, 1.0F)) * sineWarmupGain (voice);
+            auto level = sourceLevelGain (
+                normalizedLevel + voice.normalizedLevelOffset) * sineWarmupGain (voice);
             if (config.source == SourceType::Sampler && config.normalizeSample)
                 level *= 3.9810717F;
             frame.left *= level * sourcePanGain (-voice.pan);

@@ -285,7 +285,6 @@ Parameters legacyParameters (const preset::PresetDocument& document)
     copy ("Legacy FM Configuration", "FM Configuration", "0");
     copy ("Legacy FM Depth A", "FM Depth A", "0");
     copy ("Legacy FM Depth B", "FM Depth B", "0");
-    parameters["Legacy Level Gate"] = "1";
     copy ("Filter Routing Type", "Filter Block Configuration", "0");
     copy ("Slide Absolute To Relative Mode Enabled",
           "Slide Absolute To Relative Mode Enabled", "1");
@@ -973,7 +972,9 @@ bool compileSource (RuntimeSource& source, const Parameters& parameters, std::si
     config.pitchKeytracking = raw ("Pitch Keytracking Enabled", 1.0) > 0.5;
     config.pan = static_cast<float> (std::clamp (raw ("Pan"), -1.0, 1.0));
     config.performance.normalizedLevel = unit ("Level", index == 0 ? 0.659695 : 0.661516);
-    config.level = mixerGain (config.performance.normalizedLevel);
+    config.level = config.legacyLevelGate
+        ? config.performance.normalizedLevel
+        : mixerGain (config.performance.normalizedLevel);
     for (std::size_t i = 0; i < source.sends.size(); ++i)
     {
         source.sendValues[i] = unit ("to " + std::string (busNames[i]) + " Mixer Gain");
@@ -2666,10 +2667,9 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
     RuntimePresetResult result;
     for (std::size_t i = 0; i < runtime.sources.size(); ++i)
     {
+        runtime.sources[i].config.legacyLevelGate = legacy;
         if (! compileSource (runtime.sources[i], parameters, i, presetSemitones))
             result.diagnostics.push_back ({RuntimePresetError::UnsupportedSourceType, i + 1, {}});
-        runtime.sources[i].config.legacyLevelGate =
-            number (parameters, "Legacy Level Gate") > 0.5;
         runtime.sources[i].config.legacyOutputEnvelope = legacy;
         // Equator2 uses the same additive Comb for Filter 1, Filter 2 and the source filters.
         runtime.sources[i].config.filter = compileFilter (

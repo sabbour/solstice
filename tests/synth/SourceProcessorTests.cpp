@@ -6570,20 +6570,23 @@ TEST_CASE("Equator 1 envelope times use the Equator 1 time range")
 TEST_CASE("Equator 1 Amp Envelope Level sets the gain once through the level route")
 {
     // In Equator2, Amp Envelope Level 0.5 gives the same level as a route weight of 0.5.
-    const auto document = [] (const char* weight, const char* level)
+    const auto document = [] (
+        const char* weight, const char* level, const char* sourceLevel = "1")
     {
-        return std::string (
+        return std::string {
             "<EQUATOR_PRESET version=\"1.9.3\" uuid=\"00000000000000000000000000000052\" tags=\"fixture\">\n"
             "  <MODMATRIX>\n"
-            "    <CONNECTION source=\"Amp Envelope:0\" dest=\"Oscillator Level:0\" weight=\"") + weight
-            + "\" mapping=\"0\"/>\n"
+            "    <CONNECTION source=\"Amp Envelope:0\" dest=\"Oscillator Level:0\" weight=\""}
+            + weight + "\" mapping=\"0\"/>\n"
             "  </MODMATRIX>\n"
             "  <PARAM id=\"OSC 1Enabled\" value=\"1\"/>\n"
-            "  <PARAM id=\"OSC 1Level\" value=\"1\"/>\n"
+            "  <PARAM id=\"OSC 1Level\" value=\""
+            + sourceLevel + "\"/>\n"
             "  <PARAM id=\"OSC 1Waveform\" value=\"7\"/>\n"
             "  <PARAM id=\"OSC 1Dry\" value=\"1\"/>\n"
             "  <PARAM id=\"Amp EnvelopeSustain\" value=\"1\"/>\n"
-            "  <PARAM id=\"Amp EnvelopeLevel\" value=\"" + level + "\"/>\n"
+            "  <PARAM id=\"Amp EnvelopeLevel\" value=\""
+            + level + "\"/>\n"
             "  <PARAM id=\"PresetLevel\" value=\"0.8\"/>\n"
             "</EQUATOR_PRESET>\n";
     };
@@ -6599,9 +6602,13 @@ TEST_CASE("Equator 1 Amp Envelope Level sets the gain once through the level rou
     const auto full = render (document ("1", "1"));
     const auto weighted = render (document ("0.5", "1"));
     const auto lowered = render (document ("1", "0.5"));
+    const auto staticFull = render (document ("0", "1"));
+    const auto staticHalf = render (document ("0", "1", "0.5"));
     REQUIRE(full > 0.0);
     CHECK(weighted < full);
     CHECK(lowered == doctest::Approx (weighted).epsilon (0.01));
+    CHECK(weighted == doctest::Approx (0.5 * full).epsilon (0.01));
+    CHECK(staticHalf == doctest::Approx (0.5 * staticFull).epsilon (0.01));
 }
 
 TEST_CASE("Equator 1 Noise plays at the same level for each note velocity")

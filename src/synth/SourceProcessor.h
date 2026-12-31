@@ -132,6 +132,7 @@ struct SourceProcessorConfig
 {
     SourceType source = SourceType::Sine;
     float level = 0.2F; // 0 to 1.
+    // Equator 1 Source Level and its routes use linear gain.
     bool legacyLevelGate = false;
     // Equator 1 presets have no output routes. Studio Player ends each voice with the Amp
     // Envelope, but only the level routes set its gain. Other presets play at full level
