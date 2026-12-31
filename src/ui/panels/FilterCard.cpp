@@ -361,4 +361,13 @@ void FilterCard::paint(juce::Graphics& graphics)
     drawInsetFrame(graphics, tone_.getBounds().toFloat());
 }
 
+void FilterCard::paintOverChildren(juce::Graphics& graphics)
+{
+    if (poweredOff())
+    {
+        graphics.setColour(colour(tokens::colour::inactiveVeil));
+        graphics.fillRoundedRectangle(getLocalBounds().toFloat(), tokens::size::tileRadius);
+    }
+}
+
 } // namespace solstice::ui

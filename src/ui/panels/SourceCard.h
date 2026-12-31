@@ -199,6 +199,8 @@ public:
     void resized() override;
     /** Draws the row surface and the selection accent. JUCE calls it on the message thread. */
     void paint(juce::Graphics&) override;
+    /** Dims all row controls when power is off. JUCE calls it on the message thread. */
+    void paintOverChildren(juce::Graphics&) override;
     /** Sends the click on the row background. JUCE calls it on the message thread. */
     void mouseDown(const juce::MouseEvent&) override;
 

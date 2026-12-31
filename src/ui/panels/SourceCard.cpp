@@ -662,6 +662,15 @@ void SourceCard::paint(juce::Graphics& graphics)
     }
 }
 
+void SourceCard::paintOverChildren(juce::Graphics& graphics)
+{
+    if (poweredOff())
+    {
+        graphics.setColour(colour(tokens::colour::inactiveVeil));
+        graphics.fillRoundedRectangle(getLocalBounds().toFloat(), tokens::size::tileRadius);
+    }
+}
+
 void SourceCard::mouseDown(const juce::MouseEvent& event)
 {
     rowClicked(event);

@@ -157,6 +157,15 @@ public:
         graphics.fillRect(getLocalBounds().withTrimmedTop(headerHeight()).reduced(1));
     }
 
+    void dimIfInactive(juce::Graphics& graphics) const
+    {
+        if (!active_)
+        {
+            graphics.setColour(colour(tokens::colour::inactiveVeil));
+            graphics.fillRoundedRectangle(getBounds().toFloat(), tokens::size::tileRadius);
+        }
+    }
+
     Toggle power;
 
 private:
@@ -1109,6 +1118,10 @@ void PerformancePanel::paintOverChildren(juce::Graphics& graphics)
         graphics.setColour(colour(tokens::colour::secondaryInk));
         graphics.drawLine(pad.getRight() + tokens::space::sm, y, static_cast<float>(row.getX() - tokens::space::xs), y, tokens::size::hairline);
     }
+
+    // Include the labels and marks that the page draws over the module controls.
+    for (const auto* module : { &p.chords, &p.arp, &p.effects })
+        module->dimIfInactive(graphics);
 }
 
 void PerformancePanel::resized()
