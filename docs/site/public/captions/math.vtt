@@ -1,0 +1,105 @@
+WEBVTT
+
+1
+00:00:00.150 --> 00:00:03.134
+A quick squeeze can make a note bloom slowly.
+
+2
+00:00:03.134 --> 00:00:05.455
+Start with a sawtooth in Source one.
+
+3
+00:00:09.150 --> 00:00:10.595
+Turn on Filter one.
+
+4
+00:00:10.595 --> 00:00:14.570
+Set its low pass cutoff near four hundred and fifty hertz.
+
+5
+00:00:20.150 --> 00:00:23.000
+In Math one, change Add to Lag.
+
+6
+00:00:23.000 --> 00:00:26.664
+This operation smooths sudden changes in the first input.
+
+7
+00:00:29.150 --> 00:00:31.371
+Turn Scale Factor all the way up.
+
+8
+00:00:31.371 --> 00:00:34.543
+Keep the first input and the Lag knob at zero.
+
+9
+00:00:37.150 --> 00:00:38.475
+Open Mod Matrix.
+
+10
+00:00:38.475 --> 00:00:41.125
+Choose Press one as the source.
+
+11
+00:00:41.125 --> 00:00:45.541
+For the destination, select Math one, then Source one Amount.
+
+12
+00:00:45.541 --> 00:00:46.866
+Add the connection.
+
+13
+00:00:48.150 --> 00:00:50.985
+Set that amount to plus one hundred percent.
+
+14
+00:00:50.985 --> 00:00:54.882
+Add a second connection from Math one to Filter one Cutoff.
+
+15
+00:00:57.150 --> 00:01:00.414
+Leave this second amount at plus fifty percent.
+
+16
+00:01:00.414 --> 00:01:02.045
+Return to Mod Panels.
+
+17
+00:01:04.150 --> 00:01:07.384
+Hold a key on an M P E controller.
+
+18
+00:01:07.384 --> 00:01:08.462
+Press harder twice.
+
+19
+00:01:18.150 --> 00:01:19.778
+Hear that sharp change?
+
+20
+00:01:19.778 --> 00:01:22.220
+Turn Lag up to sixty percent.
+
+21
+00:01:22.220 --> 00:01:24.663
+Keep both connection amounts the same.
+
+22
+00:01:27.150 --> 00:01:29.132
+Try the same two squeezes.
+
+23
+00:01:29.132 --> 00:01:31.907
+Listen as the brightness fades between them.
+
+24
+00:01:42.150 --> 00:01:43.818
+Pressure supplies the movement.
+
+25
+00:01:43.818 --> 00:01:46.737
+Lag sets how fast the filter follows.
+
+26
+00:01:46.737 --> 00:01:50.073
+For a smaller sweep, lower the second amount.

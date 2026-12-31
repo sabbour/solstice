@@ -1,3 +1,7 @@
+<script setup>
+import GuideVideo from '../.vitepress/theme/GuideVideo.vue'
+</script>
+
 # Sources
 
 A source makes the signal at the start of a voice. A wavetable repeats a stored cycle, a sampler or granular source reads a recording, and a noise source produces an irregular signal. The source sets the frequencies that later stages receive.
@@ -35,6 +39,8 @@ When you save the preset, it keeps your choice in the Equator2 format, so Equato
 
 ## Wavetable scanning and cycle shape
 
+<GuideVideo clip="wavetable" title="Sweep through a wavetable and add width with Unison" />
+
 A wavetable stores a series of single-cycle waveforms called frames. The oscillator reads one cycle repeatedly at the note frequency. A sine wave contains just that frequency, called the fundamental. A more complex cycle adds harmonics at whole-number multiples of the fundamental. `WT Pos` moves between frames and changes that harmonic balance without changing the pitch. A modulation route to `WT Pos` scans the table as a note plays.
 
 With `MORPH` on, the oscillator interpolates between adjacent frames. A position halfway between two frames gives each frame equal weight. With `MORPH` off, the oscillator switches between frames instead of using intermediate shapes. `Symmetry` warps the phase within each cycle at the current position. The warp stretches one part of the cycle and compresses another. This changes the harmonics without changing the cycle rate.
@@ -62,6 +68,8 @@ A complex modulator adds more frequency components than a single sine wave. `M` 
 The ring modulator has a separate output row on [Routing](/guide/routing). Direct sends from either source can put the original tones back in the mix.
 
 ## Samples, grains, and noise
+
+<GuideVideo clip="sampler" title="Change the attack of a guitar sample" />
 
 A Sampler reads a recording. The expanded Sampler shows the recording across the panel, with the instrument name at the lower right and a line at `Start Offset`. `Start Offset` skips part of the recording at note-on. `+12DB BOOST` raises the sample level by 12 dB when it is on.
 

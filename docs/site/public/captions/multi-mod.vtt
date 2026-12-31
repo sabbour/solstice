@@ -1,0 +1,113 @@
+WEBVTT
+
+1
+00:00:00.150 --> 00:00:03.296
+How do you turn a single sweep into a pulse?
+
+2
+00:00:03.296 --> 00:00:05.498
+Start with a sawtooth in Source one.
+
+3
+00:00:08.150 --> 00:00:09.979
+Choose a low pass filter.
+
+4
+00:00:09.979 --> 00:00:12.905
+Set Cut near four hundred and fifty hertz.
+
+5
+00:00:19.150 --> 00:00:20.804
+Select Multi Mod one.
+
+6
+00:00:20.804 --> 00:00:25.353
+This triangle rises to a peak, then falls back to zero.
+
+7
+00:00:25.353 --> 00:00:27.420
+Its height will control brightness.
+
+8
+00:00:29.150 --> 00:00:30.520
+Open Mod Matrix.
+
+9
+00:00:30.520 --> 00:00:33.718
+Choose Multi Mod one as the source.
+
+10
+00:00:33.718 --> 00:00:37.372
+For the destination, choose Filter one, then Cutoff.
+
+11
+00:00:37.372 --> 00:00:38.743
+Add the connection.
+
+12
+00:00:39.150 --> 00:00:41.990
+Keep the amount at plus fifty percent.
+
+13
+00:00:41.990 --> 00:00:43.612
+Return to Mod Panels.
+
+14
+00:00:46.150 --> 00:00:47.466
+Choose One Shot.
+
+15
+00:00:47.466 --> 00:00:48.783
+Leave Sync off.
+
+16
+00:00:48.783 --> 00:00:51.854
+Turn Frequency down to half a hertz.
+
+17
+00:00:51.854 --> 00:00:54.048
+One pass takes two seconds.
+
+18
+00:00:56.150 --> 00:00:57.423
+Hold one note.
+
+19
+00:00:57.423 --> 00:00:59.121
+Listen past the peak.
+
+20
+00:01:08.150 --> 00:01:09.777
+Change One Shot to Loop.
+
+21
+00:01:09.777 --> 00:01:11.729
+Turn Trigger on so each new
+
+22
+00:01:11.729 --> 00:01:13.681
+note starts at the left edge.
+
+23
+00:01:18.150 --> 00:01:20.064
+Count the bright peaks this time.
+
+24
+00:01:30.150 --> 00:01:33.699
+Move the left loop handle a quarter of the way across.
+
+25
+00:01:33.699 --> 00:01:35.957
+Move the right handle to three quarters.
+
+26
+00:01:41.150 --> 00:01:44.034
+Listen for a quicker pulse after the first rise.
+
+27
+00:01:53.150 --> 00:01:56.195
+The middle half takes just one second to repeat.
+
+28
+00:01:56.195 --> 00:01:59.577
+Lower Level for a softer pulse at that same speed.
