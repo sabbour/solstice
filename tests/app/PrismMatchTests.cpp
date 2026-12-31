@@ -474,6 +474,59 @@ TEST_CASE("PRISM keeps chord voices and noise bursts in a drum part")
     CHECK(refinementLoss(full, chord(4.0)) < refinementLoss(full, single));
 }
 
+TEST_CASE("PRISM native selection keeps a playable sound when silence scores higher")
+{
+    const auto reference = spectralAudio(12000, [](auto frame, auto) {
+        return spectralTone(frame, 375.0);
+    });
+    const auto playable = spectralAudio(reference.frames, [](auto frame, auto) {
+        return spectralTone(frame, 3000.0);
+    });
+    const auto silence = spectralAudio(reference.frames);
+    const auto silentLoss = refinementLoss(reference, silence);
+    const auto playableLoss = refinementLoss(reference, playable);
+    REQUIRE(silentLoss < playableLoss);
+
+    const auto original = proofDocument(0.25);
+    app::PrismProposalMatchRequest request;
+    request.clips[0] = {reference, {{0.0, 0.2, 66, 370.0, 1.0F}}};
+    request.proposals = {{original, {}, {}, {}, 1, true}};
+    request.refinementGenerations = 150;
+    const auto edit = proofDocument(0.65);
+    auto expected = original;
+    SUBCASE("Silent Factory edit") {
+        request.proposals.push_back({edit, {}, {}, {}, 1, false});
+    }
+    SUBCASE("Silent Factory original with a playable edit") {
+        request.proposals.push_back({edit, {}, {}, {}, 1, false});
+        expected = edit;
+    }
+    SUBCASE("Silent refinement draw") {
+        request.trial = [&](auto generation, auto, auto, const auto& audio) {
+            if (generation != 0)
+                CHECK(audio.front().samples == silence.samples);
+        };
+    }
+    SUBCASE("No playable Factory candidate") {
+        bool reported = false;
+        const auto result = app::runPrismProposalMatch(request,
+            [&](const auto&, const auto&, const auto&) { return silence; }, [] { return true; },
+            [&] { return reported; }, [&](const auto&) { reported = true; });
+        CHECK_FALSE(reported);
+        CHECK_FALSE(result.candidateDocument);
+        return;
+    }
+    std::size_t scored = 0;
+    request.scored = [&](auto renders, auto, auto) { scored = renders; };
+    const auto result = app::runPrismProposalMatch(request,
+        [&](const auto& document, const auto&, const auto&) {
+            return &document == expected.get() ? playable : silence;
+        }, [] { return true; }, [&] { return scored >= 2; });
+    REQUIRE(result.status == app::PrismFieldMatchStatus::Cancelled);
+    CHECK(result.candidateDocument == expected);
+    CHECK(result.after.loss == doctest::Approx(playableLoss));
+}
+
 TEST_CASE("PRISM factory keeps the quieter matching proposal when refinement stops")
 {
     const auto original = proofDocument(0.25);

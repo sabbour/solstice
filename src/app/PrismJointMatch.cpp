@@ -271,18 +271,6 @@ PrismAudioScore meanScore(const std::vector<PrismAudioScore>& scores)
     return { true, loss, std::floor(100.0 / (1.0 + loss)) };
 }
 
-bool improvesAll(
-    const std::vector<PrismAudioScore>& candidate,
-    const std::vector<PrismAudioScore>& baseline)
-{
-    if (candidate.size() != baseline.size())
-        return false;
-    for (std::size_t index = 0; index < candidate.size(); ++index)
-        if (candidate[index].loss > baseline[index].loss)
-            return false;
-    return true;
-}
-
 PrismPairMatchResult failure(
     const PrismFieldMatchStatus status, std::string error = {})
 {
@@ -302,6 +290,19 @@ struct ScoredDocument
     std::vector<PrismRenderAudio> audio;
     std::string factoryName;
     std::size_t render = 0;
+    std::array<bool, 2> missingSound {};
+
+    bool playable() const { return ! missingSound[0] && ! missingSound[1]; }
+
+    bool improves(const ScoredDocument& baseline) const
+    {
+        if (! playable() || clips.size() != baseline.clips.size())
+            return false;
+        for (std::size_t i = 0; i < clips.size(); ++i)
+            if (! baseline.missingSound[i] && clips[i].loss > baseline.clips[i].loss)
+                return false;
+        return ! baseline.playable() || mean.loss < baseline.mean.loss;
+    }
 };
 
 class Search
@@ -367,8 +368,10 @@ public:
                 return fail(PrismFieldMatchStatus::RenderFailed, *candidateError);
             }
             result.clips.push_back(score);
-            if (native_)
+            if (native_) {
+                result.missingSound[result.audio.size()] = audio.silent() && ! clip.reference->silent();
                 result.audio.push_back(audio);
+            }
         }
         result.mean = meanScore(result.clips);
         result.render = renders;
@@ -418,8 +421,7 @@ public:
                             return best;
                         continue;
                     }
-                    if (point.mean.loss < best.mean.loss
-                        && improvesAll(point.clips, best.clips)) {
+                    if (point.improves(best)) {
                         point.changes = best.changes;
                         const auto existing = std::find_if(
                             point.changes.begin(), point.changes.end(),
@@ -514,7 +516,7 @@ struct RankedSounds
             || ! point.document->valid() || ! point.document->bytes())
             return;
         for (const auto& clip : audio)
-            if (std::none_of(clip.samples.begin(), clip.samples.end(), [](float sample) { return sample != 0.0f; }))
+            if (clip.silent())
                 return;
         for (const auto& sound : sounds) {
             if (*sound.match.candidateDocument->bytes() == *point.document->bytes()
@@ -522,8 +524,7 @@ struct RankedSounds
                     [](const auto& a, const auto& b) { return a.samples == b.samples; }))
                 return;
         }
-        const auto improved = point.mean.loss < original.mean.loss && improvesAll(point.clips, original.clips);
-        auto match = proposalResult(original, point, clips, renders, improved);
+        auto match = proposalResult(original, point, clips, renders, point.improves(original));
         const auto position = std::find_if(sounds.begin(), sounds.end(), [&](const auto& sound) {
             return point.mean.loss < sound.match.after.loss;
         });
@@ -811,13 +812,12 @@ PrismPairMatchResult runPrismProposalMatch(
         if (proposal.original) {
             point.factoryName = proposal.source;
             originals.emplace(proposal.classId, point);
-            if (! selected || point.mean.loss < selected->mean.loss) {
+            if (point.playable() && (! selected || point.mean.loss < selected->mean.loss)) {
                 selected = point;
                 selectedOriginal = point;
                 edited = false;
             }
-        } else if (point.mean.loss < original->second.mean.loss
-                   && improvesAll(point.clips, original->second.clips)
+        } else if (point.improves(original->second)
                    && (! selected || point.mean.loss < selected->mean.loss)) {
             selected = std::move(point);
             selectedOriginal = original->second;
@@ -2620,12 +2620,16 @@ PrismPairMatchResult scratchMatch(const std::shared_ptr<const preset::PresetDocu
                        search.problem ? search.problem->second : "The PRISM From scratch candidate render failed.");
     RankedSounds ranked {publish, prepared, {}};
     ranked.insert(initial, initial, search.renders, initial.audio);
-    if (scored) scored(search.renders, initial.mean.score, initial.mean.score);
-    if (preview) preview(search.renders, initial.audio);
+    if (scored) scored(search.renders, initial.mean.score, initial.playable() ? initial.mean.score : 0.0);
+    if (preview && initial.playable()) preview(search.renders, initial.audio);
     if (trial) trial(0, 0, search.renders, initial.audio);
-    if (progress) progress(proposalResult(initial, initial, prepared, search.renders, false));
+    const auto startingResult = [&] {
+        return initial.playable() ? proposalResult(initial, initial, prepared, search.renders, false)
+            : failure(PrismFieldMatchStatus::RenderFailed, "The PRISM From scratch candidate is silent.");
+    };
+    if (progress && initial.playable()) progress(startingResult());
     if (decoded.controls.empty())
-        return proposalResult(initial, initial, prepared, search.renders, false);
+        return startingResult();
     PrismRefinementRequest refinement;
     refinement.document = decoded.document;
     refinement.initialAudio = initial.audio;
@@ -2654,10 +2658,12 @@ PrismPairMatchResult scratchMatch(const std::shared_ptr<const preset::PresetDocu
         refinement.controls.erase(std::remove(refinement.controls.begin(), refinement.controls.end(),
             "Amp Envelope Release"), refinement.controls.end());
     if (refinement.controls.empty())
-        return proposalResult(initial, initial, prepared, search.renders, false);
+        return startingResult();
     for (std::size_t index = 0; index < clips.size(); ++index)
         refinement.clips.push_back({std::to_string(index), clips[index]});
     const auto snapshot = [&](const PrismRefinementResult& native) {
+        if (! native.best.document && ! initial.playable())
+            return startingResult();
         auto best = initial;
         if (native.best.document) {
             best.document = native.best.document;

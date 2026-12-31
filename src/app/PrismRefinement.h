@@ -99,9 +99,11 @@ struct PrismRefinementResult
  * Refines an already selected immutable document with native CMA-ES and full-clip scoring.
  * A worker calls this synchronously. An empty renderer uses renderPrismNotes. The inputs
  * and callbacks remain caller-owned. current is optional; when present it must stay true.
- * Cancelled or stale work retains complete snapshots. An invalid candidate, render, or
- * score stops the search and reports the cause. progress receives each complete improvement
- * synchronously; it must return promptly and not call back into the search. Invalid supplied
+ * A silent render for a reference with sound counts as a trial but cannot win.
+ * If no trial qualifies, best stays empty. Cancelled or stale work retains the best eligible snapshot.
+ * An invalid candidate, render, or score stops the search and reports the cause.
+ * progress receives each complete improvement synchronously. It must return promptly
+ * and not call back into the search. Invalid supplied
  * baseline audio returns InvalidInput. Native renderers and opted-in custom renderers
  * can run on two evaluation workers. All workers join before return. The search calls
  * current, cancelled, and progress only on the calling thread. A worker renderer gets

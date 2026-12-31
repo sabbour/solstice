@@ -3,6 +3,7 @@
 #include "PrismNoteAnalysis.h"
 #include "../prism/PrismCmaEs.h"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -30,6 +31,11 @@ struct PrismRenderAudio {
         return error.empty() && sampleRate != 0 && channels != 0 && frames != 0
             && samples.size() % channels == 0
             && samples.size() / channels == frames;
+    }
+
+    /** Any thread can check the complete render. Quiet samples in either channel count as sound. */
+    [[nodiscard]] bool silent() const noexcept {
+        return std::none_of(samples.begin(), samples.end(), [](float sample) { return sample != 0.0f; });
     }
 };
 
