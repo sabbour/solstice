@@ -1287,6 +1287,14 @@ void PrismPanel::send(PrismAction action)
         callback_(action);
 }
 
+void PrismPanel::setActivityElapsed(const juce::String& elapsed)
+{
+    model_.activityElapsed = elapsed;
+    auto row = activity_.model();
+    row.statusText = elapsed;
+    activity_.setModel(row);
+}
+
 void PrismPanel::update()
 {
     const auto importing = model_.state == PrismImportState::Importing;
@@ -1295,12 +1303,18 @@ void PrismPanel::update()
     activity.title = model_.activity;
     activity.detail = model_.activityDetail.isNotEmpty() ? model_.activityDetail : juce::String("Copying the file and reading the waveform.");
     activity.busy = true;
+    activity.statusText = model_.activityElapsed;
+    activity.statusTone = StatusTone::Information;
     activity.trailingWidth = cancel_.preferredWidth(tokens::space::md) + tokens::space::md;
     activity_.setModel(activity);
     activity_.setVisible(importing);
     activityProgress_.setTitle(model_.activity + " progress");
-    activityProgress_.setValue(model_.activityProgress);
-    activityProgress_.setVisible(importing && model_.activityProgress >= 0.0);
+    const auto moving = importing && model_.activityElapsed.isNotEmpty() && model_.activityProgress < 0.0;
+    if (moving)
+        activityProgress_.setIndeterminate();
+    else
+        activityProgress_.setValue(model_.activityProgress);
+    activityProgress_.setVisible(moving || (importing && model_.activityProgress >= 0.0));
     cancel_.setVisible(importing);
     open_.setEnabled(!importing);
     tokenNotice_.setVisible(model_.needsHuggingFaceToken);

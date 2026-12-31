@@ -248,6 +248,8 @@ struct MatchClock
     double elapsed()
     {
         const std::lock_guard lock(mutex);
+        if (start == Clock::time_point {})
+            return 0.0;
         return std::chrono::duration<double>(paused.value_or(Clock::now()) - start).count();
     }
 
@@ -1121,6 +1123,8 @@ std::uint64_t PrismController::submit(JobKind kind, std::function<Outcome(const 
 
 void PrismController::begin(JobKind kind, const juce::String& activity, const juce::String& detail)
 {
+    if (kind == JobKind::Separate || kind == JobKind::Retry || kind == JobKind::Choose || kind == JobKind::Analyze)
+        modelJobStart_ = std::chrono::steady_clock::now();
     if (kind == JobKind::Match || kind == JobKind::Pair) {
         model_.match.timeLimitNotice.clear();
         model_.match.scores.clear();
@@ -1731,7 +1735,7 @@ void PrismController::startStemChoice()
             return outcome;
         },
         PrismJobClass::Heavy);
-    begin(JobKind::Choose, "Choosing the stem", "PRISM compares the stems at the pitches of the clip.");
+    begin(JobKind::Choose, "Choosing the stem", "MuScriptor finds the pitches for the stem comparison.");
 }
 
 void PrismController::selectStem(const juce::String& id)
@@ -2791,7 +2795,7 @@ void PrismController::startNoteAnalysis()
     begin(
         JobKind::Analyze,
         "Finding notes in " + model_.selectedStem.toUpperCase(),
-        "The first analysis downloads the selected MuScriptor model and its CPU runtime.");
+        "MuScriptor downloads the model and CPU runtime on first use.");
 }
 
 std::filesystem::path PrismController::selectedStemPath() const
@@ -2929,6 +2933,17 @@ void PrismController::drain()
     if (matchRun_ && matchRun_->token == activeToken_ && !jobCancelling_ && !rejectMatch_
         && (activeKind_ == JobKind::Pair ? pairCurrent(runningPairStart_) : matchCurrent(matchStart_)))
         readMatch();
+    if (model_.activityElapsed.isNotEmpty() && (modelJobStart_ || matchRun_)) {
+        const auto elapsed = modelJobStart_
+            ? std::chrono::duration<double>(std::chrono::steady_clock::now() - *modelJobStart_).count()
+            : matchRun_->clock.elapsed();
+        const auto text = clockText(std::floor(elapsed)) + " elapsed";
+        if (model_.activityElapsed != text) {
+            model_.activityElapsed = text;
+            panel_.setActivityElapsed(text);
+            updateTray();
+        }
+    }
     // A shown result describes the preset that it started from, so a later edit makes it old.
     if (activeKind_ != JobKind::Match && showsMatchResult() && presetSource_
         && presetSource_().generation != matchStart_.generation) {
@@ -3492,6 +3507,7 @@ void PrismController::finishJob(ui::PrismJobState state, const juce::String& det
 {
     lastJob_ = ui::PrismJobRow { {}, jobTitle_, detail, state };
     jobCancelling_ = false;
+    modelJobStart_.reset();
     model_.activityProgress = -1.0;
     trayClosed_ = false;
 }
@@ -3504,7 +3520,7 @@ void PrismController::updateTray()
         tray.current = ui::PrismJobRow { juce::String(activeJob_), jobTitle_,
                                          model_.matchPaused ? model_.match.timeLimitNotice : jobDetail_,
                                          jobCancelling_ ? ui::PrismJobState::Cancelling : ui::PrismJobState::Running,
-                                         model_.activityProgress };
+                                         model_.activityProgress, model_.activityElapsed };
         if (activeJob_ != trayJob_) {
             trayJob_ = activeJob_;
             trayClosed_ = false;
@@ -3714,6 +3730,10 @@ void PrismController::publish()
             match_.refinementIncomplete = true;
     }
     model_.matchPaused = paused;
+    if (jobCancelling_ || paused || (!modelJobStart_ && !running))
+        model_.activityElapsed.clear();
+    else if (model_.activityElapsed.isEmpty())
+        model_.activityElapsed = clockText(running ? std::floor(matchRun_->clock.elapsed()) : 0.0) + " elapsed";
     model_.canStartMatch = !busy() && presetSource_ && renderer_ && !selectedStemPath().empty()
         && noteAnalysis_.status == PrismNoteAnalysisStatus::Ready && !noteAnalysis_.notes.empty();
     model_.canSwitchResult = matchRun_ && matchRun_->both && (running || !busy());

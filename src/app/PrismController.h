@@ -25,6 +25,7 @@
 
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -734,6 +735,7 @@ private:
     // The title and detail of the active job for the job tray, and whether the user asked it to stop.
     juce::String jobTitle_;
     juce::String jobDetail_;
+    std::optional<std::chrono::steady_clock::time_point> modelJobStart_;
     bool jobCancelling_ = false;
     // A stem chip that the user selected during the stem choice, the note analysis, or the match. The job stops,
     // and this stem then replaces it.

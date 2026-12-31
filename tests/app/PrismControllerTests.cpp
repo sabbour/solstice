@@ -1127,11 +1127,20 @@ TEST_CASE("PRISM analyzes one selected cached stem, shows its notes, and clears 
     CHECK(model.selectedStem == "bass");
     CHECK(model.activity == "Finding notes in BASS");
     waitFor(prism, [&analyzer] { return analyzer.running.load(); });
+    CHECK(prism.panel().activityProgressBar().isIndeterminate());
+    CHECK(prism.jobTray().currentProgressBar().isIndeterminate());
+    const auto started = model.activityElapsed;
+    REQUIRE(started.isNotEmpty());
+    waitFor(prism, [&] { return model.activityElapsed != started; }, std::chrono::seconds(5));
+    CHECK(prism.jobTray().currentRow().model().statusText == model.activityElapsed);
     CHECK(analyzer.caller != std::this_thread::get_id());
     CHECK(analyzer.inputs.front().stemPath == prism.selectedStemPath());
     prism.act({ ui::PrismActionKind::Cancel, {} });
     waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
     CHECK(analyzer.sawCancel);
+    CHECK(model.activityElapsed.isEmpty());
+    CHECK_FALSE(prism.panel().activityProgressBar().isIndeterminate());
+    CHECK_FALSE(prism.jobTray().currentProgressBar().isIndeterminate());
     CHECK(prism.noteAnalysis().status == app::PrismNoteAnalysisStatus::Cancelled);
     CHECK(model.notesState == ui::PrismNotesState::Stopped);
     CHECK(model.notes.empty());
@@ -2003,8 +2012,12 @@ TEST_CASE("PRISM match time limit keeps the best Factory snapshot and distinguis
     CHECK(model.match.scores.back().best == 90);
     const auto firstRun = model.activeMatchRun;
     REQUIRE(firstRun != 0);
+    CHECK(prism.panel().activityProgressBar().isIndeterminate());
+    CHECK(prism.jobTray().currentProgressBar().isIndeterminate());
     limit.finishEdit("300");
     waitFor(prism, [&] { return model.matchPaused; });
+    CHECK(model.activityElapsed.isEmpty());
+    CHECK_FALSE(prism.jobTray().currentProgressBar().isVisible());
     REQUIRE_FALSE(model.match.scores.empty());
     CHECK(model.match.factoryPreset == "Warm Keys");
     CHECK(model.match.search.samples.empty());
@@ -2020,6 +2033,8 @@ TEST_CASE("PRISM match time limit keeps the best Factory snapshot and distinguis
     CHECK_FALSE(model.matchPaused);
     CHECK(model.activeMatchRun == firstRun);
     CHECK(model.activeMatchSeconds == 61);
+    CHECK(prism.panel().activityProgressBar().isIndeterminate());
+    CHECK(model.activityElapsed.isNotEmpty());
     CHECK(settings.getIntValue("prism.matchSeconds") == 300);
     waitFor(prism, [&] { return model.match.scores.back().renders == 301; });
     CHECK(model.match.scores.back().seconds < 2.0);
@@ -4867,6 +4882,9 @@ TEST_CASE("PRISM chooses a stem after separation, lets a chip replace it, and ke
     markAndSeparate(prism, "0-24000");
     waitFor(prism, [&] { return holding.load(); });
     CHECK(model.activity == "Choosing the stem");
+    CHECK(model.activityDetail.contains("MuScriptor"));
+    CHECK(prism.panel().activityProgressBar().isIndeterminate());
+    CHECK(prism.jobTray().currentProgressBar().isIndeterminate());
     prism.act({ ui::PrismActionKind::Cancel, {} });
     waitFor(prism, idle);
     hold = false;
@@ -5775,7 +5793,10 @@ TEST_CASE("PRISM separates each clip with its own model and shows the DeFormer s
 
     markClipWithKeyboard(prism);
     CHECK(model.activity == "Separating 0:00.0 to 0:00.1 with DeFormer");
+    CHECK(prism.panel().activityProgressBar().isIndeterminate());
     waitFor(prism, [&model] { return model.activityProgress == 0.5; });
+    CHECK_FALSE(prism.panel().activityProgressBar().isIndeterminate());
+    CHECK_FALSE(prism.jobTray().currentProgressBar().isIndeterminate());
     CHECK(model.activityDetail == "Separating with DeFormer");
     CHECK(prism.jobTray().model().current->progress == 0.5);
     deformer.hold = false;

@@ -39,6 +39,7 @@ struct PrismJobRow
     PrismJobState state { PrismJobState::Running };
     // The completed fraction of a running job from 0 to 1. A negative value means that the job gives no progress.
     double progress { -1.0 };
+    juce::String elapsed;
 };
 
 /**
@@ -62,7 +63,8 @@ struct PrismJobTrayModel
  * the PRISM panel is closed. It shows the title JOBS, the number of running
  * jobs, a close button, the current job with Cancel, and the result of the
  * last job. A progress bar below the current job shows its progress when it
- * is 0 or more. Cancel sends PrismActionKind::Cancel with the ID of the current
+ * is 0 or more. With elapsed time and no fraction, the bar shows a moving
+ * segment. Cancel sends PrismActionKind::Cancel with the ID of the current
  * job, and it is disabled while the job cancels. A mouse click sends the ID
  * of the job that showed when the button went down, so a job that ends while
  * the button is held is never replaced by the next job. A key or an

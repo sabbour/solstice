@@ -1413,15 +1413,22 @@ TEST_CASE("The PRISM panel shows the 12 DeFormer stems in wrapped rows and the p
     CHECK(actions[0].kind == PrismActionKind::SelectStem);
     CHECK(actions[0].value == "ac_guitar");
 
-    // A job without progress shows no bar. A job with progress shows the bar below the activity row.
+    // The model starts before it reports a fraction.
     model.state = PrismImportState::Importing;
     model.activity = "Separating 0:12.0 to 0:13.0 with DeFormer";
     panel.setModel(model);
     CHECK_FALSE(panel.activityProgressBar().isVisible());
+    model.activityElapsed = "0:03 elapsed";
+    panel.setModel(model);
+    REQUIRE(panel.activityProgressBar().isVisible());
+    CHECK(panel.activityProgressBar().isIndeterminate());
+    CHECK(panel.activityProgressBar().getAccessibilityHandler()->getValueInterface() == nullptr);
     model.activityProgress = 0.25;
     panel.setModel(model);
     REQUIRE(panel.activityProgressBar().isVisible());
     CHECK(panel.activityProgressBar().getValue() == 0.25);
+    CHECK_FALSE(panel.activityProgressBar().isIndeterminate());
+    CHECK(panel.activityProgressBar().getAccessibilityHandler()->getValueInterface() != nullptr);
     CHECK(panel.activityProgressBar().getY() >= panel.cancelButton().getBottom());
     model.state = PrismImportState::Idle;
     panel.setModel(model);
@@ -1439,10 +1446,18 @@ TEST_CASE("The PRISM job tray shows the progress of the current job below its ro
     CHECK_FALSE(tray.currentProgressBar().isVisible());
     const auto height = tray.getHeight();
 
+    model.current->elapsed = "0:08 elapsed";
+    tray.setModel(model);
+    CHECK(tray.currentProgressBar().isIndeterminate());
+    CHECK(tray.currentRow().model().statusText == "0:08 elapsed");
+    CHECK(tray.cancelButton().isEnabled());
+    const auto movingHeight = tray.getHeight();
     model.current->progress = 0.5;
     tray.setModel(model);
     REQUIRE(tray.currentProgressBar().isVisible());
     CHECK(tray.currentProgressBar().getValue() == 0.5);
+    CHECK_FALSE(tray.currentProgressBar().isIndeterminate());
+    CHECK(tray.getHeight() == movingHeight);
     CHECK(tray.currentProgressBar().getY() >= tray.currentRow().getBottom());
     CHECK(tray.getHeight() > height);
     CHECK(tray.getLocalBounds().contains(tray.currentProgressBar().getBounds()));

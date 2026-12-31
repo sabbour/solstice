@@ -943,6 +943,7 @@ TEST_CASE("The PRISM separator states match the committed snapshots on the full 
     downloading.activity = "Downloading DeFormer";
     downloading.activityDetail = "The first use downloads about 330 MB.";
     downloading.activityProgress = 0.4;
+    downloading.activityElapsed = "0:12 elapsed";
 
     const std::array<std::pair<const char*, const ui::PrismPanelModel*>, 2> states { {
         { "prism-separator", &separator },
@@ -1027,7 +1028,7 @@ TEST_CASE("The PRISM match mode row matches the committed snapshots on the full 
         running.activity = "Matching active controls";
         running.activityDetail = "Solstice plays the notes offline. The editor preset does not change.";
         running.canStartMatch = false;
-        running.activityProgress = 0.4;
+        running.activityElapsed = "0:33 elapsed";
         running.activeMatchRun = 42;
         running.activeMatchSeconds = 300;
         running.match.scores = { { 1, 0.4, 34, 34 }, { 5, 2.1, 53, 53 }, { 16, 6.5, 62, 62 },
@@ -1105,6 +1106,7 @@ TEST_CASE("The PRISM match mode row matches the committed snapshots on the full 
         CHECK(first->getX() < last->getX());
         checkSnapshot(shell, "prism-match-live-" + (width == 0 ? juce::String("canvas") : juce::String(width)), update);
         running.matchPaused = true;
+        running.activityElapsed.clear();
         running.state = ui::PrismImportState::Idle;
         running.match.timeLimitNotice = "Time limit reached. Select Continue +60 s to resume.";
         running.activity = "Time limit reached";
@@ -1154,8 +1156,8 @@ TEST_CASE("The PRISM job tray matches the committed snapshots on the full canvas
     const ui::HostStatusModel readyStatus { ui::HostState::Ready, "VST3 Ready", {} };
 
     ui::PrismJobTrayModel running;
-    running.current = ui::PrismJobRow { "7", "Separating 0:12.0 to 0:13.8", "The first separation downloads a 136 MB model.",
-                                        ui::PrismJobState::Running };
+    running.current = ui::PrismJobRow { "7", "Choosing the stem", "MuScriptor finds the pitches for the stem comparison.",
+                                        ui::PrismJobState::Running, -1.0, "0:08 elapsed" };
     running.last = ui::PrismJobRow { "", "Importing Night Drive stem.wav", "Open PRISM to see the result.", ui::PrismJobState::Done };
 
     ui::PrismJobTrayModel cancelling;
@@ -1170,6 +1172,7 @@ TEST_CASE("The PRISM job tray matches the committed snapshots on the full canvas
     progress.current = ui::PrismJobRow { "11", "Downloading DeFormer", "The first use downloads about 330 MB.",
                                          ui::PrismJobState::Running };
     progress.current->progress = 0.4;
+    progress.current->elapsed = "0:12 elapsed";
 
     const std::array<std::pair<const char*, const ui::PrismJobTrayModel*>, 3> states { {
         { "prism-job-tray", &running },
