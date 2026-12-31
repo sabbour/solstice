@@ -651,6 +651,33 @@ TEST_CASE("PRISM articulation uses one tight draw in both modes and respects mas
     }
 }
 
+TEST_CASE("PRISM articulation keeps the attack draw ahead of the other stages in small populations")
+{
+    auto input = request();
+    input.controls = {"Amp Envelope Release", "Amp Envelope Decay", "Amp Envelope Sustain", "Amp Envelope Attack"};
+    input.clips.front().clip = phrase();
+    input.initialAudio = {input.clips.front().clip.reference};
+    for (const auto& id : input.controls)
+        input.document = set(input.document, id, "0.4");
+    for (const auto population : {2u, 3u, 8u}) {
+        input.population = population;
+        const auto count = std::max(3u, population);
+        std::vector<std::vector<app::PrismFieldChange>> edits;
+        input.evaluated = [&](const auto&, auto, const auto& changes) { edits.push_back(changes); };
+        const auto result = app::runPrismRefinement(input, fake(), {}, [&] { return edits.size() == count; });
+        REQUIRE(result.renders == count);
+        REQUIRE(edits.size() == count);
+        REQUIRE(edits[2].size() == 1);
+        CHECK(edits[2].front().fieldId == "Amp Envelope Attack");
+        if (population == 8) {
+            REQUIRE(edits[6].size() == 1);
+            CHECK(edits[6].front().fieldId == "Amp Envelope Decay");
+            REQUIRE(edits[7].size() == 1);
+            CHECK(edits[7].front().fieldId == "Amp Envelope Release");
+        }
+    }
+}
+
 TEST_CASE("PRISM articulation selects a single envelope stage in the first population of both modes")
 {
     auto input = request();
