@@ -137,8 +137,18 @@ TEST_CASE("Every control has help and captured display facts")
     // Slice C-workflow, the 53 preset browser, SAVE AS, and banner topics of Slice D, and the 6 plug-in shell and MIDI
     // Settings topics of Solstice VST3 E, the 5 SEABOARD tab, page, and preset selector topics, the PRISM entry, and the
     // 2 update rows of the app menu, the 3 tuning selectors, Open ROLI folder on INSTALL, and the Tuning button.
-    CHECK(help.size() == catalog.size() + 8 + 54 + 3 + 60 + 4 + 5 + 40 + 53 + 6 + 5 + 1 + 2 + 3 + 1 + 1);
-    const auto checkWorkspaceHelp = [](std::string_view id, std::string_view title) {
+    constexpr std::pair<std::string_view, std::string_view> prismSettings[] {
+        {"audio.prism", "PRISM settings"},
+        {"prism.noteModel", "Note model"},
+        {"prism.license", "Review model license"},
+        {"prism.tokens", "Get a read token"},
+        {"prism.save-token", "Save token"},
+        {"prism.remove-token", "Remove token"},
+        {"prism.audio", "Audio and MIDI"}
+    };
+    CHECK(help.size() == catalog.size() + 8 + 54 + 3 + 60 + 4 + 5 + 40 + 53 + 6 + 5 + 1 + 2 + 3 + 1 + 1
+                         + std::size(prismSettings));
+    const auto checkHelp = [](std::string_view id, std::string_view title) {
         CAPTURE(id);
         const auto* topic = findHelp(id);
         REQUIRE(topic != nullptr);
@@ -146,11 +156,13 @@ TEST_CASE("Every control has help and captured display facts")
         CHECK_FALSE(topic->summary.empty());
         CHECK_FALSE(topic->detail.empty());
     };
-    checkWorkspaceHelp("workspace.macros.rename", "Rename macros");
-    checkWorkspaceHelp("workspace.multimod.load", "Load Multi-mod");
-    checkWorkspaceHelp("workspace.multimod.save", "Save Multi-mod as");
-    checkWorkspaceHelp("workspace.notes.standard-channel", "MIDI CHANNEL");
-    checkWorkspaceHelp("workspace.notes.standard-bend", "PITCHBEND RANGE");
+    for (const auto& [id, title] : prismSettings)
+        checkHelp(id, title);
+    checkHelp("workspace.macros.rename", "Rename macros");
+    checkHelp("workspace.multimod.load", "Load Multi-mod");
+    checkHelp("workspace.multimod.save", "Save Multi-mod as");
+    checkHelp("workspace.notes.standard-channel", "MIDI CHANNEL");
+    checkHelp("workspace.notes.standard-bend", "PITCHBEND RANGE");
     for (const auto& spec : catalog)
     {
         CAPTURE(spec.schemaId);
