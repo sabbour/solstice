@@ -96,6 +96,7 @@ struct PrismStemChoice
     const std::vector<std::filesystem::path>& stems,
     const std::function<PrismNoteAnalysisResult(PrismCache&, std::string_view, const PrismNoteAnalysisInput&,
                                                 const std::function<bool()>&)>& analyze,
-    const std::function<bool()>& cancelled = {});
+    const std::function<bool()>& cancelled = {},
+    PrismNoteModel model = PrismNoteModel::Large);
 
 } // namespace solstice::app

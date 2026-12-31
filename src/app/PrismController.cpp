@@ -24,6 +24,7 @@ namespace {
 
 constexpr int kDrainIntervalMs = 33;
 constexpr auto kMatchSecondsKey = "prism.matchSeconds";
+constexpr auto kNoteModelKey = "prism.noteModel";
 constexpr std::size_t kDrainLimit = 8;
 const juce::String kNoCacheError { "PRISM cannot find the LocalAppData folder, so it cannot store sources." };
 const juce::String kToolsChanged { "The YouTube tools are missing or changed. Search or import again to download them again." };
@@ -178,7 +179,7 @@ juce::String noteAnalysisError(const PrismNoteAnalysisResult& result)
     case PrismNoteAnalysisStatus::InvalidManifest:
         return "PRISM cannot read its note model list. Install Solstice again.";
     case PrismNoteAnalysisStatus::ModelUnavailable:
-        return result.error.empty() ? juce::String("MuScriptor Small is unavailable. Select the stem again.")
+        return result.error.empty() ? juce::String("MuScriptor is unavailable. Select the stem again.")
                                     : fromUtf8(result.error);
     case PrismNoteAnalysisStatus::ModelHashMismatch:
         return "The downloaded note model is not the expected file. Select the stem again to download it again.";
@@ -744,7 +745,7 @@ void PrismController::useTokenSettings(std::function<void()> openSettings, Prism
 
 void PrismController::refreshTokenSettings()
 {
-    const bool needsToken = openTokenSettings_ && tokens_.needed(cache_);
+    const bool needsToken = openTokenSettings_ && tokens_.needed(cache_, noteModel_);
     if (model_.needsHuggingFaceToken != needsToken) {
         model_.needsHuggingFaceToken = needsToken;
         publish();
@@ -754,9 +755,37 @@ void PrismController::refreshTokenSettings()
 void PrismController::useMatchSettings(juce::PropertySet& settings)
 {
     matchSettings_ = &settings;
+    const auto size = settings.getValue(kNoteModelKey);
+    selectNoteModel(size == "0" ? 0 : size == "1" ? 1 : 2);
     const auto seconds = settings.getIntValue(kMatchSecondsKey);
     model_.matchSeconds = seconds > 0 && seconds <= ui::PrismPanelModel::maximumMatchSeconds
         ? seconds : ui::PrismPanelModel::defaultMatchSeconds;
+    publish();
+}
+
+void PrismController::selectNoteModel(int index)
+{
+    if (busy() || !juce::isPositiveAndBelow(index, 3) || index == static_cast<int>(noteModel_))
+        return;
+    noteModel_ = static_cast<PrismNoteModel>(index);
+    if (matchSettings_)
+        matchSettings_->setValue(kNoteModelKey, index);
+    // Keep the ranges and separator choices. Start analysis can reuse the cached stems.
+    if (!clips_.empty()) {
+        leavePair();
+        stopListening();
+        clearMatch();
+        for (auto& clip : clips_) {
+            ClipState fresh;
+            fresh.start = clip.start;
+            fresh.end = clip.end;
+            fresh.deformer = clip.deformer;
+            fresh.revision = ++clipRevision_;
+            clip = std::move(fresh);
+        }
+        restore(selectedClip_);
+    }
+    refreshTokenSettings();
     publish();
 }
 
@@ -1702,9 +1731,9 @@ void PrismController::startStemChoice()
     const auto stems = stems_;
     submit(
         JobKind::Choose,
-        [cache, chooser, sourceId, clip, stems](const std::function<bool()>& cancelled) {
+        [cache, chooser, sourceId, clip, stems, model = noteModel_](const std::function<bool()>& cancelled) {
             Outcome outcome;
-            outcome.choice = chooser(*cache, sourceId, clip, stems, cancelled);
+            outcome.choice = chooser(*cache, sourceId, clip, stems, cancelled, model);
             outcome.stems = stems;
             // A cancel wins over a result that the chooser finished after the request.
             outcome.cancelled = outcome.choice.status == PrismStemChoiceStatus::Cancelled || cancelled();
@@ -2760,7 +2789,8 @@ void PrismController::startNoteAnalysis()
         stemPath,
         model_.selectedStem.toStdString(),
         model_.clipStart,
-        model_.clipEnd
+        model_.clipEnd,
+        noteModel_
     };
     submit(
         JobKind::Analyze,
@@ -2780,7 +2810,7 @@ void PrismController::startNoteAnalysis()
     begin(
         JobKind::Analyze,
         "Finding notes in " + model_.selectedStem.toUpperCase(),
-        "The first analysis downloads MuScriptor Small and its CPU runtime.");
+        "The first analysis downloads the selected MuScriptor model and its CPU runtime.");
 }
 
 std::filesystem::path PrismController::selectedStemPath() const

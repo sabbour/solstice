@@ -902,7 +902,7 @@ PrismPanel::PrismPanel() : waveform_(std::make_unique<Waveform>()), searchMap_(s
     open_.onClick = [this] { send({ PrismActionKind::OpenFile, {} }); };
     tokenSettings_.setCompact(true);
     tokenSettings_.onClick = [this] { send({ PrismActionKind::OpenHuggingFaceSettings, {} }); };
-    tokenNotice_.setMessage("Add a Hugging Face read token to download MuScriptor Small. Note detection then works offline.",
+    tokenNotice_.setMessage("Add a Hugging Face read token to download MuScriptor. Note detection then works offline.",
                             StatusTone::Information);
     tokenNotice_.setTrailing(&tokenSettings_, tokenSettings_.preferredWidth(tokens::space::md));
     content_.addChildComponent(tokenNotice_);

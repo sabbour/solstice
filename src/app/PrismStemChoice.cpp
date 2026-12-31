@@ -153,7 +153,7 @@ PrismStemChoice choosePrismStemForClip(
     const std::vector<std::filesystem::path>& stems,
     const std::function<PrismNoteAnalysisResult(PrismCache&, std::string_view, const PrismNoteAnalysisInput&,
                                                 const std::function<bool()>&)>& analyze,
-    const std::function<bool()>& cancelled)
+    const std::function<bool()>& cancelled, PrismNoteModel model)
 {
     if (!analyze)
         return result(PrismStemChoiceStatus::Unavailable, "Note analysis is not available.");
@@ -188,7 +188,7 @@ PrismStemChoice choosePrismStemForClip(
     if (written.state != PrismCacheWrite::Published && written.state != PrismCacheWrite::Existing)
         return result(PrismStemChoiceStatus::Unavailable, written.error);
 
-    const auto notes = analyze(cache, sourceId, { cache.path(relative), "mix", clip.startFrame, clip.endFrame }, cancelled);
+    const auto notes = analyze(cache, sourceId, { cache.path(relative), "mix", clip.startFrame, clip.endFrame, model }, cancelled);
     if (notes.status == PrismNoteAnalysisStatus::Cancelled || stopped(cancelled))
         return result(PrismStemChoiceStatus::Cancelled);
     if (notes.status != PrismNoteAnalysisStatus::Ready)

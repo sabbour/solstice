@@ -13,6 +13,8 @@
 
 namespace solstice::app
 {
+class PrismController;
+
 /**
  * The Audio and MIDI Settings of the desktop app. The panel shows the audio
  * devices, the MIDI inputs, and the MPE layout of the host service.
@@ -28,14 +30,15 @@ public:
     DesktopAudioSettings(ui::AppShell& shell,
                          HostService& host,
                          std::function<void(const std::string&)> showMessage,
-                         std::function<void()> tokenChanged = {}, PrismTokenStore tokens = {});
+                         PrismTokenStore tokens = {});
     ~DesktopAudioSettings() override;
 
     DesktopAudioSettings(const DesktopAudioSettings&) = delete;
     DesktopAudioSettings& operator=(const DesktopAudioSettings&) = delete;
 
-    /** Shows the settings as the shell modal. Its close gives the focus back to the menu button. */
-    void show();
+    /** Shows the modal on the message thread. The optional controller must outlive the open dialog.
+     * Without it the note model stays at Large. Closing restores focus to the menu button. */
+    void show(PrismController* prism = nullptr);
     /** Returns the panel. The instance owns it. */
     [[nodiscard]] ui::AudioMidiSettings& panel() noexcept { return audio_; }
 
@@ -48,7 +51,7 @@ private:
     ui::AppShell& shell_;
     HostService& host_;
     std::function<void(const std::string&)> showMessage_;
-    std::function<void()> tokenChanged_;
+    PrismController* prism_ = nullptr;
     PrismTokenStore tokens_;
     ui::AudioMidiSettings audio_;
     juce::AudioDeviceManager::LevelMeter::Ptr meter_;

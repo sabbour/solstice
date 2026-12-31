@@ -26,12 +26,34 @@ namespace solstice::app {
 namespace {
 
 constexpr double kMaximumClipSeconds = 4.0;
-constexpr std::string_view kAnalysisVersion = "muscriptor-small-v1";
-constexpr char kModelHash[] = "bbd482c786b895cf7d8f44185073d951adae2ebb8a66f82ca84cd1f84569549c";
-
-std::filesystem::path checkpoint(const PrismCache& cache)
+struct NotePin
 {
-    return cache.path(L"models\\muscriptor-small\\model.safetensors");
+    const char* variant;
+    const char* version;
+    const char* hash;
+    std::uint64_t bytes;
+    std::uint64_t memoryLimit;
+};
+
+NotePin notePin(PrismNoteModel model)
+{
+    // During load, the worker holds the checkpoint and the CPU model at the same time.
+    switch (model) {
+    default:
+        return { "large", "muscriptor-large-v1", "ac4eb6ea87dfc26b6ca6b954c6b967ab87ad4c7d08e078b25214f13ed051f397",
+                 5465642136ULL, 24ULL << 30 };
+    case PrismNoteModel::Medium:
+        return { "medium", "muscriptor-medium-v1", "ac80adbdf85d87231735fd948af7013441c0afced316c4e9067fd5d8a7fb97ec",
+                 1228144472ULL, 8ULL << 30 };
+    case PrismNoteModel::Small:
+        return { "small", "muscriptor-small-v1", "bbd482c786b895cf7d8f44185073d951adae2ebb8a66f82ca84cd1f84569549c",
+                 411888600ULL, 4ULL << 30 };
+    }
+}
+
+std::filesystem::path checkpoint(const PrismCache& cache, const NotePin& pin)
+{
+    return cache.path(std::filesystem::path("models") / (std::string("muscriptor-") + pin.variant) / "model.safetensors");
 }
 
 bool cancelled(const std::function<bool()>& cancellation)
@@ -96,7 +118,7 @@ std::filesystem::path analysisPath(
     std::string_view sourceId,
     const PrismNoteAnalysisInput& input,
     const std::string& stemHash,
-    const std::string& modelHash)
+    const NotePin& pin)
 {
     return std::filesystem::path("sources") / std::string(sourceId)
         / "analysis"
@@ -104,15 +126,14 @@ std::filesystem::path analysisPath(
            + std::to_string(input.clipEndFrame))
         / (input.stemId + "-"
            + lower(stemHash).substr(0, 16) + "-"
-           + lower(modelHash).substr(0, 16) + "-"
-           + std::string(kAnalysisVersion) + ".json");
+           + std::string(pin.hash, 16) + "-" + pin.version + ".json");
 }
 
 std::optional<std::vector<PrismNote>> readCachedNotes(
     const PrismCache& cache,
     const std::filesystem::path& path,
     const std::string& stemHash,
-    const std::string& modelHash)
+    const NotePin& pin)
 {
     const auto cached = cache.read(path);
     if (cached.error || ! cached.found)
@@ -125,9 +146,9 @@ std::optional<std::vector<PrismNote>> readCachedNotes(
         juce::String::fromUTF8(text.data(), static_cast<int>(text.size())));
     if (value.getDynamicObject() == nullptr
         || static_cast<int>(value["schemaVersion"]) != 1
-        || textProperty(value, "analysisVersion") != std::string(kAnalysisVersion)
+        || textProperty(value, "analysisVersion") != pin.version
         || lower(textProperty(value, "stemSha256")) != lower(stemHash)
-        || lower(textProperty(value, "modelSha256")) != lower(modelHash)
+        || lower(textProperty(value, "modelSha256")) != pin.hash
         || textProperty(value, "provider") != "CPU")
         return std::nullopt;
     const auto* rows = value["notes"].getArray();
@@ -163,15 +184,15 @@ std::optional<std::vector<PrismNote>> readCachedNotes(
 
 std::string cacheJson(
     const std::string& stemHash,
-    const std::string& modelHash,
+    const NotePin& pin,
     const std::vector<PrismNote>& notes)
 {
     juce::DynamicObject::Ptr object = new juce::DynamicObject();
     object->setProperty("schemaVersion", 1);
     object->setProperty(
-        "analysisVersion", juce::String(std::string(kAnalysisVersion)));
+        "analysisVersion", juce::String(pin.version));
     object->setProperty("stemSha256", juce::String(stemHash));
-    object->setProperty("modelSha256", juce::String(modelHash));
+    object->setProperty("modelSha256", juce::String(pin.hash));
     object->setProperty("provider", "CPU");
     juce::Array<juce::var> rows;
     for (const auto& note : notes) {
@@ -194,6 +215,11 @@ double frequency(std::size_t midiNote)
 }
 
 } // namespace
+
+std::string prismNoteTerms(PrismNoteModel model)
+{
+    return std::string("https://huggingface.co/MuScriptor/muscriptor-") + notePin(model).variant;
+}
 
 bool PrismTokenStore::present() const
 {
@@ -225,11 +251,12 @@ bool PrismTokenStore::remove() const
     return CredDeleteW(target.c_str(), CRED_TYPE_GENERIC, 0) || GetLastError() == ERROR_NOT_FOUND;
 }
 
-bool PrismTokenStore::needed(const PrismCache& cache) const
+bool PrismTokenStore::needed(const PrismCache& cache, PrismNoteModel model) const
 {
     // Leave the full hash check to the worker, not the message thread.
     std::error_code error;
-    return std::filesystem::file_size(checkpoint(cache), error) != 411888600 && !present();
+    const auto pin = notePin(model);
+    return std::filesystem::file_size(checkpoint(cache, pin), error) != pin.bytes && !present();
 }
 
 PrismNoteAnalysisResult analyzePrismStem(
@@ -257,11 +284,12 @@ PrismNoteAnalysisResult analyzePrismStem(
         return failure(
             PrismNoteAnalysisStatus::IoError,
             "The selected PRISM stem cannot be hashed.");
-    const auto weights = checkpoint(cache);
+    const auto pin = notePin(input.model);
+    const auto weights = checkpoint(cache, pin);
     const auto relative = analysisPath(
-        sourceId, input, stemHash, kModelHash);
+        sourceId, input, stemHash, pin);
     const auto cached = readCachedNotes(
-        cache, relative, stemHash, kModelHash);
+        cache, relative, stemHash, pin);
     if (cached) {
         return {
             PrismNoteAnalysisStatus::Ready,
@@ -269,7 +297,7 @@ PrismNoteAnalysisResult analyzePrismStem(
             weights,
             cache.path(relative),
             stemHash,
-            kModelHash,
+            pin.hash,
             "CPU",
             0,
             true,
@@ -295,8 +323,8 @@ PrismNoteAnalysisResult analyzePrismStem(
             "Select up to four seconds of mono or stereo WAV audio.");
     }
     const auto duration = static_cast<double>(reader->lengthInSamples) / reader->sampleRate;
-    constexpr auto needToken = "Accept the MuScriptor Small license and save a Hugging Face read token in Settings.";
-    if (download == PrismModelDownload::Allowed && PrismTokenStore{}.needed(cache))
+    constexpr auto needToken = "Accept the selected MuScriptor license and save a Hugging Face read token in Settings.";
+    if (download == PrismModelDownload::Allowed && PrismTokenStore{}.needed(cache, input.model))
         return failure(PrismNoteAnalysisStatus::ModelUnavailable, needToken);
     const auto runtime = ensurePrismNoteRuntime(cache, manifestPath, cancellation, download);
     if (runtime.status == PrismSeparationStatus::Cancelled || cancelled(cancellation))
@@ -308,9 +336,10 @@ PrismNoteAnalysisResult analyzePrismStem(
     request.executable = runtime.modelPath / "python" / "python.exe";
     request.arguments = { L"-I", L"-B", (manifestPath.parent_path() / "muscriptor_worker.py").wstring(),
                           weights.wstring(), input.stemPath.wstring(),
-                          download == PrismModelDownload::Allowed ? L"download" : L"offline" };
+                          download == PrismModelDownload::Allowed ? L"download" : L"offline",
+                          juce::String(pin.variant).toWideCharPointer() };
     request.belowNormalPriority = true;
-    request.memoryLimitBytes = 4ULL << 30;
+    request.memoryLimitBytes = pin.memoryLimit;
     request.timeout = std::chrono::minutes(60);
     const auto start = std::chrono::steady_clock::now();
     const auto result = win::runProcess(request, cancellation);
@@ -322,9 +351,13 @@ PrismNoteAnalysisResult analyzePrismStem(
         return failure(PrismNoteAnalysisStatus::ModelUnavailable, needToken);
     if (result.status == win::ProcessStatus::Completed && result.exitCode == 3)
         return failure(PrismNoteAnalysisStatus::ModelUnavailable,
-                       "PRISM needs the verified MuScriptor Small checkpoint. Connect to the network and retry.");
+                       "PRISM needs the selected MuScriptor weights. Connect to the network and retry.");
+    if (result.status == win::ProcessStatus::Completed
+        && (result.exitCode == 4 || result.exitCode == 0xc0000017 || result.exitCode == 0xc000012d))
+        return failure(PrismNoteAnalysisStatus::RuntimeError,
+                       "MuScriptor ran out of memory. Close other apps or select a smaller note model in Settings.");
     if (result.status != win::ProcessStatus::Completed || result.exitCode != 0)
-        return failure(PrismNoteAnalysisStatus::RuntimeError, "MuScriptor Small stopped. Select the stem again.");
+        return failure(PrismNoteAnalysisStatus::RuntimeError, "MuScriptor stopped. Select the stem again.");
 
     const auto data = juce::JSON::parse(juce::String::fromUTF8(result.output.c_str()));
     const auto* rows = data.getArray();
@@ -345,7 +378,7 @@ PrismNoteAnalysisResult analyzePrismStem(
             PrismNoteAnalysisStatus::InvalidInput,
             "The selected PRISM stem changed during note analysis.");
     const auto serialized = cacheJson(
-        stemHash, kModelHash, notes);
+        stemHash, pin, notes);
     const auto written = cache.publish(
         relative, serialized, cancellation);
     if (written.state == PrismCacheWrite::Cancelled)
@@ -355,7 +388,7 @@ PrismNoteAnalysisResult analyzePrismStem(
         return failure(PrismNoteAnalysisStatus::IoError, written.error);
     if (written.state == PrismCacheWrite::Existing) {
         const auto raced = readCachedNotes(
-            cache, relative, stemHash, kModelHash);
+            cache, relative, stemHash, pin);
         if (! raced)
             return failure(
                 PrismNoteAnalysisStatus::IoError,
@@ -368,7 +401,7 @@ PrismNoteAnalysisResult analyzePrismStem(
         weights,
         written.path,
         stemHash,
-        kModelHash,
+        pin.hash,
         "CPU",
         elapsed,
         written.state == PrismCacheWrite::Existing,

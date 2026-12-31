@@ -77,7 +77,7 @@ juce::StringArray tonicNames()
 
 namespace
 {
-ControlModel tuningSelector(const char* id, const char* label, const juce::StringArray& options, int selected,
+ControlModel settingsSelector(const char* id, const char* label, const juce::StringArray& options, int selected,
                             std::vector<HelpNotice> notices)
 {
     ControlModel control;
@@ -97,7 +97,7 @@ ControlModel tuningModeControl(const TuningModel& model)
     std::vector<HelpNotice> notices;
     if (!model.available && model.unavailableText.isNotEmpty())
         notices.push_back({ HelpNoticeKind::DisabledDependency, model.unavailableText, tuningAction });
-    auto control = tuningSelector("midi.tuningMode", "Tuning mode", tuningModeNames(), static_cast<int>(model.mode),
+    auto control = settingsSelector("midi.tuningMode", "Tuning mode", tuningModeNames(), static_cast<int>(model.mode),
                                   std::move(notices));
     control.enabled = model.available;
     return control;
@@ -105,14 +105,14 @@ ControlModel tuningModeControl(const TuningModel& model)
 
 ControlModel maqamProfileControl(const TuningModel& model)
 {
-    auto control = tuningSelector("midi.maqamProfile", "Maqam profile", maqamProfileNames(), model.profile, {});
+    auto control = settingsSelector("midi.maqamProfile", "Maqam profile", maqamProfileNames(), model.profile, {});
     control.enabled = model.available;
     return control;
 }
 
 ControlModel maqamTonicControl(const TuningModel& model)
 {
-    auto control = tuningSelector("midi.maqamTonic", "Tonic", tonicNames(), model.tonic, {});
+    auto control = settingsSelector("midi.maqamTonic", "Tonic", tonicNames(), model.tonic, {});
     control.enabled = model.available;
     return control;
 }
@@ -280,6 +280,11 @@ AudioMidiSettings::AudioMidiSettings() : meter_(std::make_unique<Meter>())
     for (auto* button : { &testTone_, &reset_, &prism_, &license_, &tokens_, &save_, &remove_, &audio_, &done_ })
         button->setCompact(true);
     prism_.onClick = [this] { showPrismSettings(); };
+    noteModel_.setEventCallback([this](const ControlEvent& event)
+    {
+        if (event.gesture == ControlGesture::Commit)
+            send({ AudioMidiAction::Kind::NoteModel, juce::roundToInt(event.value), {}, false });
+    });
     audio_.onClick = [this] { setPrismSection(false); };
     license_.onClick = [this] { send({ AudioMidiAction::Kind::OpenMuScriptorLicense }); };
     tokens_.onClick = [this] { send({ AudioMidiAction::Kind::OpenHuggingFaceTokens }); };
@@ -316,6 +321,7 @@ AudioMidiSettings::AudioMidiSettings() : meter_(std::make_unique<Meter>())
     addChildComponent(maqamTonic_);
     addAndMakeVisible(reset_);
     addAndMakeVisible(prism_);
+    addChildComponent(noteModel_);
     for (auto* button : { &license_, &tokens_, &save_, &remove_, &audio_ })
         addChildComponent(button);
     addChildComponent(token_);
@@ -337,6 +343,11 @@ void AudioMidiSettings::setModel(AudioMidiModel model)
     model_ = std::move(model);
     if (prismSection_)
     {
+        const juce::StringArray options { "Small (412 MB)", "Medium (1.23 GB)", "Large (5.47 GB)" };
+        noteModel_.setOptions(options);
+        auto control = settingsSelector("prism.noteModel", "Note model", options, model_.noteModel, {});
+        control.enabled = !model_.noteModelLocked;
+        noteModel_.setModel(control);
         save_.setButtonText(model_.hasHuggingFaceToken ? "Replace token" : "Save token");
         save_.setTitle(save_.getButtonText());
         remove_.setEnabled(model_.hasHuggingFaceToken);
@@ -537,7 +548,7 @@ void AudioMidiSettings::setPrismSection(bool show)
 std::vector<juce::Component*> AudioMidiSettings::controls()
 {
     if (prismSection_)
-        return { &license_, &tokens_, &token_, &save_, &remove_, &audio_, &done_ };
+        return { &noteModel_, &license_, &tokens_, &token_, &save_, &remove_, &audio_, &done_ };
     std::vector<juce::Component*> result { &selectors_[0], &selectors_[1], &selectors_[2], &selectors_[3], &testTone_,
                                            meter_.get(), &mpe_, &zone_, &channels_, &tuningMode_ };
     if (model_.tuning.mode == TuningModeChoice::Maqam)
@@ -574,7 +585,8 @@ int AudioMidiSettings::cardHeight() const
     const auto title = tokens::type::sectionTitle.lineHeight;
     const auto line = tokens::type::detail.lineHeight;
     if (prismSection_)
-        return padding * 2 + title + line * 3 + tokens::space::xs * 3 + tokens::space::md * 4 + rowHeight * 3;
+        return padding * 2 + title + line * 3 + tokens::space::xs * 3 + tokens::space::md * 5 + rowHeight * 3
+             + noteModel_.preferredHeight();
     const auto selectorRow = selectors_[0].preferredHeight();
     const auto inputRows = juce::jmax<int>(1, static_cast<int>(inputs_.size())) * rowHeight;
     const auto tuningRows = model_.tuning.mode == TuningModeChoice::Maqam ? selectorRow * 2 + tokens::space::sm : selectorRow;
@@ -601,8 +613,9 @@ void AudioMidiSettings::paint(juce::Graphics& graphics)
     if (prismSection_)
     {
         drawText(graphics, "PRISM SETTINGS", area.removeFromTop(title), tokens::type::sectionTitle);
-        area.removeFromTop(tokens::space::xs);
-        drawText(graphics, "Accept the MuScriptor Small license on Hugging Face. Then create a read token.",
+        area.setTop(noteModel_.getBottom() + tokens::space::xs);
+        drawText(graphics, model_.noteModelLocked ? "Finish or cancel the PRISM job to change the note model."
+                                                  : "Accept the model license on Hugging Face. Then create a read token.",
                  area.removeFromTop(line), tokens::type::detail);
         area.setTop(license_.getBottom() + tokens::space::md);
         drawText(graphics, token_.getTitle(), area.removeFromTop(line), tokens::type::controlLabel);
@@ -658,7 +671,9 @@ void AudioMidiSettings::resized()
     done_.setBounds(buttons.removeFromRight(juce::jmax(done_.preferredWidth(tokens::space::md), tokens::size::controlColumn)));
     if (prismSection_)
     {
-        area.removeFromTop(title + tokens::space::xs + tokens::type::detail.lineHeight + tokens::space::md);
+        area.removeFromTop(title + tokens::space::md);
+        noteModel_.setBounds(area.removeFromTop(noteModel_.preferredHeight()));
+        area.removeFromTop(tokens::space::xs + tokens::type::detail.lineHeight + tokens::space::md);
         auto links = area.removeFromTop(rowHeight);
         license_.setBounds(links.removeFromLeft(license_.preferredWidth(tokens::space::md)));
         links.removeFromLeft(tokens::space::sm);

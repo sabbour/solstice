@@ -18,7 +18,7 @@ The goal is the same sound. Any settings that produce it count. The user's [blin
 
 [`HostSession`](../../src/host/HostSession.h) renders timed MIDI offline at 48 kHz in blocks of 512 samples. `PresetStateAdapter` builds the state, and `PresetReload` checks the UUID and expected fields after a reload. `reloadBlocking` pumps Windows messages between polls. It is useful for tests, but its waits do not belong on the app message thread.
 
-[PrismController](../../src/app/PrismController.cpp) already imports audio, separates clips, chooses stems, and gets notes from MuScriptor Small. [PrismMatch](../../src/app/PrismMatch.cpp) can refine a few controls in an existing editor copy. The new model removes that starting-document limit.
+[PrismController](../../src/app/PrismController.cpp) already imports audio, separates clips, chooses stems, and gets notes from MuScriptor. [PrismMatch](../../src/app/PrismMatch.cpp) can refine a few controls in an existing editor copy. The new model removes that starting-document limit.
 
 `renderPrismNotes` already plays a document offline through [compilePresetEngine](../../src/host/LiveAudioEngine.cpp). It prepares a separate native engine, sends MIDI on channel 2 at velocity 100, and checks cancellation every 512 frames. Keep that path and the 48 kHz stereo output. `PrismMatch` already scores spectral magnitude at three resolutions. `PrismJointMatch` loads a local ONNX classifier and searches preset proposals. Its current request uses the editor document as a baseline and permits a field-search fallback. [#744](https://github.com/sabbour/solstice/pull/744) trains a factory classifier. A classifier does not predict a fresh patch. The [audio-to-patch plan](#predict-and-compare-new-patches) replaces that baseline and fallback.
 
@@ -28,7 +28,7 @@ Solstice implements PRISM in C++. It uses JUCE audio formats to decode files, JU
 
 The [root CMake file](../../CMakeLists.txt) pins JUCE and doctest with `FetchContent`. The PRISM target follows that pattern for source dependencies. CMake fetches versioned Windows x64 ONNX Runtime archives with SHA-256 checks and packages their runtime files. The release packages both trained match models and their pinned metadata beside the app. Model and runtime versions remain separate.
 
-PRISM ships manifests for the [MuScriptor Small runtime](../../tools/prism/note-model.json) and the separation model. Those models download on first use, and later jobs reuse verified files offline. Match models have a different contract: the release bundles their trained weights and pins. Match models never request a download, including at first use.
+PRISM ships manifests for the [shared MuScriptor runtime](../../tools/prism/note-model.json) and the separation model. Those models download on first use, and later jobs reuse verified files offline. Match models have a different contract: the release bundles their trained weights and pins. Match models never request a download, including at first use.
 
 HTDemucs remains the development baseline. [DeFormer](https://huggingface.co/facebook/DeFormer) is an optional evaluation candidate for Solstice because Solstice is a noncommercial project. Its small and medium PyTorch checkpoints contain 46 million and 152.5 million parameters. The model separates 12 stems, including piano and other keys. Its model card gives the weights the CC BY-NC 4.0 license. A separate local weight download would need the model-card attribution and terms. A benchmark-superiority claim requires measured results from the separator evaluation.
 
@@ -166,11 +166,11 @@ PRISM shows one stem choice for the clip set. A change to the stem chip replaces
 
 Note analysis takes an isolated stem and clip range. PRISM fixes the note list before retrieval. A correction comes from the reference alone, so a candidate cannot win by moving a note.
 
-Issue #1019 adds a **Note model** menu to [PRISM Settings](../../.impeccable/mocks/86-prism-settings.png). Each option shows the weight download size. The terms link follows the selection because Hugging Face grants access separately for each size. Solstice saves the choice separately from the read token. Missing or unknown values select Small.
+Issue #1019 adds a **Note model** menu to [PRISM Settings](../../.impeccable/mocks/86-prism-settings.png). Each option shows the weight download size. The terms link follows the selection because Hugging Face grants access separately for each size. Solstice saves the choice separately from the read token. Missing or unknown values select Large.
 
-The controller captures the size for an analysis so a Settings change cannot split the mix and stem across models. A new analysis cannot use notes from another size, including notes in the other clip. Each size has its own checkpoint folder and hash in the note cache. Small keeps its original paths and cache keys. All sizes use the same CPU runtime from issue #1005.
+The controller locks the size during each job so the mix and stem always use the same model. A change clears both clip results and keeps their ranges. The next analysis reuses cached stems. Each size has its own checkpoint folder and hash in the note cache. Small keeps its original paths and cache keys. All sizes use the same CPU runtime from issue #1005.
 
-The separator returns before the CPU worker loads the checkpoint. The worker verifies the selected revision, size, and SHA-256 before inference. Large needs more than the original 4 GiB process limit for its weights alone. The process limit accounts for the model and the extra memory during load. The worker pairs start and end events by index and ignores drum hits. PRISM keeps the relative times of pitched events for matching.
+The separator returns before the CPU worker loads the checkpoint. The worker downloads the pinned revision and checks its size and SHA-256 before inference. Windows recorded 19.2 GiB of committed memory while the worker loaded Large. A 16 GiB limit stopped the worker before it could return notes. The process limits are 4 GiB for Small, 8 GiB for Medium, and 24 GiB for Large. The worker pairs start and end events by index and ignores drum hits.
 
 Controller tests switch sizes across analyses and clips. Offline worker tests use small local files to check separate downloads, rejected weights, missing access, and reuse. Gallery tests show the menu beside the existing access controls.
 
@@ -451,7 +451,7 @@ The marker extends the existing tooltip and [Help strip](../specs/HELP.md#learn-
 
 ## Distribute the dependencies with their notices
 
-Solstice code uses the MIT License. Binary releases link JUCE under the AGPLv3 and offer the complete corresponding source. [ONNX Runtime](https://github.com/microsoft/onnxruntime/blob/main/LICENSE) and the pinned [HTDemucs weights](https://github.com/sabbour/mizan/blob/main/licenses/model-htdemucs-6s.txt) use MIT. Hugging Face controls access to the [MuScriptor Small checkpoint](https://huggingface.co/MuScriptor/muscriptor-small).
+Solstice code uses the MIT License. Binary releases link JUCE under the AGPLv3 and offer the complete corresponding source. [ONNX Runtime](https://github.com/microsoft/onnxruntime/blob/main/LICENSE) and the pinned [HTDemucs weights](https://github.com/sabbour/mizan/blob/main/licenses/model-htdemucs-6s.txt) use MIT. Hugging Face controls access to the [MuScriptor checkpoints](../../THIRD_PARTY_NOTICES.md#muscriptor).
 
 PRISM runs the pinned `yt-dlp.exe` as a separate process. The [yt-dlp source](https://github.com/yt-dlp/yt-dlp/blob/master/README.md#license) uses the Unlicense. The distribution notices record the actual executable, its bundled EJS components, Deno, and their license terms. It uses a pinned LGPL FFmpeg build if the tool needs it. The DirectML provider uses the Windows system runtime where available. The release package records the terms of each redistributable that it includes.
 

@@ -1334,20 +1334,26 @@
     {
       "id": "audio.prism",
       "title": "PRISM settings",
-      "summary": "Manage the Hugging Face read token for MuScriptor Small.",
+      "summary": "Choose a MuScriptor model and manage the Hugging Face read token.",
       "detail": "Accept the model license before the first download. After the download, PRISM detects notes offline."
+    },
+    {
+      "id": "prism.noteModel",
+      "title": "Note model",
+      "summary": "Select the MuScriptor size for note detection.",
+      "detail": "The first analysis downloads the selected weights. Larger models use more memory. Each size keeps its own notes."
     },
     {
       "id": "prism.license",
       "title": "Review model license",
-      "summary": "Opens the MuScriptor Small page on Hugging Face.",
+      "summary": "Opens the selected MuScriptor model on Hugging Face.",
       "detail": "Sign in with the account that owns your read token. Accept the license for access to the model."
     },
     {
       "id": "prism.tokens",
       "title": "Get a read token",
       "summary": "Opens the access token page on Hugging Face.",
-      "detail": "Create a token with read access to MuScriptor Small. Paste it into the masked field."
+      "detail": "Create a token with read access to the selected model. Paste it into the masked field."
     },
     {
       "id": "prism.save-token",

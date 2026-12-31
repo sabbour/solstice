@@ -303,7 +303,7 @@ static PrismSeparationResult installRuntime(
     if (cancelled(cancellation))
         return failure(PrismSeparationStatus::Cancelled);
     const auto pins = parsePins(manifestPath, notes);
-    const std::string model = notes ? "MuScriptor Small" : "DeFormer";
+    const std::string model = notes ? "MuScriptor" : "DeFormer";
     if (! pins || cache.root().empty())
         return failure(PrismSeparationStatus::InvalidManifest, "The " + model + " runtime manifest is invalid.");
     const auto folder = runtimeFolder(cache, *pins);
