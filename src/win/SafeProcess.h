@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <functional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -27,6 +28,8 @@ struct ProcessRequest {
     bool belowNormalPriority = false;
     // A nonzero value limits the committed memory of each process in the tree. Windows stops an allocation above it.
     std::uint64_t memoryLimitBytes = 0;
+    // Optional worker callback for complete lines from either pipe. Borrow the line for this call. Do not throw.
+    std::function<void(std::string_view)> onLine;
 };
 
 /** The caller owns the value. Code on any worker thread can inspect it. */

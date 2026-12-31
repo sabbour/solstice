@@ -453,6 +453,8 @@ struct FakeToolHost
             ++calls;
             if (hold)
             {
+                request.contentLength(100);
+                sink("fake");
                 while (!cancelled())
                     std::this_thread::sleep_for(std::chrono::milliseconds(2));
                 return app::PrismYouTubeHttpsResult { app::PrismYouTubeHttpsStatus::Cancelled, 0, {}, {} };
@@ -604,8 +606,14 @@ TEST_CASE("PRISM drops a request when the tool download is cancelled and imports
     // Cancel during the download drops the search, so no search process starts later.
     prism.act({ ui::PrismActionKind::Search, "warm pad" });
     REQUIRE(model.activity == "Downloading the YouTube tools");
-    waitFor(prism, [&host] { return host.calls > 0; });
+    waitFor(prism, [&model] { return model.activityProgress == 0.04; });
+    CHECK(model.activity == "Downloading yt-dlp");
+    CHECK(model.activityDetail == "4 B / 100 B   4%");
+    CHECK(prism.jobTray().model().current->progress == 0.04);
     prism.act({ ui::PrismActionKind::Cancel, {} });
+    CHECK(model.activity == "Cancelling");
+    CHECK(model.activityProgress < 0);
+    CHECK_FALSE(model.activityDetail.contains("4%"));
     waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
     CHECK(model.state == ui::PrismImportState::Idle);
     CHECK(model.error.isEmpty());
@@ -1141,7 +1149,7 @@ TEST_CASE("PRISM analyzes one selected cached stem, shows its notes, and clears 
     analyzer.hold = true;
     prism.act({ ui::PrismActionKind::SelectStem, "bass" });
     CHECK(model.selectedStem == "bass");
-    CHECK(model.activity == "Finding notes in BASS with MuScriptor Large");
+    CHECK(model.activity == "Preparing MuScriptor Large for BASS");
     waitFor(prism, [&analyzer] { return analyzer.running.load(); });
     CHECK(prism.panel().activityProgressBar().isIndeterminate());
     CHECK(prism.jobTray().currentProgressBar().isIndeterminate());
@@ -1151,7 +1159,33 @@ TEST_CASE("PRISM analyzes one selected cached stem, shows its notes, and clears 
     CHECK(prism.jobTray().currentRow().model().statusText == model.activityElapsed);
     CHECK(analyzer.caller != std::this_thread::get_id());
     CHECK(analyzer.inputs.front().stemPath == prism.selectedStemPath());
+    const auto report = analyzer.inputs.front().progress;
+    REQUIRE(report);
+    report({ "Downloading MuScriptor Large", -1.0, app::PrismTransfer { 2732821068ULL, 5465642136ULL } });
+    waitFor(prism, [&] { return model.activityProgress == 0.5; });
+    CHECK(model.activity == "Downloading MuScriptor Large");
+    CHECK(prism.panel().notesCaption().getText() == "Downloading MuScriptor Large.");
+    CHECK(model.activityDetail == "2.73 GB / 5.47 GB   50%");
+    CHECK_FALSE(prism.panel().activityProgressBar().isIndeterminate());
+    CHECK_FALSE(prism.jobTray().currentProgressBar().isIndeterminate());
+    CHECK(prism.jobTray().model().current->title == model.activity);
+    CHECK(prism.jobTray().model().current->detail == model.activityDetail);
+    std::this_thread::sleep_for(std::chrono::milliseconds(510));
+    report({ "Downloading MuScriptor Large", -1.0, app::PrismTransfer { 2733821068ULL, 5465642136ULL } });
+    waitFor(prism, [&] { return model.activityDetail.contains("MB/s"); });
+    waitFor(prism, [&] { return !model.activityDetail.contains("/s"); }, std::chrono::seconds(4));
+    report({ "Downloading a package", -1.0, app::PrismTransfer { 2000, 0 } });
+    waitFor(prism, [&] { return model.activity == "Downloading a package"; });
+    CHECK(model.activityDetail == "2.0 kB received");
+    CHECK(prism.panel().activityProgressBar().isIndeterminate());
+    report({ "Verifying MuScriptor Large" });
+    waitFor(prism, [&] { return model.activity == "Verifying MuScriptor Large"; });
+    CHECK_FALSE(model.activityDetail.contains("received"));
+    report({ "Finding notes in BASS with MuScriptor Large" });
+    waitFor(prism, [&] { return model.activity == "Finding notes in BASS with MuScriptor Large"; });
+    CHECK(prism.panel().notesCaption().getText() == "Finding notes in BASS with MuScriptor Large.");
     prism.act({ ui::PrismActionKind::Cancel, {} });
+    report({ "Late download", -1.0, app::PrismTransfer { 1, 2 } });
     waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
     CHECK(analyzer.sawCancel);
     CHECK(model.activityElapsed.isEmpty());
@@ -4906,11 +4940,11 @@ TEST_CASE("PRISM finds notes only after the user selects a stem and names the no
     hold = true;
     prism.act({ ui::PrismActionKind::SelectStem, "piano" });
     waitFor(prism, [&] { return holding.load(); });
-    CHECK(model.activity == "Finding notes in PIANO with MuScriptor Medium");
+    CHECK(model.activity == "Preparing MuScriptor Medium for PIANO");
     CHECK(model.activityDetail == "The first use of MuScriptor Medium downloads 1.23 GB and the CPU runtime.");
     CHECK(model.notesState == ui::PrismNotesState::Running);
     CHECK(model.noteModel == "MuScriptor Medium");
-    CHECK(prism.panel().notesCaption().getText() == "Finding notes in PIANO with MuScriptor Medium.");
+    CHECK(prism.panel().notesCaption().getText() == "Preparing MuScriptor Medium for PIANO.");
     hold = false;
     waitFor(prism, idle);
     CHECK(lastInput().stemPath == prism.selectedStemPath());
@@ -4940,8 +4974,16 @@ TEST_CASE("PRISM finds notes only after the user selects a stem and names the no
     waitFor(prism, [&] { return holding.load(); });
     CHECK(lastInput().model == app::PrismNoteModel::Small);
     CHECK(model.canChooseNoteModel);
+    const auto oldProgress = lastInput().progress;
+    REQUIRE(oldProgress);
+    oldProgress({ "Downloading MuScriptor Small", -1.0, app::PrismTransfer { 100, 400 } });
+    waitFor(prism, [&] { return model.activityProgress == 0.25; });
     prism.act({ ui::PrismActionKind::SelectNoteModel, "medium" });
     CHECK(model.noteModelSize == "medium");
+    oldProgress({ "Verifying MuScriptor Small" });
+    prism.drain();
+    CHECK(model.activity == "Cancelling");
+    CHECK(model.activityProgress < 0.0);
     ignoreCancel = false;
     hold = false;
     waitFor(prism, [&] { return idle() && calls() == 4; });
@@ -5795,7 +5837,7 @@ struct FakeDeFormer
         return [this](app::PrismCache& cache, std::string_view sourceId, app::PrismSeparationClip clip,
                       const std::function<bool()>& cancelled, const app::PrismProgress& progress) {
             ++calls;
-            progress(0.5, "Separating with DeFormer");
+            progress({ "Separating with DeFormer", 0.5 });
             while (hold && !cancelled())
                 std::this_thread::sleep_for(std::chrono::milliseconds(2));
             app::PrismSeparationResult result;
@@ -5844,7 +5886,7 @@ TEST_CASE("PRISM separates each clip with its own model and shows the DeFormer s
     waitFor(prism, [&model] { return model.activityProgress == 0.5; });
     CHECK_FALSE(prism.panel().activityProgressBar().isIndeterminate());
     CHECK_FALSE(prism.jobTray().currentProgressBar().isIndeterminate());
-    CHECK(model.activityDetail == "Separating with DeFormer");
+    CHECK(model.activity == "Separating with DeFormer");
     CHECK(prism.jobTray().model().current->progress == 0.5);
     deformer.hold = false;
     waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
@@ -5948,7 +5990,7 @@ TEST_CASE("PRISM DeFormer places its window around the clip and runs the worker 
     std::ofstream(runtime / "active.json", std::ios::binary) << "0123abcd\n" << manifestText;
 
     std::vector<double> fractions;
-    const app::PrismProgress progress = [&fractions](double fraction, std::string_view) { fractions.push_back(fraction); };
+    const app::PrismProgress progress = [&fractions](const auto& update) { fractions.push_back(update.fraction); };
     const auto result = app::separatePrismClipWithDeFormer(cache, manifest, directory.path() / "worker.py",
                                                            imported.source->sourceId, clip, {},
                                                            app::PrismModelDownload::Refused, runner, progress);

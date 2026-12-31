@@ -2,6 +2,7 @@
 
 #include "PrismCache.h"
 #include "PrismLocalImport.h"
+#include "PrismProgress.h"
 #include "PrismYouTubeAuth.h"
 #include "PrismYouTubeSearch.h"
 
@@ -85,6 +86,8 @@ struct PrismYouTubeHttpsRequest {
     std::string url;
     std::uintmax_t maximumBytes = 0;
     std::chrono::steady_clock::time_point deadline;
+    // The transport calls this on its worker before the first body bytes if the response gives a length.
+    std::function<void(std::uint64_t)> contentLength;
 };
 
 /** The caller owns one terminal HTTPS transport result. */
@@ -238,7 +241,8 @@ provisionPrismYouTubeToolsFromNetwork(
     const std::filesystem::path& manifestPath,
     const std::filesystem::path& privateToolsRoot,
     const std::function<bool()>& cancellation = {},
-    PrismYouTubeHttpsTransport transport = {});
+    PrismYouTubeHttpsTransport transport = {},
+    const PrismProgress& progress = {});
 
 /**
  * Searches YouTube and YouTube Music, then returns at most six unique videos.
@@ -306,6 +310,7 @@ searchPrismYouTubeAndMusic(
     const PrismYouTubeToolPins& tools,
     const std::function<bool()>& cancellation = {},
     PrismProcessRunner processRunner = {},
-    const PrismYouTubeAccount* account = nullptr);
+    const PrismYouTubeAccount* account = nullptr,
+    const PrismProgress& progress = {});
 
 } // namespace solstice::app

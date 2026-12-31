@@ -48,6 +48,7 @@ struct PrismNoteAnalysisInput
     std::uint64_t clipStartFrame = 0;
     std::uint64_t clipEndFrame = 0;
     PrismNoteModel model = PrismNoteModel::Large;
+    PrismProgress progress;
 };
 
 /**

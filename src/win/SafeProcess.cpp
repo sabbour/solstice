@@ -252,12 +252,25 @@ ProcessResult runProcess(
     closeHandle(process.hThread);
 
     const auto deadline = std::chrono::steady_clock::now() + request.timeout;
+    std::size_t outputStart = 0, errorStart = 0;
+    const auto drain = [&](HANDLE pipe, std::string& text, std::size_t& start) {
+        const auto previous = text.size();
+        const auto limit = readAvailablePipe(pipe, request.maximumOutputBytes, text);
+        if (request.onLine && !limit) {
+            for (auto end = text.find('\n', previous); end != std::string::npos; end = text.find('\n', start)) {
+                auto line = std::string_view(text).substr(start, end - start);
+                if (!line.empty() && line.back() == '\r')
+                    line.remove_suffix(1);
+                request.onLine(line);
+                start = end + 1;
+            }
+        }
+        return limit;
+    };
     ProcessStatus status = ProcessStatus::Completed;
     while (true) {
-        const bool outputLimit = readAvailablePipe(
-            outputRead, request.maximumOutputBytes, result.output);
-        const bool errorLimit = readAvailablePipe(
-            errorRead, request.maximumOutputBytes, result.errorOutput);
+        const bool outputLimit = drain(outputRead, result.output, outputStart);
+        const bool errorLimit = drain(errorRead, result.errorOutput, errorStart);
         if (outputLimit || errorLimit) {
             status = ProcessStatus::OutputLimit;
             break;
@@ -294,10 +307,8 @@ ProcessResult runProcess(
     }
     TerminateJobObject(job, 0);
     closeHandle(process.hProcess);
-    const bool outputLimit = readAvailablePipe(
-        outputRead, request.maximumOutputBytes, result.output);
-    const bool errorLimit = readAvailablePipe(
-        errorRead, request.maximumOutputBytes, result.errorOutput);
+    const bool outputLimit = drain(outputRead, result.output, outputStart);
+    const bool errorLimit = drain(errorRead, result.errorOutput, errorStart);
     status = completeProcessStatus(status, outputLimit, errorLimit);
     closeHandle(outputRead);
     closeHandle(errorRead);

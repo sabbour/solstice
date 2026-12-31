@@ -375,23 +375,84 @@ auto timedMatch(const Matcher& matcher, const Request& request, const std::vecto
 
 } // namespace
 
-// The progress of the running separation. The worker writes it under the mutex, and drain reads it.
+// Each job gets a new receiver before submit, so a fast first report survives begin().
 struct PrismController::Progress
 {
+    using Clock = std::chrono::steady_clock;
     std::mutex mutex;
-    double fraction = -1.0;
-    std::string stage;
+    PrismProgressUpdate latest;
+    Clock::time_point sampled, lastByte, nextDisplay;
+    std::uint64_t baseline = 0;
+    double speed = 0.0;
     bool changed = false;
 
-    // The receiver shares the state, so a worker that ends after the controller writes to valid memory.
-    static PrismProgress receiver(std::shared_ptr<Progress> progress)
+    static PrismProgress receiver(std::shared_ptr<Progress>& owner)
     {
-        return [progress = std::move(progress)](double value, std::string_view text) {
-            const std::lock_guard lock(progress->mutex);
-            progress->fraction = value;
-            progress->stage = std::string(text);
-            progress->changed = true;
-        };
+        owner = std::make_shared<Progress>();
+        return [state = owner](PrismProgressUpdate update) { state->push(std::move(update)); };
+    }
+
+    void push(PrismProgressUpdate update)
+    {
+        const std::lock_guard lock(mutex);
+        const auto now = Clock::now();
+        const auto& bytes = update.transfer;
+        const auto& old = latest.transfer;
+        if (!bytes || !old || latest.stage != update.stage || bytes->received < old->received) {
+            nextDisplay = now;
+            sampled = lastByte = now;
+            baseline = bytes ? bytes->received : 0;
+            speed = 0.0;
+        } else if (bytes->received > old->received) {
+            lastByte = now;
+            const auto seconds = std::chrono::duration<double>(now - sampled).count();
+            if (seconds >= 0.5) {
+                speed = static_cast<double>(bytes->received - baseline) / seconds;
+                sampled = now;
+                baseline = bytes->received;
+            }
+        }
+        latest = std::move(update);
+        changed = true;
+    }
+
+    static juce::String size(double bytes)
+    {
+        if (bytes >= 1e9) return juce::String(bytes / 1e9, 2) + " GB";
+        if (bytes >= 1e6) return juce::String(bytes / 1e6, 2) + " MB";
+        if (bytes >= 1e3) return juce::String(bytes / 1e3, 1) + " kB";
+        return juce::String(bytes, 0) + " B";
+    }
+
+    bool read(juce::String& title, juce::String& detail, double& fraction, const juce::String& context)
+    {
+        const std::lock_guard lock(mutex);
+        const auto now = Clock::now();
+        if (speed > 0 && now - lastByte >= std::chrono::seconds(2)) {
+            speed = 0;
+            changed = true;
+        }
+        if (!changed || now < nextDisplay)
+            return false;
+        changed = false;
+        nextDisplay = now + std::chrono::milliseconds(200);
+        title = fromUtf8(latest.stage);
+        fraction = latest.fraction;
+        detail = context;
+        if (const auto& bytes = latest.transfer) {
+            const auto received = static_cast<double>(bytes->received);
+            detail = size(received);
+            if (bytes->total) {
+                const auto total = static_cast<double>(bytes->total);
+                fraction = received / total;
+                detail += " / " + size(total) + "   " + juce::String(static_cast<int>(100 * fraction)) + "%";
+            } else {
+                detail += " received";
+            }
+            if (speed > 0)
+                detail += "   " + size(speed) + "/s";
+        }
+        return true;
     }
 };
 
@@ -690,7 +751,6 @@ PrismController::PrismController(ui::AppShell& shell, std::filesystem::path cach
       account_(std::make_shared<const PrismYouTubeAccount>(cache_.root())),
       browser_(std::move(browser))
 {
-    progress_ = std::make_shared<Progress>();
     signInPage_.onCancel = [this] { closeSignIn(false); };
     panel_.setActionCallback([this](const ui::PrismAction& action) { act(action); });
     tray_.setActionCallback([this](const ui::PrismAction& action) { act(action); });
@@ -1182,7 +1242,8 @@ std::uint64_t PrismController::submit(JobKind kind, std::function<Outcome(const 
 
 void PrismController::begin(JobKind kind, const juce::String& activity, const juce::String& detail)
 {
-    if (kind == JobKind::Separate || kind == JobKind::Retry || kind == JobKind::Analyze)
+    if (kind == JobKind::Separate || kind == JobKind::Retry || kind == JobKind::Analyze
+        || kind == JobKind::Tools || kind == JobKind::YouTube)
         modelJobStart_ = std::chrono::steady_clock::now();
     if (kind == JobKind::Match || kind == JobKind::Pair) {
         model_.match.timeLimitNotice.clear();
@@ -1191,10 +1252,6 @@ void PrismController::begin(JobKind kind, const juce::String& activity, const ju
     jobTitle_ = activity;
     jobDetail_ = detail;
     jobCancelling_ = false;
-    {
-        const std::lock_guard lock(progress_->mutex);
-        progress_->changed = false;
-    }
     model_.state = ui::PrismImportState::Importing;
     model_.activity = activity;
     model_.activityDetail = detail;
@@ -1226,9 +1283,9 @@ void PrismController::startTools(PendingYouTube pending)
     const auto manifest = manifest_;
     const auto tools = cache_.path("tools");
     const auto transport = httpsTransport_;
-    submit(JobKind::Tools, [manifest, tools, transport](const std::function<bool()>& cancelled) {
+    submit(JobKind::Tools, [manifest, tools, transport, report = Progress::receiver(progress_)](const std::function<bool()>& cancelled) {
         Outcome outcome;
-        const auto result = provisionPrismYouTubeToolsFromNetwork(manifest, tools, cancelled, transport);
+        const auto result = provisionPrismYouTubeToolsFromNetwork(manifest, tools, cancelled, transport, report);
         outcome.ready = result.status == PrismYouTubeToolProvisionStatus::Ready;
         outcome.cancelled = result.status == PrismYouTubeToolProvisionStatus::Cancelled;
         if (!outcome.ready && !outcome.cancelled)
@@ -1469,14 +1526,15 @@ void PrismController::runYouTubeImport(const std::string& videoId, const std::st
     auto* cache = &cache_;
     const auto account = account_;
     importing_ = PendingYouTube { {}, videoId, displayName };
-    submit(JobKind::YouTube, [manifest, tools, staging, process, request, cache, account](const std::function<bool()>& cancelled) {
+    submit(JobKind::YouTube, [manifest, tools, staging, process, request, cache, account,
+                              report = Progress::receiver(progress_)](const std::function<bool()>& cancelled) {
         Outcome outcome;
         const auto active = loadActivePrismYouTubeToolManifest(manifest, tools);
         if (active.status != PrismYouTubeToolManifestStatus::Ready) {
             outcome.toolsMissing = true;
             return outcome;
         }
-        auto result = importPrismYouTubeWav(*cache, staging, request, active.tools, cancelled, process, account.get());
+        auto result = importPrismYouTubeWav(*cache, staging, request, active.tools, cancelled, process, account.get(), report);
         outcome.ready = result.status == PrismYouTubeImportStatus::Ready && result.source != nullptr;
         outcome.cancelled = result.status == PrismYouTubeImportStatus::Cancelled;
         outcome.signInRequired = result.status == PrismYouTubeImportStatus::SignInRequired;
@@ -2791,7 +2849,8 @@ void PrismController::startNoteAnalysis()
         model_.selectedStem.toStdString(),
         model_.clipStart,
         model_.clipEnd,
-        noteModel_
+        noteModel_,
+        Progress::receiver(progress_)
     };
     submit(
         JobKind::Analyze,
@@ -2813,7 +2872,7 @@ void PrismController::startNoteAnalysis()
     showNotes(ui::PrismNotesState::Running);
     begin(
         JobKind::Analyze,
-        "Finding notes in " + model_.selectedStem.toUpperCase() + " with " + noteModelName(noteModel_),
+        "Preparing " + noteModelName(noteModel_) + " for " + model_.selectedStem.toUpperCase(),
         "The first use of " + noteModelName(noteModel_) + " downloads " + noteModelDownload(noteModel_)
             + " and the CPU runtime.");
 }
@@ -2922,15 +2981,12 @@ void PrismController::drain()
             }
         }
     }
-    {
-        const std::lock_guard lock(progress_->mutex);
-        if (progress_->changed && activeJob_ != 0 && (activeKind_ == JobKind::Separate || activeKind_ == JobKind::Retry)) {
-            model_.activityProgress = progress_->fraction;
-            if (!progress_->stage.empty())
-                model_.activityDetail = jobDetail_ = fromUtf8(progress_->stage);
-            publish();
-        }
-        progress_->changed = false;
+    if (progress_ && activeJob_ != 0 && !jobCancelling_
+        && progress_->read(model_.activity, jobDetail_, model_.activityProgress,
+                           activeKind_ == JobKind::Tools ? juce::String("YouTube tools")
+                           : activeKind_ == JobKind::Analyze ? model_.sourceName : jobTitle_)) {
+        model_.activityDetail = jobDetail_;
+        publish();
     }
     // An edit of the editor preset makes the running match stale. The worker sees it at its next safe point.
     if (activeKind_ == JobKind::Match && !matchCurrent(matchStart_)) {
@@ -3529,6 +3585,7 @@ void PrismController::finishJob(ui::PrismJobState state, const juce::String& det
     lastJob_ = ui::PrismJobRow { {}, jobTitle_, detail, state };
     jobCancelling_ = false;
     modelJobStart_.reset();
+    progress_.reset();
     model_.activityProgress = -1.0;
     trayClosed_ = false;
 }
@@ -3538,7 +3595,7 @@ void PrismController::updateTray()
 {
     ui::PrismJobTrayModel tray;
     if (activeJob_ != 0) {
-        tray.current = ui::PrismJobRow { juce::String(activeJob_), jobTitle_,
+        tray.current = ui::PrismJobRow { juce::String(activeJob_), progress_ ? model_.activity : jobTitle_,
                                          model_.matchPaused ? model_.match.timeLimitNotice : jobDetail_,
                                          jobCancelling_ ? ui::PrismJobState::Cancelling : ui::PrismJobState::Running,
                                          model_.activityProgress, model_.activityElapsed };
@@ -3753,6 +3810,10 @@ void PrismController::publish()
             match_.refinementIncomplete = true;
     }
     model_.matchPaused = paused;
+    if (jobCancelling_ && progress_) {
+        model_.activityProgress = -1.0;
+        model_.activityDetail = jobDetail_ = "Stopping the job.";
+    }
     if (jobCancelling_ || paused || (!modelJobStart_ && !running))
         model_.activityElapsed.clear();
     else if (model_.activityElapsed.isEmpty())

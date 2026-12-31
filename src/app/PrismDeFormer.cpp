@@ -315,21 +315,11 @@ static PrismSeparationResult installRuntime(
 
     std::vector<PrismModelPin> archives { pins->python };
     archives.insert(archives.end(), pins->wheels.begin(), pins->wheels.end());
-    std::uint64_t total = pins->checkpoint.sizeBytes;
-    for (const auto& pin : archives)
-        total += pin.sizeBytes;
-    for (const auto& source : pins->sources)
-        total += source.second.sizeBytes;
-    std::uint64_t done = 0;
     const auto fetch = [&](const PrismModelPin& pin) {
-        auto installed = ensurePrismModel(cache, pin, cancellation, download);
-        done += pin.sizeBytes;
-        if (progress && installed.status == PrismModelInstallStatus::Ready)
-            progress(static_cast<double>(done) / static_cast<double>(total), "Downloading DeFormer");
-        return installed;
+        const auto item = pin.version == "checkpoint" ? model
+            : model + " " + (pin.packageName.empty() ? pin.fileName : pin.packageName);
+        return ensurePrismModel(cache, pin, cancellation, download, {}, progress, item);
     };
-    if (progress)
-        progress(0.0, "Downloading DeFormer");
     std::vector<std::filesystem::path> archivePaths;
     for (const auto& pin : archives) {
         auto installed = fetch(pin);
@@ -349,7 +339,7 @@ static PrismSeparationResult installRuntime(
             return installFailure(std::move(installed), pins->checkpoint, model);
     }
     if (progress)
-        progress(-1.0, "Installing DeFormer");
+        progress({ "Installing " + model });
 
     std::error_code error;
     // A short name keeps the deepest package path below the Windows path limit.
@@ -452,9 +442,9 @@ PrismSeparationResult ensurePrismDeFormerRuntime(
 
 PrismSeparationResult ensurePrismNoteRuntime(
     PrismCache& cache, const std::filesystem::path& manifestPath,
-    const std::function<bool()>& cancellation, PrismModelDownload download)
+    const std::function<bool()>& cancellation, PrismModelDownload download, const PrismProgress& progress)
 {
-    return installRuntime(cache, manifestPath, cancellation, download, {}, {}, true);
+    return installRuntime(cache, manifestPath, cancellation, download, {}, progress, true);
 }
 
 PrismSeparationResult separatePrismClipWithDeFormer(
@@ -527,7 +517,7 @@ PrismSeparationResult separatePrismClipWithDeFormer(
         request.belowNormalPriority = true;
         request.memoryLimitBytes = kMemoryLimit;
         if (progress)
-            progress(-1.0, "Separating with DeFormer");
+            progress({ "Separating with DeFormer" });
         // runProcess polls the cancellation between its waits, so the same poll reads the progress of the worker.
         double reported = 0.0;
         auto nextRead = std::chrono::steady_clock::now();
@@ -539,7 +529,7 @@ PrismSeparationResult separatePrismClipWithDeFormer(
                 double fraction = -1.0;
                 if (file >> fraction && std::isfinite(fraction) && fraction > reported && fraction <= 1.0) {
                     reported = fraction;
-                    progress(fraction, "Separating with DeFormer");
+                    progress({ "Separating with DeFormer", fraction });
                 }
             }
             return cancelled(cancel);
@@ -565,7 +555,7 @@ PrismSeparationResult separatePrismClipWithDeFormer(
             || ! placePrismDeFormerStems(samples.data(), length, start, frames, stems))
             return failure(PrismSeparationStatus::RuntimeError, "DeFormer returned stems of an unexpected size.");
         if (progress)
-            progress(1.0, "Separating with DeFormer");
+            progress({ "Separating with DeFormer", 1.0 });
         return { PrismSeparationStatus::Ready, {}, {}, {} };
     };
     const std::vector<std::string> stemIds(prismDeFormerStemIds.begin(), prismDeFormerStemIds.end());

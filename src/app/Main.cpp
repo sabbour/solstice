@@ -90,8 +90,8 @@ app::PrismSeparator prismSeparator(app::PrismModelDownload download = app::Prism
 {
     const auto manifest = prismToolManifest().parent_path() / "separation-model.json";
     return [manifest, download](app::PrismCache& cache, std::string_view sourceId, app::PrismSeparationClip clip,
-                      const std::function<bool()>& cancelled, const app::PrismProgress&) {
-        return app::separatePrismClip(cache, manifest, sourceId, clip, cancelled, download);
+                      const std::function<bool()>& cancelled, const app::PrismProgress& progress) {
+        return app::separatePrismClip(cache, manifest, sourceId, clip, cancelled, download, progress);
     };
 }
 

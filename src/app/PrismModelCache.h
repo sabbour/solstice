@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PrismCache.h"
+#include "PrismProgress.h"
 
 #include <cstdint>
 #include <filesystem>
@@ -77,6 +78,8 @@ struct PrismModelDownloadTestHooks
     const PrismModelPin& pin,
     const std::function<bool()>& cancellation = {},
     PrismModelDownload download = PrismModelDownload::Allowed,
-    const PrismModelDownloadTestHooks& test = {});
+    const PrismModelDownloadTestHooks& test = {},
+    const PrismProgress& progress = {},
+    std::string item = {});
 
 } // namespace solstice::app

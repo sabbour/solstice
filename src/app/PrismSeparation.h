@@ -75,7 +75,8 @@ inline constexpr std::string_view prismSeparationRecipe { "v1" };
     PrismCache& cache,
     const std::filesystem::path& manifestPath,
     const std::function<bool()>& cancellation = {},
-    PrismModelDownload download = PrismModelDownload::Allowed);
+    PrismModelDownload download = PrismModelDownload::Allowed,
+    const PrismProgress& progress = {});
 
 /**
  * Runs pinned CPU HTDemucs separation and publishes six aligned WAV files.
@@ -105,15 +106,8 @@ inline constexpr std::string_view prismSeparationRecipe { "v1" };
     std::string_view sourceId,
     PrismSeparationClip clip,
     const std::function<bool()>& cancellation = {},
-    PrismModelDownload download = PrismModelDownload::Allowed);
-
-/**
- * Receives the progress of a separation job: the completed fraction from 0 to 1
- * and the stage, for example "Downloading DeFormer". A negative fraction means
- * that the stage gives no fraction. The job worker calls it, so it must be safe
- * to call from any thread.
- */
-using PrismProgress = std::function<void(double fraction, std::string_view stage)>;
+    PrismModelDownload download = PrismModelDownload::Allowed,
+    const PrismProgress& progress = {});
 
 /**
  * Makes a separation model ready and returns its path in modelPath. A job

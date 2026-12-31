@@ -188,13 +188,19 @@ bool download(
     const std::filesystem::path& target,
     const std::function<bool()>& cancellation,
     std::string& errorText,
-    const PrismModelDownloadTestHooks& test)
+    const PrismModelDownloadTestHooks& test,
+    const PrismProgress& progress, const std::string& item)
 {
     std::ofstream output;
     std::uint64_t written = 0;
     std::error_code error;
     std::string responseHost, responseUrl;
+    const auto stage = "Downloading " + item;
+    if (progress)
+        progress({ stage, -1.0, PrismTransfer { 0, pin.sizeBytes } });
     const auto sink = [&](std::string_view bytes) {
+        if (cancelled(cancellation))
+            return false;
         if (written + bytes.size() > pin.sizeBytes) {
             errorText = responseHost + " sent more data than the pinned size.";
             return false;
@@ -218,6 +224,8 @@ bool download(
             return false;
         }
         written += bytes.size();
+        if (progress)
+            progress({ stage, -1.0, PrismTransfer { written, pin.sizeBytes } });
         return true;
     };
     if (! transfer(pin.url, cancellation, sink, errorText, responseHost, responseUrl, test))
@@ -609,7 +617,8 @@ PrismModelInstallResult ensurePrismModel(
     const PrismModelPin& pin,
     const std::function<bool()>& cancellation,
     PrismModelDownload network,
-    const PrismModelDownloadTestHooks& test)
+    const PrismModelDownloadTestHooks& test,
+    const PrismProgress& progress, std::string item)
 {
     if (cancelled(cancellation))
         return failure(PrismModelInstallStatus::Cancelled);
@@ -619,6 +628,10 @@ PrismModelInstallResult ensurePrismModel(
             "The PRISM model pin is invalid.");
 
     const auto target = modelPath(cache, pin);
+    if (item.empty())
+        item = pin.fileName;
+    if (progress)
+        progress({ "Checking " + item });
     if (verifiedModel(pin, target))
         return { PrismModelInstallStatus::Ready, {}, target };
     if (network == PrismModelDownload::Refused)
@@ -630,15 +643,17 @@ PrismModelInstallResult ensurePrismModel(
     std::error_code error;
     std::filesystem::remove(target, error);
     std::string downloadError;
-    bool downloaded = download(pin, staged, cancellation, downloadError, test);
+    bool downloaded = download(pin, staged, cancellation, downloadError, test, progress, item);
     if (! downloaded) {
         if (! pin.packageName.empty() && ! cancelled(cancellation)) {
             std::string feedError;
+            if (progress)
+                progress({ "Checking the package index for " + item });
             const auto wheel = packageWheelUrl(pin, cancellation, feedError, test);
             if (! wheel.empty()) {
                 auto mirror = pin;
                 mirror.url = wheel;
-                downloaded = download(mirror, staged, cancellation, feedError, test);
+                downloaded = download(mirror, staged, cancellation, feedError, test, progress, item);
                 if (downloaded) {
                     downloadError.clear();
                 } else if (! feedError.empty()) {
@@ -663,6 +678,8 @@ PrismModelInstallResult ensurePrismModel(
         std::filesystem::remove(staged, error);
         return failure(PrismModelInstallStatus::Cancelled);
     }
+    if (progress)
+        progress({ "Verifying " + item });
     if (! verifiedModel(pin, staged)) {
         std::filesystem::remove(staged, error);
         return failure(

@@ -22,7 +22,7 @@ namespace solstice::app {
  * return an error status without activating an incomplete runtime. */
 [[nodiscard]] PrismSeparationResult ensurePrismNoteRuntime(
     PrismCache& cache, const std::filesystem::path& manifestPath,
-    const std::function<bool()>& cancellation, PrismModelDownload download);
+    const std::function<bool()>& cancellation, PrismModelDownload download, const PrismProgress& progress = {});
 
 /** The display name of the DeFormer separator. Any thread can read it. */
 inline constexpr std::string_view prismDeFormerName { "DeFormer" };

@@ -383,6 +383,8 @@ PrismYouTubeHttpsResult winHttpDownload(
             if (length > request.maximumBytes)
                 return { PrismYouTubeHttpsStatus::SizeLimit,
                          static_cast<unsigned int>(status), {}, {} };
+            if (request.contentLength)
+                request.contentLength(length);
         }
         catch (...) {
             return { PrismYouTubeHttpsStatus::NetworkError,
@@ -793,7 +795,8 @@ StageToolStatus downloadToolAsset(
     const std::filesystem::path& target,
     const std::function<bool()>& cancellation,
     const std::chrono::steady_clock::time_point deadline,
-    const PrismYouTubeHttpsTransport& transport)
+    const PrismYouTubeHttpsTransport& transport,
+    const PrismProgress& progress, const std::string& item)
 {
     std::string url = pin.downloadUrl;
     std::size_t redirects = 0;
@@ -809,10 +812,19 @@ StageToolStatus downloadToolAsset(
         if (! output)
             return StageToolStatus::IoError;
         std::uintmax_t written = 0;
+        std::uint64_t total = 0;
+        const auto report = [&] {
+            if (progress)
+                progress({ "Downloading " + item, -1.0, PrismTransfer { written, written <= total ? total : 0 } });
+        };
+        report();
         bool ioFailed = false;
         bool tooLarge = false;
         const auto result = transport(
-            { url, kMaximumToolAssetBytes, deadline },
+            { url, kMaximumToolAssetBytes, deadline, [&](std::uint64_t length) {
+                total = length;
+                report();
+            } },
             [&](std::string_view bytes) {
                 if (cancelled(cancellation)
                     || std::chrono::steady_clock::now() >= deadline)
@@ -829,6 +841,7 @@ StageToolStatus downloadToolAsset(
                     return false;
                 }
                 written += bytes.size();
+                report();
                 return true;
             },
             cancellation);
@@ -859,6 +872,8 @@ StageToolStatus downloadToolAsset(
             || written == 0
             || ! output)
             return StageToolStatus::DownloadError;
+        if (progress)
+            progress({ "Verifying " + item });
         return StageToolStatus::Ready;
     }
 }
@@ -1285,7 +1300,7 @@ provisionPrismYouTubeToolsFromNetwork(
     const std::filesystem::path& manifestPath,
     const std::filesystem::path& privateToolsRoot,
     const std::function<bool()>& cancellation,
-    PrismYouTubeHttpsTransport transport)
+    PrismYouTubeHttpsTransport transport, const PrismProgress& progress)
 {
     if (manifestPath.empty() || privateToolsRoot.empty())
         return provisionFailure(
@@ -1340,7 +1355,8 @@ provisionPrismYouTubeToolsFromNetwork(
     for (const auto* pin : pins) {
         auto downloaded = downloadToolAsset(
             *pin, assetRoot / pin->assetName,
-            cancellation, deadline, transport);
+            cancellation, deadline, transport, progress,
+            pin == &parsed.tools.ytDlp ? "yt-dlp" : pin == &parsed.tools.deno ? "Deno" : "FFmpeg");
         if (downloaded == StageToolStatus::Ready)
             downloaded = stageTool(
                 *pin, assetRoot, generationRoot,
@@ -1596,7 +1612,7 @@ PrismYouTubeImportResult importPrismYouTubeWav(
     const PrismYouTubeToolPins& tools,
     const std::function<bool()>& cancellation,
     PrismProcessRunner processRunner,
-    const PrismYouTubeAccount* account)
+    const PrismYouTubeAccount* account, const PrismProgress& progress)
 {
     const auto watchUrl = PrismYouTubeSearch::watchUrl(request.videoId);
     if (! request.userAuthorized || watchUrl.empty()
@@ -1632,7 +1648,9 @@ PrismYouTubeImportResult importPrismYouTubeWav(
         L"--no-cookies-from-browser",
         L"--no-playlist",
         L"--no-cache-dir",
-        L"--no-progress",
+        L"--newline",
+        L"--progress-delta", L"0.5",
+        L"--progress-template", L"download:PRISM %(progress.status)s %(progress.downloaded_bytes)s %(progress.total_bytes)s",
         L"--no-warnings",
         L"--no-overwrites",
         L"--max-filesize",
@@ -1670,6 +1688,16 @@ PrismYouTubeImportResult importPrismYouTubeWav(
     };
     process.timeout = kProcessTimeout;
     process.maximumOutputBytes = kMaximumProcessOutputBytes;
+    if (progress) {
+        const auto item = "Downloading " + request.displayName;
+        progress({ item, -1.0, PrismTransfer {} });
+        process.onLine = [progress, item](std::string_view line) {
+            if (line.substr(0, 15) == "PRISM finished ")
+                progress({ "Converting YouTube audio to WAV" });
+            else if (const auto bytes = prismTransferLine(line))
+                progress({ item, -1.0, bytes });
+        };
+    }
     bool sentCookies = false;
     const auto completed = runYtDlp(processRunner, process, tools, cancellation, account, &sentCookies);
     if (completed.status == win::ProcessStatus::Completed && completed.exitCode != 0
@@ -1703,6 +1731,8 @@ PrismYouTubeImportResult importPrismYouTubeWav(
     if (cancelled(cancellation))
         return { PrismYouTubeImportStatus::Cancelled, {}, {} };
 
+    if (progress)
+        progress({ "Importing YouTube audio" });
     auto imported = importPrismWavFile(
         cache, outputPath, request.displayName, cancellation);
     if (imported.status == PrismLocalImportStatus::Cancelled)

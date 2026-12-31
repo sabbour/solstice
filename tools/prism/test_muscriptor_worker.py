@@ -78,7 +78,11 @@ class MuScriptorTests(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 worker.prepare(weights, False)
             self.assertFalse(weights.exists())
-            worker.prepare(weights, False)
+            with patch.object(worker, "progress") as report:
+                worker.prepare(weights, False)
+            self.assertEqual(report.call_args_list[0].args, (f"downloading 4 {len(data)}",))
+            self.assertEqual(report.call_args_list[-2].args, (f"downloading {len(data)} {len(data)}",))
+            self.assertEqual(report.call_args.args, ("verify",))
             request = opener.open.call_args.args[0]
             self.assertIn("/muscriptor-large/", request.full_url)
             self.assertEqual(request.get_header("Range"), "bytes=4-")
@@ -97,6 +101,23 @@ class MuScriptorTests(unittest.TestCase):
                 worker.prepare(weights, True)
             token.assert_not_called()
             build.assert_not_called()
+
+    def test_server_ignores_range_and_progress_restarts_before_writing(self):
+        data = b"fresh"
+        with TemporaryDirectory(dir=".") as folder, \
+                patch.dict(worker.MODELS, large=("revision", len(data), hashlib.sha256(data).hexdigest(), {})), \
+                patch.object(worker, "read_token", return_value="test-value"), \
+                patch.object(worker.urllib.request, "build_opener") as build, \
+                patch.object(worker, "progress") as report:
+            weights = Path(folder) / "model.safetensors"
+            weights.with_suffix(".partial").write_bytes(b"old")
+            response = io.BytesIO(data)
+            response.status = 200
+            build.return_value.open.return_value = response
+            worker.prepare(weights, False)
+            self.assertEqual(weights.read_bytes(), data)
+            self.assertEqual([call.args[0] for call in report.call_args_list],
+                             ["downloading 3 5", "downloading 0 5", "downloading 5 5", "verify"])
 
     def test_switch_sizes_and_reuse_verified_weights_offline(self):
         with TemporaryDirectory(dir=".") as folder, \
