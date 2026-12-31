@@ -1751,6 +1751,56 @@ TEST_CASE("Performance settings convert to the view and back without loss")
     CHECK(model.patternLayers[0].hits == 24);
 }
 
+TEST_CASE("PERFORM edits a route through the same controller on desktop and in VST3")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    for (const auto profile : { editor::ShellProfile::Desktop, editor::ShellProfile::Plugin })
+    {
+        RecordingEngine engine;
+        engine.native = engine.ready = true;
+        engine.performance.arpeggiator = true;
+        engine.performance.routes[1][1] = { solstice::synth::ArpSource::MultiMod1, 24 };
+        std::vector<std::string> messages;
+        editor::EditorPlatform platform;
+        platform.profile = profile;
+        editor::EditorView view;
+        editor::EditorController controller(engine, platform);
+        controller.attach(view);
+        controller.parts()->showMessage = [&](const std::string& text) { messages.push_back(text); };
+        controller.showPerform();
+        auto& panel = view.perform();
+        panel.selectLayer(1);
+        REQUIRE(panel.routesView().keyPressed(juce::KeyPress(juce::KeyPress::spaceKey)));
+        auto* amount = dynamic_cast<ui::Stepper*>(findById(panel, "perform.route.gate.amount"));
+        auto* bypass = dynamic_cast<ui::Toggle*>(findById(panel, "perform.route.gate.bypass"));
+        auto* source = dynamic_cast<ui::ComboBox*>(findById(panel, "perform.route.gate.source"));
+        REQUIRE(amount != nullptr);
+        REQUIRE(bypass != nullptr);
+        REQUIRE(source != nullptr);
+        CHECK(source->shownText() == "Multi-mod 1");
+        REQUIRE(amount->keyPressed(juce::KeyPress(juce::KeyPress::rightKey)));
+        CHECK(engine.performance.routes[1][1].amount == 25);
+        engine.activity.steps[1] = 6;
+        engine.activity.availableSources = 1U << static_cast<unsigned>(solstice::synth::ArpSource::MultiMod1);
+        engine.activity.effective[1].gate = 75;
+        pumpMessages();
+        CHECK(source->model().note.contains("Active. Base 50%. Now 75%"));
+        CHECK(engine.performance.layers[1].gate == 50);
+        CHECK(engine.performanceWrites == 1);
+        REQUIRE(bypass->keyPressed(juce::KeyPress(juce::KeyPress::spaceKey)));
+        CHECK(engine.performance.routes[1][1].bypassed);
+        REQUIRE(source->keyPressed(juce::KeyPress(juce::KeyPress::deleteKey)));
+        CHECK(engine.performance.routes[1][1] == solstice::synth::ArpRoute {});
+        REQUIRE(source->keyPressed(juce::KeyPress(juce::KeyPress::downKey)));
+        CHECK(engine.performance.routes[1][1].source == solstice::synth::ArpSource::Math1);
+        CHECK(engine.performanceWrites == 4);
+        CHECK(engine.performance.layers[1].gate == 50);
+        CHECK(messages.empty());
+        CHECK(engine.performance.routes[0][1] == solstice::synth::ArpRoute {});
+        controller.detach();
+    }
+}
+
 TEST_CASE("PERFORM draws the engine steps, the generated notes, and the held keys from engine feedback")
 {
     const juce::ScopedJuceInitialiser_GUI juce;

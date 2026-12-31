@@ -34,11 +34,8 @@ std::unique_ptr<solstice::host::LiveAudioEngine> standalone (const bool broken =
     return std::move (compiled.engine);
 }
 
-void preparePlugin (SolsticeAudioProcessor& processor, const std::string& bytes = fixture())
+void waitForFixture (SolsticeAudioProcessor& processor)
 {
-    processor.prepareToPlay (48000.0, 512);
-    if (! processor.loadPresetBytes (bytes))
-        throw std::runtime_error ("The plugin did not request the performance fixture.");
     for (int i = 0; i < 1000; ++i)
     {
         juce::AudioBuffer<float> output (2, 512);
@@ -52,6 +49,14 @@ void preparePlugin (SolsticeAudioProcessor& processor, const std::string& bytes 
         std::this_thread::sleep_for (std::chrono::milliseconds (2));
     }
     throw std::runtime_error ("The plugin did not accept the performance fixture.");
+}
+
+void preparePlugin (SolsticeAudioProcessor& processor, const std::string& bytes = fixture())
+{
+    processor.prepareToPlay (48000.0, 512);
+    if (! processor.loadPresetBytes (bytes))
+        throw std::runtime_error ("The plugin did not request the performance fixture.");
+    waitForFixture (processor);
 }
 
 void setPlugin (SolsticeAudioProcessor& processor, const float macro1, const float y)
@@ -248,6 +253,7 @@ TEST_CASE("combined 9th and 11th shapes sound their measured notes in the standa
 
 TEST_CASE("SixPlusOne changes the seventh chord interval and gate in both players without a sound route")
 {
+    const juce::ScopedJuceInitialiser_GUI juce;
     using namespace solstice::preset;
     const auto root = std::filesystem::path (__FILE__).parent_path().parent_path().parent_path();
     std::ifstream file (root / "examples" / "SixPlusOne.equatormultimod", std::ios::binary);
@@ -274,6 +280,16 @@ TEST_CASE("SixPlusOne changes the seventh chord interval and gate in both player
     config.routes[0][1] = {synth::ArpSource::MultiMod1, 25, false};
     engine.setPerformanceConfig (config);
     REQUIRE(plugin.setPerformanceConfig (config));
+    std::unique_ptr<juce::AudioProcessorEditor> editor (plugin.createEditor());
+    REQUIRE(editor != nullptr);
+    juce::MemoryBlock state;
+    plugin.getStateInformation (state);
+    SolsticeAudioProcessor restored;
+    restored.prepareToPlay (48000.0, 512);
+    restored.setStateInformation (state.getData(), static_cast<int> (state.getSize()));
+    waitForFixture (restored);
+    REQUIRE(restored.performanceConfig().routes == config.routes);
+    REQUIRE(restored.getActiveEditor() == nullptr);
 
     int position = 0;
     const auto run = [&] (int end, int blockSize, bool sounding, int step)
@@ -281,19 +297,30 @@ TEST_CASE("SixPlusOne changes the seventh chord interval and gate in both player
         while (position < end)
         {
             const auto frames = std::min (end - position, blockSize);
-            juce::AudioBuffer<float> a (2, frames), b (2, frames);
+            juce::AudioBuffer<float> a (2, frames), b (2, frames), c (2, frames);
             juce::MidiBuffer midi;
             if (position == 0)
                 midi.addEvent (juce::MidiMessage::noteOn (midiChannel, 60, 0.8F), 0);
             auto copy = midi;
+            auto replay = midi;
             engine.processBlock (a, midi);
             plugin.processBlock (b, copy);
+            restored.processBlock (c, replay);
+            CAPTURE(position);
+            for (int channel = 0; channel < 2; ++channel)
+            {
+                const auto* first = a.getReadPointer (channel);
+                REQUIRE(std::equal (first, first + frames, b.getReadPointer (channel)));
+                REQUIRE(std::equal (first, first + frames, c.getReadPointer (channel)));
+            }
+            if (sounding && frames > 1)
+                CHECK(a.getMagnitude (0, frames) > 0.0F);
             position += frames;
         }
         CAPTURE(position);
         synth::PerformanceActivity desktopActivity;
         engine.performanceActivity (desktopActivity);
-        for (const auto& activity : {desktopActivity, plugin.performanceActivity()})
+        for (const auto& activity : {desktopActivity, plugin.performanceActivity(), restored.performanceActivity()})
         {
             CHECK(activity.steps[0] == step);
             CHECK(activity.effective[0].rate == (step % 7 == 6 ? 8 : 16));

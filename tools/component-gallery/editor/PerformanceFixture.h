@@ -19,6 +19,7 @@ enum class PerformanceView
 {
     Seaboard,  // the instrument with the Seaboard and Perform switch
     Multi,     // all modules on, Layer 1 selected, Audio Effects in Multi with Reverb held
+    Routes,    // Layer 1 on a long accent with two routes from Multi-mod 1
     Single,    // Layer 2 edited and selected, Audio Effects in Single with Filter selected and Reverb still held
     Collapsed, // Arpeggiator collapsed and playing, Smart Chords and Audio Effects off and dimmed
     Compact,   // preview: the instrument with one compact performance strip under the body

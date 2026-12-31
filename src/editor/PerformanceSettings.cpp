@@ -25,6 +25,19 @@ synth::ArpLayer arpLayer(const ui::PerformanceLayerSettings& layer)
 }
 } // namespace
 
+ui::PerformancePlayback performancePlayback(const synth::PerformanceActivity& activity)
+{
+    ui::PerformancePlayback result;
+    result.steps = activity.steps;
+    result.availableSources = activity.availableSources;
+    for (std::size_t index = 0; index < result.steps.size(); ++index)
+        if (result.steps[index] >= 0)
+            result.effective[index] = layerSettings(activity.effective[index]);
+    for (std::size_t note = 0; note < result.generated.size(); ++note)
+        result.generated.set(note, ((activity.notes[note / 64] >> (note % 64)) & 1U) != 0);
+    return result;
+}
+
 ui::PerformanceSettings performanceSettings(const synth::PerformanceConfig& config)
 {
     ui::PerformanceSettings result;
