@@ -119,11 +119,21 @@ The Solstice engine also plays Bitcrusher, Simple Distortion, EQ, Chorus, Filter
 
 ## Control access
 
-Select a slot to see its controls. In an editable preset, you can choose a type, change its settings, move the slot, or remove the effect. The **CONFIGURATION** selector shows the stored routing choice.
+Select a slot to see its controls. In an editable preset, you can choose a type, change its settings, move the slot, or remove the effect.
+
+In the desktop app or Solstice VST3, open **CONFIGURATION**. Choose **Mixed**, **Parallel**, **Mixed with Feedback** or **Parallel with Feedback**. Save the preset to keep that choice. In a read-only preset, the selector shows the stored route.
 
 Use the chain header to load or save an effect chain. Use the slot inspector to load or save one effect. A single-effect file must match the slot type.
 
 ## Examples
+
+### Compare Mixed and Parallel
+
+1. Start with an editable sound that feeds **FX 1** alone.
+2. Put a delay on **FX 1** and a reverb on **FX 2**.
+3. Set **CONFIGURATION** to **Mixed**. Play a short note. Listen for reverb on the echoes.
+4. Select **Parallel**. Play the note again. The delay still sounds, but the reverb has no input.
+5. On [ROUTING](/guide/routing), raise the **FX 2** send from the same source. Listen for reverb on the original note.
 
 ### Example: Keep the attack, then hear the tail
 

@@ -111,6 +111,16 @@ You hear the filter follow the curve. **LOOP START** and **LOOP END** mark the p
   <img src="/images/lower-workspace.png" alt="The lower workspace with macros, modulation curves, MOD MATRIX, envelopes, LFOs, and the keytracking piano">
 </figure>
 
+## Edit and reuse a Multi-mod shape
+
+1. Select **MULTI-MOD 1** in the previous exercise. Turn on **SYNC**. Choose a beat division with **Freq**.
+2. In the normal or expanded graph, drag an existing node up to increase the value. Drag it right to reach that value later.
+3. Play the phrase again. The node stays between its neighbors and keeps its bend.
+4. Select **Save Multi-mod as**. Choose a new `.equatormultimod` file.
+5. Select **MULTI-MOD 2** in an editable preset. Select **Load Multi-mod** and choose that file.
+
+The file transfers the shape and ten settings to the selected lane in one edit. The other lane and existing connections stay intact. To hear the second lane, connect it to a destination. The **Loop Start**, **Sustain** and **Loop End** handles set playback positions separately from the shape nodes.
+
 ## Base values, polarity, and route amounts
 
 The destination knob sets the base value. `MOD MATRIX` shows the source, destination, amount, and curve for each existing route. The destination pop-up shows the routes that affect one control.
@@ -187,6 +197,21 @@ Each expression curve maps a raw gesture value on the horizontal axis to a modul
 `STANDARD` shows curves for Velocity, Pitch Bend, Mod Wheel, Pressure, and Note Off. Those inputs use standard MIDI message behavior rather than assigning bend, Slide, and Press to individual notes. `KEYTRACKING` maps note pitch to a control value, separate from touch position or force.
 
 In MPE, the global channel carries messages that apply to the whole zone. `NUMBER OF CHANNELS` describes the channel allotment for the zone. `PER NOTE PITCHBEND RANGE` sets the span of an individual bend in semitones. `GLOBAL PITCHBEND RANGE` sets the span for a bend that affects the whole zone.
+
+## Change the Keytracking mode
+
+Above the piano, select a numbered **KEYTRACKING** square with a stored curve. In an editable preset, choose a mode for that curve. Save the preset to keep the change.
+
+The curve reads the note across the full MIDI range. Its mode controls how the curve combines with other modulation on each note. The base setting stays in place.
+
+| Mode | Effect at the destination |
+| --- | --- |
+| **Add** | Adds the curve contribution to the other modulation. |
+| **Scale** | Multiplies the total from the other routes. |
+| **Limit MAX** | Sets an upper limit on the modulation. |
+| **Limit MIN** | Sets a lower limit on the modulation. |
+
+Scale applies before the limits. With no other route, a scale or limit supplies its own value. To compare modes, choose a preset where an envelope and Keytracking both control cutoff. Play low and high notes with **Add**, then try **Limit MAX**. Listen for a shorter sweep on keys where the curve limits the envelope.
 
 ## See modulation on a knob
 

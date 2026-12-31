@@ -16,7 +16,9 @@ A source makes the signal at the start of a voice. A wavetable repeats a stored 
 
 A source number on `SYNTH` opens the controls for that source. The same number returns the center panel to `WAVEFORM` and `SPECTRUM`. The source type identifies the playback method, while the content name identifies the waveform, recording, or noise color.
 
-While a note plays through the Solstice engine, the graph of each powered-on source shows the live output of that source only, before the filters. Thus a sine in Source 1 and a saw in Source 2 show their own shapes. The graph follows the most recent note. A source that plays no note shows its stored shape. The `WAVEFORM` analyzer shows the mix of all sources after the effects.
+Before you play, each row and expanded graph shows the selected sound. Wavetable shows one cycle. Sampler and Granular show the sample. Noise shows a short signal from the generator. Power off dims the preview. If Solstice cannot read a new sound, the graph clears.
+
+While a note plays through the Solstice engine, each active graph shows its own signal before the filters. A sine in Source 1 and a saw in Source 2 show different shapes. The graph follows the most recent note. After the note ends, the preview returns. The `WAVEFORM` analyzer shows the mix after the effects.
 
 Power starts or stops the source. `M` mutes its direct sound. `S` isolates its direct sound while FM and ring modulation connections stay active. `Level` scales its signal before the mix. `Pan` sets its position between the left and right outputs.
 
@@ -67,13 +69,15 @@ A complex modulator adds more frequency components than a single sine wave. `M` 
 
 `RING MOD` multiplies two audio signals instead of changing a frequency. For pure sines at 440 Hz and 330 Hz, the product contains 770 Hz and 110 Hz. Those are the sum and the absolute difference. The pure product contains neither original frequency. With complex waves, each pair of frequency components contributes its own sum and difference. The source selectors choose the signals, and each `Amount` controls its contribution to the ring modulation path.
 
-The ring modulator has a separate output row on [Routing](/guide/routing). Direct sends from either source can put the original tones back in the mix.
+Ring Mod takes both signals after source level and before pan. To hear the difference, move **Pan** on one source, then lower its **Level**. The level changes the ring sound. Pan moves the direct sound. The ring modulator has a separate output row on [Routing](/guide/routing).
 
 ## Samples, grains, and noise
 
 <GuideVideo clip="sampler" title="Change the attack of a guitar sample" />
 
 A Sampler reads a recording. The expanded Sampler shows the recording across the panel, with the instrument name at the lower right and a line at `Start Offset`. `Start Offset` skips part of the recording at note-on. `+12DB BOOST` raises the sample level by 12 dB when it is on.
+
+With **Pitch Keytracking** on, the Sampler uses the transposed key to select a sample. With it off, the keyboard plays the same middle C pitch across the keys.
 
 A Granular source plays many short pieces of a recording, called grains. The expanded Granular source has the same layout as in Equator2. The recording is at the top. A light band on it shows the grain window, the part of the recording where new grains start. Under the recording are three columns of controls.
 
@@ -83,7 +87,7 @@ A Granular source plays many short pieces of a recording, called grains. The exp
 
 `Rnd. Pitch` varies the pitch of each new grain. As in Equator2, the knob shows up to 24 semitones, and at the maximum the grains spread over 12 semitones to each side of the played note. With `UPDATE PITCH` on, an active grain follows pitch bend. With it off, each grain keeps the bend that it had at its start. `Direction` sets the ratio of reverse grains to forward grains, from `100:0` (all reverse) to `0:100` (all forward).
 
-In a recording with several samples, `MODE` selects how the source picks one. With `NOTE`, the played note picks the sample. With `INDEX`, `Sample Index` picks one sample for the entire keyboard.
+In a recording with several samples, `MODE` selects how the source picks one. With `NOTE`, the played note selects the full-velocity sample layer, even on a soft strike. With `INDEX`, `Sample Index` picks one sample for the entire keyboard. Random starts use the remaining sample range. A pitch change alters playback speed and keeps the reverse start in place.
 
 The noise type sets the character of the signal. `White` has equal average power per hertz and sounds bright. `Pink` has equal average power per octave and sounds softer. `Crackle` adds short pops. `Width` spreads the texture across the stereo field. `Density` controls how much noise passes.
 
