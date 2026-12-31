@@ -1,12 +1,19 @@
 # User Guide
 
-Solstice is a Windows editor for MPE presets and Soundpacks. It plays each sound with its own synth engine and keeps the ROLI Studio Player VST3 as the reference. This guide shows how to set up Solstice, find and save presets, edit and play sounds, and install Soundpacks.
+Solstice is a synthesizer for Windows. A synthesizer makes sound from the notes you play. A preset stores the settings for one sound.
 
-- [Get started](/guide/get-started): install Solstice and prepare ROLI Studio Player.
-- [Find and save presets](/guide/find-and-save-presets): browse the library, keep favorites, and save your copies.
-- [Edit sounds](/guide/edit-sounds): use the `SYNTH`, `ROUTING`, `EFFECTS`, and `GLOBAL` controls.
-- [Play and audition](/guide/play-and-audition): hear each edit with the on-screen piano or an MPE controller, and [play with Maqam tuning](/guide/play-and-audition#play-with-maqam-tuning).
-- [Match audio with PRISM](/guide/prism): separate a clip into stems and match a new preset to one stem.
-- [Manage Soundpacks](/guide/manage-soundpacks): build, import, and install packs.
-- [Troubleshoot](/guide/troubleshoot): fix setup, sound, and install problems.
-- [Release notes](/release-notes): see what the current Dev download contains.
+## Start here
+
+1. [Hear your first note](/guide/get-started). Start with the on-screen piano. If you hear nothing, try the test tone.
+2. [Find and save presets](/guide/find-and-save-presets). Listen to a sound and save an editable copy.
+3. [Follow the sound](/guide/edit-sounds). Make a note brighter, then learn where the sound goes.
+4. [Make a sound move](/guide/modulation). Connect a macro, a touch gesture, and a moving curve to a filter.
+5. [Play a chord or pattern](/guide/perform). Turn one key into a chord, then play the chord as a pattern.
+
+## Go further
+
+- [Play and audition](/guide/play-and-audition): Play a controller, use touch gestures, or change tuning.
+- [Routing](/guide/routing) and [Effects](/guide/effects): Send a sound to a filter or add a tail.
+- [Match audio with PRISM](/guide/prism): Mark a short sound in a recording and compare a preset with it.
+- [Manage Soundpacks](/guide/manage-soundpacks): Collect saved presets in a pack for ROLI Studio Player.
+- [Troubleshoot](/guide/troubleshoot): Find the cause of silence, missing presets, or install errors.

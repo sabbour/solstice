@@ -1,6 +1,82 @@
 # Modulation and expression
 
-A modulation route changes a control while a note plays. The source provides the movement, the destination receives it, and the amount sets how strongly the source moves the destination. An envelope supplies a contour, an LFO repeats a cycle, and an expression source follows a performance gesture.
+A modulation route changes a control while a note plays. The source makes the change. The destination is the control that changes. The amount sets the size and direction of the change.
+
+Modulation carries control values, not sound. Use [Routing](/guide/routing) to send audio to a filter. Use **MOD MATRIX** to make its cutoff move.
+
+## Connect Macro 1 to filter cutoff
+
+Start with the [filter exercise](/guide/edit-sounds#make-one-note-darker). Leave **FILTER 1** on and **Cut** near 450 Hz.
+
+1. Select **MOD MATRIX** in the lower workspace.
+2. Go to the add row.
+3. Select **Macro 1** as the source.
+4. Select **Filter 1** and **Cutoff** as the destination.
+5. Select **ADD NEW CONNECTION**.
+6. Select **MOD PANELS** to see the macro controls again.
+7. Hold a note and move **Macro 1** from low to high.
+
+The route starts at **+50%**. The note gets brighter as the filter opens. The live marker on **Cut** moves while its base value stays in place.
+
+In **MOD MATRIX**, search for `Cutoff` to find the route again. Set **AMOUNT** to zero to hear the base value. A negative amount moves the cutoff down instead. **Edit** opens the transfer curve, which sets how the response changes across the turn. **Reset curve** returns to a straight response.
+
+If the tone stays the same, check the filter power and Source 1 send. If **ADD NEW CONNECTION** is disabled, finish both choices and check that the preset is editable.
+
+## Open the filter with a gesture
+
+Use the same filtered sound. Set **Macro 1** to its minimum to keep it out of this exercise.
+
+1. Select **MOD PANELS**.
+2. Select **MPE** and the first **PRESS** lane.
+3. Right-click **PRESS** to open its connections.
+4. Select **Filter 1** and **Cutoff** as the destination.
+5. Select **ADD NEW CONNECTION**.
+6. Close the connections window.
+7. Press harder on a held note on an MPE controller.
+
+The note brightens as Press rises. A second note on a different MPE channel keeps its own cutoff. With a mouse, hold a key on **SEABOARD** to hear Press rise during the hold.
+
+The [piano gesture marks](/guide/play-and-audition#play-the-on-screen-piano) show the input. If a mark moves but the sound stays the same, look for the **Press 1** route in **MOD MATRIX**. Check its destination and amount.
+
+To compare Press with Slide, set the Press route to zero. Repeat the connection steps on the first **SLIDE** lane. Hold a note and drag straight up on the key. The Slide mark rises and the filter changes. Move sideways instead to hear Glide change the pitch.
+
+## Smooth a gesture with Math
+
+**Math** changes control values. In this exercise, **Lag** makes a control follow Press more slowly. Use an MPE controller for a clear comparison.
+
+1. Keep the filter exercise sound open.
+2. Open **MOD MATRIX**.
+3. Set the direct **Press 1** to **Filter 1 Cutoff** route to zero.
+4. Add a route from **Press 1** to **Math 1** > **Source 1**.
+5. Add a route from **Math 1** to **Filter 1** > **Cutoff**.
+6. Return to **MOD PANELS** and select **MATH 1**.
+7. Select **Lag**.
+8. Turn **Source 1** to zero.
+9. Set **Scale Factor** to its maximum.
+10. Set **Lag Amount** low.
+11. Hold a note and change pressure quickly.
+12. Increase **Lag Amount**.
+13. Try the same gesture.
+
+With more lag, brightness follows pressure more slowly. The route into **Source 1** supplies the input, even with its base knob at zero. If nothing moves, check both routes. The first route supplies the gesture. The second route sends the result to the sound.
+
+## Repeat a shape with Multi-mod
+
+**Multi-mod** reads a curve from left to right. The height of that curve becomes a control value. Start with an editable preset with a visible, non-flat **MULTI-MOD 1** shape and an active filter path.
+
+1. Select **MOD MATRIX**.
+2. Select **Multi-mod 1** as the source.
+3. Select **Filter 1** > **Cutoff** as the destination.
+4. Select **ADD NEW CONNECTION**.
+5. Return to **MOD PANELS**.
+6. Select **MULTI-MOD 1**.
+7. Select **Loop**.
+8. Turn **SYNC** off.
+9. Turn **Level** up.
+10. Set **Freq** low enough to hear a slow change.
+11. Hold a note.
+
+You hear the filter follow the curve. **LOOP START** and **LOOP END** mark the part that repeats. If the sound stays the same, check the graph, **Level**, **Freq**, and the route amount. If the graph has no shape, try a preset that already has one.
 
 <figure class="sol-frame">
   <img src="/images/lower-workspace.png" alt="The lower workspace with macros, modulation curves, MOD MATRIX, envelopes, LFOs, and the keytracking piano">
@@ -85,11 +161,11 @@ In MPE, the global channel carries messages that apply to the whole zone. `NUMBE
 
 While a note sounds through the native engine, the live marker shows the current value on every routed knob. The knob still shows the stored value. Filter Cutoff, Resonance, and Drive, source Level and Pan, Wavetable Position and Symmetry, and effect Mix show the value that the sound uses. Each other routed knob, for example Coarse, an envelope time, or an LFO Rate, shows the sum of its routes at the current source values. The marker follows the most recent note through its release and goes away when that note ends. The hosted VST3 path shows the stored value without a live marker.
 
-## Control access in 0.1.0
+## Control access
 
 Route amounts are **Editable** in `MOD MATRIX` and the destination pop-up. Envelope time, level, slope, mode, and sync controls are **Editable**, as are the LFO controls. Math mode, input amounts, `Scale Factor`, and `Lag Amount` are **Editable**. Random polarity and supported Multi-mod playback controls, including `Sustain` and `Loop End`, are also **Editable**.
 
-Route sources, destinations, and curves are **Read-only**. Math `Quantise Resolution`, `FLIP FLOP` polarity, Multi-mod `Loop Start` and nodes, and `KEYTRACKING` curves are also **Read-only**. Route creation, route deletion, and the selectors in `NOTE CONFIGURATION` are **Disabled**.
+In an editable preset, you can add and delete supported routes. You can also change their destination, amount, and transfer curve. A read-only preset shows the routes without edit controls.
 
 The points of the `STRIKE`, `GLIDE`, `SLIDE`, `PRESS`, and `LIFT` curves are editable in an editable preset. Drag an inner point to move it. Double-click the graph to add a point. Press Delete to remove the selected inner point. The first and last points stay in place. To keep the original factory file, select `SAVE AS`.
 

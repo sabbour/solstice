@@ -42,7 +42,7 @@ The `SV LP`, `SV BP`, and `SV HP` families name those responses. The 12 and 24 v
 
 `TONE` switches its pair of filters on or off. `HPF` sets the cutoff of the high-pass filter, and `LPF` sets the cutoff of the low-pass filter. In `PRE`, they change which frequencies drive the shaper. In `POST`, they change the balance of the original and new harmonics after shaping.
 
-## Control access in 0.1.0
+## Control access
 
 Filter power, type, and the controls for the selected type are **Editable**. The tone controls are also **Editable**. Controls for inactive types are **Disabled**.
 

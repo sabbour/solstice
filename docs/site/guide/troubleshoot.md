@@ -2,13 +2,21 @@
 
 ## No sound
 
-Open `Audio and MIDI Settings…` from the menu and play the test tone. If the test tone is silent, select a working audio driver and output device.
+Test the output first. Then test the built-in piano. Use the results to find the next step:
 
-If the test tone plays but the piano is silent, check the engine status in the top bar. Wait for `Solstice Ready`, check `MASTER` level, and click the MIDI reset button if notes are stuck.
+| What you see or hear | What to do |
+| --- | --- |
+| The test tone is silent | Open **Audio and MIDI Settings…**. Select a different **Output device** or driver. Check the Windows output and speaker volume. |
+| The test tone plays but the built-in piano is silent | Select **SYNTH**. Raise **MASTER** a little. If the top bar shows `Solstice Loading`, wait for `Solstice Ready`. |
+| Another preset plays but your edit is silent | Check the source power, source level, and path to an output in [Routing](/guide/routing). |
+| The built-in piano plays but the controller is silent | Enable the controller under **Audio and MIDI Settings…**. Match the MPE layout to the controller. |
+| A note continues after you release the key | Turn off Arpeggiator **Hold** in [Perform](/guide/perform). If a note is stuck, select **MIDI reset**. |
+
+If a preset gives an error, select **NEW** in the top bar. Select **Blank preset**, which shows `init MPE`. Select **Create**. If Solstice asks about unsaved edits, save a copy first. Then play the on-screen piano again.
 
 ## Solstice Error
 
-`Solstice Error` tells you that the engine cannot play the selected preset. Point at the status or press F1 to read the reason. A missing wavetable or sample shows `Asset unavailable`. An effect that the engine does not play yet, such as Phaser, Model Distortion, Flanger, or Noise Gate, also stops the preset. The previous sound continues. Select `Select VST3` to play the preset through ROLI Studio Player.
+`Solstice Error` tells you that the engine cannot play the selected preset. Point at the status or press F1 to read the reason. A missing wavetable or sample shows `Asset unavailable`. A failed load keeps the previous sound active. If you prepared ROLI Studio Player, select **Select VST3…** in the app menu to try the compatibility engine.
 
 ## VST3 does not load
 

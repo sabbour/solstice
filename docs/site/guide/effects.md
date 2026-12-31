@@ -1,6 +1,20 @@
 # Effects
 
-Effects process the audio after the voice paths join. A time effect adds delayed sound, a dynamics effect changes gain as the level changes, and a distortion effect changes the waveform itself. The order matters because each slot receives the sound that the previous slot leaves.
+Effects change audio after the voice paths join. A delay adds echoes. A reverb adds a tail like the sound in a room. Each slot receives the output of the slot before it.
+
+## Add a room tail
+
+1. Select **NEW** and create `init MPE`.
+2. Play a short note so you know the starting sound.
+3. Select **EFFECTS**.
+4. Open the effect type selector on slot 1 in **FX 1**.
+5. Select **Room Reverb**.
+6. If the slot is off, turn its power on.
+7. Raise **Dry / Wet** in the inspector.
+8. Play a short note and listen after release.
+9. Toggle **EFFECTS BYPASS** to compare both sounds.
+
+With the effect on, you hear a tail after the note. With bypass on, you hear the note without the room tail. If both sounds are the same, check the slot power, the lane input, and the **FX 1** sends in [Routing](/guide/routing).
 
 <figure class="sol-frame">
   <img src="/images/effects.png" alt="The Solstice EFFECTS page with input rail, two lanes of six slots, and the inspector">
@@ -66,15 +80,13 @@ The preset stores the lane feedback amount outside the inspector.
 
 ## Effects that the Solstice engine plays
 
-The Solstice engine plays Bitcrusher, Simple Distortion, EQ, Chorus, Room Reverb, Big Reverb, Filter, Compressor, Utility Gain, Simple Delay, Model Delay, and Grain Delay. It plays an older Reverb2 slot as Big Reverb. It plays both lanes in all four routing configurations.
+The Solstice engine also plays Bitcrusher, Simple Distortion, EQ, Chorus, Filter, Compressor, Utility Gain, Phaser, Model Distortion, Flanger, and Noise Gate. It plays both lanes in all four routing configurations. If a preset cannot load, read the reason in the top bar.
 
-The engine does not play Phaser, Model Distortion, Flanger, or Noise Gate yet. If an active slot needs one of these, the status shows `Solstice Error` and names the reason. Select `Select VST3` to hear the preset through ROLI Studio Player.
+## Control access
 
-## Control access in 0.1.0
+Select a slot to see its controls. In an editable preset, you can choose a type, change its settings, move the slot, or remove the effect. The **CONFIGURATION** selector shows the stored routing choice.
 
-- **Editable:** Loaded slot power and `EFFECTS BYPASS`. Select any slot to inspect it.
-- **Read-only:** Lane configuration, slot types, and inspector settings such as delay `Time`, reverb `Size`, and `Dry / Wet`.
-- **Disabled:** Slot moves and effect chain load or save.
+Use the chain header to load or save an effect chain. Use the slot inspector to load or save one effect. A single-effect file must match the slot type.
 
 ## Examples
 
@@ -82,7 +94,7 @@ The engine does not play Phaser, Model Distortion, Flanger, or Noise Gate yet. I
 
 Start with a preset that has an active delay or reverb. A fresh `init MPE` preset has empty slots.
 
-1. Open the preset. If it is read-only, make an editable copy with `SAVE AS`.
+1. Open an editable preset.
 2. On `EFFECTS`, select the delay or reverb slot to see its name and lane.
 3. Play four short notes. Leave one beat of silence after the last note.
 4. Turn on `EFFECTS BYPASS`. Play the same phrase at the same pace.

@@ -77,7 +77,7 @@ In a recording with several samples, `MODE` selects how the source picks one. Wi
 
 The noise type sets the character of the signal. `White` has equal average power per hertz and sounds bright. `Pink` has equal average power per octave and sounds softer. `Crackle` adds short pops. `Width` spreads the texture across the stereo field. `Density` controls how much noise passes.
 
-## Control access in 0.1.0
+## Control access
 
 - **Editable:** Source power, mute, solo, pitch, wavetable position, morph, symmetry, unison, mix, FM, ring modulation, noise, Sampler, and Granular controls.
 - **Editable in an editable preset:** Source type, and the wavetable or sample set in the content browser.
