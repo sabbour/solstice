@@ -666,6 +666,8 @@ void SourceCard::paintOverChildren(juce::Graphics& graphics)
 {
     if (poweredOff())
     {
+        if (const auto* power = fields_.placed(section_ + " Enabled"))
+            graphics.excludeClipRegion(getLocalArea(power, power->getLocalBounds()));
         graphics.setColour(colour(tokens::colour::inactiveVeil));
         graphics.fillRoundedRectangle(getLocalBounds().toFloat(), tokens::size::tileRadius);
     }

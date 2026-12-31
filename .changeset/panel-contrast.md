@@ -2,4 +2,4 @@
 "solstice": patch
 ---
 
-Dim the whole powered-off panel, including its buttons, labels, knobs, and power switch. You can still edit stored settings.
+Dim the buttons, labels, knobs, and graphs of powered-off panels. The power switch stays bright. You can still edit stored settings.

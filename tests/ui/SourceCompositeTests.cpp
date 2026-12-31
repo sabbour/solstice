@@ -339,7 +339,7 @@ TEST_CASE("A source row sends control events, content steps, and source clicks")
     CHECK(actions.size() == 5);
 }
 
-TEST_CASE("A source row has one header line and dims all controls when power is off")
+TEST_CASE("A source row has one header line and keeps its power switch bright when off")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
     SolsticeLookAndFeel look;
@@ -374,7 +374,7 @@ TEST_CASE("A source row has one header line and dims all controls when power is 
     // The off switch puts its thumb at the left end of the track.
     const auto thumb = inRow.getPixelAt(tokens::size::switchHeight / 2, inRow.getHeight() / 2).getBrightness();
     const auto caption = juce::Colour(tokens::colour::caption).getBrightness();
-    CHECK(thumb == doctest::Approx(caption * 0.60f).epsilon(0.02));
+    CHECK(thumb == doctest::Approx(caption).epsilon(0.02));
 }
 
 TEST_CASE("Turning off the expanded source dims its settings but does not dim its off filter twice")
@@ -396,7 +396,18 @@ TEST_CASE("Turning off the expanded source dims its settings but does not dim it
     panel.setModel(model);
     const auto off = panel.createComponentSnapshot(panel.getLocalBounds());
     checkInactivePanel(on.getClippedImage(settings), off.getClippedImage(settings));
+    CHECK(off.getPixelAt(thumb.x, thumb.y).getARGB() == tokens::colour::caption);
     CHECK(on.getPixelAt(thumb.x, thumb.y) == off.getPixelAt(thumb.x, thumb.y));
+
+    model.values["Source 1 Filter Enabled"] = 1.0;
+    panel.setModel(model);
+    const auto activeThumb = panel.getLocalPoint(power, juce::Point<int>(power->getWidth() - tokens::size::switchHeight / 2,
+                                                                        power->getHeight() / 2));
+    const auto parentOff = panel.createComponentSnapshot(panel.getLocalBounds());
+    model.values["Source 1 Enabled"] = 1.0;
+    panel.setModel(model);
+    const auto parentOn = panel.createComponentSnapshot(panel.getLocalBounds());
+    CHECK(parentOff.getPixelAt(activeThumb.x, activeThumb.y) == parentOn.getPixelAt(activeThumb.x, activeThumb.y));
 }
 
 TEST_CASE("A Noise source row has no content arrows and no pitch controls")

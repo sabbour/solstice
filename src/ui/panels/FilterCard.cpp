@@ -365,6 +365,8 @@ void FilterCard::paintOverChildren(juce::Graphics& graphics)
 {
     if (poweredOff())
     {
+        if (const auto* power = control(field("Enabled")))
+            graphics.excludeClipRegion(getLocalArea(power, power->getLocalBounds()));
         graphics.setColour(colour(tokens::colour::inactiveVeil));
         graphics.fillRoundedRectangle(getLocalBounds().toFloat(), tokens::size::tileRadius);
     }
