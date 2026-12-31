@@ -50,6 +50,8 @@ The native engine plays these Equator 1 features with the rules that Studio Play
 
 On an oscillator, a Keytracking ceiling limits a positive Amp Envelope route to Level. The ceiling does not raise the level when the envelope is below it.
 
+The Sampler applies the stored Octave Shift, Transpose, and source Coarse settings to the note before it selects a sample region.
+
 If an enabled Sampler has a positive Amp Envelope route and a Keytracking Scale or ceiling route to Level, Solstice follows Equator2. It sets the playback Level to zero and multiplies each Level route weight by the stored Sampler Level. This applies the stored Level before Keytracking combines the routes. Solstice keeps the original preset bytes.
 
 The native sound can still differ from Studio Player. For example, some Sampler presets play more quietly, and Happy Bass plays about 9 dB louder. [#271](https://github.com/sabbour/solstice/issues/271) tracks the level comparison.

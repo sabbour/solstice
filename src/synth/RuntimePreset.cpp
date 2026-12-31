@@ -2665,6 +2665,9 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
         runtime.sources[i].config.legacyLevelGate =
             number (parameters, "Legacy Level Gate") > 0.5;
         runtime.sources[i].config.legacyOutputEnvelope = legacy;
+        if (legacy && runtime.sources[i].config.source == SourceType::Sampler)
+            runtime.sources[i].config.samplerKeyShift = presetKeyShift (parameters)
+                + static_cast<int> (runtime.sources[i].coarseSemitones);
         // Equator2 uses the same additive Comb for Filter 1, Filter 2 and the source filters.
         runtime.sources[i].config.filter = compileFilter (
             parameters, "Source " + std::to_string (i + 1) + " Filter ", ! legacy);
