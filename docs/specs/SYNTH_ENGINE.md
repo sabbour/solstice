@@ -281,6 +281,8 @@ At each frame, the engine processes events in input order before it reads the so
 
 For each destination, the engine sums [signed offsets](MODULATION_SOURCES.md#apply-a-connection) in `MODMATRIX` order. Each nonzero route uses its unipolar or bipolar transfer and stored weight once. [Keytracking Scale and limits](MODULATION_SOURCES.md#keytracking) act on the sum before addition to the stored base. The engine then clamps once to `[0,1]`. A base of `0.8` with offsets `+0.4` and `−0.3` gives `0.9` on every frame.
 
+These rules also apply to controls that shape a modulation source. For example, Keytracking Limit MAX can cap the Strike offset on Envelope 2 Decay before that envelope moves Filter 1 Cutoff.
+
 The resulting value `v` controls one part of the note:
 
 | Destination | Response |

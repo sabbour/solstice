@@ -8110,6 +8110,40 @@ TEST_CASE("overlapping notes keep separate Envelope 2 and Filter 1 state")
         CHECK(mix.left[i] == doctest::Approx (released.left[i] + held.left[i]).epsilon (0.00001));
 }
 
+TEST_CASE("Keytracking combines routes to Envelope 2 Decay before it moves Filter 1 Cutoff")
+{
+    const GeneratedAssets assets;
+    const auto base = graphDocument (0x01U, "1", "0", "0", {
+        {"Filter 1 Enabled", "1"}, {"Filter 1 Cutoff", "0.1"},
+        {"Envelope 2 Level", "1"}, {"Envelope 2 Attack", "0"},
+        {"Envelope 2 Decay", "0.04"}, {"Envelope 2 Sustain", "0"}
+    });
+    const auto render = [&] (char mode, std::string_view macro, std::string_view key)
+    {
+        auto bytes = *base->bytes();
+        const auto pos = bytes.find ("<KEYTRACKING1 mode=\"");
+        REQUIRE(pos != std::string::npos);
+        bytes[pos + std::string_view {"<KEYTRACKING1 mode=\""}.size()] = mode;
+        auto routes = connection ("Envelope 2:0", "Filter 1:0", "0.8");
+        if (! macro.empty())
+            routes += connection ("Macro:0", "Envelope 2:1", macro);
+        if (! key.empty())
+            routes += connection ("Keytracking 1:0", "Envelope 2:1", key);
+        bytes.insert (bytes.find ("</MODMATRIX>"), routes);
+        const auto parsed = preset::parse (std::move (bytes));
+        REQUIRE(parsed.valid());
+        const auto compiled = compileRuntimePreset (*parsed.document, assets);
+        REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*parsed.document));
+        return routeTimeline (*compiled.preset, 8192, {graphNote}, PerformanceSnapshot {1.0F}).left;
+    };
+    const auto limited = render ('2', "", "0.125");
+    const auto unrestricted = render ('0', "0.25", "");
+    REQUIRE(limited != unrestricted);
+    CHECK(render ('2', "0.25", "0.125") == limited);
+    CHECK(render ('3', "0.25", "0.125") == unrestricted);
+    CHECK(render ('1', "0.25", "0.125") == render ('0', "", "0.03125"));
+}
+
 TEST_CASE("the Filter 1 Cutoff destination value follows the applied envelope offset through release")
 {
     const GeneratedAssets assets;

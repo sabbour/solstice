@@ -4877,6 +4877,9 @@ PresetProcessor::modulationFrames (
             const std::size_t lane)
         {
             float offset = 0.0F;
+            float scale = 1.0F;
+            std::optional<float> ceiling, floor;
+            bool added = false, scaled = false;
             for (auto position = routeGroups.begin (destination);
                  position < routeGroups.end (destination); ++position)
             {
@@ -4886,12 +4889,38 @@ PresetProcessor::modulationFrames (
                 bool bipolar = false;
                 const auto value = modulationSourceValue (
                     route, &voice, frame, performance, bipolar);
-                offset += bipolar
+                const auto amount = bipolar
                     ? evaluateBipolarModulationRoute (
                         route.curve, route.weight, value)
                     : evaluateModulationRoute (
                         route.curve, route.weight, value);
+                const auto mode = route.source == RuntimeModulationSource::Keytracking
+                    ? keytracking[route.sourceTarget].mode : KeytrackingMode::Add;
+                switch (mode)
+                {
+                case KeytrackingMode::Add:
+                    offset += amount;
+                    added = true;
+                    break;
+                case KeytrackingMode::Scale:
+                    scale *= amount;
+                    scaled = true;
+                    break;
+                case KeytrackingMode::LimitMax:
+                    ceiling = std::min (ceiling.value_or (amount), amount);
+                    break;
+                case KeytrackingMode::LimitMin:
+                    floor = std::max (floor.value_or (amount), amount);
+                    break;
+                }
             }
+            // A scale or limit alone supplies the offset, not a bound on the stored setting.
+            if (scaled)
+                offset = added ? offset * scale : scale;
+            if (ceiling)
+                offset = added || scaled ? std::min (offset, *ceiling) : *ceiling;
+            if (floor)
+                offset = added || scaled ? std::max (offset, *floor) : *floor;
             return offset;
         };
 
