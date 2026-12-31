@@ -2334,7 +2334,8 @@ RenderBatch renderReferenceBatch (
     const std::vector<solstice::host::MidiRenderEvent>& events,
     ReferenceReadback& firstReadback,
     PerformanceReadback& performanceReadback, std::size_t repeats, std::string& error,
-    bool& readbacksMatch, std::string* readbackError = nullptr)
+    bool& readbacksMatch, std::string* readbackError = nullptr,
+    const std::filesystem::path& runDirectory = {})
 {
     RenderBatch batch;
     for (std::size_t run = 0; run < repeats; ++run)
@@ -2458,13 +2459,13 @@ RenderBatch renderReferenceBatch (
             const std::vector<solstice::host::MidiRenderEvent> noEvents;
             const auto deadline =
                 std::chrono::steady_clock::now() + referenceSampleReadinessTimeout;
-            // A silent note can advance the Granular random streams. Reload the cold
-            // bank without MIDI and reserve the last five seconds for the first note.
-            const auto primeUntil = deadline - std::chrono::seconds (5);
+            // A silent note advances the Granular random streams. A fixed 25-second
+            // prime sometimes completed only 14 to 17 reloads and lost the first note.
+            constexpr std::size_t granularBankReloads = 18;
             std::size_t attempt = 0;
             do
             {
-                const bool priming = primeGranularBank && std::chrono::steady_clock::now() < primeUntil;
+                const bool priming = primeGranularBank && attempt < granularBankReloads;
                 const auto stage = priming ? "bank-prime" : "sample-readiness";
                 solstice::host::pumpMessages (250);
                 auto readiness = renderReferenceTimeline (
@@ -2512,7 +2513,11 @@ RenderBatch renderReferenceBatch (
                 }
                 if (primeGranularBank && ! priming)
                 {
-                    readinessError = "The first Granular note was silent. Retry with a fresh reference instance.";
+                    if (! runDirectory.empty())
+                        writeFloatWav (runDirectory / "failed-prefixes" / exportFileName (definition.id)
+                                           / ("repeat-" + std::to_string (repeatNumber) + ".wav"),
+                                       readiness, 0, readinessFrames);
+                    readinessError = "The first Granular note had a silent readiness window. Retry with a fresh reference instance.";
                     break;
                 }
                 referenceStage (
@@ -2576,6 +2581,8 @@ RenderBatch renderReferenceBatch (
             } while (std::chrono::steady_clock::now() < deadline);
             if (! audible)
             {
+                if (primeGranularBank && readinessError.empty())
+                    readinessError = "The Granular bank timed out before the first MIDI note.";
                 const auto message = readinessError.empty()
                     ? "The primed reference sample bank is silent after "
                         + std::to_string (
@@ -7202,7 +7209,7 @@ TEST_CASE("run the cross-family differential campaign")
         auto host = renderReferenceBatch (
             caseReference, *built.value->document, definition, midi,
             readback, performanceReadback, repeats, referenceError,
-            readbacksMatch, &readbackError);
+            readbacksMatch, &readbackError, *runDirectory);
         auto runs = evidence["runs"].getDynamicObject();
         if (! referenceError.empty())
             return CaseResult {CaseStatus::Blocked, "reference-render",
