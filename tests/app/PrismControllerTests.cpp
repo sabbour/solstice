@@ -488,7 +488,7 @@ void searchUntilDone(app::PrismController& prism, const juce::String& query)
 }
 } // namespace
 
-TEST_CASE("PRISM shows the search at once, downloads the tools on the first search, and imports a permitted result")
+TEST_CASE("PRISM downloads the tools on the first search and imports the clicked result in one step")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
     TestDirectory directory;
@@ -549,22 +549,14 @@ TEST_CASE("PRISM shows the search at once, downloads the tools on the first sear
         prism.drain();
     CHECK(host.thumbnailCalls == 2);
 
-    // Import needs permission for that exact recording. Without it, Import selects the row and starts nothing.
-    prism.act({ ui::PrismActionKind::ImportResult, "AbCdEf123_-" });
-    CHECK(model.state == ui::PrismImportState::Idle);
-    CHECK(model.youtube.selectedId == "AbCdEf123_-");
-    CHECK(model.youtube.message.isNotEmpty());
-    CHECK(prism.panel().permissionBox().isVisible());
-    prism.act({ ui::PrismActionKind::SetPermission, "1" });
-    CHECK(model.youtube.message.isEmpty());
-    prism.act({ ui::PrismActionKind::ImportResult, "ZyXwVu987_-" });
+    // Import uses the clicked row, not the selection.
+    prism.act({ ui::PrismActionKind::SelectResult, "ZyXwVu987_-" });
+    prism.act({ ui::PrismActionKind::ImportResult, "missing" });
     CHECK(model.state == ui::PrismImportState::Idle);
     CHECK(model.youtube.selectedId == "ZyXwVu987_-");
-    CHECK_FALSE(model.youtube.permission);
     CHECK(youtube.downloads() == 0);
-    prism.act({ ui::PrismActionKind::SelectResult, "AbCdEf123_-" });
-    prism.act({ ui::PrismActionKind::SetPermission, "1" });
     prism.act({ ui::PrismActionKind::ImportResult, "AbCdEf123_-" });
+    CHECK(model.youtube.selectedId == "AbCdEf123_-");
     CHECK(model.activity == "Importing Neon Coast");
     waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
     INFO(model.error);
@@ -575,7 +567,6 @@ TEST_CASE("PRISM shows the search at once, downloads the tools on the first sear
     REQUIRE_FALSE(model.recent.empty());
     CHECK(model.recent.front().id == model.sourceId);
     CHECK(model.youtube.results.empty());
-    CHECK_FALSE(model.youtube.permission);
     {
         const std::lock_guard lock(youtube.mutex);
         for (const auto& request : youtube.requests)
@@ -639,14 +630,13 @@ TEST_CASE("PRISM drops a request when the tool download is cancelled and imports
     CHECK(model.youtube.results[0].detail == "Pasted link");
     CHECK(model.youtube.results[0].source == "YouTube Music");
     CHECK(model.youtube.selectedId == "AbCdEf123_-");
-    CHECK(prism.panel().permissionBox().isVisible());
+    CHECK(youtube.downloads() == 0);
     // A held tool download does not stop the thumbnail of the link.
     waitFor(prism, [&prism] { return prism.panel().thumbnailImage(0).isValid(); });
     CHECK(host.thumbnailCalls == 1);
 
-    // With permission, Import downloads the tools first and then imports that link.
+    // Import downloads the tools first and then imports that link.
     host.hold = false;
-    prism.act({ ui::PrismActionKind::SetPermission, "1" });
     prism.act({ ui::PrismActionKind::ImportResult, "AbCdEf123_-" });
     CHECK(model.activity == "Downloading the YouTube tools");
     waitFor(prism, [&model] { return model.sourceName.isNotEmpty() || model.state == ui::PrismImportState::Failed; });
@@ -704,8 +694,6 @@ TEST_CASE("PRISM signs in to YouTube on its page when YouTube asks, imports agai
 
     // YouTube refuses the download without a sign-in, so the page asks for one.
     searchUntilDone(prism, "warm pad");
-    prism.act({ ui::PrismActionKind::SelectResult, "AbCdEf123_-" });
-    prism.act({ ui::PrismActionKind::SetPermission, "1" });
     prism.act({ ui::PrismActionKind::ImportResult, "AbCdEf123_-" });
     waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
     CHECK(model.state == ui::PrismImportState::Failed);

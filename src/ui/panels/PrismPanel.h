@@ -1,7 +1,6 @@
 #pragma once
 
 #include "components/ActionButton.h"
-#include "components/Checkbox.h"
 #include "components/Chip.h"
 #include "components/IconButton.h"
 #include "components/LinkButton.h"
@@ -82,8 +81,8 @@ enum class PrismYouTubeAccountState
 /**
  * The YouTube part of the PRISM panel model. toolsReady is true when the
  * verified tools are installed. While it is false, the search caption tells
- * the user that the first search or import downloads them. permission is
- * true only after the user confirms permission for selectedId. message is a
+ * the user that the first search or import downloads them. selectedId
+ * marks the highlighted row. Each row has its own Import button. message is a
  * caption, for example "No results." account gives the sign-in line below the
  * section title. signInNeeded is true after YouTube asked for a sign-in, so
  * Sign in to YouTube has the primary style. A value type. Any thread can copy
@@ -96,7 +95,6 @@ struct PrismYouTubeModel
     juce::String query;
     std::vector<PrismSearchRow> results;
     juce::String selectedId;
-    bool permission { false };
     juce::String message;
     PrismYouTubeAccountState account { PrismYouTubeAccountState::Unknown };
     bool signInNeeded { false };
@@ -431,7 +429,6 @@ enum class PrismActionKind
     SelectSource,     // a recent source row. value has the source ID.
     Search,           // Search or Return in the search field. value has the text: search words or a YouTube link.
     SelectResult,     // a search result row. value has the video ID.
-    SetPermission,    // the permission checkbox. value is "1" or "0".
     ImportResult,     // Import on a result row. value has the video ID of that row.
     MarkClip,         // a clip commit on the waveform for the selected clip. value is "start-end" in source frames.
     SelectClip,       // a clip chip. value has the clip index, for example "1".
@@ -506,8 +503,7 @@ struct PrismAction
  * The audio that plays has the primary style, and Stop is enabled only while
  * audio plays. The panel never starts audio itself. The YouTube section shows the search field at once. Each
  * result row shows the thumbnail, the title, the channel and duration, a source badge, and Import. A row without a
- * thumbnail shows an empty well in its place. With a selected row, the
- * permission checkbox shows below the rows. Below the YOUTUBE title, the sign-in line shows the saved sign-in with
+ * thumbnail shows an empty well in its place. Below the YOUTUBE title, the sign-in line shows the saved sign-in with
  * Sign in to YouTube or Sign out. Recent rows that do not fit in their column stay hidden. Each recent row has a
  * Remove button at its right end. It stays enabled during a job and sends RemoveSource with the source ID.
  *
@@ -636,8 +632,6 @@ public:
     juce::Component& thumbnailView(std::size_t index) noexcept;
     /** Returns the image that the thumbnail view at an index below maximumSearchRows shows. A null image shows the empty well. */
     const juce::Image& thumbnailImage(std::size_t index) const noexcept;
-    /** Returns the permission checkbox. It shows only with a selected result. The panel owns it. */
-    Checkbox& permissionBox() noexcept { return permission_; }
     /** Returns the text of the sign-in line. It shows when the account state is known. The panel owns it. */
     TextLine& accountLine() noexcept { return accountLine_; }
     /**
@@ -798,7 +792,6 @@ private:
     std::vector<std::unique_ptr<ListRow>> results_;
     std::vector<std::unique_ptr<ActionButton>> imports_;
     std::vector<std::unique_ptr<Thumbnail>> thumbnails_;
-    Checkbox permission_;
     TextLine accountLine_ { tokens::type::caption };
     ActionButton accountButton_ { "Sign in to YouTube", ActionButton::Variant::Secondary };
     std::vector<std::unique_ptr<Chip>> stems_;

@@ -676,7 +676,7 @@ TEST_CASE("The PRISM local source panel matches the committed snapshots on the f
         shell.setPage(nullptr, {});
     }
 }
-// The YouTube flow of PRISM: the search before the first tool download, the results with permission, and the imported recording.
+// The YouTube flow of PRISM: the search before the first tool download, the results, and the imported recording.
 TEST_CASE("The PRISM YouTube states match the committed snapshots on the full canvas")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
@@ -714,7 +714,6 @@ TEST_CASE("The PRISM YouTube states match the committed snapshots on the full ca
         graphics.fillEllipse(70.0f - 8.0f * static_cast<float>(index), 18.0f, 28.0f, 28.0f);
         results.youtube.results[index].thumbnail = still;
     }
-    results.youtube.permission = true;
 
     auto imported = prismFixture(ui::PrismImportState::Idle);
     imported.youtube.state = ui::PrismYouTubeState::Ready;

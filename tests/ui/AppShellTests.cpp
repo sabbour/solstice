@@ -968,7 +968,6 @@ TEST_CASE("The PRISM YouTube section shows the search at once and sends typed ro
     CHECK(panel.searchField().model().detail == "The first search downloads yt-dlp, Deno, and FFmpeg.");
     CHECK(panel.searchField().model().placeholder == "Search YouTube or paste a link");
     CHECK_FALSE(panel.resultRow(0).isVisible());
-    CHECK_FALSE(panel.permissionBox().isVisible());
     model.youtube.toolsReady = true;
     panel.setModel(model);
     CHECK(panel.searchField().model().detail == "Only the search text goes to YouTube.");
@@ -1000,7 +999,6 @@ TEST_CASE("The PRISM YouTube section shows the search at once and sends typed ro
     }
     CHECK(panel.resultRow(1).model().statusText == "YouTube Music");
     CHECK(panel.importButton(1).getTitle() == "Import Title 1");
-    CHECK_FALSE(panel.permissionBox().isVisible());
     // The still sits in the row leading area. A row without an image keeps an empty well in the same place.
     CHECK_FALSE(panel.thumbnailImage(1).isValid());
     REQUIRE(panel.thumbnailView(1).isVisible());
@@ -1011,24 +1009,28 @@ TEST_CASE("The PRISM YouTube section shows the search at once and sends typed ro
     panel.setModel(model);
     CHECK(panel.thumbnailImage(1).isValid());
 
+    const auto waveformBounds = panel.waveformView().getBounds();
     model.youtube.selectedId = "AbCdEf123_-";
     panel.setModel(model);
     CHECK(panel.resultRow(0).model().selected);
-    CHECK(panel.permissionBox().isVisible());
+    CHECK(panel.waveformView().getBounds() == waveformBounds);
 
     const auto& page = *panel.waveformView().getParentComponent();
     const auto footerTop = page.getHeight() - tokens::space::lg - tokens::type::caption.lineHeight;
     for (auto* child : page.getChildren())
         if (child->isVisible())
             CHECK(child->getBottom() <= footerTop);
-    CHECK(panel.waveformView().getY() > panel.permissionBox().getBottom());
+    CHECK(panel.waveformView().getY() > panel.resultRow(PrismPanel::maximumSearchRows - 1).getBottom());
     CHECK(page.getHeight() > panel.getHeight());
 
-    panel.resultRow(1).select();
-    CHECK(actions.back().kind == PrismActionKind::SelectResult);
-    CHECK(actions.back().value == "ZyXwVu987_-");
+    actions.clear();
     panel.importButton(1).onClick();
+    REQUIRE(actions.size() == 1);
     CHECK(actions.back().kind == PrismActionKind::ImportResult);
+    CHECK(actions.back().value == "ZyXwVu987_-");
+    panel.resultRow(1).select();
+    REQUIRE(actions.size() == 2);
+    CHECK(actions.back().kind == PrismActionKind::SelectResult);
     CHECK(actions.back().value == "ZyXwVu987_-");
 
     model.state = PrismImportState::Importing;

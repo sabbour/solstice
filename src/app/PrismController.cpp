@@ -905,20 +905,10 @@ void PrismController::act(const ui::PrismAction& action)
         if (std::any_of(results_.begin(), results_.end(), [&action](const PrismYouTubeCombinedSearchItem& item) {
                 return fromUtf8(item.videoId) == action.value;
             })) {
-            // Permission belongs to one selected recording.
-            if (model_.youtube.selectedId != action.value)
-                model_.youtube.permission = false;
             model_.youtube.selectedId = action.value;
             model_.youtube.message.clear();
             publish();
         }
-        return;
-    case ui::PrismActionKind::SetPermission:
-        if (busy() || model_.youtube.selectedId.isEmpty())
-            return;
-        model_.youtube.permission = action.value == "1";
-        model_.youtube.message.clear();
-        publish();
         return;
     case ui::PrismActionKind::ImportResult:
         startYouTubeImport(action.value);
@@ -1194,7 +1184,6 @@ void PrismController::startSearch(const juce::String& query)
     youtube.query = text;
     youtube.results.clear();
     youtube.selectedId.clear();
-    youtube.permission = false;
     youtube.message.clear();
     results_.clear();
 
@@ -1397,15 +1386,7 @@ void PrismController::startYouTubeImport(const juce::String& videoId)
     if (found == results_.end())
         return;
     auto& youtube = model_.youtube;
-    // Import needs permission for this exact recording. Without it, Import selects the row and asks for permission.
-    if (youtube.selectedId != videoId || !youtube.permission) {
-        if (youtube.selectedId != videoId)
-            youtube.permission = false;
-        youtube.selectedId = videoId;
-        youtube.message = "Confirm that you have permission to use this audio, then select Import.";
-        publish();
-        return;
-    }
+    youtube.selectedId = videoId;
     youtube.message.clear();
     const auto name = displayTitle(found->title);
     if (!youtube.toolsReady) {
@@ -3368,7 +3349,6 @@ void PrismController::applyOutcome(Outcome outcome)
         results_.clear();
         youtube.results.clear();
         youtube.selectedId.clear();
-        youtube.permission = false;
     } else if (outcome.ready && kind == JobKind::Separate) {
         touchClip();
         stems_ = std::move(outcome.stems);
@@ -3452,7 +3432,7 @@ void PrismController::applyOutcome(Outcome outcome)
         if (outcome.ready && pending) {
             if (pending->videoId.empty())
                 runSearch(pending->query);
-            else if (youtube.permission && youtube.selectedId == fromUtf8(pending->videoId))
+            else if (youtube.selectedId == fromUtf8(pending->videoId))
                 runYouTubeImport(pending->videoId, pending->displayName);
         }
     }

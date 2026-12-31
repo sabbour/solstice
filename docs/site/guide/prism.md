@@ -67,9 +67,7 @@ If the gap disappears with effects on, lower the delay wet levels or the reverb 
 
 Open **PRISM** and select **Open file**, or drop a WAV file on the panel. Start with a short recording of one clear synth sound. To return to earlier audio, select it under **RECENT SOURCES**.
 
-For YouTube, download the three files listed in the **YOUTUBE** section. The links point to the required versions of yt-dlp, Deno, and FFmpeg. Put the files in one folder and select **Choose tool folder**. Solstice checks each file before it installs the tools.
-
-Search for a recording. Select a result, select **I have permission to use this audio**, and select **Import**.
+Under **YOUTUBE**, search for a recording or paste a video link. Select **Import** on the row for the recording you want. The first search or import downloads and checks the required tools automatically.
 
 ## Listen and mark clips
 

@@ -27,7 +27,6 @@ const juce::String emptyWaveformText { "Open a WAV file, import from YouTube, or
 const juce::String footerText { "Audio stays on this computer." };
 const juce::String toolsDetail { "The first search downloads yt-dlp, Deno, and FFmpeg." };
 const juce::String searchDetail { "Only the search text goes to YouTube." };
-const juce::String permissionText { "I have permission to use this audio" };
 const juce::String signedOutText { "Not signed in. Some videos need a sign-in." };
 const juce::String signedInText { "Signed in to YouTube." };
 const juce::String clipHint { "Drag across the waveform to mark one clip of up to 4 seconds." };
@@ -951,12 +950,6 @@ PrismPanel::PrismPanel() : waveform_(std::make_unique<Waveform>()), searchMap_(s
         content_.addChildComponent(*import);
         imports_.push_back(std::move(import));
     }
-    permission_.setEventCallback([this](const ControlEvent& event)
-    {
-        if (event.gesture == ControlGesture::Commit || event.gesture == ControlGesture::Reset)
-            send({ PrismActionKind::SetPermission, event.value >= 0.5 ? "1" : "0" });
-    });
-    content_.addChildComponent(permission_);
     content_.addChildComponent(accountLine_);
     accountButton_.setCompact(true);
     accountButton_.onClick = [this]
@@ -1547,15 +1540,6 @@ void PrismPanel::updateYouTube(bool busy)
         import.setVisible(true);
     }
 
-    ControlModel permission;
-    permission.id = "prism.youtube.permission";
-    permission.label = permissionText;
-    permission.value = youtube.permission ? 1.0 : 0.0;
-    permission.maximum = 1.0;
-    permission.enabled = !busy;
-    permission_.setModel(permission);
-    permission_.setVisible(ready && youtube.selectedId.isNotEmpty());
-
     // After YouTube refused the saved sign-in, the button offers a new sign-in in place of Sign out.
     const auto signedIn = youtube.account == PrismYouTubeAccountState::SignedIn;
     const auto signOut = signedIn && !youtube.signInNeeded;
@@ -1837,11 +1821,6 @@ void PrismPanel::layoutYouTube(juce::Rectangle<int>& area)
         const auto importWidth = import.preferredWidth(tokens::space::md);
         import.setBounds(line.withTrimmedRight(tokens::space::sm).removeFromRight(importWidth)
                              .withSizeKeepingCentre(importWidth, import.preferredHeight()));
-    }
-    if (permission_.isVisible())
-    {
-        area.removeFromTop(tokens::space::sm);
-        permission_.setBounds(area.removeFromTop(permission_.preferredHeight()));
     }
     if (model_.youtube.message.isNotEmpty())
         youtubeMessage_ = area.removeFromTop(tokens::type::caption.lineHeight);
