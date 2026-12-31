@@ -313,12 +313,6 @@ TEST_CASE("PRISM separates, finds notes, matches, and plays a local file from th
         ++analyses;
         return app::analyzePrismStem(cache, manifest, sourceId, input, cancelled);
     };
-    app::PrismStemChooser chooser = [analyzer](app::PrismCache& cache, std::string_view sourceId,
-                                               app::PrismSeparationClip clip,
-                                               const std::vector<std::filesystem::path>& stems,
-                                               const std::function<bool()>& cancelled, app::PrismNoteModel model) {
-        return app::choosePrismStemForClip(cache, sourceId, clip, stems, analyzer, cancelled, model);
-    };
     auto parsed = preset::parse(preset::emitInitMpe("00000000000000000000000000006810"));
     REQUIRE(parsed.valid());
     const auto starting = parsed.document;
@@ -345,7 +339,7 @@ TEST_CASE("PRISM separates, finds notes, matches, and plays a local file from th
         return app::runPrismFieldMatch(request, render, current, cancelled);
     };
     app::PrismController prism(shell, cacheRoot, {}, {}, separator, analyzer, presetSource,
-                               app::renderPrismNotes, {}, output, chooser, {}, {}, {}, {}, {}, {}, {}, {}, matchers);
+                               app::renderPrismNotes, {}, output, {}, {}, {}, {}, {}, {}, {}, {}, matchers);
     const auto& model = prism.panel().model();
     const auto settle = [&prism, &model](const std::function<bool()>& done) {
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(600);
@@ -365,6 +359,24 @@ TEST_CASE("PRISM separates, finds notes, matches, and plays a local file from th
     prism.act({ ui::PrismActionKind::SeparateClips, {} });
     settle([&model] { return model.state != ui::PrismImportState::Importing; });
     INFO(model.error);
+    // The separation selects no stem and finds no notes. The test chooses the stem as PrismHeadless does.
+    CHECK(analyses.load() == 0);
+    REQUIRE(model.selectedStem.isEmpty());
+    REQUIRE(model.stems.size() == 6);
+    std::vector<std::filesystem::path> stems;
+    for (const auto& row : model.stems)
+        for (const auto& entry : std::filesystem::recursive_directory_iterator(cacheRoot / "sources"))
+            if (entry.path().stem().string() == row.id.toStdString()
+                && entry.path().parent_path().filename().string() == "0-44100")
+                stems.push_back(entry.path());
+    REQUIRE(stems.size() == 6);
+    app::PrismCache cache(cacheRoot);
+    const auto choice = app::choosePrismStemForClip(cache, model.sourceId.toStdString(), { 0, 44100 }, stems,
+                                                    analyzer, [] { return false; }, app::PrismNoteModel::Large);
+    REQUIRE((choice.status == app::PrismStemChoiceStatus::Measured
+             || choice.status == app::PrismStemChoiceStatus::Estimate));
+    prism.act({ ui::PrismActionKind::SelectStem, model.stems[choice.stem].id });
+    settle([&model] { return model.state != ui::PrismImportState::Importing; });
     CHECK(analyses.load() == 2);
     REQUIRE(model.canStartMatch);
     prism.act({ ui::PrismActionKind::StartMatch, {} });

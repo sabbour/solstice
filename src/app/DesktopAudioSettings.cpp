@@ -159,9 +159,11 @@ void DesktopAudioSettings::timerCallback()
         return;
     }
 
-    if (prism_ && audio_.model().noteModelLocked != prism_->noteModelLocked()) {
+    if (prism_ && (audio_.model().noteModelLocked != prism_->noteModelLocked()
+                   || audio_.model().noteModel != static_cast<int>(prism_->noteModel()))) {
         auto model = audio_.model();
         model.noteModelLocked = prism_->noteModelLocked();
+        model.noteModel = static_cast<int>(prism_->noteModel());
         audio_.setModel(std::move(model));
     }
     const auto feedback = host_.feedback();

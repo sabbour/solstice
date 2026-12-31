@@ -800,12 +800,14 @@ TEST_CASE("The PRISM clip and stem states match the committed snapshots on the f
     for (const auto* name : { "Drums", "Bass", "Other", "Vocals", "Guitar", "Piano" })
         stems.stems.push_back({ juce::String(name).toLowerCase(), name });
     stems.selectedStem = "other";
+    stems.noteModel = "MuScriptor Large";
 
-    // PRISM chose Other after the separation: by the energy at the clip pitches, and as an estimate without a stable pitch.
-    auto stemChoice = stems;
-    stemChoice.stemChoice = ui::PrismStemChoiceState::Measured;
-    auto stemEstimate = stems;
-    stemEstimate.stemChoice = ui::PrismStemChoiceState::Estimate;
+    // The user selected Other, and MuScriptor Large looks for its notes.
+    auto notesRunning = stems;
+    notesRunning.state = ui::PrismImportState::Importing;
+    notesRunning.activity = "Finding notes in OTHER with MuScriptor Large";
+    notesRunning.activityDetail = "The first use of MuScriptor Large downloads 5.47 GB and the CPU runtime.";
+    notesRunning.notesState = ui::PrismNotesState::Running;
 
     auto notes = stems;
     notes.notesState = ui::PrismNotesState::Ready;
@@ -871,11 +873,10 @@ TEST_CASE("The PRISM clip and stem states match the committed snapshots on the f
     auto filterOff = notes;
     filterOff.match = { ui::PrismMatchState::FieldOff, 0, 0, "Filter 1 Cutoff", "1.0 kHz", "1.0 kHz", "Filter 1" };
 
-    const std::array<std::pair<const char*, const ui::PrismPanelModel*>, 19> states { {
+    const std::array<std::pair<const char*, const ui::PrismPanelModel*>, 18> states { {
         { "prism-clip-separating", &separating },
         { "prism-clip-stems", &stems },
-        { "prism-stem-choice", &stemChoice },
-        { "prism-stem-estimate", &stemEstimate },
+        { "prism-notes-running", &notesRunning },
         { "prism-notes", &notes },
         { "prism-no-notes", &noNotes },
         { "prism-notes-stopped", &stopped },
@@ -925,6 +926,8 @@ ui::PrismPanelModel separatorFixture()
                         { "pitched_perc", "Pitched percussion" }, { "keys", "Keys" }, { "sitar", "Sitar" },
                         { "fx", "Effects" }, { "strings", "Strings" } };
     separator.selectedStem = "keys";
+    separator.canChooseNoteModel = true;
+    separator.noteModelSize = "large";
     return separator;
 }
 
@@ -975,6 +978,8 @@ TEST_CASE("The PRISM match mode row matches the committed snapshots on the full 
     auto model = separatorFixture();
     model.canChooseMatchMode = true;
     model.matchMode = "scratch";
+    model.noteModelSize = "medium";
+    model.noteModel = "MuScriptor Medium";
     model.canStartMatch = true;
     model.listen.canPlay = true;
     model.listen.canPlayStem = true;
@@ -1156,14 +1161,15 @@ TEST_CASE("The PRISM job tray matches the committed snapshots on the full canvas
     const ui::HostStatusModel readyStatus { ui::HostState::Ready, "VST3 Ready", {} };
 
     ui::PrismJobTrayModel running;
-    running.current = ui::PrismJobRow { "7", "Choosing the stem", "MuScriptor finds the pitches for the stem comparison.",
+    running.current = ui::PrismJobRow { "7", "Finding notes in OTHER with MuScriptor Large",
+                                        "The first use of MuScriptor Large downloads 5.47 GB and the CPU runtime.",
                                         ui::PrismJobState::Running, -1.0, "0:08 elapsed" };
     running.last = ui::PrismJobRow { "", "Importing Night Drive stem.wav", "Open PRISM to see the result.", ui::PrismJobState::Done };
 
     ui::PrismJobTrayModel cancelling;
     cancelling.current = ui::PrismJobRow { "9", "Matching active controls", "Solstice plays the notes offline.",
                                            ui::PrismJobState::Cancelling };
-    cancelling.last = ui::PrismJobRow { "", "Finding notes in OTHER",
+    cancelling.last = ui::PrismJobRow { "", "Finding notes in OTHER with MuScriptor Large",
                                         "The note model did not download. Make sure that you are online, then select the stem again.",
                                         ui::PrismJobState::Failed };
 

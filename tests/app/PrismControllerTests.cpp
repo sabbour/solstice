@@ -500,7 +500,7 @@ TEST_CASE("PRISM downloads the tools on the first search and imports the clicked
 
     ui::AppShell shell;
     prepare(shell);
-    app::PrismController prism(shell, cacheRoot, manifest, youtube.runner(), {}, {}, {}, {}, {}, {}, {}, {}, {}, {},
+    app::PrismController prism(shell, cacheRoot, manifest, youtube.runner(), {}, {}, {}, {}, {}, {}, {}, {}, {},
                                host.transport());
     prism.open();
     const auto& model = prism.panel().model();
@@ -596,7 +596,7 @@ TEST_CASE("PRISM drops a request when the tool download is cancelled and imports
 
     ui::AppShell shell;
     prepare(shell);
-    app::PrismController prism(shell, cacheRoot, manifest, youtube.runner(), {}, {}, {}, {}, {}, {}, {}, {}, {}, {},
+    app::PrismController prism(shell, cacheRoot, manifest, youtube.runner(), {}, {}, {}, {}, {}, {}, {}, {}, {},
                                host.transport());
     prism.open();
     const auto& model = prism.panel().model();
@@ -658,7 +658,7 @@ TEST_CASE("PRISM shows a YouTube Music song without a channel or duration")
     ui::AppShell shell;
     prepare(shell);
     FakeToolHost host;
-    app::PrismController prism(shell, directory.path() / "cache", manifest, youtube.runner(), {}, {}, {}, {}, {}, {}, {}, {}, {}, {},
+    app::PrismController prism(shell, directory.path() / "cache", manifest, youtube.runner(), {}, {}, {}, {}, {}, {}, {}, {}, {},
                                host.transport());
     installReady(prism, manifest, directory.path() / "bundle", directory.path() / "cache");
     const auto& model = prism.panel().model();
@@ -683,7 +683,7 @@ TEST_CASE("PRISM signs in to YouTube on its page when YouTube asks, imports agai
     ui::AppShell shell;
     prepare(shell);
     FakeToolHost host;
-    app::PrismController prism(shell, cacheRoot, manifest, youtube.runner(), {}, {}, {}, {}, {}, {}, {}, {}, {}, {},
+    app::PrismController prism(shell, cacheRoot, manifest, youtube.runner(), {}, {}, {}, {}, {}, {}, {}, {}, {},
                                host.transport(), browser.browser());
     installReady(prism, manifest, directory.path() / "bundle", cacheRoot);
     const auto& model = prism.panel().model();
@@ -765,7 +765,7 @@ TEST_CASE("PRISM ends a search that is cancelled in the runner queue and stays u
     ui::AppShell shell;
     prepare(shell);
     FakeToolHost host;
-    app::PrismController prism(shell, directory.path() / "cache", manifest, youtube.runner(), {}, {}, {}, {}, {}, {}, {}, {}, {}, {},
+    app::PrismController prism(shell, directory.path() / "cache", manifest, youtube.runner(), {}, {}, {}, {}, {}, {}, {}, {}, {},
                                host.transport());
     installReady(prism, manifest, directory.path() / "bundle", directory.path() / "cache");
     const auto& model = prism.panel().model();
@@ -805,7 +805,7 @@ TEST_CASE("PRISM shows a failure when the search process throws and stays usable
     ui::AppShell shell;
     prepare(shell);
     FakeToolHost host;
-    app::PrismController prism(shell, directory.path() / "cache", manifest, youtube.runner(), {}, {}, {}, {}, {}, {}, {}, {}, {}, {},
+    app::PrismController prism(shell, directory.path() / "cache", manifest, youtube.runner(), {}, {}, {}, {}, {}, {}, {}, {}, {},
                                host.transport());
     installReady(prism, manifest, directory.path() / "bundle", directory.path() / "cache");
     const auto& model = prism.panel().model();
@@ -1062,7 +1062,7 @@ TEST_CASE("PRISM separates a marked clip on a worker, lists six cached stems, an
     CHECK(fake.calls() == 2);
 }
 
-TEST_CASE("PRISM restores the note model and clears both clips when the size changes")
+TEST_CASE("PRISM restores the note model and keeps the stems of both clips when the size changes")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
     TestDirectory directory;
@@ -1091,16 +1091,32 @@ TEST_CASE("PRISM restores the note model and clears both clips when the size cha
         CHECK(analyzer.inputs.back().model == app::PrismNoteModel::Small);
     }
     CHECK(app::prismNoteTerms(prism.noteModel()) == "https://huggingface.co/MuScriptor/muscriptor-small");
+    const auto separatorCalls = [&separator] {
+        const std::lock_guard lock(separator.mutex);
+        return separator.clips.size();
+    };
+    const auto separations = separatorCalls();
+    const auto analyses = analyzer.inputs.size();
     prism.selectNoteModel(2);
     CHECK(settings.getIntValue("prism.noteModel") == 2);
-    CHECK(model.notes.empty());
-    CHECK(model.pendingClips == 2);
+    CHECK(model.pendingClips == 0);
+    waitFor(prism, idle);
+    CHECK(separatorCalls() == separations);
+    REQUIRE(analyzer.inputs.size() == analyses + 1);
+    CHECK(analyzer.inputs.back().model == app::PrismNoteModel::Large);
+    CHECK_FALSE(model.notes.empty());
+    // The other clip keeps its stem but finds no notes until the user selects it or changes the size.
     prism.act({ ui::PrismActionKind::SelectClip, "0" });
     CHECK(model.notes.empty());
     CHECK(model.clipEnd == 1800);
-    CHECK(model.selectedStem.isEmpty());
+    CHECK(model.selectedStem == "bass");
+    CHECK(analyzer.inputs.size() == analyses + 1);
     prism.selectNoteModel(0);
     CHECK(settings.getValue("prism.noteModel") == "0");
+    waitFor(prism, idle);
+    CHECK(separatorCalls() == separations);
+    CHECK(analyzer.inputs.back().model == app::PrismNoteModel::Small);
+    CHECK_FALSE(model.notes.empty());
 }
 
 TEST_CASE("PRISM analyzes one selected cached stem, shows its notes, and clears stale note work")
@@ -1125,7 +1141,7 @@ TEST_CASE("PRISM analyzes one selected cached stem, shows its notes, and clears 
     analyzer.hold = true;
     prism.act({ ui::PrismActionKind::SelectStem, "bass" });
     CHECK(model.selectedStem == "bass");
-    CHECK(model.activity == "Finding notes in BASS");
+    CHECK(model.activity == "Finding notes in BASS with MuScriptor Large");
     waitFor(prism, [&analyzer] { return analyzer.running.load(); });
     CHECK(prism.panel().activityProgressBar().isIndeterminate());
     CHECK(prism.jobTray().currentProgressBar().isIndeterminate());
@@ -1148,7 +1164,7 @@ TEST_CASE("PRISM analyzes one selected cached stem, shows its notes, and clears 
 
     analyzer.hold = false;
     prism.act({ ui::PrismActionKind::SelectStem, "vocals" });
-    CHECK(model.notesState == ui::PrismNotesState::None);
+    CHECK(model.notesState == ui::PrismNotesState::Running);
     waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
     INFO(model.error);
     REQUIRE(prism.noteAnalysis().status == app::PrismNoteAnalysisStatus::Ready);
@@ -1931,7 +1947,7 @@ TEST_CASE("PRISM reports a missing match model without running another matcher")
     app::PrismController prism(shell, directory.path() / "cache", {}, {},
                                flow.separator(), flow.analyzer(),
                                flow.presetSource(), flow.renderer(),
-                               {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, matchers);
+                               {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, matchers);
     importSource(prism, source);
     markAndSeparate(prism, "0-57600");
     const auto& model = prism.panel().model();
@@ -1977,7 +1993,7 @@ TEST_CASE("PRISM shows a successful match with no improvement")
                                [&saved, factory](app::CandidateSaveAs request) {
                                    saved = request.document == factory;
                                },
-                               {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, matchers);
+                               {}, {}, {}, {}, {}, {}, {}, {}, {}, matchers);
     importSource(prism, source);
     markAndSeparate(prism, "0-57600");
     const auto& model = prism.panel().model();
@@ -2039,7 +2055,7 @@ TEST_CASE("PRISM match time limit keeps the best Factory snapshot and distinguis
     ui::AppShell shell;
     prepare(shell);
     app::PrismController prism(shell, directory.path() / "cache", {}, {}, flow.separator(), flow.analyzer(),
-                               flow.presetSource(), flow.renderer(), {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, matchers);
+                               flow.presetSource(), flow.renderer(), {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, matchers);
     prism.useMatchSettings(settings);
     importSource(prism, source);
     prism.act({ ui::PrismActionKind::SelectMatchMode, "factory" });
@@ -2146,7 +2162,7 @@ TEST_CASE("PRISM retires both paused workers after an editor change or shutdown"
     prepare(shell);
     {
         app::PrismController prism(shell, directory.path() / "cache", {}, {}, flow.separator(), flow.analyzer(),
-                                   flow.presetSource(), flow.renderer(), {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, matchers);
+                                   flow.presetSource(), flow.renderer(), {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, matchers);
         importSource(prism, source);
         const auto& model = prism.panel().model();
         prism.act({ ui::PrismActionKind::SetMatchSeconds, {}, 1 });
@@ -2221,7 +2237,7 @@ TEST_CASE("PRISM match time limit plays completed improvements without restartin
     ui::AppShell shell;
     prepare(shell);
     app::PrismController prism(shell, directory.path() / "cache", {}, {}, flow.separator(), flow.analyzer(),
-                               flow.presetSource(), flow.renderer(), {}, output, {}, {}, {}, {}, {}, {}, {}, {}, {}, matchers);
+                               flow.presetSource(), flow.renderer(), {}, output, {}, {}, {}, {}, {}, {}, {}, {}, matchers);
     importSource(prism, source);
     prism.act({ ui::PrismActionKind::SelectMatchMode, "factory" });
     markWithAudition(prism, "0-57600", [&] { plays.clear(); });
@@ -2332,7 +2348,7 @@ TEST_CASE("PRISM compares the same notes in parallel and switches independent ra
     ui::AppShell shell;
     prepare(shell);
     app::PrismController prism(shell, directory.path() / "cache", {}, {}, flow.separator(), flow.analyzer(),
-                               flow.presetSource(), flow.renderer(), {}, output, {}, {}, {}, {}, {}, {}, {}, {}, {}, matchers);
+                               flow.presetSource(), flow.renderer(), {}, output, {}, {}, {}, {}, {}, {}, {}, {}, matchers);
     importSource(prism, source);
     markWithAudition(prism, "0-57600", [&] { plays.clear(); });
     const auto& model = prism.panel().model();
@@ -2463,7 +2479,7 @@ TEST_CASE("PRISM waits for Start matching after a mode change and rejects late r
     ui::AppShell shell;
     prepare(shell);
     app::PrismController prism(shell, directory.path() / "cache", {}, {}, flow.separator(), flow.analyzer(),
-                               flow.presetSource(), flow.renderer(), {}, {}, {}, {}, {}, {}, {}, {}, {}, {},
+                               flow.presetSource(), flow.renderer(), {}, {}, {}, {}, {}, {}, {}, {}, {},
                                [&factoryScans] {
                                    ++factoryScans;
                                    return std::vector<std::filesystem::path> { "factory.equatorpreset" };
@@ -2648,7 +2664,7 @@ TEST_CASE("PRISM runs the real Factory and From scratch matchers on one permitte
     ui::AppShell shell;
     prepare(shell);
     app::PrismController prism(shell, directory.path() / "cache", {}, {}, separator, flow.analyzer(),
-                               flow.presetSource(), flow.renderer(), {}, {}, {}, {}, {}, {}, {}, {}, {}, {},
+                               flow.presetSource(), flow.renderer(), {}, {}, {}, {}, {}, {}, {}, {}, {},
                                [&] {
                                    ++factoryScans;
                                    return library;
@@ -2751,7 +2767,7 @@ TEST_CASE("PRISM publishes native match snapshots and keeps the best candidate a
     ui::AppShell shell;
     prepare(shell);
     app::PrismController prism(shell, directory.path() / "cache", {}, {}, flow.separator(), flow.analyzer(),
-                               flow.presetSource(), flow.renderer(), {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {},
+                               flow.presetSource(), flow.renderer(), {}, {}, {}, {}, {}, {}, {}, {}, {}, {},
                                matchers);
     importSource(prism, source);
     markAndSeparate(prism, "0-57600");
@@ -2804,7 +2820,7 @@ TEST_CASE("PRISM rejects queued and cancelled single candidates after an editor 
     ui::AppShell shell;
     prepare(shell);
     app::PrismController prism(shell, directory.path() / "cache", {}, {}, flow.separator(), flow.analyzer(),
-                               flow.presetSource(), flow.renderer(), {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {},
+                               flow.presetSource(), flow.renderer(), {}, {}, {}, {}, {}, {}, {}, {}, {}, {},
                                matchers);
     importSource(prism, source);
     markAndSeparate(prism, "0-57600");
@@ -2843,7 +2859,7 @@ TEST_CASE("PRISM matches the notes of a selected stem and keeps the editor prese
     prepare(shell);
     app::PrismController prism(shell, directory.path() / "cache", {}, {}, flow.separator(), flow.analyzer(),
                                flow.presetSource(), flow.renderer(),
-                               {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, flow.matchers());
+                               {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, flow.matchers());
     importSource(prism, source);
     markAndSeparate(prism, "0-57600");
     const auto& model = prism.panel().model();
@@ -2912,7 +2928,7 @@ TEST_CASE("PRISM saves a matched candidate as a new preset and keeps the editor 
     app::PrismController prism(shell, directory.path() / "cache", {}, {}, flow.separator(), flow.analyzer(),
                                flow.presetSource(), flow.renderer(),
                                [&requests](app::CandidateSaveAs request) { requests.push_back(std::move(request)); },
-                               {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, flow.matchers());
+                               {}, {}, {}, {}, {}, {}, {}, {}, {}, flow.matchers());
     importSource(prism, source);
     markAndSeparate(prism, "0-57600");
     const auto& model = prism.panel().model();
@@ -3018,7 +3034,7 @@ TEST_CASE("PRISM opens only a current candidate in the editor and sends Discard 
     ui::AppShell shell;
     prepare(shell);
     app::PrismController prism(shell, directory.path() / "cache", {}, {}, flow.separator(), flow.analyzer(),
-                               flow.presetSource(), flow.renderer(), {}, {}, {}, editor,
+                               flow.presetSource(), flow.renderer(), {}, {}, editor,
                                {}, {}, {}, {}, {}, {}, {}, flow.matchers());
     importSource(prism, source);
     markAndSeparate(prism, "0-57600");
@@ -3113,7 +3129,7 @@ TEST_CASE("PRISM lists the changes with reasons, marks the open candidate, and k
     ui::AppShell shell;
     prepare(shell);
     app::PrismController prism(shell, directory.path() / "cache", {}, {}, flow.separator(), flow.analyzer(),
-                               flow.presetSource(), flow.renderer(), {}, {}, {}, editor,
+                               flow.presetSource(), flow.renderer(), {}, {}, editor,
                                {}, {}, {}, {}, {}, {}, {}, flow.matchers());
     importSource(prism, source);
     markAndSeparate(prism, "0-57600");
@@ -3215,7 +3231,7 @@ TEST_CASE("PRISM plays the reference and the candidate only on request and stops
     prepare(shell);
     app::PrismController prism(shell, directory.path() / "cache", {}, {}, flow.separator(), flow.analyzer(),
                                flow.presetSource(), flow.renderer(), [&saves](app::CandidateSaveAs) { ++saves; },
-                               output, {}, {}, {}, {}, {}, {}, {}, {}, {}, flow.matchers());
+                               output, {}, {}, {}, {}, {}, {}, {}, {}, flow.matchers());
     importSource(prism, source);
     markWithAudition(prism, "0-57600", [&] {
         plays.clear();
@@ -3401,8 +3417,7 @@ TEST_CASE("PRISM plays one candidate note above the root once and keeps the A/B 
     ui::AppShell shell;
     prepare(shell);
     app::PrismController prism(shell, directory.path() / "cache", {}, {}, flow.separator(), flow.analyzer(),
-                               flow.presetSource(), flow.renderer(), {}, output,
-                               {}, {}, {}, {}, {}, {}, {}, {}, {}, flow.matchers());
+                               flow.presetSource(), flow.renderer(), {}, output, {}, {}, {}, {}, {}, {}, {}, {}, flow.matchers());
     importSource(prism, source);
     markWithAudition(prism, "0-57600", [&] {
         plays.clear();
@@ -3599,7 +3614,7 @@ TEST_CASE("PRISM shows a Cut and R candidate and binds A/B and Save As to that d
     app::PrismController prism(shell, directory.path() / "cache", {}, {}, flow.separator(), flow.analyzer(),
                                flow.presetSource(), flow.renderer(),
                                [&requests](app::CandidateSaveAs request) { requests.push_back(std::move(request)); },
-                               output, {}, {}, {}, {}, {}, {}, {}, {}, {}, flow.matchers());
+                               output, {}, {}, {}, {}, {}, {}, {}, {}, flow.matchers());
     importSource(prism, source);
     markWithAudition(prism, "0-57600", [&] { plays.clear(); });
     const auto& model = prism.panel().model();
@@ -3682,7 +3697,7 @@ TEST_CASE("PRISM stops and retries an active Source Level match and saves that e
         flow.renderer(),
         [&requests](app::CandidateSaveAs request) {
             requests.push_back(std::move(request));
-        }, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, flow.matchers());
+        }, {}, {}, {}, {}, {}, {}, {}, {}, {}, flow.matchers());
     importSource(prism, source);
     markAndSeparate(prism, "0-57600");
     const auto& model = prism.panel().model();
@@ -3741,7 +3756,7 @@ TEST_CASE("PRISM stops a cancelled match, runs it again, and drops a match after
     prepare(shell);
     app::PrismController prism(shell, directory.path() / "cache", {}, {}, flow.separator(), flow.analyzer(),
                                flow.presetSource(), flow.renderer(),
-                               {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, flow.matchers());
+                               {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, flow.matchers());
     importSource(prism, source);
     markAndSeparate(prism, "0-57600");
     const auto& model = prism.panel().model();
@@ -3808,7 +3823,7 @@ TEST_CASE("PRISM asks for an active field and drops a shown result after a prese
     prepare(shell);
     app::PrismController prism(shell, directory.path() / "cache", {}, {}, flow.separator(), flow.analyzer(),
                                flow.presetSource(), flow.renderer(),
-                               {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, flow.matchers());
+                               {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, flow.matchers());
     importSource(prism, source);
     markAndSeparate(prism, "0-57600");
     const auto& model = prism.panel().model();
@@ -3966,8 +3981,7 @@ TEST_CASE("PRISM keeps two nonadjacent clips with their own stems, notes, match,
     prepare(shell);
     app::PrismController prism(shell, directory.path() / "cache", {}, {}, flow.separator(), flow.analyzer(),
                                flow.presetSource(), flow.renderer(),
-                               [&saves](app::CandidateSaveAs request) { saves.push_back(std::move(request)); }, output,
-                               {}, {}, {}, {}, {}, {}, {}, {}, {}, flow.matchers());
+                               [&saves](app::CandidateSaveAs request) { saves.push_back(std::move(request)); }, output, {}, {}, {}, {}, {}, {}, {}, {}, flow.matchers());
     importSource(prism, source);
     const auto& model = prism.panel().model();
     const auto idle = [&model] { return model.state != ui::PrismImportState::Importing; };
@@ -4217,7 +4231,7 @@ TEST_CASE("PRISM match time limit keeps a From scratch pair result and restores 
     ui::AppShell shell;
     prepare(shell);
     app::PrismController prism(shell, directory.path() / "cache", {}, {}, flow.separator(), flow.analyzer(),
-                               flow.presetSource(), flow.renderer(), {}, output, {}, {}, {}, {}, {}, {}, {}, {}, {}, matchers);
+                               flow.presetSource(), flow.renderer(), {}, output, {}, {}, {}, {}, {}, {}, {}, {}, matchers);
     prism.useMatchSettings(settings);
     importSource(prism, source);
     CHECK(prism.panel().matchTimeLimit().model().value == 1);
@@ -4275,7 +4289,7 @@ TEST_CASE("PRISM reports a missing pair model without running another matcher")
     app::PrismController prism(shell, directory.path() / "cache", {}, {},
                                flow.separator(), flow.analyzer(),
                                flow.presetSource(), flow.renderer(),
-                               {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, matchers);
+                               {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, matchers);
     importSource(prism, source);
     markBothClips(prism);
     const auto& model = prism.panel().model();
@@ -4318,8 +4332,7 @@ TEST_CASE("PRISM matches both clips with one candidate and keeps the result of e
     prepare(shell);
     app::PrismController prism(shell, directory.path() / "cache", {}, {}, flow.separator(), flow.analyzer(),
                                flow.presetSource(), flow.renderer(),
-                               [&saves](app::CandidateSaveAs request) { saves.push_back(std::move(request)); }, output,
-                               {}, editor, {}, {}, {}, {}, {}, {}, {}, flow.matchers());
+                               [&saves](app::CandidateSaveAs request) { saves.push_back(std::move(request)); }, output, editor, {}, {}, {}, {}, {}, {}, {}, flow.matchers());
     importSource(prism, source);
     const auto& model = prism.panel().model();
     const auto idle = [&model] { return model.state != ui::PrismImportState::Importing; };
@@ -4461,7 +4474,7 @@ TEST_CASE("PRISM matches both clips only when each clip has a tail after its las
     prepare(shell);
     app::PrismController prism(shell, directory.path() / "cache", {}, {}, flow.separator(), flow.analyzer(),
                                flow.presetSource(), flow.renderer(),
-                               {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, flow.matchers());
+                               {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, flow.matchers());
     importSource(prism, source);
     const auto& model = prism.panel().model();
     markBothClips(prism);
@@ -4501,7 +4514,7 @@ TEST_CASE("PRISM keeps the prior pair and clip results when a pair rematch fails
     ui::AppShell shell;
     prepare(shell);
     app::PrismController prism(shell, directory.path() / "cache", {}, {}, flow.separator(), flow.analyzer(),
-                               flow.presetSource(), flow.renderer(), {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {},
+                               flow.presetSource(), flow.renderer(), {}, {}, {}, {}, {}, {}, {}, {}, {}, {},
                                matchers);
     importSource(prism, source);
     markBothClips(prism);
@@ -4551,7 +4564,7 @@ TEST_CASE("PRISM keeps the prior pair and its mode when a pair match in the new 
     ui::AppShell shell;
     prepare(shell);
     app::PrismController prism(shell, directory.path() / "cache", {}, {}, flow.separator(), flow.analyzer(),
-                               flow.presetSource(), flow.renderer(), {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {},
+                               flow.presetSource(), flow.renderer(), {}, {}, {}, {}, {}, {}, {}, {}, {}, {},
                                matchers);
     importSource(prism, source);
     prism.act({ ui::PrismActionKind::SelectMatchMode, "factory" });
@@ -4628,7 +4641,7 @@ TEST_CASE("PRISM rejects stale pair snapshots and cancellations and keeps a curr
     ui::AppShell shell;
     prepare(shell);
     app::PrismController prism(shell, directory.path() / "cache", {}, {}, flow.separator(), flow.analyzer(),
-                               flow.presetSource(), flow.renderer(), {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {},
+                               flow.presetSource(), flow.renderer(), {}, {}, {}, {}, {}, {}, {}, {}, {}, {},
                                matchers);
     importSource(prism, source);
     markBothClips(prism);
@@ -4803,7 +4816,7 @@ TEST_CASE("PRISM chooses the stem with the most energy at the stable clip pitch,
     CHECK(app::choosePrismStem(missing, kStableA4).status == app::PrismStemChoiceStatus::Unavailable);
 }
 
-TEST_CASE("PRISM chooses a stem after separation, lets a chip replace it, and keeps a cancelled choice manual")
+TEST_CASE("PRISM finds notes only after the user selects a stem and names the note model")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
     juce::PropertySet settings;
@@ -4817,49 +4830,50 @@ TEST_CASE("PRISM chooses a stem after separation, lets a chip replace it, and ke
         ++separations;
         app::PrismSeparationResult result;
         result.status = app::PrismSeparationStatus::Ready;
-        // A second mark of the same clip finds the published stems, like a separation cache hit.
         result.stems = writeChoiceStems(cache, std::filesystem::path("sources") / std::string(sourceId) / "clips"
                                                    / (std::to_string(clip.startFrame) + "-" + std::to_string(clip.endFrame)),
                                         &result);
         return result;
     };
-    // The mix analyzer of the chooser. It finds a stable A4, or nothing when weak is set.
     std::mutex mutex;
-    std::vector<app::PrismNoteAnalysisInput> mixInputs;
-    std::atomic<bool> weak { false };
+    std::vector<app::PrismNoteAnalysisInput> inputs;
     std::atomic<bool> hold { false };
     std::atomic<bool> holding { false };
     std::atomic<bool> fail { false };
-    auto mixAnalyzer = [&](app::PrismCache&, std::string_view, const app::PrismNoteAnalysisInput& input,
-                           const std::function<bool()>& cancelled) {
+    std::atomic<bool> empty { false };
+    // With ignoreCancel, the analyzer returns notes after Cancel, like a slow step without a safe point.
+    std::atomic<bool> ignoreCancel { false };
+    app::PrismNoteAnalyzer analyzer = [&](app::PrismCache&, std::string_view, const app::PrismNoteAnalysisInput& input,
+                                          const std::function<bool()>& cancelled) {
         {
             const std::lock_guard lock(mutex);
-            mixInputs.push_back(input);
+            inputs.push_back(input);
         }
         holding = hold.load();
-        while (hold && !cancelled())
+        while (hold && (ignoreCancel || !cancelled()))
             std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        holding = false;
         app::PrismNoteAnalysisResult result;
-        result.status = cancelled() ? app::PrismNoteAnalysisStatus::Cancelled
-            : fail                  ? app::PrismNoteAnalysisStatus::ModelUnavailable
-                                    : app::PrismNoteAnalysisStatus::Ready;
+        result.status = cancelled() && !ignoreCancel ? app::PrismNoteAnalysisStatus::Cancelled
+            : fail                                   ? app::PrismNoteAnalysisStatus::ModelUnavailable
+                                                     : app::PrismNoteAnalysisStatus::Ready;
         if (fail)
             result.error = "The note model did not download.";
-        if (result.status == app::PrismNoteAnalysisStatus::Ready && !weak)
+        if (result.status == app::PrismNoteAnalysisStatus::Ready && !empty)
             result.notes = kStableA4;
         return result;
     };
-    app::PrismStemChooser chooser = [mixAnalyzer](app::PrismCache& cache, std::string_view sourceId,
-                                                  app::PrismSeparationClip clip,
-                                                  const std::vector<std::filesystem::path>& stems,
-                                                  const std::function<bool()>& cancelled, app::PrismNoteModel model) {
-        return app::choosePrismStemForClip(cache, sourceId, clip, stems, mixAnalyzer, cancelled, model);
+    const auto calls = [&] {
+        const std::lock_guard lock(mutex);
+        return inputs.size();
     };
-    FakeAnalyzer analyzer;
+    const auto lastInput = [&] {
+        const std::lock_guard lock(mutex);
+        return inputs.back();
+    };
     ui::AppShell shell;
     prepare(shell);
-    app::PrismController prism(shell, directory.path() / "cache", {}, {}, separator, analyzer.analyzer(), {}, {}, {},
-                               {}, chooser);
+    app::PrismController prism(shell, directory.path() / "cache", {}, {}, separator, analyzer, {}, {}, {}, {});
     prism.useMatchSettings(settings);
     CHECK(prism.noteModel() == app::PrismNoteModel::Large);
     settings.setValue("prism.noteModel", 99);
@@ -4872,152 +4886,131 @@ TEST_CASE("PRISM chooses a stem after separation, lets a chip replace it, and ke
     const auto& model = prism.panel().model();
     const auto idle = [&model] { return model.state != ui::PrismImportState::Importing; };
 
+    // A separation selects no stem and starts no note analysis.
     markAndSeparate(prism, "0-24000");
     REQUIRE(prism.noteModelLocked());
+    CHECK_FALSE(model.canChooseNoteModel);
     prism.selectNoteModel(2);
     CHECK(prism.noteModel() == app::PrismNoteModel::Medium);
-    waitFor(prism, [&analyzer] { return analyzer.calls() == 1; });
     waitFor(prism, idle);
     INFO(model.error);
     CHECK(separations == 1);
-    CHECK(model.selectedStem == "piano");
-    CHECK(model.stemChoice == ui::PrismStemChoiceState::Measured);
-    CHECK(prism.panel().stemChip(5).isSelected());
-    CHECK(analyzer.inputs.front().stemPath == prism.selectedStemPath());
-    CHECK(analyzer.inputs.front().model == app::PrismNoteModel::Medium);
-    CHECK(model.notesState == ui::PrismNotesState::Ready);
-    {
-        // The chooser analyzes only the marked range of the source mix, from a WAV file in the clip cache.
-        const std::lock_guard lock(mutex);
-        REQUIRE(mixInputs.size() == 1);
-        CHECK(mixInputs.front().model == app::PrismNoteModel::Medium);
-        CHECK(mixInputs.front().stemId == "mix");
-        CHECK(mixInputs.front().clipStartFrame == 0);
-        CHECK(mixInputs.front().clipEndFrame == 24000);
-        std::unique_ptr<juce::AudioFormatReader> reader(juce::WavAudioFormat().createReaderFor(
-            juce::File(mixInputs.front().stemPath.wstring().c_str()).createInputStream().release(), true));
-        REQUIRE(reader != nullptr);
-        CHECK(reader->lengthInSamples == static_cast<juce::int64>(std::llround(24000 * 44100.0 / 48000.0)));
-    }
-
-    // A chip replaces the automatic choice with the cached stems and no new separation.
-    prism.act({ ui::PrismActionKind::SelectStem, "guitar" });
-    CHECK(model.stemChoice == ui::PrismStemChoiceState::None);
-    waitFor(prism, idle);
-    CHECK(model.selectedStem == "guitar");
-    CHECK(analyzer.inputs.back().stemPath.filename() == "guitar.wav");
-    CHECK(separations == 1);
-
-    // A new mark of the same clip reuses the stems, and the choice runs again for it.
-    prism.selectNoteModel(2);
-    CHECK(model.notes.empty());
-    CHECK(model.selectedStem.isEmpty());
-    CHECK_FALSE(model.canStartMatch);
-    CHECK(app::prismNoteTerms(prism.noteModel()) == "https://huggingface.co/MuScriptor/muscriptor-large");
-    markAndSeparate(prism, "0-24000");
-    CHECK(model.selectedStem.isEmpty());
-    waitFor(prism, [&analyzer] { return analyzer.calls() == 3; });
-    waitFor(prism, idle);
-    CHECK(analyzer.inputs.back().model == app::PrismNoteModel::Large);
-    CHECK(mixInputs.back().model == app::PrismNoteModel::Large);
-    CHECK(model.selectedStem == "piano");
-    CHECK(model.stemChoice == ui::PrismStemChoiceState::Measured);
-
-    // Without a stable pitch, Other is an estimate.
-    weak = true;
-    markAndSeparate(prism, "24000-48000");
-    waitFor(prism, [&analyzer] { return analyzer.calls() == 4; });
-    waitFor(prism, idle);
-    CHECK(model.selectedStem == "other");
-    CHECK(model.stemChoice == ui::PrismStemChoiceState::Estimate);
-
-    // A cancelled choice selects nothing. The stems stay, and a chip selects one.
-    weak = false;
-    hold = true;
-    markAndSeparate(prism, "0-24000");
-    waitFor(prism, [&] { return holding.load(); });
-    CHECK(model.activity == "Choosing the stem");
-    CHECK(model.activityDetail.contains("MuScriptor"));
-    CHECK(prism.panel().activityProgressBar().isIndeterminate());
-    CHECK(prism.jobTray().currentProgressBar().isIndeterminate());
-    prism.act({ ui::PrismActionKind::Cancel, {} });
-    waitFor(prism, idle);
-    hold = false;
-    CHECK(model.state == ui::PrismImportState::Idle);
-    CHECK(model.selectedStem.isEmpty());
-    CHECK(model.stemChoice == ui::PrismStemChoiceState::None);
     CHECK(model.stems.size() == 6);
-    CHECK(analyzer.calls() == 4);
+    CHECK(model.selectedStem.isEmpty());
+    CHECK(model.notesState == ui::PrismNotesState::None);
+    CHECK(calls() == 0);
+    CHECK(prism.jobTray().model().last.has_value());
+    CHECK(prism.panel().nextStepLine().getText().contains("Select the stem that holds the synth."));
+
+    // A chip starts the note analysis of that stem with the selected model and names the model while it runs.
+    hold = true;
+    prism.act({ ui::PrismActionKind::SelectStem, "piano" });
+    waitFor(prism, [&] { return holding.load(); });
+    CHECK(model.activity == "Finding notes in PIANO with MuScriptor Medium");
+    CHECK(model.activityDetail == "The first use of MuScriptor Medium downloads 1.23 GB and the CPU runtime.");
+    CHECK(model.notesState == ui::PrismNotesState::Running);
+    CHECK(model.noteModel == "MuScriptor Medium");
+    CHECK(prism.panel().notesCaption().getText() == "Finding notes in PIANO with MuScriptor Medium.");
+    hold = false;
+    waitFor(prism, idle);
+    CHECK(lastInput().stemPath == prism.selectedStemPath());
+    CHECK(lastInput().model == app::PrismNoteModel::Medium);
+    CHECK(model.notesState == ui::PrismNotesState::Ready);
+    CHECK(prism.panel().notesCaption().getText() == "MuScriptor Medium found 1 note in Piano.");
+
+    // A NOTE MODEL change keeps the stems and the stem, saves the size, and finds the notes again with it.
+    CHECK(model.canChooseNoteModel);
+    CHECK(model.noteModelSize == "medium");
+    prism.act({ ui::PrismActionKind::SelectNoteModel, "large" });
+    CHECK(settings.getIntValue("prism.noteModel") == 2);
+    CHECK(prism.noteModel() == app::PrismNoteModel::Large);
+    CHECK(model.noteModelSize == "large");
+    CHECK(model.selectedStem == "piano");
+    waitFor(prism, idle);
+    CHECK(separations == 1);
+    CHECK(calls() == 2);
+    CHECK(lastInput().model == app::PrismNoteModel::Large);
+    CHECK(lastInput().stemPath.filename() == "piano.wav");
+    CHECK(prism.panel().notesCaption().getText() == "MuScriptor Large found 1 note in Piano.");
+
+    // A change while notes run stops that job. Its late result never shows, and the new size runs on the same stem.
+    hold = true;
+    ignoreCancel = true;
+    prism.act({ ui::PrismActionKind::SelectNoteModel, "small" });
+    waitFor(prism, [&] { return holding.load(); });
+    CHECK(lastInput().model == app::PrismNoteModel::Small);
+    CHECK(model.canChooseNoteModel);
+    prism.act({ ui::PrismActionKind::SelectNoteModel, "medium" });
+    CHECK(model.noteModelSize == "medium");
+    ignoreCancel = false;
+    hold = false;
+    waitFor(prism, [&] { return idle() && calls() == 4; });
+    CHECK(separations == 1);
+    CHECK(lastInput().model == app::PrismNoteModel::Medium);
+    CHECK(lastInput().stemPath.filename() == "piano.wav");
+    CHECK(model.notesState == ui::PrismNotesState::Ready);
+    CHECK(prism.panel().notesCaption().getText() == "MuScriptor Medium found 1 note in Piano.");
+    CHECK(settings.getIntValue("prism.noteModel") == 1);
+
+    // Settings changes the same size. The PRISM page shows it and finds the notes again.
+    prism.selectNoteModel(2);
+    CHECK(model.noteModelSize == "large");
+    waitFor(prism, [&] { return idle() && calls() == 5; });
+    CHECK(lastInput().model == app::PrismNoteModel::Large);
+    prism.act({ ui::PrismActionKind::SelectStem, "guitar" });
+    waitFor(prism, idle);
+    CHECK(lastInput().model == app::PrismNoteModel::Large);
+    CHECK(lastInput().stemPath.filename() == "guitar.wav");
+    CHECK(model.noteModel == "MuScriptor Large");
+
+    // A stem without notes shows the warning with the model name.
+    empty = true;
     prism.act({ ui::PrismActionKind::SelectStem, "bass" });
     waitFor(prism, idle);
-    CHECK(model.selectedStem == "bass");
-    CHECK(analyzer.calls() == 5);
+    CHECK(model.notesState == ui::PrismNotesState::Ready);
+    CHECK(prism.panel().noNotesBanner().isVisible());
+    CHECK(prism.panel().noNotesBanner().getTitle()
+          == "MuScriptor Large found no notes in Bass. Mark another clip or select another stem.");
+    empty = false;
 
-    // A chip stays on during the choice. A click stops the choice, and the notes of that stem follow.
-    holding = false;
+    // Cancel keeps the stem and shows that the analysis stopped.
     hold = true;
-    markAndSeparate(prism, "0-24000");
+    prism.act({ ui::PrismActionKind::SelectStem, "other" });
     waitFor(prism, [&] { return holding.load(); });
-    CHECK(model.activity == "Choosing the stem");
-    CHECK(prism.panel().stemChip(4).isEnabled());
-    prism.act({ ui::PrismActionKind::SelectStem, "guitar" });
-    waitFor(prism, [&analyzer] { return analyzer.calls() == 6; });
+    prism.act({ ui::PrismActionKind::Cancel, {} });
     waitFor(prism, idle);
     hold = false;
-    CHECK(model.selectedStem == "guitar");
-    CHECK(model.stemChoice == ui::PrismStemChoiceState::None);
-    CHECK(analyzer.inputs.back().stemPath.filename() == "guitar.wav");
-    CHECK(model.notesState == ui::PrismNotesState::Ready);
-
-    // A choice that cannot run shows its reason and keeps the selection manual.
-    fail = true;
-    markAndSeparate(prism, "0-24000");
-    waitFor(prism, [&] { return model.state == ui::PrismImportState::Failed; });
-    CHECK(model.error == "PRISM cannot choose a stem. The note model did not download. Select the stem that holds the synth.");
-    CHECK(model.selectedStem.isEmpty());
-    CHECK(model.stems.size() == 6);
-    CHECK(analyzer.calls() == 6);
-    CHECK(separations == 6);
-}
-
-TEST_CASE("PRISM drops a stem choice that finishes after Cancel")
-{
-    juce::ScopedJuceInitialiser_GUI juceInitialiser;
-    TestDirectory directory;
-    const auto source = directory.path() / "lead.wav";
-    writeWav(source, 48000);
-    FakeSeparator separator;
-    FakeAnalyzer analyzer;
-    std::atomic<bool> running { false };
-    std::atomic<bool> release { false };
-    // This chooser ignores the cancel and returns a measured choice late, like a slow step without a safe point.
-    app::PrismStemChooser chooser = [&](app::PrismCache&, std::string_view, app::PrismSeparationClip,
-                                        const std::vector<std::filesystem::path>&, const std::function<bool()>&, app::PrismNoteModel) {
-        running = true;
-        while (!release)
-            std::this_thread::sleep_for(std::chrono::milliseconds(2));
-        app::PrismStemChoice choice;
-        choice.status = app::PrismStemChoiceStatus::Measured;
-        choice.stem = 5;
-        return choice;
-    };
-    ui::AppShell shell;
-    prepare(shell);
-    app::PrismController prism(shell, directory.path() / "cache", {}, {}, separator.separator(), analyzer.analyzer(),
-                               {}, {}, {}, {}, chooser);
-    importSource(prism, source);
-    const auto& model = prism.panel().model();
-    markAndSeparate(prism, "0-24000");
-    waitFor(prism, [&] { return running.load(); });
-    prism.act({ ui::PrismActionKind::Cancel, {} });
-    CHECK(model.activity == "Cancelling");
-    release = true;
-    waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
     CHECK(model.state == ui::PrismImportState::Idle);
-    CHECK(model.selectedStem.isEmpty());
-    CHECK(model.stemChoice == ui::PrismStemChoiceState::None);
-    CHECK(model.stems.size() == 6);
-    CHECK(analyzer.calls() == 0);
+    CHECK(model.selectedStem == "other");
+    CHECK(model.notesState == ui::PrismNotesState::Stopped);
+
+    // A result that arrives after the user selected another stem never shows. The new stem gets its own notes.
+    const auto before = calls();
+    hold = true;
+    ignoreCancel = true;
+    prism.act({ ui::PrismActionKind::SelectStem, "vocals" });
+    waitFor(prism, [&] { return holding.load(); });
+    prism.act({ ui::PrismActionKind::SelectStem, "drums" });
+    CHECK(model.activity == "Cancelling");
+    ignoreCancel = false;
+    hold = false;
+    waitFor(prism, [&] { return calls() == before + 2; });
+    waitFor(prism, idle);
+    CHECK(model.selectedStem == "drums");
+    CHECK(lastInput().stemPath.filename() == "drums.wav");
+    CHECK(model.notesState == ui::PrismNotesState::Ready);
+    CHECK(prism.panel().notesCaption().getText() == "MuScriptor Large found 1 note in Drums.");
+
+    // A failed analysis shows its reason and the failed state.
+    fail = true;
+    prism.act({ ui::PrismActionKind::SelectStem, "piano" });
+    waitFor(prism, [&] { return model.state == ui::PrismImportState::Failed; });
+    CHECK(model.error == "The note model did not download.");
+    CHECK(model.selectedStem == "piano");
+    CHECK(model.notesState == ui::PrismNotesState::Failed);
+    CHECK(prism.panel().notesCaption().getText()
+          == "MuScriptor Large did not find the notes in Piano. Read the message, then select Piano again.");
+    CHECK(separations == 1);
 }
 
 TEST_CASE("PRISM measures each stereo channel, so an antiphase target pitch keeps its energy")
@@ -5144,7 +5137,7 @@ TEST_CASE("PRISM shows a separation that stopped at exit as Interrupted and star
     {
         ui::AppShell shell;
         prepare(shell);
-        app::PrismController prism(shell, cacheRoot, {}, {}, first.separator(), {}, {}, {}, {}, {}, {}, {},
+        app::PrismController prism(shell, cacheRoot, {}, {}, first.separator(), {}, {}, {}, {}, {}, {},
                                    exitedOwner());
         importSource(prism, source);
         const auto& model = prism.panel().model();
@@ -5315,7 +5308,7 @@ TEST_CASE("PRISM does not show the running separation of another instance as Int
     {
         ui::AppShell shell;
         prepare(shell);
-        app::PrismController prism(shell, cacheRoot, {}, {}, stopped.separator(), {}, {}, {}, {}, {}, {}, {},
+        app::PrismController prism(shell, cacheRoot, {}, {}, stopped.separator(), {}, {}, {}, {}, {}, {},
                                    exitedOwner());
         importSource(prism, source);
         stopped.hold = true;
@@ -5453,7 +5446,7 @@ juce::String interruptSeparation(const std::filesystem::path& cacheRoot, const s
 {
     ui::AppShell shell;
     prepare(shell);
-    app::PrismController prism(shell, cacheRoot, {}, {}, std::move(separator), {}, {}, {}, {}, {}, {}, {},
+    app::PrismController prism(shell, cacheRoot, {}, {}, std::move(separator), {}, {}, {}, {}, {}, {},
                                exitedOwner(), shippedModelId());
     importSource(prism, source);
     const auto sourceId = prism.panel().model().sourceId;
@@ -5515,7 +5508,7 @@ TEST_CASE("PRISM retries an interrupted separation from the cached stems without
     };
     ui::AppShell shell;
     prepare(shell);
-    app::PrismController prism(shell, cacheRoot, {}, {}, real, {}, {}, {}, {}, {}, {}, {}, {}, shippedModelId());
+    app::PrismController prism(shell, cacheRoot, {}, {}, real, {}, {}, {}, {}, {}, {}, {}, shippedModelId());
     auto& tray = prism.jobTray();
     const auto& trayModel = tray.model();
     waitFor(prism, [&trayModel] { return trayModel.interrupted.has_value(); });
@@ -5589,7 +5582,7 @@ TEST_CASE("PRISM refuses a retry when the cached audio changed or the source is 
         FakeSeparator fake;
         ui::AppShell shell;
         prepare(shell);
-        app::PrismController prism(shell, cacheRoot, {}, {}, fake.separator(), {}, {}, {}, {}, {}, {}, {}, {},
+        app::PrismController prism(shell, cacheRoot, {}, {}, fake.separator(), {}, {}, {}, {}, {}, {}, {},
                                    shippedModelId());
         auto& tray = prism.jobTray();
         const auto& trayModel = tray.model();
@@ -5636,11 +5629,11 @@ TEST_CASE("Only one of two PRISM controllers claims an interrupted separation")
     FakeSeparator loser;
     ui::AppShell winnerShell;
     prepare(winnerShell);
-    app::PrismController winning(winnerShell, cacheRoot, {}, {}, winner.separator(), {}, {}, {}, {}, {}, {}, {}, {},
+    app::PrismController winning(winnerShell, cacheRoot, {}, {}, winner.separator(), {}, {}, {}, {}, {}, {}, {},
                                  shippedModelId());
     ui::AppShell loserShell;
     prepare(loserShell);
-    app::PrismController losing(loserShell, cacheRoot, {}, {}, loser.separator(), {}, {}, {}, {}, {}, {}, {}, {},
+    app::PrismController losing(loserShell, cacheRoot, {}, {}, loser.separator(), {}, {}, {}, {}, {}, {}, {},
                                 shippedModelId());
     const auto& winnerTray = winning.jobTray().model();
     const auto& loserTray = losing.jobTray().model();
@@ -5735,7 +5728,7 @@ TEST_CASE("PRISM shows a version 1 record without Retry and reads only exact ver
     FakeSeparator fake;
     ui::AppShell shell;
     prepare(shell);
-    app::PrismController prism(shell, cacheRoot, {}, {}, fake.separator(), {}, {}, {}, {}, {}, {}, {}, {},
+    app::PrismController prism(shell, cacheRoot, {}, {}, fake.separator(), {}, {}, {}, {}, {}, {}, {},
                                shippedModelId());
     auto& tray = prism.jobTray();
     const auto& trayModel = tray.model();
@@ -5831,8 +5824,7 @@ TEST_CASE("PRISM separates each clip with its own model and shows the DeFormer s
     deformer.hold = true;
     ui::AppShell shell;
     prepare(shell);
-    app::PrismController prism(shell, directory.path() / "cache", {}, {}, htdemucs.separator(), {}, {}, {}, {}, {},
-                               {}, {}, {}, {}, {}, {}, deformer.separator(),
+    app::PrismController prism(shell, directory.path() / "cache", {}, {}, htdemucs.separator(), {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, deformer.separator(),
                                [] { return std::string(64, 'b'); });
     importSource(prism, source);
     const auto& model = prism.panel().model();
@@ -6065,8 +6057,7 @@ TEST_CASE("PRISM keeps the clip after a DeFormer memory error and retries with H
     deformer.error = "DeFormer needs 18 GB of free memory, and this computer has 7 GB free. Close other apps or use HTDemucs.";
     ui::AppShell shell;
     prepare(shell);
-    app::PrismController prism(shell, directory.path() / "cache", {}, {}, htdemucs.separator(), {}, {}, {}, {}, {},
-                               {}, {}, {}, {}, {}, {}, deformer.separator(), [] { return std::string(64, 'b'); });
+    app::PrismController prism(shell, directory.path() / "cache", {}, {}, htdemucs.separator(), {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, deformer.separator(), [] { return std::string(64, 'b'); });
     importSource(prism, source);
     auto& panel = prism.panel();
     const auto& model = panel.model();
@@ -6420,7 +6411,7 @@ TEST_CASE("PRISM removes a source during a separation, turns off Retry at once, 
         RemovePrompt prompt;
         ui::AppShell shell;
         prepare(shell);
-        app::PrismController prism(shell, cacheRoot, {}, {}, held.separator(), {}, {}, {}, {}, {}, {}, {}, {},
+        app::PrismController prism(shell, cacheRoot, {}, {}, held.separator(), {}, {}, {}, {}, {}, {}, {},
                                    shippedModelId());
         prism.setRemovePrompt(prompt.prompt());
         auto& tray = prism.jobTray();
@@ -6497,7 +6488,7 @@ TEST_CASE("PRISM removes a source during a separation, turns off Retry at once, 
     // A restart lists only the other source and shows no Interrupted row.
     ui::AppShell shell;
     prepare(shell);
-    app::PrismController prism(shell, cacheRoot, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, shippedModelId());
+    app::PrismController prism(shell, cacheRoot, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, shippedModelId());
     prism.open();
     const auto& model = prism.panel().model();
     waitFor(prism, [&model] { return !model.recent.empty(); });

@@ -198,6 +198,31 @@ juce::String noteAnalysisError(const PrismNoteAnalysisResult& result)
     return kJobStopped;
 }
 
+juce::String noteModelName(PrismNoteModel model)
+{
+    switch (model) {
+    case PrismNoteModel::Small:
+        return "MuScriptor Small";
+    case PrismNoteModel::Medium:
+        return "MuScriptor Medium";
+    default:
+        return "MuScriptor Large";
+    }
+}
+
+// The sizes match the pinned checkpoints in PrismNoteAnalysis.cpp.
+juce::String noteModelDownload(PrismNoteModel model)
+{
+    switch (model) {
+    case PrismNoteModel::Small:
+        return "412 MB";
+    case PrismNoteModel::Medium:
+        return "1.23 GB";
+    default:
+        return "5.47 GB";
+    }
+}
+
 // The ID of a stem is its file name without the extension, for example "ac_guitar".
 juce::String stemId(const std::filesystem::path& stem)
 {
@@ -386,8 +411,8 @@ struct PrismController::Outcome
     std::vector<PrismYouTubeCombinedSearchItem> items;
     std::unique_ptr<PrismLocalSource> source;
     std::vector<std::filesystem::path> stems;
-    PrismStemChoice choice;
     PrismNoteAnalysisResult noteAnalysis;
+    PrismNoteModel noteModel = PrismNoteModel::Large;
     PrismFieldMatchResult match;
     PrismPairMatchResult pair;
     std::optional<PrismPairMatchResult> snapshot;
@@ -635,7 +660,7 @@ PrismController::PrismController(ui::AppShell& shell, std::filesystem::path cach
                                  PrismSeparator separator, PrismNoteAnalyzer analyzer,
                                  PrismPresetSource presetSource, PrismCandidateRenderer renderer,
                                  PrismCandidateSaver saver, PrismAuditionOutput audition,
-                                 PrismStemChooser chooser, PrismCandidateEditor editor, PrismJobOwner owner,
+                                 PrismCandidateEditor editor, PrismJobOwner owner,
                                  PrismSeparationModelId separationModel, PrismYouTubeHttpsTransport httpsTransport,
                                  PrismYouTubeBrowser browser, PrismSeparator deformerSeparator,
                                  PrismSeparationModelId deformerModel,
@@ -654,7 +679,6 @@ PrismController::PrismController(ui::AppShell& shell, std::filesystem::path cach
       renderer_(std::move(renderer)),
       saver_(std::move(saver)),
       audition_(std::move(audition)),
-      stemChooser_(std::move(chooser)),
       editor_(std::move(editor)),
       separationModel_(std::move(separationModel)),
       deformerSeparator_(std::move(deformerSeparator)),
@@ -769,28 +793,57 @@ void PrismController::useMatchSettings(juce::PropertySet& settings)
 
 void PrismController::selectNoteModel(int index)
 {
-    if (busy() || !juce::isPositiveAndBelow(index, 3) || index == static_cast<int>(noteModel_))
+    if (noteModelLocked() || !juce::isPositiveAndBelow(index, 3) || index == static_cast<int>(noteModel_))
         return;
     noteModel_ = static_cast<PrismNoteModel>(index);
     if (matchSettings_)
         matchSettings_->setValue(kNoteModelKey, index);
-    // Keep the ranges and separator choices. Start analysis can reuse the cached stems.
+    // Notes and matches came from the previous model. Each clip keeps its range, stems, and selected stem.
+    const auto dropNotes = [this](ClipState& clip) {
+        ClipState kept;
+        kept.start = clip.start;
+        kept.end = clip.end;
+        kept.deformer = clip.deformer;
+        kept.stems = std::move(clip.stems);
+        kept.selectedStem = clip.selectedStem;
+        kept.revision = ++clipRevision_;
+        clip = std::move(kept);
+    };
+    if (busy()) {
+        // The notes or match job of the selected stem stops. The finish selects the stem again with the new model.
+        for (std::size_t index = 0; index < clips_.size(); ++index)
+            if (index != selectedClip_)
+                dropNotes(clips_[index]);
+        noteAnalysis_ = {};
+        if (pendingStem_.isEmpty())
+            pendingStem_ = model_.selectedStem;
+        if (!jobCancelling_) {
+            runner_.cancel(activeJob_);
+            jobCancelling_ = true;
+            model_.activity = "Cancelling";
+        }
+        refreshTokenSettings();
+        publish();
+        return;
+    }
     if (!clips_.empty()) {
         leavePair();
         stopListening();
         clearMatch();
-        for (auto& clip : clips_) {
-            ClipState fresh;
-            fresh.start = clip.start;
-            fresh.end = clip.end;
-            fresh.deformer = clip.deformer;
-            fresh.revision = ++clipRevision_;
-            clip = std::move(fresh);
-        }
+        stash();
+        for (auto& clip : clips_)
+            dropNotes(clip);
         restore(selectedClip_);
     }
     refreshTokenSettings();
     publish();
+    if (!clips_.empty() && !selectedStemPath().empty())
+        startNoteAnalysis();
+}
+
+bool PrismController::noteModelLocked() const noexcept
+{
+    return busy() && !(stemJob() && (!jobCancelling_ || pendingStem_.isNotEmpty()));
 }
 
 // A new job can use the slot as soon as the old worker wakes. Its late results carry the retired token.
@@ -977,6 +1030,10 @@ void PrismController::act(const ui::PrismAction& action)
     case ui::PrismActionKind::SelectMatchMode:
         selectMatchMode(action.value);
         return;
+    case ui::PrismActionKind::SelectNoteModel:
+        if (action.value == "small" || action.value == "medium" || action.value == "large")
+            selectNoteModel(action.value == "small" ? 0 : action.value == "medium" ? 1 : 2);
+        return;
     case ui::PrismActionKind::SetMatchSeconds:
         if (action.seconds > 0 && action.seconds <= ui::PrismPanelModel::maximumMatchSeconds
             && action.seconds != model_.matchSeconds) {
@@ -1115,7 +1172,7 @@ std::uint64_t PrismController::submit(JobKind kind, std::function<Outcome(const 
         activeJob_ = id == 0 ? kRefusedJob : id;
         activeKind_ = kind;
         activeToken_ = token;
-        const bool sourceJob = kind == JobKind::Separate || kind == JobKind::Choose || kind == JobKind::Analyze
+        const bool sourceJob = kind == JobKind::Separate || kind == JobKind::Analyze
             || kind == JobKind::Match || kind == JobKind::Pair || kind == JobKind::Note;
         activeSource_ = sourceJob ? model_.sourceId.toStdString() : std::string();
     }
@@ -1125,7 +1182,7 @@ std::uint64_t PrismController::submit(JobKind kind, std::function<Outcome(const 
 
 void PrismController::begin(JobKind kind, const juce::String& activity, const juce::String& detail)
 {
-    if (kind == JobKind::Separate || kind == JobKind::Retry || kind == JobKind::Choose || kind == JobKind::Analyze)
+    if (kind == JobKind::Separate || kind == JobKind::Retry || kind == JobKind::Analyze)
         modelJobStart_ = std::chrono::steady_clock::now();
     if (kind == JobKind::Match || kind == JobKind::Pair) {
         model_.match.timeLimitNotice.clear();
@@ -1473,7 +1530,6 @@ void PrismController::markClip(const juce::String& range)
     model_.clipEnd = end;
     model_.stems.clear();
     model_.selectedStem.clear();
-    model_.stemChoice = ui::PrismStemChoiceState::None;
     stems_ = {};
     noteAnalysis_ = {};
     clearMatch();
@@ -1613,7 +1669,6 @@ void PrismController::selectSeparator(const juce::String& id)
             touchClip();
             model_.stems.clear();
             model_.selectedStem.clear();
-            model_.stemChoice = ui::PrismStemChoiceState::None;
             stems_ = {};
             noteAnalysis_ = {};
             clearMatch();
@@ -1705,40 +1760,6 @@ void PrismController::startRetry(const juce::String& name)
           "Retrying the separation that stopped when Solstice closed.");
 }
 
-void PrismController::startStemChoice()
-{
-    if (busy() || !stemChooser_ || model_.sourceId.isEmpty() || model_.stems.empty()
-        || stems_.empty() || std::any_of(stems_.begin(), stems_.end(), [](const auto& path) { return path.empty(); }))
-        return;
-    auto* cache = &cache_;
-    const auto chooser = stemChooser_;
-    const auto sourceId = model_.sourceId.toStdString();
-    const PrismSeparationClip clip { model_.clipStart, model_.clipEnd };
-    const auto stems = stems_;
-    submit(
-        JobKind::Choose,
-        [cache, chooser, sourceId, clip, stems, model = noteModel_](const std::function<bool()>& cancelled) {
-            Outcome outcome;
-            outcome.choice = chooser(*cache, sourceId, clip, stems, cancelled, model);
-            outcome.stems = stems;
-            // A cancel wins over a result that the chooser finished after the request.
-            outcome.cancelled = outcome.choice.status == PrismStemChoiceStatus::Cancelled || cancelled();
-            outcome.ready = !outcome.cancelled
-                && (outcome.choice.status == PrismStemChoiceStatus::Measured
-                    || outcome.choice.status == PrismStemChoiceStatus::Estimate);
-            if (outcome.ready && outcome.choice.stem >= stems.size()) {
-                outcome.ready = false;
-                outcome.choice.error.clear();
-            }
-            if (!outcome.ready && !outcome.cancelled)
-                outcome.error = ("PRISM cannot choose a stem. " + fromUtf8(outcome.choice.error)).trimEnd()
-                    + " Select the stem that holds the synth.";
-            return outcome;
-        },
-        PrismJobClass::Heavy);
-    begin(JobKind::Choose, "Choosing the stem", "MuScriptor finds the pitches for the stem comparison.");
-}
-
 void PrismController::selectStem(const juce::String& id)
 {
     const auto listed = std::any_of(model_.stems.begin(), model_.stems.end(),
@@ -1746,7 +1767,7 @@ void PrismController::selectStem(const juce::String& id)
     if (listed && model_.matchPaused && id != model_.selectedStem)
         retirePausedMatch();
     if (busy()) {
-        // The user can replace the stem while PRISM chooses one or works on its notes or match. That job stops first.
+        // The user can replace the stem while PRISM works on its notes or match. That job stops first.
         if (listed && stemJob() && (!jobCancelling_ || pendingStem_.isNotEmpty())
             && (id != model_.selectedStem || pendingStem_.isNotEmpty())) {
             pendingStem_ = id;
@@ -1767,7 +1788,6 @@ void PrismController::selectStem(const juce::String& id)
             stopListening();
         model_.selectedStem = id;
         touchClip();
-        model_.stemChoice = ui::PrismStemChoiceState::None;
         noteAnalysis_ = {};
         clearMatch();
         showNotes(ui::PrismNotesState::None);
@@ -1787,9 +1807,6 @@ void PrismController::selectClip(const juce::String& value)
     selectedClip_ = index;
     restore(index);
     publish();
-    // Separate can finish a clip while another clip shows. Its stem choice starts when the user selects it.
-    if (!stems_.empty() && model_.selectedStem.isEmpty() && model_.stemChoice == ui::PrismStemChoiceState::None)
-        startStemChoice();
 }
 
 // The second slot starts empty. The next MarkClip marks it, and the first clip keeps its results.
@@ -1815,7 +1832,6 @@ void PrismController::stash()
     clip.deformer = model_.separator == "deformer";
     clip.stems = stems_;
     clip.selectedStem = model_.selectedStem;
-    clip.stemChoice = model_.stemChoice;
     clip.noteAnalysis = noteAnalysis_;
     clip.notesState = model_.notesState;
     clip.match = match_;
@@ -1845,7 +1861,6 @@ void PrismController::restore(std::size_t index)
     stems_ = clip.stems;
     model_.stems = stemRows(stems_);
     model_.selectedStem = clip.selectedStem;
-    model_.stemChoice = clip.stemChoice;
     noteAnalysis_ = clip.noteAnalysis;
     showNotes(clip.notesState);
     match_ = clip.match;
@@ -2782,6 +2797,8 @@ void PrismController::startNoteAnalysis()
         JobKind::Analyze,
         [cache, analyzer, sourceId, input](const std::function<bool()>& cancelled) {
             Outcome outcome;
+            outcome.stems = { input.stemPath };
+            outcome.noteModel = input.model;
             outcome.noteAnalysis =
                 analyzer(*cache, sourceId, input, cancelled);
             outcome.cancelled =
@@ -2793,10 +2810,12 @@ void PrismController::startNoteAnalysis()
             return outcome;
         },
         PrismJobClass::Heavy);
+    showNotes(ui::PrismNotesState::Running);
     begin(
         JobKind::Analyze,
-        "Finding notes in " + model_.selectedStem.toUpperCase(),
-        "MuScriptor downloads the model and CPU runtime on first use.");
+        "Finding notes in " + model_.selectedStem.toUpperCase() + " with " + noteModelName(noteModel_),
+        "The first use of " + noteModelName(noteModel_) + " downloads " + noteModelDownload(noteModel_)
+            + " and the CPU runtime.");
 }
 
 std::filesystem::path PrismController::selectedStemPath() const
@@ -3263,12 +3282,25 @@ void PrismController::applyOutcome(Outcome outcome)
         pairKeepPrevious_ = false;
     }
     if (kind == JobKind::Analyze) {
-        touchClip();
-        noteAnalysis_ = std::move(outcome.noteAnalysis);
-        if (outcome.cancelled)
-            noteAnalysis_.status = PrismNoteAnalysisStatus::Cancelled;
-        showNotes(outcome.ready ? ui::PrismNotesState::Ready
-                                : outcome.cancelled ? ui::PrismNotesState::Stopped : ui::PrismNotesState::None);
+        // A result for a stem that is no longer selected, or from the previous note model, never shows.
+        if (outcome.stems.size() != 1 || outcome.stems.front() != selectedStemPath()) {
+            outcome.ready = false;
+            outcome.cancelled = true;
+            outcome.error.clear();
+        } else if (outcome.noteModel != noteModel_) {
+            outcome.ready = false;
+            outcome.cancelled = true;
+            outcome.error.clear();
+            noteAnalysis_ = {};
+            showNotes(ui::PrismNotesState::None);
+        } else {
+            touchClip();
+            noteAnalysis_ = std::move(outcome.noteAnalysis);
+            if (outcome.cancelled)
+                noteAnalysis_.status = PrismNoteAnalysisStatus::Cancelled;
+            showNotes(outcome.ready ? ui::PrismNotesState::Ready
+                                    : outcome.cancelled ? ui::PrismNotesState::Stopped : ui::PrismNotesState::Failed);
+        }
     }
     if (kind == JobKind::Match) {
         const auto start = matchStart_;
@@ -3369,13 +3401,6 @@ void PrismController::applyOutcome(Outcome outcome)
         touchClip();
         stems_ = std::move(outcome.stems);
         model_.stems = stemRows(stems_);
-    } else if (outcome.ready && kind == JobKind::Choose && outcome.stems == stems_ && model_.selectedStem.isEmpty()
-               && pendingStem_.isEmpty()) {
-        model_.selectedStem = stemId(stems_[outcome.choice.stem]);
-        touchClip();
-        model_.stemChoice = outcome.choice.status == PrismStemChoiceStatus::Measured
-            ? ui::PrismStemChoiceState::Measured
-            : ui::PrismStemChoiceState::Estimate;
     }
     if (matchJob) {
         if (rejected || outcome.stale || !outcome.ready) {
@@ -3425,7 +3450,7 @@ void PrismController::applyOutcome(Outcome outcome)
     if (kind == JobKind::Separate && !outcome.ready)
         separationQueue_.clear();
     if (kind == JobKind::Separate && outcome.ready && !separationQueue_.empty()) {
-        // The next clip of Separate starts. Its stem choice waits until the user selects it.
+        // The next clip of Separate starts. The user selects the stem of each clip.
         const auto next = separationQueue_.front();
         separationQueue_.erase(separationQueue_.begin());
         stopAudition();
@@ -3434,12 +3459,7 @@ void PrismController::applyOutcome(Outcome outcome)
         selectedClip_ = next;
         restore(next);
         runSeparation();
-    } else if (kind == JobKind::Separate && outcome.ready) {
-        startStemChoice();
     }
-    // The suggested stem and a manual choice use the same note analysis.
-    if (kind == JobKind::Choose && model_.stemChoice != ui::PrismStemChoiceState::None && pendingStem_.isEmpty())
-        startNoteAnalysis();
     if (const auto pending = std::exchange(pendingStem_, {}); pending.isNotEmpty())
         selectStem(pending);
     // The search or import that waited for the tools runs now. Cancel or a failed download drops it.
@@ -3594,7 +3614,6 @@ void PrismController::clearSourceWork()
     selectedClip_ = 0;
     model_.stems.clear();
     model_.selectedStem.clear();
-    model_.stemChoice = ui::PrismStemChoiceState::None;
     stems_ = {};
     noteAnalysis_ = {};
     clearMatch();
@@ -3722,6 +3741,9 @@ void PrismController::publish()
     const bool running = matchRun_ && matchRun_->token == activeToken_ && !jobCancelling_ && !rejectMatch_;
     const auto [seconds, paused] = running ? matchRun_->clock.status() : std::pair { 0, false };
     model_.activeMatchSeconds = std::max(0, seconds);
+    model_.noteModel = noteModelName(noteModel_);
+    model_.noteModelSize = noteModel_ == PrismNoteModel::Small ? "small" : noteModel_ == PrismNoteModel::Medium ? "medium" : "large";
+    model_.canChooseNoteModel = model_.sourceId.isNotEmpty() && !noteModelLocked();
     model_.activeMatchRun = seconds > 0 ? activeToken_ : 0;
     if (paused != model_.matchPaused && busy()) {
         model_.state = paused ? ui::PrismImportState::Idle : ui::PrismImportState::Importing;
