@@ -3844,7 +3844,10 @@ TEST_CASE("PRISM keeps two nonadjacent clips with their own stems, notes, match,
     REQUIRE(model.notes.size() == 1);
     CHECK(model.notes.front().midiNote == 60);
     const auto firstScore = model.match.afterScore;
+    CHECK(model.listen.playing == ui::PrismListenState::Clip);
+    CHECK(stops == 0);
     prism.act({ ui::PrismActionKind::PlayCandidate, {} });
+    CHECK(model.listen.playing == ui::PrismListenState::None);
     CHECK(model.match.playing == ui::PrismAuditionState::Candidate);
 
     // Add clip stops the audio and selects an empty second slot. Clip 1 keeps its range.
