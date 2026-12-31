@@ -102,7 +102,7 @@ On `SYNTH` and `ROUTING`, powered-off sources and filter strips use the darker `
 
 Controls that edit stored values still accept input. A dependent route or asset control that cannot work stays dim and rejects input. The source can still be selected, turned on, and edited where its stored value remains valid.
 
-A knob with an active modulation route shows a movement span. The span starts and ends at the values that the route amount and transfer curve can produce. The base value stays visible as a tick. The Solstice engine shows a moving marker on supported destination knobs. [#237](https://github.com/sabbour/solstice/issues/237) tracks the remaining knobs. The VST3 engine shows only the static span because it exposes no per-destination value. The span uses the route source's dimension color and the existing control-state tokens.
+A knob with an active modulation route shows a movement span. The span starts and ends at the values that the route amount and transfer curve can produce. The base value stays visible as a tick. The Solstice engine shows a live marker on each routed knob through the release of the note. The hosted Studio Player shows only the static span because it exposes no per-destination value. The span uses the route source's dimension color and the existing control-state tokens.
 
 An assistive tool, for example a screen reader, can read and set the text of each editable text field through the Windows UI Automation Value pattern. A new value acts like typed text and then Return, so the owner of the field gets the same commit. A read-only or disabled field reports a read-only value and keeps its text. A click from an assistive tool gives the field keyboard focus.
 
@@ -290,7 +290,7 @@ The source rows reuse the [source header](#source-rows) without its expansion co
 
 A filter send draws its value arc in the bright ink, and an FX or dry send draws a grey arc, as the ROUTING mock shows. These colors come from the Solstice tokens. A send with a modulation connection has a dashed ring outside its dial. The sends of a source that is off and the outputs of a filter that is off use the disabled state and accept no edit. Their power switches stay live. In the `SERIAL` configuration, Filter 1 feeds Filter 2, so the `Filter 2` sends of the six sources and the ring mod use the disabled state and accept no edit. The Equator2 manual says: "All sends to Filter 2 are disabled." The other configurations keep these sends live. The `RING MOD` title has no power switch, because Equator2 shows no control for the stored `Ring Mod Enabled` field. Solstice keeps the stored bytes of that field. The `FILTER CONFIGURATION` tiles show and edit the stored choice, as in the [interaction record](#equator2-interaction-record). [#691](https://github.com/sabbour/solstice/issues/691) tracks the completed playback work. The [routing values](FIELD_VALUES.md#routing) give the gain scale for every send. `Input 1` and `Input 2` in the field IDs are the `FILTER 1` and `FILTER 2` outputs.
 
-The send dials show static modulation rings without live markers. [#237](https://github.com/sabbour/solstice/issues/237) tracks live markers for the remaining destination knobs.
+Each routed send dial shows the modulation range. The Solstice engine also shows the [live marker](MODULATION_CONNECTIONS.md#read-a-live-destination) on the send dial and in the lower workspace.
 
 ### EFFECTS
 
