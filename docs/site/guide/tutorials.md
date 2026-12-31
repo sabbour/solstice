@@ -32,6 +32,11 @@ Play short chords, then hold one. The bright edge fades while most of the volume
 
 ## Glass Arcade Bass
 
+<figure class="sol-frame">
+  <img src="/images/glass-fm.webp" loading="lazy" alt="Three waveforms in Glass Arcade Bass. Source 2 uses Source 3 for FM.">
+  <figcaption>Source 3 changes the pitch of Source 2. Listen for the short buzz at the start of the note.</figcaption>
+</figure>
+
 1. Start a blank patch. Choose **Triangle** for Source 1 at **−14.6 dB**. Play a low B.
 2. Add **Sine** on Source 2 at **−7.1 dB**. Leave both pitches at zero.
 3. Add **Sine** on Source 3. Set **Coarse** to **+12** and **Level** to minimum.
@@ -69,6 +74,11 @@ Play a short chord and then a long one. Listen for the softer start and the rise
 
 ### Play with expression
 
+<figure class="sol-frame">
+  <img src="/images/hero-synth.png" loading="lazy" alt="Violet Horizon playing a chord. The output trace shows the combined saw waves above the lit keys.">
+  <figcaption>Hold a chord. Watch the output trace as you increase pressure on one note.</figcaption>
+</figure>
+
 1. On an [MPE controller](/guide/play-and-audition), hold a low C and a higher G.
 2. Move the finger on G sideways. **Glide** bends G while C stays in tune.
 3. Return to the center of G. Press harder without moving your finger. G gets louder and brighter.
@@ -90,6 +100,11 @@ For a steady pulse instead of a gesture, connect **LFO 1** to **Cut** at **+30%*
 Toggle **EFFECTS BYPASS**. The wide pair of saws remains audible without effects. Turn bypass off to hear the room around the chord.
 
 ## Ember Cascade
+
+<figure class="sol-frame">
+  <img src="/images/ember.webp" loading="lazy" alt="Ember Cascade with a fast attack, a lower sustain level and notes lit on the piano.">
+  <figcaption>The steep rise in AMP ENV gives each note a clear start.</figcaption>
+</figure>
 
 1. Load **Violet Horizon Wide**. Keep all three layers. Raise Source 3 **Level** to **−18 dB**.
 2. In **AMP ENV**, shorten **A** to **5 ms**. Lower **S** to **51%**. Shorten **R** to **1.36 s**.

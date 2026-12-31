@@ -34,6 +34,11 @@ The preset browser shows the same piano. Play it with the same gestures to hear 
 
 Read [Modulation and expression](/guide/modulation) to see how MPE gestures, expression curves, and `KEYTRACKING` shape each sound. For the rest of the synth engine, see [Sources](/guide/sources), [Filters](/guide/filters), [Routing](/guide/routing), [Effects](/guide/effects), and [Global settings](/guide/global-settings).
 
+<figure class="sol-frame">
+  <img src="/images/seaboard-playing.webp" loading="lazy" alt="The Seaboard shows several active notes with pressure, slide and pitch markers.">
+  <figcaption>In Seaboard, each touch has its own marker. Move one finger while the others stay still.</figcaption>
+</figure>
+
 ## Connect a controller
 
 <figure class="sol-frame">

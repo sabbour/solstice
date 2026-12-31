@@ -17,6 +17,11 @@ You hear C, E, and G. The piano marks the three notes that sound. If you hear on
 
 ## Play the chord as a pattern
 
+<figure class="sol-frame">
+  <img src="/images/perform-pulse.webp" loading="lazy" alt="Smart Chords and the arpeggiator playing the Basic Triplets pattern on Layer 1.">
+  <figcaption>The dot on the ring marks the current step. The piano shows the note that sounds.</figcaption>
+</figure>
+
 1. Keep **Smart Chords** on.
 2. Turn on the **Arpeggiator**.
 3. Select **Basic Triplets**.
@@ -29,6 +34,11 @@ You hear C, E, and G in order. The ring marks the current step. **Hits** sets ho
 If the pattern is silent, check that **Layer 1** has more than zero hits. If the pattern continues after you release C, turn off Arpeggiator **Hold**. A short sound tail can still come from the envelope or an effect.
 
 ## Play a progression
+
+<figure class="sol-frame">
+  <img src="/images/perform-chord.webp" loading="lazy" alt="Smart Chords with three keys lit on the piano.">
+  <figcaption>Hold one key. The piano shows all three notes of the triad.</figcaption>
+</figure>
 
 1. Load [Violet Horizon Wide](/guide/tutorials#violet-horizon-wide). Open **SEABOARD** > **Perform**.
 2. Turn off **Smart Chords** and the **Arpeggiator**. Play C, A, F, G and C, one key at a time.
@@ -59,6 +69,11 @@ Count sixteenth notes from **1** to **16**. The pulses start on **1, 4, 7, 10 an
 To change the voicing on pulse three, end D, F and A after pulse two. On step **7**, start F, A and the next higher D on the three tracks. Release them after the last three pulses. The chord stays D minor, but F is now the lowest note.
 
 ## Compare three maqam profiles
+
+<figure class="sol-frame">
+  <img src="/images/perform-maqam.webp" loading="lazy" alt="Perform with Maqam tuning, pitch offsets and active notes on the piano.">
+  <figcaption>Look for the pitch offsets above the keys before you play the scale.</figcaption>
+</figure>
 
 1. In the Solstice engine, turn off **Smart Chords** and the **Arpeggiator**. Choose a steady sound.
 2. On **SEABOARD**, open **Tuning**. Choose **Standard**. Play C, D, E and F as separate notes.
