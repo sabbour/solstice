@@ -1,5 +1,8 @@
 find_package(Python3 COMPONENTS Interpreter REQUIRED)
 
+add_executable(solstice_factory_reference EXCLUDE_FROM_ALL FactoryReference.cpp)
+target_link_libraries(solstice_factory_reference PRIVATE solstice_host solstice_juce)
+
 solstice_add_test(host SOURCES Smoke.cpp PresetReloadTests.cpp HostMidiTests.cpp
     LiveOutputTests.cpp LiveAudioEngineTests.cpp LivePreviewTests.cpp DifferentialMetricTests.cpp
     DifferentialCampaign.cpp DifferentialCampaignTests.cpp DifferentialArtifactTests.cpp)

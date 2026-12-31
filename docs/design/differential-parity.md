@@ -31,6 +31,22 @@ The harness keeps the Equator2 library loaded during the batch. On Windows Arm64
 
 The harness runs the message loop while Equator2 loads, applies state, and returns readback. While a worker thread renders reference audio, the harness blocks the message thread until the render ends or its deadline passes. Equator2 can leave a message-thread callback pending after state load. When the harness ran that callback during a render, Equator2 cut the playing voices at the next 512-frame block boundary with a 48-sample fade. The first note then stopped early or was silent, and the cut position changed the rest of the render. In a controlled A/B on `pink-noise-dry-strike`, the render with the message loop cut 5 of 6 Equator2 first notes, and the render without it cut 0 of 3. The anchors needed 22 sample-readiness retries with the message loop and none without it. One more run without the message loop stopped before its render because Equator2 did not show the preset in the 1-second readback. That state-load failure also occurred before the message loop ran during renders, so it is a separate blocker. Each render keeps its process-safe deadline and exit code 70.
 
+### Record Factory presets after the readiness note
+
+The separate Factory comparison plays a readiness note to check that Equator2 has loaded the sound. A long release or an effect can continue through the two seconds of silence that follow. That sound would enter the reference even though the test did not request it.
+
+`tools/differential/factory_reference.py` sends `settle: true` to the local Equator2 reference probe. After the last readiness note, the probe resets the engine and reapplies the preset before the silent lead-in. The recorder keeps the entire output. It reports the peak before the first note and the peak of each note group. It never trims or mutes the first 4,800 frames.
+
+Build `solstice_factory_reference` in the x64 release tree. Use the original Factory manifest and the original `capture.json`. Run one reference host at a time. Both commands require a new output folder. The first follows the process order in the fixed capture. The second starts a new host for each preset and waits for two full-level plays of Burnt Oscillators Lead.
+
+```powershell
+$probe = ".\build\x64-release\tests\host\solstice_factory_reference.exe"
+python tools\differential\factory_reference.py $probe $manifest $capture $fixedFolder
+python tools\differential\factory_reference.py $probe $manifest $capture $warmFolder --sentinel $burntOscillatorsLead
+```
+
+Check Airy FM Pad and We Had The Same Dream in both folders. The first 4,800 frames must be silent. The note at 0.1 seconds, the chord at 1 second and the note at 2 seconds must sound. Compare all 45 recordings with the same native audio. Keep the original limits: 1.5 dB absolute level error, 3 dB spectrum error and 4 dB envelope error. Keep the audio and local paths outside Git.
+
 ### Discriminate sample-bank load from state load
 
 For Granular source cases, the first note must use a fresh random sequence. Even a silent note can advance the sequence before the sample bank is ready. The harness completes 18 bank reloads with empty MIDI timelines within the 30-second readiness period. It logs these cycles as `bank-prime`. A fixed 25-second wait gave 14 to 17 reloads on the failed matrix takes. All 32,768 frames of a failed Position 1 prefix were zero. After 18 reloads, the three Position 1 takes had identical reference audio. A completed reload count does not prove the bank is ready. Scan Rate 0 still lost a note after 18 reloads.
