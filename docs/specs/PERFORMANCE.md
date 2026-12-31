@@ -44,6 +44,18 @@ Each tone takes the strike velocity and channel of its key. Glide, Slide and Pre
 
 When you release a key, its tones take the release velocity for Lift. Two chords on the same input and channel can share a tone. That tone sounds once and ends with the last key that holds it. A new strike on the same key replaces the previous strike.
 
+### Play a melody inside a chord
+
+Smart Chords has five independent switches. Each starts off, including in older projects. A switch adds a response to a chord, not to an `Off` degree or a key outside the scale. Each MPE finger controls its own chord.
+
+Hold C in C Major with `Triad` selected. Press adds the scale seventh, B. Ease the pressure to remove B. Glide changes the original melody note G to F on the left or A on the right. Return to the center for G. Small movements give vibrato. A larger movement selects a note without bending the whole chord. A small reversal near a boundary keeps the current note.
+
+Slide up to move the middle note E up an octave. Slide down to restore E. Even with Slide and Press active, Glide still moves the original G. Notes common to both voicings keep sounding without another attack.
+
+Strike rolls the chord from low to high. A harder strike shortens the roll. Lift lets the melody ring briefly after release. A faster release gives a longer hold. A release cancels notes that have not started. With Chord Repeat, changes enter on the next hit. The gate and beat keep their timing. Stop clears the notes, pending attacks and held melody.
+
+The Dreamy example recalls the sound and these five switches together. It uses C Major triads with Add Bass off. Meet Solstice shows Dreamy between Sandstorm and PRISM.
+
 ### Play a multi-layer pattern
 
 Select an Arpeggiator preset above the `Layer 1`, `Layer 2` and `Layer 3` tabs. `Basic Triplets` gives these settings. A change to a layer adds `*` to the pattern name. This mark belongs to the pattern, not the sound preset.
@@ -172,12 +184,16 @@ An invalid setting or unsupported edit identifies the affected control, route or
 17. Set 48 kHz and 120 BPM with Swing off. Select Rate 16 Straight, 16 Hits, Offset 0 and Gate 50%. Route a triggered, unipolar Multi-mod loop at full level to Rate with amount +1. Route the same source to Gate with amount +25 percentage points. Use a two-beat loop with value zero through phase 0.65, one from 0.70 through 0.85 and zero from 0.90. Hold one key. Six hits start 6,000 samples apart and last 3,000 samples each. Hit seven starts at 36,000 and lasts 9,000 samples. The phrase repeats at 48,000 without a control change.
 18. In both players, run that phrase with Chord Repeat and a second layer at a fixed rate. Compare all note starts, releases and ring positions across block sizes. A Press route can shorten the next gate without cutting the current chord. An LFO can raise Hits from a zero base after a rest. A MATH route can rotate the pattern with Offset. Stop or reset leaves no sounding note.
 
+19. Hold key 60 on two member channels with the Dreamy settings. After the roll, each channel plays 60, 64 and 67. Press on one channel adds 71. Slide replaces 64 with 76. Glide replaces 67 with 65 or 69. Check that 60 and the other channel keep their original attacks. Release during a roll and stop during Lift. No delayed note starts or stays on.
+20. At 48 kHz and 120 BPM, play Chord Repeat at Rate 8 Straight. Move right halfway through the first interval. The next hit replaces G with A at sample 12,000. Save and restore each switch independently. Older projects keep the original expression and timing.
+
 ## Delivery
 
 | Phase | Issue | Design | What it adds |
 | --- | --- | --- | --- |
 | Native performance | [#237](https://github.com/sabbour/solstice/issues/237) | [Performance layers](../design/performance-layers.md) | Shared note timing, live macro routes, stereo effects and comparison fixtures. |
 | Native note scheduling | [#379](https://github.com/sabbour/solstice/issues/379) | [Slice A](../design/performance-layers.md#slice-a-note-schedule) | Smart Chords and three independent arpeggiator clocks in the shared synth processor. |
+| Chord gestures | [#1063](https://github.com/sabbour/solstice/issues/1063) | [Chord gestures](../design/phase-1063-chord-gestures.md) | Five independent ways to change a chord with one finger. |
 | Pattern modulation | [#1059](https://github.com/sabbour/solstice/issues/1059) | [Pattern routes](../design/phase-1059-pattern-routes.md) | Four rhythm controls per layer that follow the input keys and preset sources. |
 | Live macro routes | [#379](https://github.com/sabbour/solstice/issues/379) | [Slice B](../design/performance-layers.md#slice-b-macro-routes) | Compiled macro scope and ranges, held-note response, and shared effect routes without a host reload. |
 | Macro names | [#480](https://github.com/sabbour/solstice/issues/480) | [Show the stored macro names](../design/performance-layers.md#show-the-stored-macro-names) | The stored names of the playing preset on the PERFORM faders, the pad axes and the browser macro knobs. |
