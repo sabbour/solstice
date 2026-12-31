@@ -219,34 +219,139 @@ struct Candidate
     Vector losses;
 };
 
-void project(PrismSearchGeneration& plot, const std::vector<Candidate>& candidates,
-             const Vector& best)
+struct Axis
 {
+    Vector direction;
+    double width = 0.0;
+
+    double position(const Vector& point) const
+    {
+        // The unit cube projects to an interval of width sum(abs(direction)).
+        double offset = 0.0;
+        for (std::size_t i = 0; i < direction.size(); ++i)
+            offset += direction[i] * (point[i] - 0.5);
+        return std::clamp(0.5 + offset / width, 0.0, 1.0);
+    }
+};
+
+using Axes = std::array<Axis, 2>;
+
+Axes fitAxes(const std::vector<Vector>& rows, double total)
+{
+    const auto n = rows.front().size();
+    const auto size = std::min(n, rows.size());
+    Matrix gram(size);
+    // Use the smaller of X X' and X' X. Scale the trace to one for the Jacobi tolerance.
+    if (total > 0.0) {
+        for (std::size_t i = 0; i < size; ++i) {
+            for (std::size_t j = 0; j <= i; ++j) {
+                double value = 0.0;
+                if (size < n)
+                    value = dot(rows[i], rows[j]);
+                else
+                    for (const auto& row : rows)
+                        value += row[i] * row[j];
+                gram(i, j) = gram(j, i) = value / total;
+            }
+        }
+    }
+    const auto basis = eigen(gram);
+    std::vector<std::size_t> order(size);
+    std::iota(order.begin(), order.end(), 0);
+    std::stable_sort(order.begin(), order.end(), [&](auto a, auto b) {
+        return basis.values[a] > basis.values[b];
+    });
+    Axes axes;
+    const auto byMagnitude = [](double a, double b) { return std::abs(a) < std::abs(b); };
+    for (std::size_t k = 0; k < axes.size(); ++k) {
+        const auto column = order[k];
+        auto& axis = axes[k];
+        auto& v = axis.direction;
+        v.resize(n);
+        if (basis.values[column] <= 1.0e-14) {
+            // Complete a deficient basis with the least aligned control.
+            const auto& first = axes[0].direction;
+            const auto index = std::min_element(first.begin(), first.end(), byMagnitude) - first.begin();
+            v[index] = 1.0;
+        } else if (size < n) {
+            for (std::size_t i = 0; i < size; ++i)
+                for (std::size_t j = 0; j < n; ++j)
+                    v[j] += basis.vectors(i, column) * rows[i][j];
+        } else {
+            for (std::size_t j = 0; j < n; ++j)
+                v[j] = basis.vectors(j, column);
+        }
+        if (k == 1) {
+            const auto& first = axes[0].direction;
+            const auto overlap = dot(first, v);
+            for (std::size_t j = 0; j < n; ++j)
+                v[j] -= overlap * first[j];
+        }
+        const auto divisor = std::copysign(norm(v), *std::max_element(v.begin(), v.end(), byMagnitude));
+        for (auto& value : v) {
+            value /= divisor;
+            axis.width += std::abs(value);
+        }
+    }
+    return axes;
+}
+
+void project(PrismSearchGeneration& plot, Axes& axes, const std::vector<Candidate>& candidates,
+             const Vector& center, const Matrix& root, double sigma)
+{
+    const auto n = center.size();
+    Vector average(n);
+    for (std::size_t i = 0; i < candidates.size(); ++i)
+        for (std::size_t j = 0; j < n; ++j)
+            average[j] += (candidates[i].point[j] - average[j]) / static_cast<double>(i + 1);
+    std::vector<Vector> rows;
+    double total = 0.0;
+    for (const auto& candidate : candidates) {
+        auto& row = rows.emplace_back(candidate.point);
+        for (std::size_t j = 0; j < n; ++j)
+            row[j] -= average[j];
+        total += dot(row, row);
+    }
+    if (plot.generation == 1)
+        axes = fitAxes(rows, total);
+    const auto& [x, y] = axes;
+    double captured = 0.0;
+    for (const auto& row : rows) {
+        const auto dx = dot(row, x.direction), dy = dot(row, y.direction);
+        captured += dx * dx + dy * dy;
+    }
+    plot.explained = total > 0.0 ? std::clamp(captured / total, 0.0, 1.0) : 0.0;
     plot.previous.swap(plot.samples);
     plot.samples.clear();
-    plot.best = {best[0], best[1]};
-    plot.center = {};
-    const auto count = static_cast<double>(candidates.size());
-    for (const auto& candidate : candidates) {
-        const PrismSearchPoint point {candidate.point[0], candidate.point[1]};
-        if (plot.samples.size() < 64)
-            plot.samples.push_back(point);
-        plot.center.x += point.x / count;
-        plot.center.y += point.y / count;
+    for (std::size_t i = 0; i < candidates.size() && i < 64; ++i) {
+        const auto& sample = candidates[i];
+        plot.samples.push_back({x.position(sample.point), y.position(sample.point),
+                                mean(sample.losses), plot.generation, i, sample.point});
     }
-    double xx = 0.0, yy = 0.0, xy = 0.0;
-    for (const auto& candidate : candidates) {
-        const auto x = candidate.point[0] - plot.center.x;
-        const auto y = candidate.point[1] - plot.center.y;
-        xx += x * x / count;
-        yy += y * y / count;
-        xy += x * y / count;
-    }
-    // The eigenvalues of the projected covariance give the squared radii.
+    plot.best.x = x.position(plot.best.values);
+    plot.best.y = y.position(plot.best.values);
+    plot.center.x = x.position(center);
+    plot.center.y = y.position(center);
+    plot.center.generation = plot.generation;
+    plot.trail.push_back(plot.center);
+
+    // Project the same symmetric square root that generated this batch.
+    const auto a = product(root, x.direction), b = product(root, y.direction);
+    const auto sx = sigma / x.width, sy = sigma / y.width;
+    const auto xx = dot(a, a) * sx * sx;
+    const auto yy = dot(b, b) * sy * sy;
+    const auto xy = dot(a, b) * sx * sy;
+    // Measure the narrow axis directly to avoid cancellation when the trace is close to the gap.
     const auto gap = std::hypot(xx - yy, 2.0 * xy);
     plot.majorRadius = std::sqrt((xx + yy + gap) * 0.5);
-    plot.minorRadius = std::sqrt(std::max(0.0, (xx + yy - gap) * 0.5));
     plot.angleRadians = gap == 0.0 ? 0.0 : 0.5 * std::atan2(2.0 * xy, xx - yy);
+    const auto u = -sx * std::sin(plot.angleRadians), v = sy * std::cos(plot.angleRadians);
+    double minor = 0.0;
+    for (std::size_t i = 0; i < n; ++i) {
+        const auto value = u * a[i] + v * b[i];
+        minor += value * value;
+    }
+    plot.minorRadius = std::min(plot.majorRadius, std::sqrt(minor));
 }
 
 } // namespace
@@ -330,9 +435,14 @@ PrismCmaEsResult runPrismCmaEs(
     double sigma = 1.0;
     std::mt19937_64 random(request.seed);
     PrismSearchGeneration plot;
+    Axes axes;
     if (request.search && n >= 2) {
-        plot.xLabel = request.controls[0].id;
-        plot.yLabel = request.controls[1].id;
+        plot.xLabel = "PC1";
+        plot.yLabel = "PC2";
+        for (const auto& control : request.controls)
+            plot.controls.push_back(control.id);
+        plot.best.values = center;
+        plot.best.loss = mean(result.initialLosses);
     }
 
     for (std::size_t generation = 0; generation < request.generations; ++generation) {
@@ -397,6 +507,8 @@ PrismCmaEsResult runPrismCmaEs(
                 if (valid && improves(losses, result.bestLosses)) {
                     result.bestValues = values[item];
                     result.bestLosses = losses;
+                    if (request.search && n >= 2)
+                        plot.best = {0.0, 0.0, mean(losses), generation + 1, index, points[item]};
                 }
                 if (stopped(cancelled)) {
                     result.status = PrismCmaEsStatus::Cancelled;
@@ -413,8 +525,10 @@ PrismCmaEsResult runPrismCmaEs(
             result.status = PrismCmaEsStatus::Cancelled;
             return result;
         }
-        if (request.search && n >= 2)
-            project(plot, candidates, coordinates(result.bestValues, request.controls));
+        if (request.search && n >= 2) {
+            plot.generation = generation + 1;
+            project(plot, axes, candidates, center, root, sigma);
+        }
         std::stable_sort(candidates.begin(), candidates.end(),
             [](const Candidate& a, const Candidate& b) { return mean(a.losses) < mean(b.losses); });
         const auto oldCenter = center;
@@ -452,7 +566,7 @@ PrismCmaEsResult runPrismCmaEs(
         }
         ++result.generations;
         if (request.search && n >= 2) {
-            plot.generation = result.generations;
+            plot.winner = candidates.front().point;
             request.search(plot);
         }
         if (stopped(cancelled)) {
