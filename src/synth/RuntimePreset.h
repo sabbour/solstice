@@ -94,6 +94,7 @@ struct RuntimeModulationSources
     std::array<bool, 4> envelopeCompiled {};
     std::array<bool, 5> lfoCompiled {};
     std::array<bool, 4> mathCompiled {};
+    std::array<bool, 2> multiModCompiled {};
     std::array<bool, 4> randomiseBipolar {};
     bool flipFlopBipolar = false;
 };
@@ -428,6 +429,16 @@ private:
         const PerformanceSnapshot& performance, bool& bipolar) const noexcept;
     [[nodiscard]] std::array<VoiceModulationFrame, mpeVoiceCount>
         modulationFrames (const PerformanceSnapshot& performance) noexcept;
+    struct PatternStream
+    {
+        NoteModulationState state;
+        VoiceModulationFrame frame;
+        unsigned mask = 0;
+    };
+    void preparePatternLanes (const RuntimeModulationSources& sources) noexcept;
+    void evaluateModules (NoteModulationState& voice, VoiceModulationFrame& frame,
+                          const PerformanceSnapshot& performance, unsigned patternMask = 0) noexcept;
+    void patternFrame (const PerformanceSnapshot& performance, unsigned mask) noexcept;
     void advanceModulation (
         const PerformanceSnapshot& performance,
         const std::array<VoiceModulationFrame, mpeVoiceCount>& frames,
@@ -510,6 +521,11 @@ private:
     std::array<bool, 2> multiModBipolar {};
     std::array<RuntimeModulationModule, 15> modulationOrder {};
     std::size_t modulationOrderCount = 0;
+    std::size_t patternOrderCount = 0;
+    std::array<unsigned, 16> patternDependencies {};
+    unsigned availablePatternSources = 0;
+    std::unique_ptr<std::array<PatternStream, 32>> patternStreams;
+    unsigned activePatternStreams = 0;
     std::unique_ptr<std::array<RuntimeModulationRoute, maxRuntimeRoutes>> modulationRoutes;
     std::size_t modulationRouteCount = 0;
     std::unique_ptr<RuntimeRouteCache> globalRouteCache;

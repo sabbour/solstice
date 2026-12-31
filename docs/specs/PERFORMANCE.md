@@ -110,6 +110,8 @@ The base Rate sets the first DAW grid line. At that line or the first key start,
 
 Even with zero Hits, the clock advances and reads the sources at the next step. A route can bring a silent layer back without another key press. The ring shows the current step and pattern for the most recent step start on that layer. A tie uses the lowest stream index. The controls identify the source, amount, route state, base and current values. When playback ends, they show the base values.
 
+For six short hits and a longer seventh, load [SixPlusOne](../../examples/SixPlusOne.equatormultimod) into Multi-mod 1. Set Rate 16 Straight, Gate 50%, Hits 16, Offset 0 and Swing 0. Route Multi-mod 1 to Rate at +1 and Gate at +25. Hold one key. The loop changes both values on the seventh step, then starts again after two beats.
+
 ### Start the pattern on the DAW grid
 
 `Arp start` sits beside Clock and sets where the first step of a new pattern falls. `Key press` is the default and starts the three layer clocks at the sample of the first key, as described above. `DAW grid` lets a pattern that you play during DAW playback land on the beat grid of the song, so it lines up with the recorded parts.

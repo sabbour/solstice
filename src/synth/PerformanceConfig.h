@@ -235,12 +235,14 @@ struct PerformanceActivity
 {
     std::array<int, 3> steps {{-1, -1, -1}};
     std::array<std::uint64_t, 2> notes {};
+    std::array<ArpLayer, 3> effective {}; // Valid for steps >= 0, including rests.
+    unsigned availableSources = 0; // One bit per ArpSource ID.
 };
 
 /**
- * One audio writer and any number of readers. The owner keeps it alive through callbacks. Each call copies three
- * words without allocation or locks. A read between two writes can mix the steps of one block with the notes of the
- * next, which a display can accept.
+ * One audio writer and any number of readers. The owner keeps it alive through callbacks.
+ * Each word pairs a step with its settings. Layers and notes can come from adjacent blocks.
+ * Calls do not allocate, lock or fail.
  */
 class PerformanceActivityBuffer
 {
@@ -248,28 +250,55 @@ public:
     /** Audio thread. Stores the latest activity. */
     void publish (const PerformanceActivity& activity) noexcept
     {
-        std::uint64_t packed = 0;
         for (std::size_t layer = 0; layer < activity.steps.size(); ++layer)
-            packed |= static_cast<std::uint64_t> ((activity.steps[layer] + 1) & 0xff) << (layer * 8);
-        words_[0].store (packed, std::memory_order_relaxed);
-        words_[1].store (activity.notes[0], std::memory_order_relaxed);
-        words_[2].store (activity.notes[1], std::memory_order_release);
+        {
+            const auto& value = activity.effective[layer];
+            const std::uint64_t packed = static_cast<std::uint64_t> (activity.steps[layer] + 1)
+                | (static_cast<std::uint64_t> (value.rate) << 8)
+                | (static_cast<std::uint64_t> (value.fineSubdivision + 1) << 16)
+                | (static_cast<std::uint64_t> (value.feel) << 24)
+                | (static_cast<std::uint64_t> (value.gate) << 32)
+                | (static_cast<std::uint64_t> (value.hits) << 40)
+                | (static_cast<std::uint64_t> (value.offset) << 48)
+                | (static_cast<std::uint64_t> (value.octaves) << 56)
+                | (static_cast<std::uint64_t> (value.order) << 60);
+            layers_[layer].store (packed, std::memory_order_relaxed);
+        }
+        available_.store (activity.availableSources, std::memory_order_relaxed);
+        notes_[0].store (activity.notes[0], std::memory_order_relaxed);
+        notes_[1].store (activity.notes[1], std::memory_order_release);
     }
 
     /** Any thread. Copies the latest activity, or the idle value before the first publish. */
     [[nodiscard]] PerformanceActivity read() const noexcept
     {
         PerformanceActivity result;
-        result.notes[1] = words_[2].load (std::memory_order_acquire);
-        result.notes[0] = words_[1].load (std::memory_order_relaxed);
-        const auto packed = words_[0].load (std::memory_order_relaxed);
+        result.notes[1] = notes_[1].load (std::memory_order_acquire);
+        result.notes[0] = notes_[0].load (std::memory_order_relaxed);
+        result.availableSources = available_.load (std::memory_order_relaxed);
         for (std::size_t layer = 0; layer < result.steps.size(); ++layer)
-            result.steps[layer] = static_cast<int> ((packed >> (layer * 8)) & 0xff) - 1;
+        {
+            const auto packed = layers_[layer].load (std::memory_order_relaxed);
+            result.steps[layer] = static_cast<int> (packed & 0xff) - 1;
+            if (result.steps[layer] < 0)
+                continue;
+            auto& value = result.effective[layer];
+            value.rate = static_cast<int> ((packed >> 8) & 0xff);
+            value.fineSubdivision = static_cast<int> ((packed >> 16) & 0xff) - 1;
+            value.feel = static_cast<ArpFeel> ((packed >> 24) & 0xff);
+            value.gate = static_cast<int> ((packed >> 32) & 0xff);
+            value.hits = static_cast<int> ((packed >> 40) & 0xff);
+            value.offset = static_cast<int> ((packed >> 48) & 0xff);
+            value.octaves = static_cast<int> ((packed >> 56) & 0xf);
+            value.order = static_cast<ArpOrder> (packed >> 60);
+        }
         return result;
     }
 
 private:
-    std::array<std::atomic<std::uint64_t>, 3> words_ {};
+    std::array<std::atomic<std::uint64_t>, 3> layers_ {};
+    std::array<std::atomic<std::uint64_t>, 2> notes_ {};
+    std::atomic<unsigned> available_ {0};
 };
 
 /**

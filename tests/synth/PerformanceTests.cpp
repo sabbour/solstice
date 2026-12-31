@@ -602,6 +602,211 @@ TEST_CASE("the performance grid shares the modulation divisions and rejects inva
     CHECK_FALSE(validPerformanceConfig (config));
 }
 
+TEST_CASE ("pattern routes use the latest key pressure and keep the current chord gate through a route edit")
+{
+    Harness h;
+    h.config = chords (true);
+    h.config.layers[0].order = ArpOrder::ChordRepeat;
+    h.config.routes[0][1] = {ArpSource::Press1, -40, false};
+    h.config.hold = true;
+    h.begin ();
+    h.input (note (0, 60));
+    h.input (gesture (MidiEvent::Type::ChannelPressure, 127));
+    h.input (note (0, 65, 96, 3));
+    h.input (gesture (MidiEvent::Type::ChannelPressure, 0, 0, 3));
+    const auto pressure = [&] {
+        h.transformer.patternSources ([] (std::size_t, float value, bool, auto& values) {
+            values[static_cast<std::size_t> (ArpSource::Press1)] = value;
+        });
+    };
+    pressure ();
+    h.run (100);
+    REQUIRE (h.notes ().size () == 6);
+    h.input (off (100, 65, 50, 3));
+    pressure ();
+    h.run (12001);
+    auto notes = h.notes ();
+    REQUIRE (notes.size () == 18);
+    for (std::size_t i = 6; i < 12; ++i)
+        CHECK (notes[i].frame == 6000);
+    h.config.routes[0][1].bypassed = true;
+    h.begin (12001);
+    h.run (13201);
+    notes = h.notes ();
+    REQUIRE (notes.size () == 24);
+    for (std::size_t i = 18; i < 24; ++i)
+        CHECK (notes[i].frame == 13200);
+    h.run (30001);
+    CHECK (h.notes ().back ().frame == 30000);
+}
+
+TEST_CASE ("alternating pattern divisions keep fractional samples and the first step uses the new interval")
+{
+    for (const bool fine : {false, true})
+    {
+        Harness h;
+        h.tempo = 137.0;
+        h.config = chords (true);
+        h.config.chords.enabled = false;
+        h.config.layers[0].fineSubdivision = fine ? 10 : -1;
+        h.config.layers[0].rate = 16;
+        h.config.routes[0][0] = {ArpSource::MultiMod1, fine ? 2 : 1, false};
+        h.config.routes[0][1] = {ArpSource::MultiMod1, 25, false};
+        h.config.layers[1] = {16, 0, 16, ArpFeel::Straight, -1, 1, ArpOrder::Up, 50};
+        h.begin ();
+        h.input (note (0, 60));
+        auto beats = 0.0;
+        for (int i = 0; i < 12; ++i)
+        {
+            const auto start = static_cast<std::uint64_t> (std::ceil (beats * 2880000.0 / h.tempo));
+            const auto longStep = i % 2 == 0;
+            h.transformer.patternSources ([&] (std::size_t, float, bool, auto& values) {
+                values[static_cast<std::size_t> (ArpSource::MultiMod1)] = longStep ? 1.0F : 0.0F;
+            });
+            h.run (start + 1);
+            const auto events = h.notes (0);
+            REQUIRE (events.size () == 2 * i + 1);
+            CHECK (events.back ().frame == start);
+            beats += longStep ? 0.5 : 0.25;
+        }
+        const auto fixed = h.notes (1);
+        REQUIRE (fixed.size () > 2);
+        CHECK (fixed[2].frame == 5256);
+    }
+}
+
+TEST_CASE ("a free LFO wakes a zero-base pattern and a triggered LFO advances through rests")
+{
+    for (const auto trigger : {false, true})
+    {
+        auto runtime = runtimeFixture ();
+        runtime->noteSources = std::make_shared<RuntimeModulationSources> ();
+        auto& lanes = *runtime->noteSources;
+        lanes.lfoCompiled[4] = true;
+        lanes.lfos[4].trigger = trigger;
+        lanes.lfos[4].frequency = 0.125F; // The square wave goes high after 4,800 samples.
+        auto processor = std::make_unique<PresetProcessor> (*runtime, 48000.0);
+        PerformanceSnapshot performance;
+        auto& config = performance.config;
+        config.arpeggiator = true;
+        config.layers[0] = {0, 0, 16, ArpFeel::Straight, -1, 1, ArpOrder::Up, 100};
+        config.routes[0][2] = {ArpSource::Lfo5, 32, false};
+        StereoBlock output;
+        const auto play = [&] (int frames, bool start = false) {
+            const auto key = note (0, 60);
+            while (frames > 0)
+            {
+                const auto length = std::min (frames, static_cast<int> (StereoBlock::frames));
+                processor->processBlock (output, start ? &key : nullptr, start ? 1 : 0, length, performance);
+                start = false;
+                frames -= length;
+            }
+            PerformanceActivity activity;
+            processor->performanceActivity (activity);
+            return activity;
+        };
+        play (5000);
+        const auto first = play (1, true);
+        CHECK (first.steps[0] == 0);
+        CHECK (first.effective[0].hits == (trigger ? 0 : 32));
+        CHECK ((first.notes[0] != 0) == !trigger);
+        const auto second = play (6000);
+        CHECK (second.steps[0] == 1);
+        CHECK (second.effective[0].hits == (trigger ? 32 : 0));
+        CHECK ((second.notes[0] != 0) == trigger);
+        config.routes[0][2].bypassed = true;
+        CHECK ((play (5999).notes[0] != 0) == trigger);
+        CHECK (play (1).notes[0] == 0);
+    }
+}
+
+TEST_CASE ("Press feeds MATH before the first step and voice-only sources leave the base intact")
+{
+    for (const bool supported : {true, false})
+    {
+        auto runtime = runtimeFixture ();
+        runtime->noteSources = std::make_shared<RuntimeModulationSources> ();
+        runtime->noteSources->mathCompiled[0] = true;
+        const std::array<ModulationCurveInput, 2> points{{{0, 0, 0}, {1, 1, 0}}};
+        const auto curve = compileModulationCurve (points.data (), points.size ());
+        REQUIRE (curve.valid ());
+        runtime->mpeCurves.press[0] = curve.curve;
+        runtime->modulationRoutes[0] = {supported ? RuntimeModulationSource::Press : RuntimeModulationSource::Strike,
+                                        RuntimeModulationDestination::MathSource1, 0, 1.0F, curve.curve};
+        runtime->modulationRouteCount = 1;
+        runtime->modulationOrder[0] = {RuntimeModulationModuleKind::Math, 0};
+        runtime->modulationOrderCount = 1;
+        auto processor = std::make_unique<PresetProcessor> (*runtime, 48000.0);
+        PerformanceSnapshot performance;
+        auto& config = performance.config;
+        config.arpeggiator = true;
+        config.layers[0] = {1, 1, 16, ArpFeel::Straight, -1, 1, ArpOrder::Up, 50};
+        config.routes[0][3] = {ArpSource::Math1, -32, false};
+        config.routes[0][1] = {ArpSource::Press1, -99, false};
+        const std::array<MidiEvent, 2> events{note (0, 60), gesture (MidiEvent::Type::ChannelPressure, 127)};
+        StereoBlock block;
+        allocationCount = 0;
+        countAllocations = true;
+        processor->processBlock (block, events.data (), events.size (), 1, performance);
+        countAllocations = false;
+        CHECK (allocationCount == 0);
+        PerformanceActivity activity;
+        processor->performanceActivity (activity);
+        PerformanceActivityBuffer buffer;
+        buffer.publish (activity);
+        const auto result = buffer.read ();
+        CHECK (result.effective[0].gate == 1);
+        CHECK (result.effective[0].offset == (supported ? 0 : 1));
+        CHECK ((result.notes[0] != 0) == supported);
+        CHECK (((result.availableSources & (1U << static_cast<int> (ArpSource::Math1))) != 0) == supported);
+    }
+}
+
+TEST_CASE("separate streams use their own pressure at the DAW line and a reset clears both chords")
+{
+    Harness h;
+    h.config = chords (true);
+    h.config.arpStart = ArpStart::DawGrid;
+    h.config.layers[0].order = ArpOrder::ChordRepeat;
+    h.config.routes[0][0] = {ArpSource::Press1, -1, false};
+    h.config.routes[0][1] = {ArpSource::Press1, 50, false};
+    h.playing = true;
+    h.begin();
+    h.run (1);
+    h.input (note (1, 60));
+    auto second = note (1, 65, 96, 3);
+    second.stream = 31;
+    second.local = true;
+    h.input (second);
+    h.run (12000);
+    REQUIRE(h.notes().empty());
+    auto change = gesture (MidiEvent::Type::ChannelPressure, 127, 12000, 3);
+    change.local = true;
+    change.stream = 31;
+    h.input (change);
+    h.transformer.patternSources ([] (std::size_t, float value, bool, auto& values)
+    {
+        values[static_cast<std::size_t> (ArpSource::Press1)] = value;
+    });
+    h.run (18001);
+    const auto events = h.notes();
+    REQUIRE(events.size() == 15);
+    for (std::size_t i = 12; i < 15; ++i)
+    {
+        CHECK(events[i].frame == 18000);
+        CHECK(events[i].event.local);
+        CHECK(events[i].event.type == MidiEvent::Type::NoteOn);
+    }
+    h.input (gesture (MidiEvent::Type::Reset, 0, 18001));
+    h.run (30001);
+    PerformanceActivity idle;
+    h.transformer.activity (idle);
+    CHECK(idle.steps[0] == -1);
+    CHECK(idle.notes[0] == 0);
+    CHECK(idle.notes[1] == 0);
+    CHECK(h.notes().size() == events.size());
+}
+
 TEST_CASE("the compiler resolves macro routes and their global or voice ranges")
 {
     auto bytes = performancePreset (
@@ -1586,6 +1791,35 @@ TEST_CASE("Chord Repeat takes the new gesture voicing on the next hit without ch
         h.key (off (0, 60, 127), 12001, block);
         h.play (24001, block);
         CHECK(h.notes (0).size() == 14);
+    }
+}
+
+TEST_CASE("Chord Repeat uses the same Press for the seventh and the next gate")
+{
+    Harness h;
+    h.config = chords (true);
+    h.config.chords = dreamySmartChords();
+    h.config.layers[0].order = ArpOrder::ChordRepeat;
+    h.config.layers[0].gate = 50;
+    h.config.routes[0][1] = {ArpSource::Press1, -25, false};
+    h.begin();
+    h.input (note (0, 60, 127));
+    h.play (3000, 127);
+    h.key (gesture (MidiEvent::Type::ChannelPressure, 127), 3000, 127);
+    h.transformer.patternSources ([] (std::size_t, float value, bool, auto& values)
+    {
+        values[static_cast<std::size_t> (ArpSource::Press1)] = value;
+    });
+    h.play (15001, 127);
+    const auto events = h.notes (0);
+    REQUIRE(events.size() == 14);
+    for (std::size_t i = 0; i < 3; ++i)
+        CHECK(events[i + 3].frame == 6000);
+    for (std::size_t i = 6; i < 10; ++i)
+    {
+        CHECK(events[i].frame == 12000);
+        CHECK(events[i + 4].frame == 15000);
+        CHECK(events[i + 4].event.performanceSerial == events[i].event.performanceSerial);
     }
 }
 
