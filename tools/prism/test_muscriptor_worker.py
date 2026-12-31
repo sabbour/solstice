@@ -11,6 +11,18 @@ import muscriptor_worker as worker
 
 
 class MuScriptorTests(unittest.TestCase):
+    def test_direct_checkpoint_reads_only_on_windows_arm64(self):
+        def read(path, device, backend="mmap"):
+            return path, device, backend
+
+        module = SimpleNamespace(load_file=read)
+        module.TranscriptionModel = SimpleNamespace(load_model=lambda path, device: module.load_file(path, device))
+        with patch.dict("sys.modules", muscriptor=SimpleNamespace(transcription_model=module)), \
+                patch.object(worker.sysconfig, "get_platform", side_effect=["win-arm64", "win-amd64"]):
+            self.assertEqual(worker.load_model("large"), ("large", "cpu", "pread"))
+            self.assertIs(module.load_file, read)
+            self.assertEqual(worker.load_model("large"), ("large", "cpu", "mmap"))
+
     def test_worker_distinguishes_missing_access_from_memory_exhaustion(self):
         args = ["model.safetensors", "clip.wav", "download"]
         denied = worker.urllib.error.HTTPError("https://huggingface.co", 403, "", {}, None)
