@@ -59,6 +59,72 @@ std::string settingsFixture(const std::string& version, int firstKind)
 
 } // namespace
 
+TEST_CASE("standalone Multi-mod loads both layouts, preserves unknown bytes and resizes one curve")
+{
+    using namespace solstice::preset;
+    const auto original = replace(emitInitMpe("0123456789abcdef0123456789abcdef"),
+        "<MM_INSTANCE2>", "<MM_INSTANCE2 future=\"keep\">");
+    const auto source = parse(original);
+    REQUIRE(source.valid());
+    for (const auto& input : {settingsFixture("2.0.9", 210), settingsFixture("2.0.11", 216)})
+    {
+        const auto file = parseMultiModPreset(replace(input, "x='1' y='0'",
+            "x='0.25' y='0.8' coef='-0.125'/><NODE x='0.25' y='1e-2'/><NODE x='1' y='0'"));
+        const auto load = planMultiModLoad(*source.document, 2, file);
+        REQUIRE(load.valid());
+        const auto result = apply(*source.document, load.plan);
+        REQUIRE(result.valid());
+        const auto& bytes = *result.document->bytes();
+        CHECK(bytes.find("<MM_INSTANCE2 future=\"keep\">") != std::string::npos);
+        CHECK(bytes.substr(0, bytes.find("Multi-mod 2 Mode")) == original.substr(0, original.find("Multi-mod 2 Mode")));
+        CHECK(bytes.substr(bytes.find("</MM_INSTANCE2>")) == original.substr(original.find("</MM_INSTANCE2>")));
+        const auto saved = exportMultiModPreset(*result.document, 2);
+        REQUIRE(saved);
+        const auto parsed = parseMultiModPreset(*saved);
+        REQUIRE(parsed.valid());
+        REQUIRE(parsed.curve);
+        REQUIRE(parsed.curve->points.size() == 4);
+        CHECK(parsed.curve->points[1].coef->value == "-0.125");
+        CHECK(parsed.curve->points[2].y.value == "0.01");
+        REQUIRE(parsed.version->value == "2.0.11");
+        CHECK(parsed.parameters.front().pKind.value == "216");
+        CHECK(parsed.parameters.back().pKind.value == "225");
+        const auto repeated = planMultiModLoad(*result.document, 2, parsed);
+        REQUIRE(repeated.valid());
+        CHECK(repeated.plan.edits.empty());
+        const auto shrink = planMultiModLoad(*result.document, 2, parseMultiModPreset(input));
+        REQUIRE(shrink.valid());
+        const auto smaller = apply(*result.document, shrink.plan);
+        REQUIRE(smaller.valid());
+        CHECK(smaller.document->multiModCurves()[1].points.size() == 2);
+    }
+}
+
+TEST_CASE("standalone Multi-mod rejects bad settings, oversized shapes and destructive node removal")
+{
+    using namespace solstice::preset;
+    const auto original = emitInitMpe("0123456789abcdef0123456789abcdef");
+    const auto source = parse(original);
+    REQUIRE(source.valid());
+    const auto input = settingsFixture("2.0.11", 216);
+    std::string excess;
+    for (int i = 0; i < 127; ++i)
+        excess += "<NODE x='0.5' y='0'/>";
+    for (const auto& invalid : {replace(input, "pKind='216'", "pKind='210'"),
+             replace(input, "value='0.125'", "value='1'"), replace(input, "value='0.625'", "value='1.5'"),
+             replace(input, "<NODE x='1'", excess + "<NODE x='1'")})
+    {
+        const auto plan = planMultiModLoad(*source.document, 1, parseMultiModPreset(invalid));
+        CHECK_FALSE(plan.valid());
+        CHECK(plan.plan.edits.empty());
+    }
+    const auto marked = parse(replace(original, "<NODE x=\"0.5\" y=\"1.0\" coef=\"0.0\"/>",
+        "<NODE x=\"0.5\" y=\"1.0\" coef=\"0.0\" extra=\"keep\"/>"));
+    REQUIRE(marked.valid());
+    CHECK_FALSE(planMultiModLoad(*marked.document, 1, parseMultiModPreset(input)).valid());
+    CHECK_FALSE(exportMultiModPreset(*source.document, 0));
+}
+
 TEST_CASE("standalone Multi-mod decodes both kind layouts in any parameter order")
 {
     for (const auto& bytes : {settingsFixture("2.0.7", 210), settingsFixture("2.0.9", 210),

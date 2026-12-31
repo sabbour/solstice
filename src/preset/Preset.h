@@ -590,6 +590,12 @@ PlanResult planSamplerInstrumentChoice(const PresetDocument& document, std::size
 /// unit square and moves past a neighbor return a diagnostic.
 PlanResult planMultiModPointMove(const PresetDocument& document, std::size_t instance,
     std::size_t point, double x, double y);
+/// Exports one lane (1 or 2) with a new UUID. Returns no bytes for missing or unsupported data.
+/// Any non-audio thread can call it. The result owns its bytes. Allocation and UUID errors propagate.
+std::optional<std::string> exportMultiModPreset(const PresetDocument& document, std::size_t instance);
+/// Plans the ten settings and curve for one lane (1 or 2). Invalid files or targets return diagnostics.
+/// Any non-audio thread can call it. The plan owns its edits. Allocation errors propagate.
+PlanResult planMultiModLoad(const PresetDocument& document, std::size_t instance, const MultiModPreset& file);
 /// Plans one mode token change on a numbered curve. Missing, ambiguous or unknown modes return a diagnostic.
 PlanResult planKeytrackingMode(const PresetDocument& document, std::size_t curve, int mode);
 /// Adds one Keytracking point at the position selected by pitch order.

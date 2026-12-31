@@ -1,7 +1,9 @@
 #include "Preset.h"
+#include "CurveEdits.h"
 
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <cmath>
 #include <iterator>
 #include <set>
@@ -657,20 +659,59 @@ MultiModPreset parseMultiModPreset(std::string bytes)
     return Reader(std::move(bytes)).read();
 }
 
+namespace
+{
+struct Field
+{
+    std::string_view id;
+    int maximum;
+    bool discrete;
+};
+constexpr Field fields[] = {
+    {"Mode", 4, true}, {"Trigger Enabled", 1, true}, {"Release Enabled", 1, true},
+    {"Level", 1, false}, {"BPM Sync Enabled", 1, true}, {"Polarity", 1, true},
+    {"Frequency", 1, false}, {"Loop Start Position", 1, false},
+    {"Loop End Position", 1, false}, {"Sustain Position", 1, false}
+};
+
+const MultiModCurve* lane(const PresetDocument& document, std::size_t instance)
+{
+    if (!document.valid() || instance < 1 || instance > 2)
+        return nullptr;
+    const MultiModCurve* found = nullptr;
+    for (const auto& curve : document.multiModCurves())
+    {
+        if (curve.instance != instance)
+            continue;
+        if (found || curve.points.size() < 2 || curve.points.front().x.valueSpan.start < curve.curveStateSpan.start)
+            return nullptr;
+        found = &curve;
+    }
+    return found;
+}
+
+bool transferable(const MultiModPreset& file)
+{
+    const auto settings = decodeMultiModSettings(file);
+    return settings && file.curve && file.curve->points.size() >= 2 && file.curve->points.size() <= 128
+        && (settings->mode != 2 || settings->loopStartPosition < settings->loopEndPosition);
+}
+
+// The instrument curve reader needs fixed notation. Keep other decimal tokens exact.
+std::string instrumentNumber(const AttributeValue& attribute)
+{
+    auto text = decoded(attribute);
+    if (text.find_first_of("eE") == std::string::npos)
+        return text;
+    char buffer[350];
+    const auto result = std::to_chars(std::begin(buffer), std::end(buffer), *parseStoredNumber(text),
+        std::chars_format::fixed);
+    return {buffer, result.ptr};
+}
+} // namespace
+
 std::optional<MultiModSettings> decodeMultiModSettings(const MultiModPreset& document)
 {
-    struct Field
-    {
-        std::string_view id;
-        int maximum;
-        bool discrete;
-    };
-    static constexpr Field fields[] = {
-        {"Mode", 4, true}, {"Trigger Enabled", 1, true}, {"Release Enabled", 1, true},
-        {"Level", 1, false}, {"BPM Sync Enabled", 1, true}, {"Polarity", 1, true},
-        {"Frequency", 1, false}, {"Loop Start Position", 1, false},
-        {"Loop End Position", 1, false}, {"Sustain Position", 1, false}
-    };
     if (!document.valid() || !document.version || document.parameters.size() != std::size(fields))
         return std::nullopt;
 
@@ -707,6 +748,62 @@ std::optional<std::string> emitMultiModPreset(const MultiModPreset& document)
     if (!document.valid())
         return std::nullopt;
     return document.bytes;
+}
+
+std::optional<std::string> exportMultiModPreset(const PresetDocument& document, std::size_t instance)
+{
+    const auto* curve = lane(document, instance);
+    if (!curve)
+        return std::nullopt;
+    const auto prefix = "Multi-mod " + std::to_string(instance) + " ";
+    std::string text = "<MULTI_MOD_PRESET uuid=\"" + newPresetUuid() + "\" version=\"2.0.11\">\n";
+    for (std::size_t i = 0; i < std::size(fields); ++i)
+    {
+        const std::string name(fields[i].id);
+        const auto id = prefix + name;
+        const auto& parameters = document.parameters();
+        const auto target = std::find_if(parameters.begin(), parameters.end(),
+            [&id](const auto& item) { return item.id == id; });
+        if (target == parameters.end())
+            return std::nullopt;
+        text += "  <PARAM id=\"" + name + "\" pKind=\"" + std::to_string(216 + i)
+            + "\" pSubIndex=\"0\" value=\"" + target->value.value + "\"/>\n";
+    }
+    text += "  <CURVE_STATE>\n";
+    for (const auto& point : curve->points)
+    {
+        text += "    <NODE x=\"" + point.x.value + "\" y=\"" + point.y.value + "\"";
+        if (point.coef)
+            text += " coef=\"" + point.coef->value + "\"";
+        text += "/>\n";
+    }
+    text += "  </CURVE_STATE>\n</MULTI_MOD_PRESET>\n";
+    auto file = parseMultiModPreset(std::move(text));
+    if (!transferable(file))
+        return std::nullopt;
+    return std::move(file.bytes);
+}
+
+PlanResult planMultiModLoad(const PresetDocument& document, std::size_t instance, const MultiModPreset& file)
+{
+    const auto* curve = lane(document, instance);
+    if (!curve || !transferable(file))
+        return {{}, {{"invalid-multi-mod", "The Multi-mod file or lane is invalid or unsupported."}}};
+    const auto prefix = "Multi-mod " + std::to_string(instance) + " ";
+    std::vector<Edit> edits;
+    for (const auto& item : file.parameters)
+    {
+        const auto plan = planParamValue(document, prefix + decoded(item.id), instrumentNumber(item.value));
+        if (!plan.valid())
+            return plan;
+        edits.insert(edits.end(), plan.plan.edits.begin(), plan.plan.edits.end());
+    }
+    std::vector<ModMatrixCurvePoint> points;
+    for (const auto& point : file.curve->points)
+        points.push_back({instrumentNumber(point.x), instrumentNumber(point.y),
+            point.coef ? std::optional<std::string>(instrumentNumber(*point.coef)) : std::nullopt});
+    return detail::replaceCurvePoints(document, curve->points, points,
+        "MM_INSTANCE" + std::to_string(instance) + ".curve.replace", std::move(edits));
 }
 
 } // namespace solstice::preset

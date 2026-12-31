@@ -2,6 +2,7 @@
 #include "EffectChainFile.h"
 #include "EffectPreset.h"
 #include "CurveFile.h"
+#include "CurveEdits.h"
 
 #include <algorithm>
 #include <charconv>
@@ -2049,6 +2050,12 @@ bool orderedExpression(const ExpressionCurve& curve)
     return !curve.points.empty();
 }
 
+static std::string curveNodeText(const ModMatrixCurvePoint& point)
+{
+    return "<NODE x=\"" + point.x + "\" y=\"" + point.y + "\""
+        + (point.coef ? " coef=\"" + *point.coef + "\"" : "") + "/>";
+}
+
 std::string expressionNodeTag(const CurvePoint& point)
 {
     std::string result = "<NODE x=\"" + point.x.value + "\" y=\"" + point.y.value + "\"";
@@ -2292,10 +2299,6 @@ PlanResult planExpressionCurveFileApply(const PresetDocument& document, const st
         return {{}, {blocked("The Expression target contains an unsupported stored shape.")}};
     const std::string field = expression->name + ".curve.replace";
     const auto& bytes = *document.bytes();
-    const auto nodeText = [](const ModMatrixCurvePoint& point) {
-        return "<NODE x=\"" + point.x + "\" y=\"" + point.y + "\""
-            + (point.coef ? " coef=\"" + *point.coef + "\"" : "") + "/>";
-    };
     if (stored.empty())
     {
         const auto indent = standaloneLineIndent(bytes, expression->curveStateSpan.start, "<CURVE_STATE/>");
@@ -2304,12 +2307,18 @@ PlanResult planExpressionCurveFileApply(const PresetDocument& document, const st
         const auto lineEnd = newline(bytes, expression->curveStateSpan.start);
         std::string output = "<CURVE_STATE>" + lineEnd;
         for (const auto& point : points)
-            output += *indent + "  " + nodeText(point) + lineEnd;
+            output += *indent + "  " + curveNodeText(point) + lineEnd;
         output += *indent + "</CURVE_STATE>";
         return plan(document, {replacement(document, expression->curveStateSpan, output, field)});
     }
 
-    std::vector<Edit> edits;
+    return detail::replaceCurvePoints(document, expression->points, points, field, {});
+}
+
+PlanResult detail::replaceCurvePoints(const PresetDocument& document, const std::vector<CurvePoint>& old,
+    const std::vector<ModMatrixCurvePoint>& points, const std::string& field, std::vector<Edit> edits)
+{
+    const auto& bytes = *document.bytes();
     const auto set = [&](const AttributeValue& attribute, const std::string& value) {
         if (compareCurveTokens(attribute.value, value) != 0)
             edits.push_back(attributeReplacement(document, attribute, value, field));
@@ -2330,41 +2339,40 @@ PlanResult planExpressionCurveFileApply(const PresetDocument& document, const st
         }
         return true;
     };
-    const auto& old = expression->points;
     const auto shared = std::min(old.size(), points.size());
     if (old.size() == points.size())
     {
         for (std::size_t i = 0; i < shared; ++i)
             if (!update(old[i], points[i]))
-                return {{}, {blocked("The Expression node has unknown bytes.")}};
+                return {{}, {blocked("The curve node has unknown bytes.")}};
     }
     else
     {
         for (std::size_t i = 0; i + 1 < shared; ++i)
             if (!update(old[i], points[i]))
-                return {{}, {blocked("The Expression node has unknown bytes.")}};
+                return {{}, {blocked("The curve node has unknown bytes.")}};
         if (!update(old.back(), points.back()))
-            return {{}, {blocked("The Expression node has unknown bytes.")}};
+            return {{}, {blocked("The curve node has unknown bytes.")}};
         if (old.size() > points.size())
         {
             for (std::size_t i = shared - 1; i + 1 < old.size(); ++i)
             {
                 if (!ownedExpressionPointLine(document, old[i]))
-                    return {{}, {blocked("The Expression node shares its line with unknown bytes.")}};
+                    return {{}, {blocked("The curve node shares its line with unknown bytes.")}};
                 edits.push_back(replacement(document, old[i].span, "", field));
             }
         }
         else
         {
             if (!ownedExpressionPointLine(document, old.back()))
-                return {{}, {blocked("The Expression node shares its line with unknown bytes.")}};
+                return {{}, {blocked("The curve node shares its line with unknown bytes.")}};
             const auto indent = standaloneLineIndent(bytes, old.back().span.start + raw(document, old.back().span).find('<'),
                 expressionNodeTag(old.back()));
             if (!indent)
-                return {{}, {blocked("The Expression node shares its line with unknown bytes.")}};
+                return {{}, {blocked("The curve node shares its line with unknown bytes.")}};
             std::string inserted;
             for (std::size_t i = shared - 1; i + 1 < points.size(); ++i)
-                inserted += *indent + nodeText(points[i]) + newline(bytes, old.back().span.start);
+                inserted += *indent + curveNodeText(points[i]) + newline(bytes, old.back().span.start);
             edits.push_back(replacement(document, {old.back().span.start, old.back().span.start}, inserted, field));
         }
     }
