@@ -27,7 +27,7 @@ juce::String text(std::string_view value)
     return juce::String::fromUTF8(value.data(), static_cast<int>(value.size()));
 }
 
-void checkInactivePanel(const juce::Image& on, const juce::Image& off)
+void checkInactivePanel(const juce::Image& on, const juce::Image& off, juce::Rectangle<int> power = {})
 {
     const juce::Colour panel(tokens::colour::panel);
     const auto captionBrightness = juce::Colour(tokens::colour::caption).getBrightness();
@@ -35,6 +35,8 @@ void checkInactivePanel(const juce::Image& on, const juce::Image& off)
     for (int y = 0; y < on.getHeight(); ++y)
         for (int x = 0; x < on.getWidth(); ++x)
         {
+            if (power.contains(x, y))
+                continue;
             const auto active = on.getPixelAt(x, y);
             const auto inactive = off.getPixelAt(x, y);
             if (active == panel)
@@ -359,6 +361,7 @@ TEST_CASE("A source row has one header line and keeps its power switch bright wh
     CHECK(power->getBounds().getCentreY() == type->getBounds().getCentreY());
     CHECK(power->getRight() <= type->getX());
 
+    const auto switchArea = row.getLocalArea(power, power->getLocalBounds()).toFloat();
     for (const auto scale : { 1.0f, 0.75f })
     {
         CAPTURE(scale);
@@ -367,14 +370,16 @@ TEST_CASE("A source row has one header line and keeps its power switch bright wh
         const auto on = row.createComponentSnapshot(row.getLocalBounds(), true, scale);
         model.values["Source 1 Enabled"] = 0.0;
         row.setModel(model);
-        checkInactivePanel(on, row.createComponentSnapshot(row.getLocalBounds(), true, scale));
+        const auto off = row.createComponentSnapshot(row.getLocalBounds(), true, scale);
+        const auto track = switchArea * scale;
+        checkInactivePanel(on, off, track.getSmallestIntegerContainer());
+
+        // The switch stays outside the veil. Its thumb moves from right to left.
+        const auto inset = track.getHeight() * 0.5f;
+        const auto y = juce::roundToInt(track.getCentreY());
+        CHECK(on.getPixelAt(juce::roundToInt(track.getRight() - inset), y).getARGB() == tokens::colour::primaryInk);
+        CHECK(off.getPixelAt(juce::roundToInt(track.getX() + inset), y).getARGB() == tokens::colour::caption);
     }
-    const auto switchArea = row.getLocalArea(power, power->getLocalBounds());
-    const auto inRow = row.createComponentSnapshot(switchArea, false);
-    // The off switch puts its thumb at the left end of the track.
-    const auto thumb = inRow.getPixelAt(tokens::size::switchHeight / 2, inRow.getHeight() / 2).getBrightness();
-    const auto caption = juce::Colour(tokens::colour::caption).getBrightness();
-    CHECK(thumb == doctest::Approx(caption).epsilon(0.02));
 }
 
 TEST_CASE("Turning off the expanded source dims its settings but does not dim its off filter twice")
