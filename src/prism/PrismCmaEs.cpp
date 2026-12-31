@@ -219,6 +219,36 @@ struct Candidate
     Vector losses;
 };
 
+void project(PrismSearchGeneration& plot, const std::vector<Candidate>& candidates,
+             const Vector& best)
+{
+    plot.previous.swap(plot.samples);
+    plot.samples.clear();
+    plot.best = {best[0], best[1]};
+    plot.center = {};
+    const auto count = static_cast<double>(candidates.size());
+    for (const auto& candidate : candidates) {
+        const PrismSearchPoint point {candidate.point[0], candidate.point[1]};
+        if (plot.samples.size() < 64)
+            plot.samples.push_back(point);
+        plot.center.x += point.x / count;
+        plot.center.y += point.y / count;
+    }
+    double xx = 0.0, yy = 0.0, xy = 0.0;
+    for (const auto& candidate : candidates) {
+        const auto x = candidate.point[0] - plot.center.x;
+        const auto y = candidate.point[1] - plot.center.y;
+        xx += x * x / count;
+        yy += y * y / count;
+        xy += x * y / count;
+    }
+    // The eigenvalues of the projected covariance give the squared radii.
+    const auto gap = std::hypot(xx - yy, 2.0 * xy);
+    plot.majorRadius = std::sqrt((xx + yy + gap) * 0.5);
+    plot.minorRadius = std::sqrt(std::max(0.0, (xx + yy - gap) * 0.5));
+    plot.angleRadians = gap == 0.0 ? 0.0 : 0.5 * std::atan2(2.0 * xy, xx - yy);
+}
+
 } // namespace
 
 PrismCmaEsResult runPrismCmaEs(
@@ -299,6 +329,11 @@ PrismCmaEsResult runPrismCmaEs(
     Vector pc(n), ps(n);
     double sigma = 1.0;
     std::mt19937_64 random(request.seed);
+    PrismSearchGeneration plot;
+    if (request.search && n >= 2) {
+        plot.xLabel = request.controls[0].id;
+        plot.yLabel = request.controls[1].id;
+    }
 
     for (std::size_t generation = 0; generation < request.generations; ++generation) {
         if (stopped(cancelled)) {
@@ -378,6 +413,8 @@ PrismCmaEsResult runPrismCmaEs(
             result.status = PrismCmaEsStatus::Cancelled;
             return result;
         }
+        if (request.search && n >= 2)
+            project(plot, candidates, coordinates(result.bestValues, request.controls));
         std::stable_sort(candidates.begin(), candidates.end(),
             [](const Candidate& a, const Candidate& b) { return mean(a.losses) < mean(b.losses); });
         const auto oldCenter = center;
@@ -414,6 +451,10 @@ PrismCmaEsResult runPrismCmaEs(
             return result;
         }
         ++result.generations;
+        if (request.search && n >= 2) {
+            plot.generation = result.generations;
+            request.search(plot);
+        }
         if (stopped(cancelled)) {
             result.status = PrismCmaEsStatus::Cancelled;
             return result;
