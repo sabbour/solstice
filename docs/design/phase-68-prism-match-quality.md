@@ -14,6 +14,12 @@ The detector uses the strongest of the first three harmonics in the first 80 ms.
 
 For an unsynced envelope, two proposals replace random draws. One adjusts the attack alone. The other scales attack, decay and release to the median note length, lowers sustain and removes wet delay. Both use the same score as the starting sound. The normal pair rules select the winner. Synthetic phrases test the score, proposals and release limits in both modes.
 
+### Separate decay and release comparisons (#1041)
+
+When a long release fills a rest, the reference can sound like a held note. A fixed cut in note length can also shorten a real chord. The search keeps the detected times and compares the sound of each envelope change instead.
+
+A short search can end after one generation. Both modes use two available draws in that generation to compare decay alone and release alone. Each uses the same timing as the tight envelope and keeps the starting mix. The attack evidence and active controls determine which comparisons apply. The score can keep the starting sound when neither change helps.
+
 ### Model training
 
 After the engine reproduces the reference sounds, train both models again for different jobs. **Factory** needs to learn which instruments sound alike. **From scratch** needs to learn several ways to build the instrument it hears. Keep the native search that adjusts the controls. First improve how that search decides which sound to keep.
