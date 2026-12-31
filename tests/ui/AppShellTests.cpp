@@ -1352,7 +1352,7 @@ TEST_CASE("The PRISM SEPARATOR row shows the model of the clip, sends a change, 
     REQUIRE(panel.separatorSelector().isVisible());
     CHECK(panel.separatorSelector().model().value == 0.0);
     CHECK(panel.separatorCaption().getText()
-          == "DeFormer takes about one minute for each second of audio. The first use downloads about 330 MB.");
+          == "The first DeFormer use downloads about 330 MB.");
     CHECK(panel.separatorSelector().getY() > panel.clipChip(0).getBottom());
     CHECK(panel.separatorCaption().getY() >= panel.separatorSelector().getBottom());
     CHECK(panel.stemChip(0).getY() > panel.separatorCaption().getBottom());

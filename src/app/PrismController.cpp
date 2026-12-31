@@ -672,6 +672,8 @@ PrismController::PrismController(ui::AppShell& shell, std::filesystem::path cach
     tray_.setActionCallback([this](const ui::PrismAction& action) { act(action); });
     model_.canChooseSeparator = static_cast<bool>(deformerSeparator_);
     model_.canChooseMatchMode = static_cast<bool>(jointMatchers_.scratchField);
+    if (jointMatchers_.field && jointMatchers_.scratchField)
+        model_.matchMode = "both";
     shell_.setPrismCallback([this] { open(); });
     shell_.setPageCallback([this] { pageChanged(); });
     // The record thread reads the folder, so the tray can show an interrupted separation before PRISM opens.
@@ -1578,8 +1580,7 @@ void PrismController::runSeparation()
               + tenthsText(static_cast<double>(end) / model_.sampleRate)
               + (!deformerSeparator_ ? juce::String() : " with "
               + (deformer ? juce::String("DeFormer") : juce::String("HTDemucs"))),
-          deformer ? "DeFormer takes about one minute for each second of audio. The first DeFormer "
-                     "separation downloads about 330 MB."
+          deformer ? "The first DeFormer separation downloads about 330 MB."
                    : "The first separation downloads a 136 MB model.");
 }
 

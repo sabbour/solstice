@@ -2042,6 +2042,7 @@ TEST_CASE("PRISM match time limit keeps the best Factory snapshot and distinguis
                                flow.presetSource(), flow.renderer(), {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, matchers);
     prism.useMatchSettings(settings);
     importSource(prism, source);
+    prism.act({ ui::PrismActionKind::SelectMatchMode, "factory" });
     auto& limit = prism.panel().matchTimeLimit();
     REQUIRE(limit.isVisible());
     CHECK(limit.model().value == 300);
@@ -2222,6 +2223,7 @@ TEST_CASE("PRISM match time limit plays completed improvements without restartin
     app::PrismController prism(shell, directory.path() / "cache", {}, {}, flow.separator(), flow.analyzer(),
                                flow.presetSource(), flow.renderer(), {}, output, {}, {}, {}, {}, {}, {}, {}, {}, {}, matchers);
     importSource(prism, source);
+    prism.act({ ui::PrismActionKind::SelectMatchMode, "factory" });
     markWithAudition(prism, "0-57600", [&] { plays.clear(); });
     const auto& model = prism.panel().model();
     waitFor(prism, [&] { return model.state != ui::PrismImportState::Importing; });
@@ -2470,8 +2472,11 @@ TEST_CASE("PRISM waits for Start matching after a mode change and rejects late r
     importSource(prism, source);
     const auto& model = prism.panel().model();
     CHECK(model.canChooseMatchMode);
-    CHECK(model.matchMode == "factory");
+    // A fresh page compares both modes when both are available. An explicit choice replaces it.
+    CHECK(model.matchMode == "both");
     CHECK(prism.panel().matchModeSelector().isVisible());
+    prism.act({ ui::PrismActionKind::SelectMatchMode, "factory" });
+    CHECK(model.matchMode == "factory");
     markAndSeparate(prism, "0-57600");
     waitFor(prism, [&model] { return model.state != ui::PrismImportState::Importing; });
     prism.act({ ui::PrismActionKind::SelectStem, "bass" });
@@ -2652,6 +2657,7 @@ TEST_CASE("PRISM runs the real Factory and From scratch matchers on one permitte
     importSource(prism, clip);
     const auto& model = prism.panel().model();
     REQUIRE(model.canChooseMatchMode);
+    prism.act({ ui::PrismActionKind::SelectMatchMode, "factory" });
     const auto fourSeconds = static_cast<std::uint64_t>(4.0 * model.sampleRate);
     const auto range = rangeText != nullptr && *rangeText != 0
         ? juce::String::fromUTF8(rangeText)
@@ -4548,6 +4554,7 @@ TEST_CASE("PRISM keeps the prior pair and its mode when a pair match in the new 
                                flow.presetSource(), flow.renderer(), {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {},
                                matchers);
     importSource(prism, source);
+    prism.act({ ui::PrismActionKind::SelectMatchMode, "factory" });
     markBothClips(prism);
     const auto& model = prism.panel().model();
     const auto clip = prism.matchResult().candidateDocument;
