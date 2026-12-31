@@ -2877,6 +2877,40 @@ PlanResult planKeytrackingPointAdd(const PresetDocument& document, std::size_t c
         record, "KEYTRACKING." + std::to_string(curve) + ".point.add")});
 }
 
+PlanResult planMultiModPointMove(const PresetDocument& document, std::size_t instance,
+    std::size_t pointIndex, double x, double y)
+{
+    const auto& curves = document.multiModCurves();
+    const auto matches = [instance](const MultiModCurve& curve) { return curve.instance == instance; };
+    if (instance < 1 || instance > 2 || std::count_if(curves.begin(), curves.end(), matches) != 1)
+        return {{}, {blocked("The preset must have one curve for the selected Multi-mod.")}};
+    const auto& points = std::find_if(curves.begin(), curves.end(), matches)->points;
+    if (points.size() < 2 || pointIndex >= points.size())
+        return {{}, {blocked("The point is not in the Multi-mod curve.")}};
+    if (!std::isfinite(x) || !std::isfinite(y) || x < 0 || x > 1 || y < 0 || y > 1)
+        return {{}, {blocked("Multi-mod coordinates must be between 0 and 1.")}};
+
+    const auto previous = pointIndex == 0 ? 0.0 : number(points[pointIndex - 1].x.value);
+    const auto next = pointIndex + 1 == points.size() ? 1.0 : number(points[pointIndex + 1].x.value);
+    if (!previous || !next || x < *previous || x > *next)
+        return {{}, {blocked("The Multi-mod point must stay between its neighbors.")}};
+
+    std::vector<Edit> edits;
+    const auto field = "MM_INSTANCE" + std::to_string(instance) + ".point." + std::to_string(pointIndex);
+    const auto move = [&](const AttributeValue& attribute, double value, const char* axis)
+    {
+        if (number(attribute.value) == value)
+            return;
+        // The native curve reader requires fixed notation, even for points near zero.
+        char buffer[350];
+        const auto result = std::to_chars(std::begin(buffer), std::end(buffer), value, std::chars_format::fixed);
+        appendAttributeEdit(edits, document, attribute, std::string(buffer, result.ptr), field + axis);
+    };
+    move(points[pointIndex].x, x, ".x");
+    move(points[pointIndex].y, y, ".y");
+    return plan(document, std::move(edits));
+}
+
 PlanResult planKeytrackingPointMove(const PresetDocument& document, std::size_t curve,
     std::size_t pointIndex, std::string pitch, std::string amount)
 {

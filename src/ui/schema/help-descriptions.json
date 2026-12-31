@@ -1635,7 +1635,7 @@
       "id": "workspace.multimod.graph",
       "title": "Multi-mod curve",
       "summary": "Shows the curve of this Multi-mod with its LOOP START, SUSTAIN, and LOOP END handles.",
-      "detail": "Drag a handle to the left or right to move that point. The mode selector sets how the handles apply."
+      "detail": "Drag an existing node to change the shape. Drag a position handle left or right to change the loop or sustain position."
     },
     {
       "id": "workspace.lfos.expand",
