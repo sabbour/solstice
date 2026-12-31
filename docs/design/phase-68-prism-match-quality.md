@@ -4,6 +4,16 @@ Issue: [#68](https://github.com/sabbour/solstice/issues/68). Spec: [PRISM match 
 
 ## The recommendation
 
+### Note articulation in the native search
+
+A sustained chord can hide a melody in the energy of the whole clip. Both modes compare the energy at each note frequency and its harmonics in short stereo windows. The comparison uses the original note times because a global time shift can hide a late attack. Repeated early peaks followed by decay distinguish a rhythmic phrase from a pad. A single peak gives too little evidence.
+
+The search compares the early level, decay and residual sound relative to each note peak. A new attack at the same pitch hides the release. A different pitch can leave usable evidence when its harmonics do not overlap the old pitch. Without release evidence, the release control stays fixed.
+
+For an unsynced envelope, one tight candidate replaces a random draw. The normal score and pair rules select the winner. Synthetic phrases test the score, proposal and release limits in both modes.
+
+### Model training
+
 After the engine reproduces the reference sounds, train both models again for different jobs. **Factory** needs to learn which instruments sound alike. **From scratch** needs to learn several ways to build the instrument it hears. Keep the native search that adjusts the controls. First improve how that search decides which sound to keep.
 
 Consider a pluck with a sharp attack and a soft body. Factory can find a library preset with the right decay but too much reverb. From scratch can build a dry patch with the right tone but a slow attack. The search can fix either mistake. It cannot recover a discarded patch if the score rewards the louder reverb or misses the attack.
