@@ -15,6 +15,7 @@
 #include "panels/AudioMidiSettings.h"
 #include "panels/ContentBrowserModel.h"
 #include "panels/EffectsPage.h"
+#include "panels/GlobalPanel.h"
 #include "shell/AppShell.h"
 
 #include <juce_events/juce_events.h>
@@ -182,6 +183,7 @@ public:
     void contentBrowserAction(const ui::ContentBrowserAction& action);
 
 private:
+    void changeClock(const ui::GlobalClockEvent& event);
     struct Attachment;
 
     void timerCallback() override;

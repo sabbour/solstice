@@ -18,6 +18,7 @@ constexpr std::size_t digestSize = 64;
 // Version 6 adds Arp start to the end of the 91-byte record of versions 3 to 5.
 constexpr std::size_t legacyPerformanceSize = 91;
 constexpr std::size_t performanceSize = 92;
+constexpr std::size_t clockSize = 5;
 constexpr std::uint64_t maximumPresetBytes = 64ULL * 1024ULL * 1024ULL;
 constexpr std::uint32_t maximumPathBytes = 32U * 1024U;
 
@@ -229,6 +230,8 @@ std::vector<std::uint8_t> encodePluginState (const PluginState& state)
             "The Solstice MPE layout is not valid.");
     if (! synth::validPerformanceConfig (state.performanceConfig))
         throw std::invalid_argument ("The Solstice performance settings are not valid.");
+    if (! state.clock.valid())
+        throw std::invalid_argument ("The Solstice user tempo is not valid.");
     const auto tuningMode = state.tuningMode == synth::TuningMode::Standard
         && state.quarterTones ? synth::TuningMode::QuarterToneKeys : state.tuningMode;
     const auto tuning = synth::makeTuningSettings (
@@ -251,7 +254,7 @@ std::vector<std::uint8_t> encodePluginState (const PluginState& state)
     std::vector<std::uint8_t> bytes;
     bytes.reserve (
         fixedHeaderSize + requestedSize + acceptedSize + documentHeaderSize
-        + document.path.size() + document.savedDigest.size() + 5 + performanceSize);
+        + document.path.size() + document.savedDigest.size() + 5 + performanceSize + clockSize);
     bytes.insert (bytes.end(), magic.begin(), magic.end());
     appendUint32 (bytes, stateFormatVersion);
     appendUint64 (bytes, requestedSize);
@@ -286,6 +289,8 @@ std::vector<std::uint8_t> encodePluginState (const PluginState& state)
     bytes.push_back (static_cast<std::uint8_t> (tuning.mode));
     bytes.push_back (static_cast<std::uint8_t> (state.maqamProfile));
     bytes.push_back (static_cast<std::uint8_t> (state.maqamTonic));
+    bytes.push_back (state.clock.external);
+    appendFloat (bytes, state.clock.userBpm);
     return bytes;
 }
 
@@ -365,7 +370,8 @@ PluginStateDecode decodePluginState (
         // Version 4 stores Quarter tones. Version 5 stores explicit tuning fields.
         const auto recordSize = version >= 6 ? performanceSize : legacyPerformanceSize;
         const std::size_t tailSize = 2 + recordSize
-            + (version >= 5 ? 3 : version == 4 ? 1 : 0);
+            + (version >= 5 ? 3 : version == 4 ? 1 : 0)
+            + (version >= 7 ? clockSize : 0);
         if (size - documentEnd != tailSize || readUint16 (bytes + documentEnd) != recordSize
             || ! readPerformance (bytes + documentEnd + 2, recordSize, state.performanceConfig))
             return corrupt ("The Solstice performance settings are not valid.");
@@ -391,6 +397,13 @@ PluginStateDecode decodePluginState (
             state.maqamTonic = tuning[2];
             state.quarterTones =
                 state.tuningMode == synth::TuningMode::QuarterToneKeys;
+        }
+        if (version >= 7)
+        {
+            const auto* clock = bytes + size - clockSize;
+            state.clock = {clock[0] == 1, readFloat (clock + 1)};
+            if (clock[0] > 1 || ! state.clock.valid())
+                return corrupt ("The Solstice clock settings are not valid.");
         }
     }
     const auto* const path = tail + documentHeaderSize;

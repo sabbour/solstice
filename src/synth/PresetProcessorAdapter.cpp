@@ -287,7 +287,8 @@ void PresetProcessorAdapter::processBlock (
         {
             // Each chunk reports the DAW beat of its own first frame.
             chunkPerformance_ = performance;
-            chunkPerformance_.transport.ppq += static_cast<double> (position) * performance.tempoBpm
+            chunkPerformance_.transport.ppq += static_cast<double> (position)
+                * performance.transport.gridBpm (performance.tempoBpm)
                 / (60.0 * processor_.sampleRate());
             chunkPerformance = &chunkPerformance_;
         }

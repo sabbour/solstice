@@ -431,29 +431,7 @@ void EditorController::attach(EditorView& view)
     view.routing().setControlCallback(control);
     view.effects().setControlCallback(control);
     view.global().setControlCallback(control);
-    const auto changeClock = [this](const ui::GlobalClockEvent& event)
-    {
-        if (platform_.profile != ShellProfile::Desktop || !engine_.standaloneClockAvailable())
-            return;
-        const auto old = clock_.tempo();
-        switch (event.action)
-        {
-            case ui::GlobalClockAction::SetTempo: clock_.setTempo(event.tempo); break;
-            case ui::GlobalClockAction::PreviousTempo: clock_.step(-1); break;
-            case ui::GlobalClockAction::NextTempo: clock_.step(1); break;
-            case ui::GlobalClockAction::Tap: clock_.tap(juce::Time::getMillisecondCounterHiRes()); break;
-        }
-        if (clock_.tempo() != old)
-        {
-            if (const auto result = engine_.setStandaloneTempo(clock_.tempo()); !result.ok())
-            {
-                clock_.setTempo(old);
-                showMessage(result.error);
-            }
-        }
-        refresh();
-    };
-    view.global().setClockCallback(changeClock);
+    view.global().setClockCallback([this](const ui::GlobalClockEvent& event) { changeClock(event); });
     view.workspace().setMacroCallback(
         [this, &view](const ui::MacroAction& action)
         {
@@ -485,7 +463,7 @@ void EditorController::attach(EditorView& view)
     view.perform().setPianoCallback(
         [this](const ui::PianoGestureAction& action) { static_cast<void>(engine_.pianoGesture(action)); });
     view.perform().setActionCallback(
-        [this, &view, changeClock](const ui::PerformancePanelAction& action)
+        [this, &view](const ui::PerformancePanelAction& action)
         {
             if (const auto* change = std::get_if<ui::PerformanceSettingsChange>(&action))
             {
@@ -698,6 +676,7 @@ void EditorController::detach() noexcept
         return;
     // The top bar registration set the status callback with references to the parts.
     engine_.setStatusCallback({});
+    attachment_->view.global().setClockCallback({});
     attachment_->view.perform().setActionCallback({});
     attachment_->view.seaboard().setPerformCallback({});
     attachment_->view.seaboard().tuningButton().setActionCallback({});
@@ -783,6 +762,52 @@ void EditorController::showPerform()
     view.perform().viewSwitch().grabKeyboardFocus();
 }
 
+void EditorController::changeClock(const ui::GlobalClockEvent& event)
+{
+    const auto plugin = platform_.profile == ShellProfile::Plugin;
+    auto project = plugin ? engine_.projectClock() : std::nullopt;
+    if (plugin ? !project : !engine_.standaloneClockAvailable())
+        return;
+    if (project)
+        clock_.setTempo(project->userBpm);
+    const auto old = clock_.tempo();
+    const auto select = event.action == ui::GlobalClockAction::SelectExternal
+        || event.action == ui::GlobalClockAction::SelectInternal;
+    if (select)
+    {
+        const auto external = event.action == ui::GlobalClockAction::SelectExternal;
+        if (!project || project->external == external)
+            return;
+        project->external = external;
+        clock_ = {};
+        clock_.setTempo(old);
+    }
+    else
+    {
+        if (project && project->external)
+            return;
+        switch (event.action)
+        {
+            case ui::GlobalClockAction::SetTempo: clock_.setTempo(event.tempo); break;
+            case ui::GlobalClockAction::PreviousTempo: clock_.step(-1); break;
+            case ui::GlobalClockAction::NextTempo: clock_.step(1); break;
+            case ui::GlobalClockAction::Tap: clock_.tap(juce::Time::getMillisecondCounterHiRes()); break;
+            default: return;
+        }
+        if (old == clock_.tempo())
+            return;
+        if (project)
+            project->userBpm = static_cast<float>(clock_.tempo());
+    }
+    const auto result = project ? engine_.setProjectClock(*project) : engine_.setStandaloneTempo(clock_.tempo());
+    if (!result.ok())
+    {
+        clock_.setTempo(old);
+        showMessage(result.error);
+    }
+    refresh();
+}
+
 void EditorController::refresh()
 {
     if (attachment_ == nullptr)
@@ -814,9 +839,12 @@ void EditorController::refresh()
                                           "Wait for VST3 Ready, or use Select VST3." });
     view.seaboard().setModel(std::move(seaboard));
     auto perform = performanceModel(engine_.performanceConfig(), live, pianoReady, pianoStatus);
-    const auto clockAvailable = platform_.profile == ShellProfile::Desktop && engine_.standaloneClockAvailable();
-    perform.clock = plugin ? ui::PerformanceClock::Daw
-                           : clockAvailable ? ui::PerformanceClock::Standalone : ui::PerformanceClock::Unavailable;
+    const auto project = plugin ? engine_.projectClock() : std::nullopt;
+    if (project)
+        clock_.setTempo(project->userBpm);
+    const auto clockAvailable = plugin ? project && !project->external : engine_.standaloneClockAvailable();
+    perform.clock = clockAvailable ? ui::PerformanceClock::Standalone
+                                   : plugin ? ui::PerformanceClock::Daw : ui::PerformanceClock::Unavailable;
     perform.tempoBpm = clock_.tempo();
     perform.quarterTones = keyTuning_.quarterToneKeys;
     perform.keyCents = keyTuning_.keyCents;
@@ -826,7 +854,8 @@ void EditorController::refresh()
     view.perform().tuningButton().setTuning(keyTuning_.settings);
     view.routing().setModel({ state_.values, true });
     view.effects().setModel({ state_.values, true, session_.editable() });
-    view.global().setModel({ state_.values, true, clockAvailable, clock_.tempo() });
+    view.global().setModel({ state_.values, true, clockAvailable, clock_.tempo(), project.has_value(),
+                             project && project->external });
     updateDocumentModel();
     for (const auto& update : attachment_->parts.modelUpdates)
         update();
@@ -889,6 +918,8 @@ void EditorController::scanLibrary()
 
 void EditorController::documentReplaced()
 {
+    if (platform_.profile == ShellProfile::Plugin)
+        clock_ = {};
     wiring_.documentReplaced();
     history_ = PresetHistory();
     history_.observe(session_);

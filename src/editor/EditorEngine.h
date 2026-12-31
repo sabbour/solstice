@@ -159,6 +159,10 @@ public:
     virtual bool standaloneClockAvailable() const { return false; }
     /** Sets standalone BPM without editing the preset. The default reports that the clock is unavailable. */
     virtual CommitResult setStandaloneTempo(double) { return { false, "The standalone clock is unavailable." }; }
+    /** Returns a copy of the project clock. An empty value means the engine has no clock selector. */
+    virtual std::optional<synth::ClockSettings> projectClock() const { return std::nullopt; }
+    /** Changes the project clock without a preset edit. Invalid or unavailable settings return a reason. */
+    virtual CommitResult setProjectClock(synth::ClockSettings) { return { false, "The project clock is unavailable." }; }
     /** Sends one piano gesture. An invalid gesture returns a reason. */
     virtual CommitResult pianoGesture(
         const ui::PianoGestureAction& action) = 0;

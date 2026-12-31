@@ -250,7 +250,7 @@ void MidiTransformer::alignToGrid (Clock& clock) noexcept
         return;
     const auto division = performanceDivision (clock.settings);
     const auto interval = static_cast<long double> (division.numerator) / division.denominator;
-    const auto perBeat = static_cast<long double> (rate) * 60.0L / tempo;
+    const auto perBeat = static_cast<long double> (rate) * 60.0L / transport.gridBpm (tempo);
     const auto beat = static_cast<long double> (transport.ppq)
         + static_cast<long double> (now - blockStart) / perBeat;
     clock.grid = true;
@@ -261,7 +261,7 @@ void MidiTransformer::alignToGrid (Clock& clock) noexcept
 void MidiTransformer::placeOnGrid (Clock& clock) noexcept
 {
     // The host PPQ carries rounding, so a key on a line keeps that line.
-    const auto perBeat = static_cast<long double> (rate) * 60.0L / tempo;
+    const auto perBeat = static_cast<long double> (rate) * 60.0L / transport.gridBpm (tempo);
     clock.phaseStep = clock.step;
     clock.phaseBeat = std::fmod (clock.gridBeat, 0.5L);
     clock.anchorShift = swingShift (clock, clock.step, clock.swing, perBeat);
@@ -410,7 +410,7 @@ void MidiTransformer::beginBlockImpl (double sampleRate, double newTempo, const 
             const auto division = performanceDivision (clock.settings);
             const auto interval = static_cast<long double> (division.numerator) / division.denominator;
             const auto ppq = static_cast<long double> (transport.ppq);
-            const auto sample = tempo / (static_cast<long double> (rate) * 60.0L);
+            const auto sample = transport.gridBpm (tempo) / (static_cast<long double> (rate) * 60.0L);
             // Place the start again from the current beat, also when the old start is this sample.
             // A jump of the DAW position takes the next line after the new position.
             if (ppq > clock.gridBeat + (clock.anchorShift + 1.0L) * sample || clock.gridBeat - ppq > interval + 1.0e-9L)

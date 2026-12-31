@@ -290,7 +290,7 @@ TEST_CASE("plugin Quarter tones applies to new strikes and keeps held offsets")
     // An older project has no switch byte and restores it off.
     auto legacy = solstice::plugin::encodePluginState (decoded.state);
     // Versions 3 to 5 store a 91-byte performance record without Arp start.
-    legacy.resize (legacy.size() - 4);
+    legacy.resize (legacy.size() - 9);
     legacy[legacy.size() - 93] = 91;
     legacy[4] = 3;
     restored.setStateInformation (legacy.data(), static_cast<int> (legacy.size()));
@@ -1457,7 +1457,8 @@ struct GridPlayHead final : juce::AudioPlayHead
 // Plays one held key at keyFrame in host blocks of blockSize frames and returns the first audible frame.
 int firstSound (
     const solstice::synth::ArpStart start, const int keyFrame,
-    const int blockSize, const bool playing = true, const double bpm = 120.0)
+    const int blockSize, const bool playing = true, const double bpm = 120.0,
+    const bool internal = false, const bool hasTempo = true)
 {
     Processor processor;
     processor.prepareToPlay (48000.0, blockSize);
@@ -1467,6 +1468,9 @@ int firstSound (
     config.layers[0] = {24, 0, 8, solstice::synth::ArpFeel::Straight, -1, 1, solstice::synth::ArpOrder::Up, 50};
     REQUIRE(processor.setPerformanceConfig (config));
     GridPlayHead playHead;
+    if (internal)
+        REQUIRE(processor.setClockSettings ({false, 101.0F}));
+    playHead.hasTempo = hasTempo;
     playHead.bpm = bpm;
     playHead.playing = playing;
     processor.setPlayHead (&playHead);
@@ -1524,6 +1528,17 @@ TEST_CASE("plugin DAW grid follows the host tempo")
     }
 }
 
+TEST_CASE("plugin DAW grid uses current DAW timing even with the internal clock")
+{
+    using solstice::synth::ArpStart;
+    const auto valid = firstSound (ArpStart::DawGrid, 12001, 1024, true, 120.0, true);
+    CHECK(valid >= 24000);
+    CHECK(valid < 24016);
+    const auto absent = firstSound (ArpStart::DawGrid, 12001, 1024, true, 120.0, true, false);
+    CHECK(absent >= 12001);
+    CHECK(absent < 12017);
+}
+
 TEST_CASE("plugin keeps the last valid DAW tempo for synced glides")
 {
     GridPlayHead clock;
@@ -1543,17 +1558,18 @@ TEST_CASE("plugin keeps the last valid DAW tempo for synced glides")
     }
     REQUIRE(processor.loadPresetBytes (bytes));
     waitForReadyCandidate (processor);
-    const auto glide = [&]
+    const auto measure = [] (Processor& instrument, int firstFrame)
     {
-        processor.reset();
+        instrument.reset();
         juce::AudioBuffer<float> output (2, 24576);
         juce::MidiBuffer midi;
         midi.addEvent (juce::MidiMessage::noteOn (2, 60, 1.0F), 0);
         midi.addEvent (juce::MidiMessage::noteOn (3, 72, 1.0F), 4096);
-        processor.processBlock (output, midi);
-        // At 120 BPM the two-thirds-beat glide has ended. At 60 BPM it is still rising.
-        return frequency (output.getReadPointer (0, 22528), 2048);
+        instrument.processBlock (output, midi);
+        return frequency (output.getReadPointer (0, firstFrame), 2048);
     };
+    // At 120 BPM the two-thirds-beat glide has ended. At 60 BPM it is still rising.
+    const auto glide = [&] { return measure (processor, 22528); };
     processor.setPlayHead (&clock);
     clock.hasTempo = false;
     CHECK(glide() == doctest::Approx (523.25).epsilon (0.01));
@@ -1574,4 +1590,51 @@ TEST_CASE("plugin keeps the last valid DAW tempo for synced glides")
     processor.setPlayHead (&clock);
     clock.bpm = 120.0;
     CHECK(glide() == doctest::Approx (523.25).epsilon (0.01));
+
+    // Measure earlier so the 93.5, 101, 120 and 145.25 BPM ramps are distinct.
+    const auto ramp = [&] { return measure (processor, 16000); };
+    const auto initial = ramp();
+    clock.bpm = 101.0;
+    const auto internal = ramp();
+    REQUIRE(internal < initial - 10.0);
+    REQUIRE(processor.setClockSettings ({false, 101.0F}));
+    clock.playing = false;
+    clock.bpm = 93.5;
+    CHECK(ramp() == doctest::Approx (internal).epsilon (0.005));
+    juce::MemoryBlock internalState;
+    processor.getStateInformation (internalState);
+
+    REQUIRE(processor.setClockSettings ({true, 101.0F}));
+    clock.hasTempo = false;
+    const auto remembered = ramp();
+    REQUIRE(remembered < internal - 5.0);
+    clock.playing = true;
+    clock.hasTempo = true;
+    clock.bpm = 145.25;
+    const auto fast = ramp();
+    REQUIRE(fast > initial + 10.0);
+    clock.hasTempo = false;
+    CHECK(ramp() == doctest::Approx (fast).epsilon (0.005));
+    clock.hasTempo = true;
+    clock.bpm = 93.5;
+    CHECK(ramp() == doctest::Approx (remembered).epsilon (0.005));
+    juce::MemoryBlock externalState;
+    processor.getStateInformation (externalState);
+    REQUIRE(processor.setClockSettings ({false, 101.0F}));
+    CHECK(ramp() == doctest::Approx (internal).epsilon (0.005));
+    CHECK(processor.requestedPresetBytes() == bytes);
+    processor.setPlayHead (nullptr);
+
+    for (const bool external : {false, true})
+    {
+        CAPTURE(external);
+        Processor restored;
+        const auto& state = external ? externalState : internalState;
+        restored.setStateInformation (state.getData(), static_cast<int> (state.getSize()));
+        restored.prepareToPlay (48000.0, 24576);
+        CHECK(restored.clockSettings().external == external);
+        CHECK(restored.clockSettings().userBpm == 101.0F);
+        CHECK(restored.requestedPresetBytes() == bytes);
+        CHECK(measure (restored, 16000) == doctest::Approx (external ? initial : internal).epsilon (0.005));
+    }
 }

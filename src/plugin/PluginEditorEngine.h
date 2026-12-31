@@ -57,6 +57,8 @@ public:
         editor::GestureEdge edge) override;
     editor::CommitResult setPerformanceConfig (const synth::PerformanceConfig& config) override;
     synth::PerformanceConfig performanceConfig() const override;
+    std::optional<synth::ClockSettings> projectClock() const override;
+    editor::CommitResult setProjectClock (synth::ClockSettings settings) override;
     synth::PerformanceActivity performanceActivity() const override;
     editor::CommitResult pianoGesture (
         const ui::PianoGestureAction& action) override;

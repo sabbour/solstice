@@ -18,10 +18,12 @@ enum class GlobalClockAction
     SetTempo,
     PreviousTempo,
     NextTempo,
-    Tap
+    Tap,
+    SelectInternal,
+    SelectExternal
 };
 
-/** A standalone clock event. Plain data that any thread can copy. It cannot fail. */
+/** A clock event. Plain data that any thread can copy. It cannot fail. */
 struct GlobalClockEvent
 {
     GlobalClockAction action;
@@ -38,6 +40,8 @@ struct GlobalPanelModel
     bool enabled { true };
     bool clockAvailable { false };
     double tempoBpm { 120.0 };
+    bool sourceSelectable { false };
+    bool external { false };
 };
 
 /**
@@ -51,7 +55,7 @@ struct GlobalPanelModel
  * The octave arrows send a Commit of Octave Shift one step up or down. The
  * knobs, the selectors, and the TIME SYNC toggle send the events of their
  * schema fields. The voice count shows only in Poly. In Poly, the portamento
- * controls are dimmed and send no event. The standalone clock is separate from
+ * controls are dimmed and send no event. The clock is separate from
  * preset fields. CLOCK, TEMPO, and TAP send clock events when the owner enables them.
  *
  * Each control is a help target. A schema control shows the catalog help of
@@ -96,7 +100,7 @@ public:
     const GlobalPanelModel& model() const noexcept { return model_; }
     /** Sets the one callback for the control events. An empty callback drops each event. */
     void setControlCallback(ControlEventCallback callback);
-    /** Sets the standalone clock callback. An empty callback drops each event. */
+    /** Sets the clock callback. An empty callback drops each event. */
     void setClockCallback(std::function<void(const GlobalClockEvent&)> callback);
     /** Sets the callback for a close request. An empty callback drops each request. */
     void setCloseCallback(std::function<void()> callback);
