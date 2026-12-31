@@ -23,6 +23,14 @@ The copy appears under **User** in the preset browser. If the dialog shows **Upd
 
 If the list has no sounds, close the browser. Select **NEW**. Select **Blank preset**, which shows `init MPE`, then select **Create**. Play a note. Then save your first copy.
 
+## Start from a template
+
+In the desktop app or Solstice VST3, open **NEW** > **TEMPLATES**. Select **init Standard** for standard MIDI or [Dreamy](/guide/perform#play-a-melody-inside-a-dreamy-chord) for expressive chords. Then select **Create**.
+
+Both templates appear without a Factory Library folder. Dreamy needs the installed **Rhodes - Sustain** and **VP330 - Strings** instruments for sound. It sets C Major triads, enables all five gestures and turns off **Add Bass** and the **Arpeggiator**.
+
+Other templates keep your performance settings. **Cancel** keeps the current preset and settings. **Create** opens a new, unsaved sound.
+
 ## Read the browser
 
 <figure class="sol-frame">

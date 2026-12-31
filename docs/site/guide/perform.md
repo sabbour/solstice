@@ -19,6 +19,28 @@ import LessonPlayer from '../.vitepress/theme/LessonPlayer.vue'
 
 You hear C, E, and G. The piano marks the three notes that sound. If you hear one note, check the module power and the chord shape on the **C** fader. **Off** plays just the key you hold.
 
+For a wider sound, set the **C** fader to **5+12**. You hear C, G and the G one octave higher. Return to **Triad** for the next exercise.
+
+## Play a melody inside a Dreamy chord
+
+Dreamy layers **Rhodes - Sustain** and **VP330 - Strings** through Big Reverb. Install both instruments for playback. Use an MPE controller to change one chord while another finger holds a second chord.
+
+1. In the desktop app or Solstice VST3, select **NEW** > **TEMPLATES** > **Dreamy** > **Create**.
+2. Open **SEABOARD** > **Perform**. Dreamy selects C Major triads and turns on all five switches below the degree faders.
+3. Hold C. Listen for C, E and G.
+4. Try each gesture in the table. Return to the original chord between gestures.
+5. Hold another key on a different MPE member channel. Change the pressure on C alone.
+
+| Gesture | What to try | What you hear |
+| --- | --- | --- |
+| **Press** | Increase pressure, then ease it. | B joins the triad, then drops out. |
+| **Glide** | Move left, then right of center. | Small movements give vibrato. Larger movements replace G with F or A. |
+| **Slide** | Move up, then down. | E rises one octave, then returns. |
+| **Strike** | Play C softly, then firmly. | The chord rolls from low to high. A harder strike shortens the roll. |
+| **Lift** | Release C quickly. | The melody rings longer than after a slow release. |
+
+Turn off any switch to remove that response. The switches start off in older projects. A key outside the scale or a degree set to **Off** plays a single note. The DAW project saves the switches with the sound. A preset file saves the sound alone.
+
 ## Play the chord as a pattern
 
 <figure class="sol-frame">
@@ -63,22 +85,24 @@ Listen to C and F with Smart Chords. Switch to **Triplets** to hear the same not
 
 <LessonPlayer clip="pulse" before="Held chord" after="Five pulses" />
 
-To hear the whole chord on every pulse, give each tone its own arpeggiator. One arpeggiator with three notes plays them in sequence.
+Use **Chord Repeat** on one layer to strike the whole chord on each hit. The other layers keep their own note order.
 
 1. In your DAW, set the tempo to **128 BPM** and the meter to **4/4**.
-2. Create a track with Solstice VST3. Load a short sound such as [Glass Arcade Bass](/guide/tutorials#glass-arcade-bass).
+2. Create a track with Solstice VST3. Load [Glass Arcade Bass](/guide/tutorials#glass-arcade-bass). In [GLOBAL](/guide/global-settings#choose-a-clock), select **EXTERNAL** and **Poly**. Set **Voice Count** to at least **3 Voices**.
 3. Open **SEABOARD** > **Perform**. Turn off **Smart Chords**. Turn on the **Arpeggiator**. Turn off **Hold**.
 4. Set **Arp start** to **Key press**. Turn **Sync** on. Set **Swing** to **0%**.
-5. On **Layer 1**, set **Hits** to **16** and **Offset** to **0**.
+5. On **Layer 1**, select **Chord Repeat**. Set **Hits** to **16** and **Offset** to **0**.
 6. Set **Rate** to **8** and the feel to **Dotted**. This gives a dotted eighth note (1/8).
 7. Set **Gate** to **67%** and **Octave** to **1**.
-8. Set **Hits** to **0** on Layers 2 and 3. Duplicate the track twice.
-9. On the downbeat, start D, F and A together, one note per track. Hold each note for five pulses.
+8. Set **Hits** to **0** on Layers 2 and 3.
+9. On the downbeat, play D, F and A together on the same track. Hold the chord for five pulses.
 10. Just after pulse five ends, release all three notes. Start again on the next downbeat.
 
 Count sixteenth notes from **1** to **16**. The pulses start on **1, 4, 7, 10 and 13**. If you hear a sixth pulse on **16**, end the notes sooner.
 
-To change the voicing on pulse three, end D, F and A after pulse two. On step **7**, start F, A and the next higher D on the three tracks. Release them after the last three pulses. The chord stays D minor, but F is now the lowest note.
+Set **Octave** to **2**. Each hit now alternates between the original chord and the chord an octave higher. A rest preserves the next octave.
+
+For a one-finger version, turn on **Smart Chords**. Choose C Major and set the D fader to **Triad**. Center **Strum** and turn off **Strike** for a full first hit. Hold D. Each hit includes the tones that have started by that step. Changes from **Press**, **Slide** and **Glide** enter on the next hit.
 
 ## Compare three maqam profiles
 
