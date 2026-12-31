@@ -11197,18 +11197,19 @@ TEST_CASE("Keytracking mode edit combines curve 2 with the summed offset like Eq
     CHECK(routed (3, true) == doctest::Approx (fixed ("0.7")).epsilon (1e-5));
 }
 
-TEST_CASE("an Equator 1 level gate envelope does not enter a Keytracking limit")
+TEST_CASE("Equator 1 oscillator Keytracking ceilings cap the Amp Envelope level route")
 {
     const auto document = [] (const char* mode, const char* weight)
     {
         return std::string (
             "<EQUATOR_PRESET version=\"1.9.6\" uuid=\"00000000000000000000000000000049\" tags=\"fixture\">\n"
-            "  <MODMATRIX>\n"
-            "    <CONNECTION source=\"Keytracking 1:0\" dest=\"Oscillator Level:0\" weight=\"1\" mapping=\"0\"/>\n"
-            "    <CONNECTION source=\"Amp Envelope:0\" dest=\"Oscillator Level:0\" weight=\"")
+            "  <MODMATRIX>\n")
+            + (mode == nullptr ? "" :
+               "    <CONNECTION source=\"Keytracking 1:0\" dest=\"Oscillator Level:0\" weight=\"1\" mapping=\"0\"/>\n")
+            + "    <CONNECTION source=\"Amp Envelope:0\" dest=\"Oscillator Level:0\" weight=\""
             + weight + "\" mapping=\"0\"/>\n"
             "  </MODMATRIX>\n"
-            "  <KEYTRACKING mode=\"" + mode + "\">\n"
+            "  <KEYTRACKING mode=\"" + (mode == nullptr ? "2" : mode) + "\">\n"
             "    <NODE pitch=\"0\" amount=\"0.5\"/>\n"
             "    <NODE pitch=\"1\" amount=\"0.5\"/>\n"
             "  </KEYTRACKING>\n"
@@ -11231,10 +11232,13 @@ TEST_CASE("an Equator 1 level gate envelope does not enter a Keytracking limit")
         REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*parsed.document));
         return rms (renderGraph (*compiled.preset).left);
     };
-    // A Limit MAX route with no other input replaces the gated envelope level.
-    CHECK(render (document ("2", "1")) == doctest::Approx (render (document ("2", "0.5"))));
-    // Scale keeps the envelope route in the gate.
-    CHECK(render (document ("1", "1")) != doctest::Approx (render (document ("1", "0.5"))));
+    const auto quiet = render (document (nullptr, "0.25"));
+    const auto loud = render (document (nullptr, "1"));
+    CHECK(render (document ("2", "0.25")) == doctest::Approx (quiet));
+    const auto capped = render (document ("2", "1"));
+    CHECK(capped > quiet);
+    CHECK(capped < loud);
+    CHECK(render (document ("1", "1")) == doctest::Approx (render (document (nullptr, "0.5"))));
 }
 
 TEST_CASE("Equator 1 Sampler Level scales routes before Keytracking")
