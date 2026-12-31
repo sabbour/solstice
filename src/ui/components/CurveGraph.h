@@ -85,6 +85,7 @@ struct CurveModel
     bool bends { false };
     bool expression { false }; // Expression bends change output height. Route bends change progress.
     bool envelope { false };   // Envelope bends use the envelope stage curve of envelopeSegment and the Equator2 handle rules.
+    std::optional<std::uint32_t> traceColour; // Theme token for enabled graphs without a gesture dimension.
 };
 
 /**

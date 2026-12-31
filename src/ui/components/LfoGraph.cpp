@@ -85,6 +85,7 @@ CurveModel lfoCurve(const LfoModel& model)
     CurveModel curve;
     curve.id = model.id;
     curve.label = model.label;
+    curve.traceColour = tokens::colour::lfoTrace;
     curve.enabled = model.enabled;
     curve.readOnly = model.readOnly;
     curve.xLabels = { { 0.0, "0" }, { 0.5, "1" }, { 1.0, "2" } };

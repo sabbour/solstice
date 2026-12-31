@@ -109,6 +109,7 @@ CurveModel envelopeCurve(const EnvelopeModel& model)
     curve.fillUnderTrace = true;
     curve.bends = true;
     curve.envelope = true;
+    curve.traceColour = tokens::colour::envelopeTrace;
 
     const auto editable = [](EnvelopeAccess access) { return access == EnvelopeAccess::Editable; };
     const auto attack = editable(model.attackAccess);

@@ -22,6 +22,8 @@ ROLI Setup uses the AppShell chrome without the editor tabs. The editor opens wi
 
 ![Synth workspace](01-synth.png)
 
+The [source previews](../../docs/design/phase-980-source-previews.md) use lavender on a recessed slate well. The filter response uses the same color. The envelope graph uses coral and the LFO graph uses orange. The power switch dims the source controls and their trace together.
+
 - **Goal:** Edit the six sources, the expanded source, both filters, and the shared lower workspace in the Equator2 layout.
 - **Issue:** #66
 - **Spec:** [EDITOR_UI.md](../../docs/specs/EDITOR_UI.md)

@@ -333,6 +333,7 @@ void SourcePanel::setModel(SourcePanelModel model)
         shown.id = section_ + " " + suffix;
         shown.label = label;
         shown.trace = live_.empty() || off ? model_.display : live_;
+        shown.traceColour = tokens::colour::signalTrace;
         shown.readOnly = true;
         shown.enabled = model_.enabled && !off;
         graph.setModel(std::move(shown));
