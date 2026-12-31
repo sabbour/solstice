@@ -166,7 +166,13 @@ PRISM shows one stem choice for the clip set. A change to the stem chip replaces
 
 Note analysis takes an isolated stem and clip range. PRISM fixes the note list before retrieval. A correction comes from the reference alone, so a candidate cannot win by moving a note.
 
-Issue #1005 replaces the Basic Pitch decoder with MuScriptor Small. The separator returns before the next job starts. This releases the HTDemucs session or the DeFormer process before the CPU worker loads the checkpoint. The worker pairs start and end events by index and ignores drum hits. PRISM keeps the relative times of pitched events for matching. The note cache separates the model hash and decoder version from the old Basic Pitch results.
+Issue #1019 adds a **Note model** menu to [PRISM Settings](../../.impeccable/mocks/86-prism-settings.png). Each option shows the weight download size. The terms link follows the selection because Hugging Face grants access separately for each size. Solstice saves the choice separately from the read token. Missing or unknown values select Small.
+
+The controller captures the size for an analysis so a Settings change cannot split the mix and stem across models. A new analysis cannot use notes from another size, including notes in the other clip. Each size has its own checkpoint folder and hash in the note cache. Small keeps its original paths and cache keys. All sizes use the same CPU runtime from issue #1005.
+
+The separator returns before the CPU worker loads the checkpoint. The worker verifies the selected revision, size, and SHA-256 before inference. Large needs more than the original 4 GiB process limit for its weights alone. The process limit accounts for the model and the extra memory during load. The worker pairs start and end events by index and ignores drum hits. PRISM keeps the relative times of pitched events for matching.
+
+Controller tests switch sizes across analyses and clips. Offline worker tests use small local files to check separate downloads, rejected weights, missing access, and reuse. Gallery tests show the menu beside the existing access controls.
 
 Settings stores a read token in Windows Credential Manager. The worker reads that credential for the official checkpoint request. Redirects receive no token. A size and SHA-256 check precedes publication. The worker loads the local file without a network request. Cancel stops the process tree, so a retry starts with a fresh worker.
 
