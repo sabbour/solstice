@@ -591,6 +591,9 @@ TEST_CASE("PRISM separates, finds notes, matches, and plays a local file from th
     REQUIRE(model.state == ui::PrismImportState::Idle);
     prism.act({ ui::PrismActionKind::MarkClip, "0-66150" });
     prism.act({ ui::PrismActionKind::SeparateClips, {} });
+    settle([&model] { return model.state != ui::PrismImportState::Importing; });
+    REQUIRE(model.canStartMatch);
+    prism.act({ ui::PrismActionKind::StartMatch, {} });
     settle([&model] {
         return model.state == ui::PrismImportState::Failed
             || (model.state == ui::PrismImportState::Idle && model.match.state != ui::PrismMatchState::None);
