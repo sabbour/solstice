@@ -114,13 +114,17 @@ The piano labels show the offset on each tuned key, so you can see the maqam whi
 
 ## Match a synth sound with PRISM
 
-Open a WAV file or import a YouTube recording that you have permission to use. Mark a short passage and let PRISM choose a stem, find notes, and match the sound. Compare the candidate with the clip and save it as a new preset.
+Open a WAV file or import a YouTube recording that you have permission to use. Mark a short passage. PRISM separates the instruments and finds the notes in the selected stem.
+
+Listen to the stem and compare up to three sounds while PRISM searches. Select a dot on the search map to hear another trial. Save the best match as a new preset.
 
 [Match audio with PRISM](/guide/prism)
 </div>
-<figure class="sol-frame sol-frame-narrow">
-  <img src="/images/prism-candidate.webp" width="390" height="640" loading="lazy" alt="The PRISM panel with a marked waveform, stem choices, detected notes, a Cutoff and Release match, and playback controls">
-  <figcaption>PRISM with a matched preset and playback controls.</figcaption>
+<figure class="sol-frame">
+  <a href="./images/prism-heatmap.png">
+    <img src="/images/prism-heatmap.png" width="1461" height="972" loading="lazy" alt="PRISM shows the expanded Factory heatmap for Glass Horizon, with seven controls across eight generations.">
+  </a>
+  <figcaption>Factory started with Glass Horizon. Each heatmap row tracks one control. Each column shows the best trial in that generation.</figcaption>
 </figure>
 </section>
 

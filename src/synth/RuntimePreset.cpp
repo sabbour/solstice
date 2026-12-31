@@ -24,10 +24,6 @@ constexpr std::size_t outputStart = 2;
 constexpr std::size_t performanceControlCount = 5;
 // Equator2 moves voice envelopes on a grid of 109 frames at 48 kHz from note-on.
 constexpr double envelopeTickSeconds = 109.0 / 48000.0;
-constexpr std::array<double, 17> multiModSyncBeats {
-    1.0 / 128.0, 1.0 / 96.0, 1.0 / 64.0, 1.0 / 48.0, 1.0 / 32.0,
-    1.0 / 24.0, 1.0 / 16.0, 1.0 / 12.0, 1.0 / 8.0, 1.0 / 6.0,
-    1.0 / 4.0, 1.0 / 3.0, 1.0 / 2.0, 2.0 / 3.0, 1.0, 1.5, 2.0};
 
 using Parameters = std::unordered_map<std::string, std::string>;
 
@@ -5090,11 +5086,8 @@ void PresetProcessor::advanceModulation (
         double advance = 40.0 * static_cast<double> (frequency) / rate;
         if (config.sync)
         {
-            const auto division = static_cast<std::size_t> (
-                std::round (frequency * static_cast<double> (
-                    multiModSyncBeats.size() - 1)));
-            advance = lastTempoBpm / (
-                60.0 * multiModSyncBeats[division] * rate);
+            const auto beats = multiModSyncBeats (frequency);
+            advance = beats > 0.0 ? lastTempoBpm / (60.0 * beats * rate) : 0.0;
         }
         if (advance == 0.0)
             return;

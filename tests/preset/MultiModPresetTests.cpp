@@ -43,7 +43,73 @@ bool diagnostic(const solstice::preset::MultiModPreset& document, const std::str
     return !document.diagnostics.empty() && document.diagnostics.front().code == code;
 }
 
+std::string settingsFixture(const std::string& version, int firstKind)
+{
+    const char* ids[] = {"Mode", "Trigger Enabled", "Release Enabled", "Level", "BPM Sync Enabled",
+        "Polarity", "Frequency", "Loop Start Position", "Loop End Position", "Sustain Position"};
+    const char* values[] = {"2", "1", "0", "0.75", "0", "1", "0.4999999701976776", "0.125", "0.875", "0.625"};
+    std::string bytes = "<MULTI_MOD_PRESET uuid='synthetic' version='" + version + "'>";
+    for (int i = 9; i >= 0; --i)
+    {
+        bytes += "<PARAM id='" + std::string(ids[i]) + "' pKind='" + std::to_string(firstKind + i)
+            + "' pSubIndex='0' value='" + values[i] + "'/>";
+    }
+    return bytes + "<CURVE_STATE><NODE x='0' y='1'/><NODE x='1' y='0'/></CURVE_STATE></MULTI_MOD_PRESET>";
+}
+
 } // namespace
+
+TEST_CASE("standalone Multi-mod decodes both kind layouts in any parameter order")
+{
+    for (const auto& bytes : {settingsFixture("2.0.7", 210), settingsFixture("2.0.9", 210),
+             settingsFixture("2.0.10", 216), settingsFixture("2.0.11", 216)})
+    {
+        const auto document = solstice::preset::parseMultiModPreset(bytes);
+        const auto settings = solstice::preset::decodeMultiModSettings(document);
+        REQUIRE(settings);
+        CHECK(settings->mode == 2);
+        CHECK(settings->triggerEnabled);
+        CHECK_FALSE(settings->releaseEnabled);
+        CHECK(settings->level == 0.75);
+        CHECK_FALSE(settings->bpmSyncEnabled);
+        CHECK(settings->bipolar);
+        CHECK(settings->frequency == 0.4999999701976776);
+        CHECK(settings->loopStartPosition == 0.125);
+        CHECK(settings->loopEndPosition == 0.875);
+        CHECK(settings->sustainPosition == 0.625);
+        CHECK(solstice::preset::emitMultiModPreset(document) == bytes);
+    }
+
+    auto encoded = replace(settingsFixture("2.0.11", 216), "id='Mode'", "id='M&#111;de'");
+    encoded = replace(encoded, "pKind='216'", "pKind='21&#54;'");
+    encoded = replace(encoded, "pSubIndex='0'", "pSubIndex='&#48;'");
+    encoded = replace(encoded, "value='2'", "value='&#50;'");
+    const auto settings = solstice::preset::decodeMultiModSettings(solstice::preset::parseMultiModPreset(encoded));
+    REQUIRE(settings);
+    CHECK(settings->mode == 2);
+}
+
+TEST_CASE("standalone Multi-mod keeps unsupported settings opaque without partial decoding")
+{
+    const auto bytes = settingsFixture("2.0.11", 216);
+    const auto opaque = [](const std::string& input) {
+        const auto document = solstice::preset::parseMultiModPreset(input);
+        REQUIRE(document.valid());
+        CHECK_FALSE(solstice::preset::decodeMultiModSettings(document));
+        CHECK(solstice::preset::emitMultiModPreset(document) == input);
+    };
+    opaque(settingsFixture("2.0.8", 210));
+    opaque(settingsFixture("2.0.9", 216));
+    opaque(replace(bytes, "pKind='216'", "pKind='210'"));
+    opaque(replace(bytes, "pSubIndex='0'", "pSubIndex='1'"));
+    opaque(replace(bytes, "id='Level'", "id='Future'"));
+    opaque(replace(bytes, "<CURVE_STATE>", "<PARAM id='Extra' pKind='226' pSubIndex='0' value='0'/><CURVE_STATE>"));
+    opaque(replace(bytes, "value='2'", "value='5'"));
+    opaque(replace(bytes, "value='1'", "value='0.5'"));
+    opaque(replace(bytes, "value='0.75'", "value='1.01'"));
+    opaque(replace(bytes, "value='0.125'", "value='-0.1'"));
+    CHECK_FALSE(solstice::preset::decodeMultiModSettings(solstice::preset::parseMultiModPreset(bytes + "bad")));
+}
 
 TEST_CASE("standalone Multi-mod parses and emits exact synthetic bytes")
 {

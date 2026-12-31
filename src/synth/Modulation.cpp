@@ -93,6 +93,13 @@ double modulationSyncBeats (const double raw) noexcept
     return static_cast<double> (division.numerator) / division.denominator;
 }
 
+double multiModSyncBeats (const double frequency) noexcept
+{
+    const auto unit = detail::isFinite (frequency) ? std::clamp (frequency, 0.0, 1.0) : 0.0;
+    const auto step = static_cast<std::size_t> (std::round (unit * 28.0));
+    return step == 0 ? 0.0 : envelopeDivisions[envelopeDivisions.size() - step];
+}
+
 double lfoSyncBeats (const double frequency) noexcept
 {
     // Equator2 renders at two tempos give these cycle lengths, from Frequency 1 down.

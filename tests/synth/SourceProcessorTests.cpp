@@ -3836,6 +3836,42 @@ TEST_CASE("standalone source processing keeps portamento ramp behavior")
     CHECK_FALSE(noGlide.left == glide.left);
 }
 
+TEST_CASE("Portamento eases into the glide rate and stops at the target in both mono modes")
+{
+    for (const auto rate : {48000U, 96000U})
+    {
+        for (const bool legato : {false, true})
+        {
+            CAPTURE(rate);
+            CAPTURE(legato);
+            SourceProcessorConfig config;
+            // Both settings give 62.5 ms at the default 120 BPM.
+            config.portamentoSync = legato;
+            config.portamentoDuration = legato ? 0.25F : 0.184201575F;
+            const auto change = rate / 10;
+            MidiEvent up {MidiEvent::Type::NoteOn, change, 72, 100};
+            up.presetVoice = 0;
+            up.monoTransfer = true;
+            up.legato = legato;
+            auto down = up;
+            down.sampleOffset += change;
+            down.note = 60;
+            const auto audio = render (config, {{MidiEvent::Type::NoteOn, 0, 60, 100}, up, down},
+                                       3 * change, rate);
+            const auto hz = [&] (unsigned start, unsigned ms)
+            {
+                return frequency (audio.left.data() + start + ms * rate / 1000, 12 * rate / 1000, rate);
+            };
+            // The pitch already moves before 20 ms, but is still below the target at 62.5 ms.
+            CHECK(hz (change, 12) == doctest::Approx (276.0).epsilon (0.02));
+            CHECK(hz (change, 60) == doctest::Approx (437.0).epsilon (0.025));
+            CHECK(hz (change, 88) == doctest::Approx (523.25).epsilon (0.001));
+            CHECK(hz (2 * change, 60) == doctest::Approx (314.0).epsilon (0.025));
+            CHECK(hz (2 * change, 88) == doctest::Approx (261.63).epsilon (0.001));
+        }
+    }
+}
+
 TEST_CASE("Portamento Sync follows the host tempo")
 {
     const GeneratedAssets assets;
@@ -9313,6 +9349,20 @@ TEST_CASE("BPM-synced Granular Rate uses the measured Equator2 launch divisions"
     }
 }
 
+TEST_CASE("BPM-synced Multi-mod Frequency follows the measured pan cycles")
+{
+    const std::array<std::pair<double, double>, 14> measured {{
+        {0.0, 0.0}, {0.017, 0.0}, {0.018, 16.0}, {1.0 / 28.0, 16.0},
+        {0.1071429, 32.0 / 3.0}, {0.237626, 4.0}, {0.2674141, 4.0},
+        {0.3571429, 2.0}, {0.375, 1.5}, {0.5, 0.75}, {0.75, 1.0 / 6.0},
+        {0.875, 1.0 / 16.0}, {0.9285714, 3.0 / 64.0}, {1.0, 1.0 / 32.0}}};
+    for (const auto& [frequency, beats] : measured)
+    {
+        INFO(frequency);
+        CHECK(solstice::synth::multiModSyncBeats (frequency) == doctest::Approx (beats));
+    }
+}
+
 TEST_CASE("BPM-synced LFO Frequency uses the measured Equator2 cycle lengths")
 {
     // LFO cycles from Equator2 renders at 300, 120 and 40 BPM.
@@ -11145,6 +11195,51 @@ TEST_CASE("Randomise and Flip Flop reset deterministically and survive block spl
     CHECK(std::abs (chord.right[64]) < 0.000001F);
     CHECK(std::abs (chord.left[192]) > 0.001F);
     CHECK(std::abs (chord.right[192]) > 0.001F);
+}
+
+TEST_CASE("Multi-mod playback follows only the stored nodes of the lane routed to Source Pan")
+{
+    const GeneratedAssets assets;
+    const auto base = graphDocument (0x01U, "1", "0", "0", {{"Source 1 Pan", "0"}});
+    const auto render = [&] (const preset::PresetDocument& document)
+    {
+        const auto compiled = compileRuntimePreset (document, assets);
+        REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (document));
+        return renderGraph (*compiled.preset);
+    };
+    const auto unmodulated = render (*base);
+    REQUIRE(hasAudio (unmodulated.left));
+    REQUIRE(hasAudio (unmodulated.right));
+    for (std::size_t lane = 0; lane < 2; ++lane)
+    {
+        CAPTURE(lane);
+        const auto routed = withRoute (
+            *base, "Multi-mod " + std::to_string (lane + 1) + ":0", "Source 1:3");
+        const auto triangle = render (*routed);
+        CHECK(rms (triangle.left) < 0.95 * rms (unmodulated.left));
+        CHECK(rms (triangle.right) > 1.05 * rms (unmodulated.right));
+
+        // Change only the middle Y of one stored triangle in each copy.
+        const auto& curves = routed->multiModCurves();
+        REQUIRE(curves.size() == 2);
+        const auto flatten = [&] (std::size_t index)
+        {
+            REQUIRE(curves[index].instance == index + 1);
+            REQUIRE(curves[index].points.size() == 3);
+            const auto span = curves[index].points[1].y.valueSpan;
+            auto bytes = *routed->bytes();
+            bytes.replace (span.start, span.end - span.start, "0.0");
+            const auto reopened = preset::parse (std::move (bytes));
+            REQUIRE(reopened.valid());
+            return render (*reopened.document);
+        };
+        const auto flat = flatten (lane);
+        CHECK(flat.left == unmodulated.left);
+        CHECK(flat.right == unmodulated.right);
+        const auto other = flatten (1 - lane);
+        CHECK(other.left == triangle.left);
+        CHECK(other.right == triangle.right);
+    }
 }
 
 TEST_CASE("Multi-mod advances one shared lane and keeps phase on adoption")

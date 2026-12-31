@@ -2288,6 +2288,8 @@ PrismScratchDecoded scratchDecode(const std::filesystem::path& vocabulary, const
         }
         active[output.id] = output.kind == "topology" || prediction.active[output.active] >= 0.0F;
     }
+    // The detected notes supply pitch. The audio model does not receive those notes.
+    values["Source 1 Coarse"] = 0.0;
     for (const auto& pin : pins) {
         const auto found = std::find_if(outputs->begin(), outputs->end(), [&](const auto& output) { return output.id == pin; });
         if (found == outputs->end()) {

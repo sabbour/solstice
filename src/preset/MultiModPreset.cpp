@@ -1,6 +1,9 @@
 #include "Preset.h"
 
 #include <algorithm>
+#include <array>
+#include <cmath>
+#include <iterator>
 #include <set>
 #include <string_view>
 #include <tuple>
@@ -652,6 +655,51 @@ bool MultiModPreset::valid() const
 MultiModPreset parseMultiModPreset(std::string bytes)
 {
     return Reader(std::move(bytes)).read();
+}
+
+std::optional<MultiModSettings> decodeMultiModSettings(const MultiModPreset& document)
+{
+    struct Field
+    {
+        std::string_view id;
+        int maximum;
+        bool discrete;
+    };
+    static constexpr Field fields[] = {
+        {"Mode", 4, true}, {"Trigger Enabled", 1, true}, {"Release Enabled", 1, true},
+        {"Level", 1, false}, {"BPM Sync Enabled", 1, true}, {"Polarity", 1, true},
+        {"Frequency", 1, false}, {"Loop Start Position", 1, false},
+        {"Loop End Position", 1, false}, {"Sustain Position", 1, false}
+    };
+    if (!document.valid() || !document.version || document.parameters.size() != std::size(fields))
+        return std::nullopt;
+
+    const auto version = decoded(*document.version);
+    const auto firstKind = version == "2.0.7" || version == "2.0.9" ? 210U
+        : version == "2.0.10" || version == "2.0.11" ? 216U : 0U;
+    if (firstKind == 0)
+        return std::nullopt;
+
+    std::array<double, std::size(fields)> values;
+    values.fill(-1.0);
+    for (const auto& parameter : document.parameters)
+    {
+        const auto id = decoded(parameter.id);
+        const auto field = std::find_if(std::begin(fields), std::end(fields),
+            [&id](const Field& item) { return item.id == id; });
+        if (field == std::end(fields))
+            return std::nullopt;
+        const auto index = static_cast<std::size_t>(field - fields);
+        if (values[index] >= 0 || decoded(parameter.pKind) != std::to_string(firstKind + index)
+            || decoded(parameter.pSubIndex) != "0")
+            return std::nullopt;
+        const auto value = parseStoredNumber(decoded(parameter.value));
+        if (!value || *value < 0 || *value > field->maximum || (field->discrete && std::floor(*value) != *value))
+            return std::nullopt;
+        values[index] = *value;
+    }
+    return MultiModSettings{static_cast<int>(values[0]), values[1] != 0, values[2] != 0,
+        values[3], values[4] != 0, values[5] != 0, values[6], values[7], values[8], values[9]};
 }
 
 std::optional<std::string> emitMultiModPreset(const MultiModPreset& document)

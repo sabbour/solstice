@@ -609,6 +609,13 @@ struct EnvelopeSettings
 [[nodiscard]] double modulationSyncBeats (double raw) noexcept;
 
 /**
+ * Returns the Multi-mod cycle length in beats. Step zero holds the phase.
+ * Any thread can call it. It owns no state, clamps the input to 0 through 1,
+ * treats nonfinite input as zero and cannot fail or allocate.
+ */
+[[nodiscard]] double multiModSyncBeats (double frequency) noexcept;
+
+/**
  * Returns the cycle length in beats for a BPM-synced LFO Frequency.
  * Frequency 1 selects 1/32 beat and Frequency 0.03 selects 64 beats. Each power of two
  * has three steps: straight, triplet and dotted. A Frequency below about 0.015 returns 0,

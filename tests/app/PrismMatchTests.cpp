@@ -2415,6 +2415,24 @@ TEST_CASE("PRISM From scratch materializes synthetic output on the neutral scaff
     CHECK_FALSE(app::decodePrismScratchPrediction(vocabulary, prediction).document);
 }
 
+TEST_CASE("PRISM From scratch keeps detected pitch unless the user pins Source 1 Coarse")
+{
+    const auto vocabulary = std::filesystem::path(SOLSTICE_SOURCE_DIR) / "tools" / "prism" / "scratch-model.json";
+    auto prediction = scratchFixture();
+    for (const float estimate : {0.375F, 0.542F, 0.625F}) {
+        prediction.continuous.front() = estimate; // Source 1 Coarse is the first continuous output.
+        const auto decoded = app::decodePrismScratchPrediction(vocabulary, prediction);
+        REQUIRE(decoded.document);
+        CHECK(std::stod(value(*decoded.document, "Source 1 Coarse")) == 0.0);
+    }
+    for (const auto* octave : {"-0.25", "0.25"}) {
+        const auto pin = setValue(parseFixture(), "Source 1 Coarse", octave);
+        const auto pinned = app::decodePrismScratchPrediction(vocabulary, prediction, pin, {"Source 1 Coarse"});
+        REQUIRE(pinned.document);
+        CHECK(value(*pinned.document, "Source 1 Coarse") == octave);
+    }
+}
+
 TEST_CASE("PRISM From scratch enabled parents own type choices even when their active heads are off")
 {
     const auto vocabulary = std::filesystem::path(SOLSTICE_SOURCE_DIR) / "tools" / "prism" / "scratch-model.json";
