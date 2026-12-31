@@ -7,7 +7,7 @@ Effects change audio after the voice paths join. A delay adds echoes. A reverb a
 1. Select **NEW** and create `init MPE`.
 2. Play a short note so you know the starting sound.
 3. Select **EFFECTS**.
-4. Open the effect type selector on slot 1 in **FX 1**.
+4. Click **EMPTY** on slot 1 in **FX 1**. With keyboard focus on the slot, Alt+Down opens the same chooser.
 5. Select **Room Reverb**.
 6. If the slot is off, turn its power on.
 7. Raise **Dry / Wet** in the inspector.
@@ -15,6 +15,8 @@ Effects change audio after the voice paths join. A delay adds echoes. A reverb a
 9. Toggle **EFFECTS BYPASS** to compare both sounds.
 
 With the effect on, you hear a tail after the note. With bypass on, you hear the note without the room tail. If both sounds are the same, check the slot power, the lane input, and the **FX 1** sends in [Routing](/guide/routing).
+
+The chooser opens beside the slot. Near the right edge, it opens on the left. The effect type selector in the inspector opens the grid over the lanes.
 
 <figure class="sol-frame">
   <img src="/images/effects.png" alt="The Solstice EFFECTS page with input rail, two lanes of six slots, and the inspector">
