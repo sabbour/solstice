@@ -161,6 +161,8 @@ public:
     {
         if (!active_)
         {
+            juce::Graphics::ScopedSaveState state(graphics);
+            graphics.excludeClipRegion(power.getBounds() + getPosition());
             graphics.setColour(colour(tokens::colour::inactiveVeil));
             graphics.fillRoundedRectangle(getBounds().toFloat(), tokens::size::tileRadius);
         }

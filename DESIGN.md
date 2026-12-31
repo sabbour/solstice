@@ -24,7 +24,7 @@ The `SEABOARD` page is the one exception. It shows the instrument as a physical 
 | Caption | `#8c8c88` |
 | Scrim | `#0e0e10` at 80% opacity |
 | Inactive panel | `#0d0d0f` (panel under 50% black) |
-| Inactive panel veil | 40% black over the surface and all controls; active ink stays at 100%, inactive ink at 60% |
+| Inactive panel veil | 40% black over the surface and controls, except the power switch; active ink stays at 100%, inactive ink at 60% |
 | Hairline | `#222226` |
 | Strike | `#f0302f` |
 | Glide | `#ff9a1f` |

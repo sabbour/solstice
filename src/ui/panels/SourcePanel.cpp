@@ -737,8 +737,13 @@ void SourcePanel::paintOverChildren(juce::Graphics& graphics)
     if (isPoweredOff())
     {
         // The local filter draws its own veil when both power switches are off.
-        if (!moreOpen_ && filter_.poweredOff())
-            graphics.excludeClipRegion(filter_.getBounds());
+        if (!moreOpen_)
+        {
+            if (filter_.poweredOff())
+                graphics.excludeClipRegion(filter_.getBounds());
+            else if (const auto* power = filter_.control(filter_.prefix() + "Enabled"))
+                graphics.excludeClipRegion(getLocalArea(power, power->getLocalBounds()));
+        }
         graphics.fillAll(colour(tokens::colour::inactiveVeil));
     }
 }

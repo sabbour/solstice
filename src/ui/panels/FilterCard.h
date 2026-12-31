@@ -108,7 +108,7 @@ public:
     void resized() override;
     /** Draws the strip surface and the title. JUCE calls it on the message thread. */
     void paint(juce::Graphics&) override;
-    /** Dims all strip controls when power is off. JUCE calls it on the message thread. */
+    /** Dims the strip except its power switch. JUCE calls it on the message thread. */
     void paintOverChildren(juce::Graphics&) override;
 
 private:
