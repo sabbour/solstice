@@ -4640,6 +4640,10 @@ TEST_CASE("named built-in wavetables render distinct owned waveforms")
         renders.push_back(output.left);
     }
     REQUIRE(renders.size() == 6);
+    // Equator2 Square reinforces Sawtooth and opposes Sine when the oscillators start together.
+    const auto& square = renders[2];
+    CHECK(std::inner_product(square.begin(), square.end(), renders[1].begin(), 0.0) > 0.0);
+    CHECK(std::inner_product(square.begin(), square.end(), renders[0].begin(), 0.0) < 0.0);
     for (std::size_t left = 0; left < renders.size(); ++left)
         for (std::size_t right = left + 1; right < renders.size(); ++right)
             CHECK_FALSE(std::equal(renders[left].begin(), renders[left].end(), renders[right].begin(),
