@@ -3837,6 +3837,61 @@
       "reason": ""
     },
     {
+      "id": "Voice Count",
+      "field": "Voice Count",
+      "variants": [
+        {
+          "writes": [],
+          "connections": [],
+          "events": [
+            {
+              "frame": 0,
+              "kind": "noteOn",
+              "channel": 2,
+              "number": 60,
+              "value": 100
+            },
+            {
+              "frame": 6000,
+              "kind": "noteOn",
+              "channel": 3,
+              "number": 67,
+              "value": 100
+            },
+            {
+              "frame": 12000,
+              "kind": "noteOn",
+              "channel": 4,
+              "number": 73,
+              "value": 100
+            },
+            {
+              "frame": 48000,
+              "kind": "noteOff",
+              "channel": 2,
+              "number": 60,
+              "value": 0
+            },
+            {
+              "frame": 48000,
+              "kind": "noteOff",
+              "channel": 3,
+              "number": 67,
+              "value": 0
+            },
+            {
+              "frame": 48000,
+              "kind": "noteOff",
+              "channel": 4,
+              "number": 73,
+              "value": 0
+            }
+          ]
+        }
+      ],
+      "reason": ""
+    },
+    {
       "id": "Portamento Duration",
       "field": "Portamento Duration",
       "variants": [

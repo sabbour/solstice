@@ -118,6 +118,7 @@ struct RuntimePreset
     std::array<float, 5> ringModSendValues {};
     FilterRouting filterRouting = FilterRouting::Parallel;
     VoiceMode voiceMode = VoiceMode::Poly;
+    std::size_t polyVoiceLimit = mpeVoiceCount;
     EffectModulationMode effectModulationMode = EffectModulationMode::MostRecentNote;
     std::array<float, 3> outputGains {};
     std::array<float, 3> outputValues {};
@@ -415,6 +416,8 @@ private:
     };
 
     [[nodiscard]] MidiEvent annotateModulationEvent (const MidiEvent& event) noexcept;
+    [[nodiscard]] std::size_t activeVoiceCount() const noexcept;
+    [[nodiscard]] std::size_t voiceToReplace() const noexcept;
     [[nodiscard]] MidiEvent captureTuningCents (const MidiEvent& event) noexcept;
     void releaseModulationChannel (int channel, bool allSoundOff) noexcept;
     [[nodiscard]] float modulationSourceValue (
@@ -539,6 +542,7 @@ private:
     MpeTransferCurves mpeCurves;
     bool mpeSlideRelative = true;
     MidiTransformer midiTransformer;
+    std::size_t polyVoiceLimit = mpeVoiceCount;
     // Mono Voice Mode keeps the held notes in press order. The last one sounds on monoVoice.
     VoiceMode voiceMode = VoiceMode::Poly;
     EffectModulationMode effectModulationMode = EffectModulationMode::MostRecentNote;

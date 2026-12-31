@@ -1,17 +1,17 @@
 {
   "plugin": "ROLI Studio Player.vst3",
-  "elapsedSeconds": 132.0,
-  "peakWorkingSetMegabytes": 1626,
+  "elapsedSeconds": 139.0,
+  "peakWorkingSetMegabytes": 1619,
   "summary": {
-    "fields": 452,
-    "passed": 451,
+    "fields": 453,
+    "passed": 452,
     "failed": 0,
     "readbackFailed": 0,
     "clampFailed": 0,
     "renderFailed": 0,
     "renderExcluded": 1,
-    "accepted": 452,
-    "renderDirect": 143,
+    "accepted": 453,
+    "renderDirect": 144,
     "renderInherited": 308
   },
   "templates": [
@@ -2428,6 +2428,23 @@
       "noiseRms": 0.0,
       "lowRms": 0.070030701832962,
       "highRms": 0.069562384232251,
+      "lowSideRms": 0.0,
+      "highSideRms": 0.0,
+      "renderGates": {
+        "close": true,
+        "audible": true,
+        "controlDirection": false
+      }
+    },
+    {
+      "template": "Voice Count",
+      "direct": "Voice Count",
+      "render": true,
+      "excluded": false,
+      "differenceRms": 0.120763789233643,
+      "noiseRms": 9.048406991232034e-9,
+      "lowRms": 0.095018588167603,
+      "highRms": 0.114023747667012,
       "lowSideRms": 0.0,
       "highSideRms": 0.0,
       "renderGates": {
@@ -23762,6 +23779,63 @@
         "controlDirection": false
       },
       "context": [],
+      "checks": {
+        "readback": true,
+        "clamp": true,
+        "render": true,
+        "renderExcluded": false
+      },
+      "pass": true,
+      "failures": []
+    },
+    {
+      "field": "Voice Count",
+      "template": "Voice Count",
+      "values": [
+        {
+          "check": "minimum",
+          "written": "2.0",
+          "read": "2.0",
+          "batched": true
+        },
+        {
+          "check": "maximum",
+          "written": "16.0",
+          "read": "16.0",
+          "batched": true
+        },
+        {
+          "check": "interior",
+          "written": "9.0",
+          "read": "9.0",
+          "batched": true
+        }
+      ],
+      "clamp": "clamped",
+      "clampWritten": "17.0",
+      "clampRead": "16.0",
+      "renderProof": "direct",
+      "renderSource": "Voice Count",
+      "renderExcluded": false,
+      "renderVariant": 0,
+      "renderDifferenceRms": 0.120763789233643,
+      "renderNoiseRms": 9.048406991232034e-9,
+      "renderLowRms": 0.095018588167603,
+      "renderHighRms": 0.114023747667012,
+      "renderLowSideRms": 0.0,
+      "renderHighSideRms": 0.0,
+      "renderControlDelta": 0.019005159499409,
+      "renderControlMetric": "",
+      "renderControlExpectedDirection": "",
+      "renderControlDirection": "higher",
+      "renderGates": {
+        "close": true,
+        "audible": true,
+        "controlDirection": false
+      },
+      "context": [
+        "custom MIDI: 6 events"
+      ],
       "checks": {
         "readback": true,
         "clamp": true,

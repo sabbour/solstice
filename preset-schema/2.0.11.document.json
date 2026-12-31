@@ -10244,26 +10244,35 @@
       "id": "Voice Count",
       "kind": "integer",
       "rawDefault": "16.0",
-      "range": null,
+      "range": {
+        "rawMin": 2.0,
+        "rawMax": 16.0
+      },
       "enum": null,
-      "owned": false,
-      "evidence": [],
-      "editability": "read-only",
+      "owned": true,
+      "evidence": [
+        "test-data/equator2-2.0.11/evidence/host-vst3.json"
+      ],
+      "editability": "editable",
       "displayTransform": {
         "formula": "raw",
         "parameters": {}
       },
       "dependencies": [],
-      "writer": null,
+      "writer": "replace-param-value",
       "hostEvidence": {
         "equator2": false,
         "studioPlayerExe": false,
-        "studioPlayerVst3": false
+        "studioPlayerVst3": true
       },
       "step": 1.0,
       "unit": "Voices",
-      "default": null,
-      "editProof": null
+      "default": "16",
+      "editProof": "studio-player-vst3",
+      "rangeTokens": {
+        "rawMin": "2.0",
+        "rawMax": "16.0"
+      }
     },
     {
       "id": "Portamento Duration",
@@ -17825,8 +17834,8 @@
     "MULTI_MOD"
   ],
   "implementationState": {
-    "editableFields": 415,
-    "readOnlyFields": 43,
+    "editableFields": 416,
+    "readOnlyFields": 42,
     "outOfScopeFields": 0,
     "hostAcceptance": {
       "equator2": null,

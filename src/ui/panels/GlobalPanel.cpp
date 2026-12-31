@@ -576,6 +576,12 @@ GlobalPanel::GlobalPanel() : parts_(std::make_unique<Parts>())
         selector.control.setEventCallback(forward);
         parts.modes.addAndMakeVisible(selector);
     }
+    const auto& countSpec = catalogSpec(voiceCountField);
+    std::vector<SelectorChoice> counts;
+    for (auto value = countSpec.minimum; value <= countSpec.maximum; value += countSpec.step)
+        counts.push_back({ juce::String(formatDisplayValue(countSpec, value)), value });
+    parts.voiceCount.control.setChoices(std::move(counts));
+    parts.voiceCount.control.setEventCallback(forward);
     parts.modes.addAndMakeVisible(parts.voiceCount);
 
     parts.portamento.setCanvas(rect(geometry::portamentoRow));
@@ -728,20 +734,10 @@ void GlobalPanel::update()
         selector.setModel(fieldModel(values, id, modeLabels[static_cast<std::size_t>(index)], enabled));
     }
 
-    // The voice count is read-only. Its one choice shows the stored count.
-    const auto& countSpec = catalogSpec(voiceCountField);
-    auto count = fieldModel(values, voiceCountField, "Voice count", enabled);
-    const auto countText = juce::String(formatDisplayValue(countSpec, count.value));
-    count.valueText = countText;
-    // The help gives the same count that the box shows.
-    if (count.help.has_value())
-        count.help->value = countText;
-    parts.voiceCount.control.setChoices({ { countText, count.value } });
-    parts.voiceCount.control.setComponentID(voiceCountField);
-    parts.voiceCount.control.setModel(std::move(count));
-
     // Equator2 shows the voice count in Poly and dims the portamento controls. A mono mode hides the count.
     const auto poly = voiceMode(values) == polyVoiceMode;
+    parts.voiceCount.control.setComponentID(voiceCountField);
+    parts.voiceCount.control.setModel(fieldModel(values, voiceCountField, "Voice count", enabled && poly));
     parts.voiceCount.setVisible(poly);
 
     auto time = fieldModel(values, portamentoTimeField, "Time", enabled && !poly);

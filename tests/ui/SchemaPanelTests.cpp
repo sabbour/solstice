@@ -139,14 +139,13 @@ TEST_CASE("A read-only composite control shows its raw token and sends no Contro
     std::vector<SchemaPanelAction> actions;
     global.setActionCallback([&actions](const SchemaPanelAction& action) { actions.push_back(action); });
 
-    // Voice Count has no confirmed facts, so the generated control is read-only.
-    auto* voices = global.control("Voice Count");
-    REQUIRE(voices != nullptr);
-    CHECK(voices->getComponentID() == "Voice Count");
-    REQUIRE(controlModel(*voices) != nullptr);
-    CHECK(controlModel(*voices)->readOnly);
-    CHECK(controlModel(*voices)->valueText == "16.0");
-    voices->keyPressed(juce::KeyPress(juce::KeyPress::upKey));
+    auto* mapping = global.control("Pressure Mapping Coef");
+    REQUIRE(mapping != nullptr);
+    CHECK(mapping->getComponentID() == "Pressure Mapping Coef");
+    REQUIRE(controlModel(*mapping) != nullptr);
+    CHECK(controlModel(*mapping)->readOnly);
+    CHECK(controlModel(*mapping)->valueText == "0");
+    mapping->keyPressed(juce::KeyPress(juce::KeyPress::upKey));
     CHECK(actions.empty());
 }
 
