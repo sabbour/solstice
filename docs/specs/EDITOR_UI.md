@@ -444,7 +444,7 @@ The screen reader announces the range and the selected note. On the selected not
 
 | Row | Controls in order | Types and actions |
 | --- | --- | --- |
-| 1 | `CLOCK` with `EXTERNAL` and `INTERNAL`, `TEMPO` with `<` and `>`, `TAP` | Standalone uses `INTERNAL`. Set tempo with the arrows or drag, or tap a beat. `EXTERNAL` stays unavailable. |
+| 1 | `CLOCK` with `EXTERNAL` and `INTERNAL`, `TEMPO` with `<` and `>`, `TAP` | In `INTERNAL`, use the arrows, drag the tempo or tap a beat. The VST3 also offers `EXTERNAL` for DAW tempo. |
 | 2 | `OCTAVE SWITCH` with `<` and `>`, `GLOBAL PRESET ADJUSTMENTS` with `Fine`, `Coarse`, `Level` | Step the octave for all sources. Use the three knobs to change cents, semitones, and preset output level. |
 | 3 | `VOICE MODE`, `FX MOD`, `PRESET SLIDE MODE`, voice count | Select the voice behavior, which notes drive FX modulation, the slide behavior, and the Poly voice limit. |
 | 4 | `PORTAMENTO DURATION` with `Time`, `TIME SYNC` | Use the knob to set the glide time. Toggle between seconds and beat divisions. Both controls dim in `Poly`. |
@@ -455,7 +455,7 @@ Preset format 2.0.11 has no clock or tempo field. The standalone clock is separa
 
 The first tap records a timestamp. The second sets 60,000 divided by the interval in milliseconds. From the third tap, the latest interval BPM receives weight `1/n`; the previous tempo receives `(n−1)/n`. The tap count `n` stops at four. A pause of 5,000 ms resets the sequence, and a zero interval sends no tempo change. The [clock evidence](https://github.com/sabbour/solstice/issues/717#issuecomment-8175220662) records this behavior in Equator2 2.5.1 standalone.
 
-The desktop Solstice engine uses this tempo for synced playback. The controls remain unavailable in the desktop Studio Player engine and in the Solstice VST3. The VST3 follows the [last valid DAW tempo](SOLSTICE_VST3.md#play-midi-and-mpe). [#717](https://github.com/sabbour/solstice/issues/717) tracks clock selection and display. [#692](https://github.com/sabbour/solstice/issues/692) tracks tempo in hosted playback.
+The desktop Solstice engine uses this tempo for synced playback. The controls remain unavailable in the desktop Studio Player engine. In the [Solstice VST3](SOLSTICE_VST3.md#play-midi-and-mpe), `EXTERNAL` disables tempo edits and `TAP`. Select `INTERNAL` to resume the previous user tempo. The DAW project keeps the source and user tempo.
 
 Both editors save the selected `Voice Count` from `2 Voices` to `16 Voices`. Mono keeps the stored count for the next switch to Poly. At the limit, a new note replaces the oldest note in release first. Age starts at note-on. If all keys are held, playback keeps the lowest and highest notes and replaces the oldest middle note. With two held notes, the higher note goes first.
 
