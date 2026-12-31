@@ -298,8 +298,14 @@ TEST_CASE("PRISM separates, finds notes, matches, and plays a local file from th
     shell.setFixedCanvas(true);
     shell.setNavigationVisible(true);
     shell.setSize(1200, 800);
+    // The offline sandbox has the init preset but no factory preset library.
+    app::PrismJointMatchers matchers;
+    matchers.field = [](const auto& request, const auto&, const auto& render,
+                        const auto& current, const auto& cancelled, const auto&) {
+        return app::runPrismFieldMatch(request, render, current, cancelled);
+    };
     app::PrismController prism(shell, cacheRoot, {}, {}, separator, analyzer, presetSource,
-                               app::renderPrismNotes, {}, output, chooser);
+                               app::renderPrismNotes, {}, output, chooser, {}, {}, {}, {}, {}, {}, {}, {}, matchers);
     const auto& model = prism.panel().model();
     const auto settle = [&prism, &model](const std::function<bool()>& done) {
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(600);
