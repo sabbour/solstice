@@ -2499,6 +2499,9 @@ PrismScratchDecoded scratchDecode(const std::filesystem::path& vocabulary, const
     }
     if (! document || ! document->valid())
         return invalid("The PRISM From scratch candidate is invalid.");
+    if (number(*document, "Effects Bypass").value_or(0.0) > 0.5)
+        controls.erase(std::remove_if(controls.begin(), controls.end(),
+            [](const auto& id) { return startsWith(id, "Effect "); }), controls.end());
     const auto compiled = host::compilePresetEngine(*document, 48000);
     if (! compiled.ok())
         return invalid("The PRISM From scratch candidate cannot compile: " + compiled.error);

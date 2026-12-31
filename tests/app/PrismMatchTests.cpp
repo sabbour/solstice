@@ -2473,6 +2473,62 @@ TEST_CASE("PRISM From scratch uses the wavetable after pins to select Position")
     CHECK(value(*pinnedBoth.document, position) == "0.75");
 }
 
+TEST_CASE("PRISM From scratch skips bypassed effects but still refines Source 1 Level")
+{
+    const auto vocabulary = std::filesystem::path(SOLSTICE_SOURCE_DIR) / "tools" / "prism" / "scratch-model.json";
+    const std::string level = "Source 1 Level", mix = "Effect 1 Chorus Dry / Wet", bypass = "Effects Bypass";
+    auto prediction = scratchFixture();
+    for (const auto* field : {"Filter 1 Cutoff", "Filter 1 Resonance", "Amp Envelope Attack",
+                              "Amp Envelope Decay", "Amp Envelope Sustain", "Amp Envelope Release"})
+        prediction.active[scratchHead(field).active] = -10.0F;
+    scratchSelect(prediction.topology, "Effect 1 Enabled", 1);
+    scratchSelect(prediction.categorical, "Effect 1 Type", 1);
+    prediction.active[scratchHead(mix).active] = 10.0F;
+    prediction.continuous[scratchHead(mix).offset] = 0.375F;
+    const auto active = app::decodePrismScratchPrediction(vocabulary, prediction);
+    REQUIRE(active.document);
+    REQUIRE((active.controls == std::vector<std::string>{level, mix}));
+    REQUIRE(std::stod(value(*active.document, mix)) == 0.375);
+
+    const auto source = setValue(active.document, bypass, "1.0");
+    const auto decoded = app::decodePrismScratchPrediction(vocabulary, prediction, source, {bypass});
+    REQUIRE(decoded.document);
+    REQUIRE(decoded.controls == std::vector<std::string>{level});
+    CHECK(*decoded.document->bytes() == *source->bytes());
+
+    app::PrismRefinementRequest request;
+    request.document = decoded.document;
+    request.controls = decoded.controls;
+    request.pinned = {bypass};
+    request.clips = {{"fit", {{48000, 2, 12000, std::vector<float>(24000, 0.1F)}, {{0.01, 0.15, 57, 220.0, 1.0F}}}}};
+    int scored = 0;
+    request.evaluated = [&](const auto& snapshot, std::size_t, const auto&) {
+        ++scored;
+        if (scored == 2)
+            CHECK(value(*snapshot.document, level) != value(*source, level));
+        CHECK(value(*snapshot.document, bypass) == value(*source, bypass));
+        CHECK(value(*snapshot.document, mix) == value(*source, mix));
+    };
+    const auto result = app::runPrismRefinement(request, {}, {}, [&] { return scored >= 2; });
+    INFO(result.error);
+    REQUIRE(result.status == app::PrismRefinementStatus::Cancelled);
+    CHECK(result.controls == decoded.controls);
+    CHECK(result.renders >= 2);
+    CHECK(scored >= 2);
+
+    request.controls = active.controls;
+    const auto invalid = app::runPrismRefinement(request);
+    CHECK(invalid.status == app::PrismRefinementStatus::InvalidInput);
+    CHECK(invalid.renders == 0);
+
+    prediction.active[scratchHead(level).active] = -10.0F;
+    const auto empty = app::decodePrismScratchPrediction(vocabulary, prediction, source, {bypass});
+    REQUIRE(empty.document);
+    CHECK(empty.controls.empty());
+    CHECK(value(*empty.document, bypass) == value(*source, bypass));
+    CHECK(value(*empty.document, mix) == value(*source, mix));
+}
+
 TEST_CASE("PRISM replays fixed morph Position winners on unseen notes")
 {
     const auto* replay = std::getenv("SOLSTICE_PRISM_MORPH_REPLAY");
