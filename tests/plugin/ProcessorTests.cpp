@@ -1102,11 +1102,20 @@ TEST_CASE("plugin corrupt state before prepare keeps the accepted engine")
     const auto acceptedTuning = processor.tuning();
     juce::MemoryBlock state;
     processor.getStateInformation (state);
-    auto invalid = state;
-    static_cast<std::uint8_t*> (
-        invalid.getData())[invalid.getSize() - 2] = 6;
+    auto decoded = solstice::plugin::decodePluginState (state.getData(), state.getSize());
+    REQUIRE(decoded.valid());
+    auto invalid = solstice::plugin::encodePluginState (decoded.state);
+    decoded.state.maqamProfile = solstice::synth::MaqamProfile::BayatiNahawand;
+    const auto other = solstice::plugin::encodePluginState (decoded.state);
+    REQUIRE(invalid.size() == other.size());
+    const auto profile = std::mismatch (invalid.begin(), invalid.end(), other.begin());
+    REQUIRE(profile.first != invalid.end());
+    REQUIRE(std::equal (profile.first + 1, invalid.end(), profile.second + 1));
+    *profile.first = 6;
+    REQUIRE(solstice::plugin::decodePluginState (invalid.data(), invalid.size()).status
+            == solstice::plugin::PluginStateDecode::Status::Corrupt);
     processor.setStateInformation (
-        invalid.getData(), static_cast<int> (invalid.getSize()));
+        invalid.data(), static_cast<int> (invalid.size()));
     CHECK(solstice::synth::sameTuningSettings (
         processor.tuning(), acceptedTuning));
     processor.setStateInformation ("corrupt", 7);
