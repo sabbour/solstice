@@ -277,6 +277,24 @@ body {
   max-width: 39ch;
 }
 
+.tour {
+  min-width: 0;
+  font-size: 1rem;
+}
+
+.tour figcaption {
+  color: var(--sol-ink);
+  font-weight: 600;
+}
+
+.tour video {
+  display: block;
+  aspect-ratio: 16 / 9;
+  margin-block: 8px;
+  border-radius: var(--sol-radius-tile);
+  background: var(--sol-display);
+}
+
 .actions {
   display: flex;
   align-items: center;
