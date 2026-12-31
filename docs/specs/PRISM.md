@@ -101,6 +101,8 @@ Factory weights must never be uploaded to Hugging Face. Optional external hostin
 From scratch rejects unsupported schema or vocabulary hashes and incompatible ONNX tensor names, types, or shapes. It accepts the supported LF and Windows CRLF source contracts.
 The enabled choice for a source, filter, or effect owns its Type choice. The separate active head cannot hide that type. A disabled parent still hides its Type, and a pin keeps its supported value.
 
+When **Effects Bypass** is on, **From scratch** keeps the effect settings but skips them during refinement. PRISM still refines active source controls that you did not pin.
+
 From scratch plays the detected notes with Source 1 Coarse at zero semitones. If you pin Source 1 Coarse, PRISM keeps your tuning.
 
 When Envelope 2 modulates an enabled Filter 1 cutoff with a nonzero weight, **From scratch** starts Attack and Sustain at zero. This lets Decay control the full filter sweep. Pinned values take precedence.
