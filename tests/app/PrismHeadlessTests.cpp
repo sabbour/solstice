@@ -467,7 +467,7 @@ TEST_CASE("Headless PRISM match deadline saves the best scored snapshot and keep
     CHECK(report["status"].toString() == "deadline_exceeded");
     CHECK(report["error"].toString() == "The PRISM match deadline was reached.");
     CHECK(static_cast<bool>(report["refinementIncomplete"]));
-    CHECK(report["scoreVersion"] == 2);
+    CHECK(report["scoreVersion"] == 3);
     CHECK(report["beforeLoss"] == 2.0);
     CHECK(report["loss"] == 0.4);
     CHECK(report["score"] == 99.6);

@@ -221,6 +221,13 @@ float spectralTone(const std::size_t frame, const double hz)
         juce::MathConstants<double>::twoPi * static_cast<double>(frame) * hz / 48000.0));
 }
 
+double refinementLoss(const app::PrismRenderAudio& reference, const app::PrismRenderAudio& candidate)
+{
+    const auto score = app::scorePrismRefinementAudio(reference, candidate);
+    REQUIRE(score.valid);
+    return score.loss;
+}
+
 template <typename Predicate>
 void waitUntil(Predicate predicate)
 {
@@ -418,6 +425,53 @@ TEST_CASE("PRISM refinement ranks articulated notes above a matching noise floor
         REQUIRE(other.valid);
         CHECK(closest.loss < other.loss);
     }
+}
+
+TEST_CASE("PRISM keeps a changing lead above the noise that masks it")
+{
+    std::minstd_rand random(997);
+    const auto noise = spectralAudio(24000, [&](auto, auto) {
+        return static_cast<float>(random()) / random.max() - 0.5F;
+    });
+    const auto sound = [&](float lead, float hiss, double detune, bool swap = false) {
+        return spectralAudio(noise.frames, [&](auto frame, auto channel) {
+            const auto high = (frame / 6000) % 2 == 0;
+            const auto hz = (high != swap ? 554.37 : 493.88) + detune;
+            return lead * spectralTone(frame, hz) + hiss * noise.samples[2 * frame + channel];
+        });
+    };
+    const auto reference = sound(1.0F, 0.7F, 0.0);
+    const auto clean = sound(1.0F, 0.01F, 5.0);
+    const auto masked = sound(0.13F, 0.6F, 0.0);
+    const auto cleanLoss = refinementLoss(reference, clean);
+    CHECK(cleanLoss < refinementLoss(reference, masked));
+    CHECK(cleanLoss < refinementLoss(reference, sound(1.0F, 0.01F, 5.0, true)));
+    CHECK(refinementLoss(noise, masked) < refinementLoss(noise, clean));
+}
+
+TEST_CASE("PRISM keeps chord voices and noise bursts in a drum part")
+{
+    std::minstd_rand random(68);
+    const auto drums = [&](float noise) {
+        return spectralAudio(24000, [&](auto frame, auto) {
+            const auto burst = static_cast<float>(random()) / random.max() - 0.5F;
+            return (noise * burst + spectralTone(frame, 60.0))
+                * static_cast<float>(std::exp(-static_cast<double>(frame % 6000) / 1200.0));
+        });
+    };
+    const auto hits = drums(1.0F);
+    const auto otherHits = drums(1.0F);
+    CHECK(refinementLoss(hits, otherHits) < refinementLoss(hits, drums(0.0F)));
+
+    const auto chord = [](double detune) {
+        return spectralAudio(24000, [&](auto frame, auto) {
+            return spectralTone(frame, 440.0 + detune) + spectralTone(frame, 554.37 + detune)
+                + spectralTone(frame, 659.25 + detune);
+        });
+    };
+    const auto full = chord(0.0);
+    const auto single = spectralAudio(24000, [](auto frame, auto) { return spectralTone(frame, 440.0); });
+    CHECK(refinementLoss(full, chord(4.0)) < refinementLoss(full, single));
 }
 
 TEST_CASE("PRISM factory keeps the quieter matching proposal when refinement stops")
