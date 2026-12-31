@@ -9,18 +9,37 @@ Modulation carries control values, not sound. Use [Routing](/guide/routing) to s
 Start with the [filter exercise](/guide/edit-sounds#make-one-note-darker). Leave **FILTER 1** on and **Cut** near 450 Hz.
 
 1. Select **MOD MATRIX** in the lower workspace.
-2. Go to the add row.
-3. Select **Macro 1** as the source.
-4. Select **Filter 1** and **Cutoff** as the destination.
+2. In the fixed add row, select **Choose source**.
+3. Open **Macro** and select **Macro 1**.
+4. Select **Choose destination**. Open **Filter 1** and select **Cutoff**.
 5. Select **ADD NEW CONNECTION**.
 6. Select **MOD PANELS** to see the macro controls again.
 7. Hold a note and move **Macro 1** from low to high.
 
-The route starts at **+50%**. The note gets brighter as the filter opens. The live marker on **Cut** moves while its base value stays in place.
+The route starts at **+50%**. The note gets brighter as the filter opens. A dot marks **Cut** as connected. The live marker moves while the base value stays in place.
 
 In **MOD MATRIX**, search for `Cutoff` to find the route again. Set **AMOUNT** to zero to hear the base value. A negative amount moves the cutoff down instead. **Edit** opens the transfer curve, which sets how the response changes across the turn. **Reset curve** returns to a straight response.
 
 If the tone stays the same, check the filter power and Source 1 send. If **ADD NEW CONNECTION** is disabled, finish both choices and check that the preset is editable.
+
+### Connect from the knob instead
+
+1. Right-click **Cut** in **FILTER 1**. With keyboard focus on the knob, Shift+F10 opens the same pop-up.
+2. Select **Choose source**.
+3. Open **Macro** and select **Macro 1**.
+4. Select **ADD NEW CONNECTION**.
+5. Close the pop-up.
+
+Both methods edit the same connection. If it already exists, Solstice focuses its amount instead of adding another row. A route at zero still has a connection dot.
+
+### Name the macro
+
+1. In **SYNTH**, select **MOD PANELS**.
+2. Select **Rename** in the **MACROS** header.
+3. Enter `Brightness` in the **Macro 1** name field.
+4. Select **Done**.
+
+The macro keeps its route and shows the new name in **SYNTH**, **Perform**, and the preset browser. Undo returns to the previous name. Use **SAVE** or **SAVE AS** to keep the new name in the preset.
 
 ## Open the filter with a gesture
 

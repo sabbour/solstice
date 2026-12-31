@@ -18,40 +18,55 @@ While the source plays, press Space at the start of the sound and press Space ag
 
 **Play clip** plays the selected clip again. After separation, **Play stem** plays the selected stem of that clip.
 
-## Separate and match a clip
+## Separate stems and choose the reference
 
 1. Mark a clip with clear notes and a short tail after the last note.
-2. Choose **Factory** or **From scratch** under **MATCH MODE**.
-3. Select **Start analysis**.
-4. Play the chosen stem with **Play stem**.
-5. If another stem contains the sound you want, select it.
+2. Select **Separate stems**.
+3. Select **Play stem** to hear the suggested stem.
+4. If you hear the wrong instrument, select another stem.
+5. Listen to that stem.
 6. Read the pitches under **NOTES**.
-7. If a candidate is ready, compare it under **MATCH**.
 
-A stem is one part of the mix. Solstice suggests a stem from the pitches in the clip. The current workflow starts matching as soon as the selected stem has notes. **Factory** starts from installed factory presets. **From scratch** starts from a new patch.
+A stem is one part of the mix. Solstice suggests a stem from the pitches in the clip. Selecting a different stem updates the notes without starting a match. If the stem has no detected notes, choose another stem or mark a clip with a clearer pitch.
 
-If you mark the clip again or change its separator, select **Start analysis** again. The activity row shows separation, note analysis, and matching. Select **Cancel** to stop the job.
+If you mark the clip again or change its separator, select **Separate stems** again. Select **Cancel** in the activity row to stop separation or note analysis.
 
-If you hear no preview, try the [test tone](/guide/get-started#if-you-hear-nothing). If **NOTES** is empty, choose another stem or mark a clip with a clearer pitch. If time runs out, listen to the best candidate that finished or increase **TIME LIMIT**.
+## Start a match
+
+Under **MATCH MODE**, choose how PRISM searches:
+
+- **Factory** starts with installed factory presets and edits copies.
+- **From scratch** starts with a new sound made from the audio.
+- **Compare both** runs both searches with the same reference notes and one time limit. Each mode keeps its own results.
+
+Set **TIME LIMIT** in seconds. Then select **Start matching**. If that button is not available, wait for notes to appear under **NOTES**. If no notes appear, select a clearer stem or clip.
 
 ## Compare the match
 
-- **Play Reference** and **Play Candidate** switch sounds at the same playback position. **Loop** repeats the clip, and **Stop** ends playback.
-- **Root**, **+3rd**, **+5th**, and **+Oct** play one note on the candidate. The last three play 4, 7, and 12 semitones above Root.
+1. Select **Play Reference** to hear the selected stem.
+2. Select **Play 1**, **Play 2**, or **Play 3** to hear a ranked result.
+3. If you chose **Compare both**, use **VIEW RESULT** to switch between **Factory** and **From scratch**.
+4. Listen to that mode's ranked results.
 
-Listen for the start of each note, its brightness, and how long it lasts after release. The score measures audio similarity. Use your ears to decide if the candidate is useful. Select **Save As** to keep it in **My presets**.
+PRISM shows up to three distinct previews for each mode. Each button shows a score out of 100. Listen for the start of each note, its brightness, and how long it lasts after release. If you hear no preview, try the [test tone](/guide/get-started#if-you-hear-nothing).
+
+At the time limit, PRISM pauses the search. Select **Continue +60 s** to resume the same search for one more minute. Select **Stop and keep** to end the search and keep the best completed candidate.
+
+The ranked buttons play previews. **Play Candidate** plays the candidate in **MATCH**. **Loop** repeats that clip. **Root**, **+3rd**, **+5th**, and **+Oct** play single notes on the candidate.
+
+## Match two clips with one preset
 
 Select **Add clip** for a second passage from the same source. Leave a gap between the clips. Each clip keeps its own stems, notes, and match.
 
-When both clips have notes and at least 0.1 s after the last note, select **Match both clips**. PRISM searches for one candidate and shows it when the combined score improves and neither clip scores worse. **Play Reference** and **Play Candidate** use the clip that was selected when the match started. **Save As** writes the pair candidate as a new preset. Select a clip to return to its own result.
+If both clips have notes and at least 0.1 s after the last note, select **Match both clips**. This action looks for a candidate that fits both passages. **Compare both** selects which search modes run, not how many clips they use.
 
-When you close the PRISM panel, the **JOBS** tray shows the active job and the last result. Select **Cancel** in the tray to stop the active job.
+**Play Reference** and **Play Candidate** use the clip that was selected at the start. **Save As** writes the pair candidate as a new preset. Select a clip to return to its own result.
 
-If Solstice closes during separation, **JOBS** shows **Interrupted** when you reopen it. Completed stems stay available. To separate again, mark the clip and select **Start analysis**.
+When you close PRISM, the **JOBS** tray shows the active job and the last result. If Solstice closes during separation, the tray shows **Interrupted** when you reopen it. Completed stems stay available. To separate again, mark the clip and select **Separate stems**.
 
 ## Edit the candidate
 
-Select **Open Candidate** in a single-clip **MATCH** to edit the suggested sound. Solstice opens it as a draft and keeps the previous preset and its unsaved edits.
+Select **Save As** in **MATCH** to keep the candidate in **My presets**. To change a single-clip candidate first, select **Load Candidate**. Solstice opens it as a draft and keeps the previous preset and its unsaved edits.
 
 Select **Save As** to save the edited draft under a new name. Solstice then restores the previous preset. If the save fails, the draft stays open.
 
