@@ -1668,7 +1668,8 @@ void PrismController::selectStem(const juce::String& id)
     if (listed) {
         if (model_.selectedStem == id && noteAnalysis_.status == PrismNoteAnalysisStatus::Ready)
             return;
-        stopListening();
+        if (model_.listen.playing == ui::PrismListenState::Stem)
+            stopListening();
         model_.selectedStem = id;
         touchClip();
         model_.stemChoice = ui::PrismStemChoiceState::None;
@@ -2392,7 +2393,6 @@ void PrismController::startPairMatch()
 
 void PrismController::launchMatch(bool pair)
 {
-    stopListening();
     const bool scratch = model_.matchMode == "scratch";
     const bool both = model_.matchMode == "both";
     auto factory = factoryPresets_ && !scratch ? factoryPresets_() : std::vector<std::filesystem::path> {};
