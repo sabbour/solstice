@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 
 namespace solstice::ui
 {
@@ -605,7 +606,283 @@ private:
     juce::Image image_;
 };
 
-PrismPanel::PrismPanel() : waveform_(std::make_unique<Waveform>())
+class PrismPanel::SearchMap final : public juce::Component
+{
+public:
+    explicit SearchMap(PrismPanel& panel) : owner(panel), search(panel.model_.match.search)
+    {
+        setComponentID("prism.searchMap");
+        setTitle("Search map");
+        setHelpText("Left and Right select a trial. Up and Down inspect controls. Enter plays the trial. Home selects the best.");
+        owner.heatmap_.setCompact(true);
+        owner.heatmap_.onClick = [this] { expand(!expanded); };
+    }
+
+    void refresh(bool reset)
+    {
+        if (reset || search.samples.empty())
+        {
+            expanded = false;
+            control = 0;
+            selected = 0;
+        }
+        const auto keep = selected != 0;
+        selected = 0;
+        trials.clear();
+        minimum = maximum = search.best.loss;
+        const auto add = [&](const PrismSearchPoint& point)
+        {
+            if (keep && point.generation == selectedGeneration && point.draw == selectedDraw)
+                selected = trials.size();
+            trials.push_back(&point);
+            minimum = std::min(minimum, point.loss);
+            maximum = std::max(maximum, point.loss);
+        };
+        add(search.best);
+        for (const auto* points : { &search.samples, &search.previous })
+            for (const auto& point : *points)
+                if (point.generation != search.best.generation || point.draw != search.best.draw)
+                    add(point);
+
+        sections.clear();
+        for (std::size_t i = 0; i < search.controls.size(); ++i)
+        {
+            const auto& name = search.controls[i];
+            auto section = name.upToFirstOccurrenceOf(" ", false, false);
+            auto next = name.fromFirstOccurrenceOf(" ", false, false).upToFirstOccurrenceOf(" ", false, false);
+            if (name.startsWith("Amp Envelope "))
+                section = "Amp Envelope";
+            else if (next.isNotEmpty() && next.containsOnly("0123456789"))
+                section += " " + next;
+            else if (section != "Input" && section != "Effect")
+                section = "Global";
+            sections[section].push_back(i);
+        }
+        if (control >= search.controls.size())
+            control = 0;
+        setWantsKeyboardFocus(!search.samples.empty());
+        updateToggle();
+        describe();
+        repaint();
+    }
+
+    int extraHeight() const
+    {
+        if (!expanded)
+            return 0;
+        return tokens::space::md + tokens::type::caption.lineHeight
+            + static_cast<int>(sections.size()) * tokens::size::compactControlHeight
+            + static_cast<int>(search.controls.size()) * tokens::type::detail.lineHeight;
+    }
+
+    void layout(juce::Rectangle<int>& area)
+    {
+        area.removeFromTop(tokens::space::xs);
+        auto row = area.removeFromTop(owner.heatmap_.preferredHeight());
+        owner.heatmap_.setBounds(row.removeFromRight(owner.heatmap_.preferredWidth(tokens::space::md)));
+        owner.trial_.setBounds(row.withTrimmedRight(tokens::space::sm));
+    }
+
+    void layoutMatrix(juce::Rectangle<int>& area) { matrix = area.removeFromTop(extraHeight()); }
+
+    void paintHeatmap(juce::Graphics& graphics) const
+    {
+        if (!expanded || matrix.isEmpty())
+            return;
+        auto area = matrix.withTrimmedTop(tokens::space::md);
+        const auto labelWidth = std::min(area.getWidth() * 2 / 5, tokens::size::controlColumn * 3);
+        auto header = area.removeFromTop(tokens::type::caption.lineHeight);
+        auto labels = header.removeFromLeft(labelWidth);
+        drawText(graphics, "CONTROL", labels, tokens::type::sectionTitle);
+        drawText(graphics, "Selected", labels.withTrimmedRight(tokens::space::md), tokens::type::caption,
+                 juce::Justification::centredRight);
+        drawText(graphics, "Best per generation", header, tokens::type::sectionTitle);
+        drawText(graphics, "0", header.withTrimmedRight(tokens::size::curveThumbnailWidth + tokens::space::lg),
+                 tokens::type::caption, juce::Justification::centredRight);
+        drawText(graphics, "1", header, tokens::type::caption, juce::Justification::centredRight);
+        const auto scale = header.withTrimmedRight(tokens::space::md).removeFromRight(tokens::size::curveThumbnailWidth);
+        graphics.setGradientFill(juce::ColourGradient(valueColour(0), scale.getTopLeft().toFloat(),
+                                                      valueColour(1), scale.getTopRight().toFloat(), false));
+        graphics.fillRect(scale.reduced(0, tokens::space::xs));
+        const auto& values = trials[selected]->values;
+        const auto count = search.heatmap.size();
+        for (const auto& [section, indices] : sections)
+        {
+            auto band = area.removeFromTop(tokens::size::compactControlHeight);
+            drawText(graphics, section, band.removeFromLeft(labelWidth), tokens::type::controlLabel);
+            if (count != 0)
+            {
+                drawText(graphics, "Gen 1", band, tokens::type::caption);
+                if (count > 1)
+                    drawText(graphics, "Gen " + number(count), band, tokens::type::caption, juce::Justification::centredRight);
+            }
+            for (const auto index : indices)
+            {
+                auto row = area.removeFromTop(tokens::type::detail.lineHeight);
+                if (!graphics.clipRegionIntersects(row))
+                    continue;
+                auto label = row.removeFromLeft(labelWidth).withTrimmedRight(tokens::space::md);
+                auto value = label.removeFromRight(tokens::size::curveThumbnailWidth);
+                const auto& name = search.controls[index];
+                drawText(graphics, name.startsWith(section + " ") ? name.substring(section.length() + 1) : name,
+                         label, tokens::type::detail);
+                if (index < values.size())
+                    drawText(graphics, juce::String(values[index], 3), value, tokens::type::compactButton,
+                             colour(index == control ? tokens::colour::press : tokens::colour::primaryInk),
+                             juce::Justification::centredRight);
+                for (std::size_t i = 0; i < count; ++i)
+                {
+                    if (index >= search.heatmap[i].size())
+                        continue;
+                    const auto edge = [&](std::size_t n) {
+                        return row.getX() + static_cast<int>(n * static_cast<std::size_t>(row.getWidth()) / count);
+                    };
+                    graphics.setColour(valueColour(search.heatmap[i][index]));
+                    graphics.fillRect(row.withLeft(edge(i)).withRight(edge(i + 1)).withTrimmedBottom(
+                        static_cast<int>(tokens::size::hairline)));
+                }
+            }
+        }
+    }
+
+    void paint(juce::Graphics&) override;
+    void focusGained(FocusChangeType) override { repaint(); }
+    void focusLost(FocusChangeType) override { repaint(); }
+
+    void mouseMove(const juce::MouseEvent& event) override
+    {
+        setMouseCursor(closestTrial(event) < trials.size() ? juce::MouseCursor::PointingHandCursor
+                                                          : juce::MouseCursor::NormalCursor);
+    }
+
+    void mouseDown(const juce::MouseEvent& event) override
+    {
+        const auto closest = closestTrial(event);
+        if (closest < trials.size())
+        {
+            selected = closest;
+            audition();
+        }
+    }
+
+    std::size_t closestTrial(const juce::MouseEvent& event) const
+    {
+        if (search.samples.empty() || !well().contains(event.getPosition()))
+            return trials.size();
+        auto distance = tokens::size::graphNodeHitRadius;
+        auto closest = trials.size();
+        for (std::size_t i = 0; i < trials.size(); ++i)
+        {
+            const auto delta = position(*trials[i]).getDistanceFrom(event.position);
+            if (delta < distance)
+            {
+                closest = i;
+                distance = delta;
+            }
+        }
+        return closest;
+    }
+
+    bool keyPressed(const juce::KeyPress& key) override
+    {
+        if (search.samples.empty() || key.getModifiers().isAnyModifierKeyDown())
+            return false;
+        if (key == juce::KeyPress::returnKey || key == juce::KeyPress::spaceKey)
+        {
+            audition();
+            return true;
+        }
+        if (key == juce::KeyPress::rightKey)
+            selected = (selected + 1) % trials.size();
+        else if (key == juce::KeyPress::leftKey)
+            selected = (selected + trials.size() - 1) % trials.size();
+        else if (key == juce::KeyPress::homeKey)
+            selected = 0;
+        else if (key == juce::KeyPress::downKey && !search.controls.empty())
+            control = (control + 1) % search.controls.size();
+        else if (key == juce::KeyPress::upKey && !search.controls.empty())
+            control = (control + search.controls.size() - 1) % search.controls.size();
+        else
+            return false;
+        describe();
+        repaint();
+        return true;
+    }
+
+private:
+    static juce::String number(std::size_t n) { return juce::String(static_cast<juce::int64>(n)); }
+    static juce::Colour valueColour(double value)
+    {
+        return colour(tokens::colour::raisedControl).interpolatedWith(colour(tokens::colour::press), static_cast<float>(value));
+    }
+
+    void updateToggle()
+    {
+        owner.heatmap_.setButtonText(expanded ? "Hide heatmap" : "Show heatmap");
+        owner.heatmap_.setTitle(owner.heatmap_.getButtonText());
+    }
+
+    void expand(bool show)
+    {
+        expanded = show;
+        updateToggle();
+        owner.resized();
+        owner.content_.repaint();
+    }
+
+    void describe()
+    {
+        const auto& point = *trials[selected];
+        selectedGeneration = point.generation;
+        selectedDraw = point.draw;
+        auto text = selected == 0 ? juce::String("Best   ") : juce::String();
+        text += point.generation == 0 ? juce::String("Start") : "Gen " + number(point.generation) + "   Trial " + number(point.draw + 1);
+        text += "   Loss " + juce::String(point.loss, 3);
+        if (control < search.controls.size() && control < point.values.size())
+            text += "   " + search.controls[control] + "  " + juce::String(point.values[control], 3);
+        if (!point.render)
+            text += "   No audio";
+        owner.trial_.setText(text);
+        setDescription(text);
+        if (expanded)
+            owner.content_.repaint(matrix);
+    }
+
+    void audition()
+    {
+        const auto render = trials[selected]->render;
+        describe();
+        repaint();
+        if (!expanded && !sections.empty())
+            expand(true);
+        if (render)
+            owner.send({ PrismActionKind::PreviewImprovement, owner.model_.resultMode, 0, owner.model_.activeMatchRun, render });
+    }
+
+    juce::Rectangle<int> well() const
+    {
+        return getLocalBounds().withTrimmedTop(tokens::type::sectionTitle.lineHeight + tokens::type::caption.lineHeight)
+                               .withTrimmedBottom(tokens::type::caption.lineHeight);
+    }
+
+    juce::Point<float> position(const PrismSearchPoint& point) const
+    {
+        const auto plot = well().reduced(tokens::space::md).toFloat();
+        return { plot.getX() + static_cast<float>(point.x) * plot.getWidth(),
+                 plot.getBottom() - static_cast<float>(point.y) * plot.getHeight() };
+    }
+
+    PrismPanel& owner;
+    const PrismSearchGeneration& search;
+    std::vector<const PrismSearchPoint*> trials;
+    std::map<juce::String, std::vector<std::size_t>> sections;
+    std::size_t selected {}, selectedGeneration {}, selectedDraw {}, control {};
+    double minimum {}, maximum {};
+    bool expanded {};
+    juce::Rectangle<int> matrix;
+};
+
+PrismPanel::PrismPanel() : waveform_(std::make_unique<Waveform>()), searchMap_(std::make_unique<SearchMap>(*this))
 {
     setTitle(titleText);
     setFocusContainerType(FocusContainerType::focusContainer);
@@ -778,6 +1055,13 @@ PrismPanel::PrismPanel() : waveform_(std::make_unique<Waveform>())
             send({ PrismActionKind::SetMatchSeconds, {}, static_cast<int>(event.value) });
     });
     content_.addChildComponent(matchTimeLimit_);
+    factoryPreset_.setComponentID("prism.factoryPreset");
+    trial_.setComponentID("prism.trial");
+    heatmap_.setComponentID("prism.heatmap");
+    content_.addChildComponent(factoryPreset_);
+    content_.addChildComponent(*searchMap_);
+    content_.addChildComponent(trial_);
+    content_.addChildComponent(heatmap_);
     extendMatch_.onClick = [this] {
         send({ model_.matchPaused ? PrismActionKind::ContinueMatch : PrismActionKind::ExtendMatch,
                {}, 0, model_.activeMatchRun });
@@ -913,7 +1197,10 @@ void PrismPanel::setScores(const std::vector<PrismMatchModel::ScorePoint>& score
     const bool resize = scores.empty() != model_.match.scores.empty();
     model_.match.scores = scores;
     if (resize)
+    {
+        searchMap_->setVisible(!model_.match.search.samples.empty() || !scores.empty() || extendMatch_.isVisible());
         resized();
+    }
     content_.repaint(scoreGraph_);
 }
 
@@ -926,7 +1213,10 @@ void PrismPanel::setModel(PrismPanelModel model)
     }
     if (model.youtube.signInNeeded && !model_.youtube.signInNeeded)
         choosingSource_ = true;
+    const auto reset = model.sourceId != model_.sourceId || model.resultMode != model_.resultMode
+        || model.activeMatchRun != model_.activeMatchRun;
     model_ = std::move(model);
+    searchMap_->refresh(reset);
     update();
 }
 
@@ -1115,7 +1405,13 @@ void PrismPanel::update()
     extendMatch_.setVariant(model_.matchPaused ? ActionButton::Variant::Primary : ActionButton::Variant::Secondary);
     extendMatch_.setEnabled(model_.activeMatchSeconds < PrismPanelModel::maximumMatchSeconds);
     stopAndKeep_.setVisible(extendMatch_.isVisible());
-    stopPreview_.setVisible(hasSource && (!model_.previews.empty() || model_.canPlayReference));
+    const auto hasMap = !model_.match.search.samples.empty();
+    factoryPreset_.setVisible(model_.resultMode == "factory" && model_.match.factoryPreset.isNotEmpty());
+    factoryPreset_.setText("Factory start: " + model_.match.factoryPreset);
+    searchMap_->setVisible(hasMap || !model_.match.scores.empty() || extendMatch_.isVisible());
+    trial_.setVisible(hasMap);
+    heatmap_.setVisible(hasMap && !model_.match.search.controls.empty());
+    stopPreview_.setVisible(hasSource && (!model_.previews.empty() || model_.canPlayReference || model_.playingRender != 0));
     stopPreview_.setEnabled(model_.playingRender != 0 || model_.match.playing != PrismAuditionState::None);
     for (std::size_t i = 0; i < previews_.size(); ++i)
     {
@@ -1599,7 +1895,6 @@ void PrismPanel::layoutSource(juce::Rectangle<int>& area)
 void PrismPanel::layoutWaveform(juce::Rectangle<int>& area)
 {
     scoreGraph_ = {};
-    searchGraph_ = {};
     waveformTitle_ = takeSection(area);
     sourceLines_ = {};
     axis_ = {};
@@ -1720,15 +2015,25 @@ void PrismPanel::layoutScores(juce::Rectangle<int>& area)
         }
         area.removeFromTop(tokens::space::sm);
     }
-    if (!model_.match.scores.empty() || extendMatch_.isVisible() || !model_.match.search.samples.empty())
+    if (factoryPreset_.isVisible())
+    {
+        factoryPreset_.setBounds(area.removeFromTop(tokens::type::controlLabel.lineHeight));
+        area.removeFromTop(tokens::space::xs);
+    }
+    if (searchMap_->isVisible())
     {
         auto plots = area.removeFromTop(tokens::canvas::prism::scoreGraphHeight);
         scoreGraph_ = plots.removeFromLeft((plots.getWidth() - tokens::space::lg) / 2);
         plots.removeFromLeft(tokens::space::lg);
-        searchGraph_ = plots;
+        searchMap_->setBounds(plots);
+        if (trial_.isVisible())
+            searchMap_->layout(area);
     }
     if (!stopPreview_.isVisible())
+    {
+        searchMap_->layoutMatrix(area);
         return;
+    }
     area.removeFromTop(tokens::space::sm);
     auto row = area.removeFromTop(stopPreview_.preferredHeight());
     const auto place = [&](ActionButton& button)
@@ -1748,6 +2053,7 @@ void PrismPanel::layoutScores(juce::Rectangle<int>& area)
         if (button.isVisible())
             place(button);
     place(stopPreview_);
+    searchMap_->layoutMatrix(area);
 }
 
 void PrismPanel::layoutStems(juce::Rectangle<int>& area)
@@ -1899,7 +2205,8 @@ void PrismPanel::resized()
 int PrismPanel::layoutPage(int width)
 {
     // Measure the complete page before clipping it to the visible height.
-    auto area = getLocalBounds().withWidth(width).reduced(margin, 0).withHeight(tokens::canvas::height * 3);
+    auto area = getLocalBounds().withWidth(width).reduced(margin, 0)
+                    .withHeight(tokens::canvas::height * 3 + searchMap_->extraHeight());
     area.removeFromTop(tokens::space::lg);
     const auto narrow = area.getWidth() < tokens::size::workflowNarrowWidth;
     const auto top = area.getY();
@@ -1929,7 +2236,7 @@ int PrismPanel::layoutPage(int width)
     layoutWaveform(area);
     if (narrow)
     {
-        const auto hasPlots = extendMatch_.isVisible() || !model_.match.scores.empty();
+        const auto hasPlots = searchMap_->isVisible() || factoryPreset_.isVisible();
         if (!hasPlots)
         {
             layoutSettings(area);
@@ -1993,16 +2300,13 @@ void PrismPanel::playClosest(const juce::MouseEvent& event)
         send({ PrismActionKind::PreviewImprovement, model_.resultMode, 0, model_.activeMatchRun, render });
 }
 
-void PrismPanel::paintSearch(juce::Graphics& graphics) const
+void PrismPanel::SearchMap::paint(juce::Graphics& graphics)
 {
-    if (searchGraph_.isEmpty())
-        return;
-    auto graph = searchGraph_;
-    const auto& search = model_.match.search;
+    auto graph = getLocalBounds();
     auto header = graph.removeFromTop(tokens::type::sectionTitle.lineHeight);
-    drawText(graphics, "CMA-ES SEARCH", header, tokens::type::sectionTitle);
+    drawText(graphics, "SEARCH MAP", header, tokens::type::sectionTitle);
     if (!search.samples.empty())
-        drawText(graphics, "Generation " + juce::String(static_cast<juce::int64>(search.generation)), header,
+        drawText(graphics, number(search.controls.size()) + " controls   " + juce::String(search.explained * 100.0, 1) + "% variance", header,
                  tokens::type::caption, juce::Justification::centredRight);
     auto key = graph.removeFromTop(tokens::type::caption.lineHeight);
     auto axes = graph.removeFromBottom(tokens::type::caption.lineHeight);
@@ -2010,28 +2314,41 @@ void PrismPanel::paintSearch(juce::Graphics& graphics) const
     graphics.fillRoundedRectangle(graph.toFloat(), tokens::size::insetRadius);
     if (search.samples.empty())
     {
-        drawText(graphics, "No search samples yet", graph, tokens::type::caption, juce::Justification::centred);
+        drawText(graphics, "Waiting for the first generation", graph, tokens::type::caption, juce::Justification::centred);
         return;
     }
-    const auto legend = [&](const juce::String& name, std::uint32_t ink)
+    auto legend = [&](const juce::String& text, std::uint32_t ink)
     {
-        const auto width = juce::roundToInt(textWidth(name, tokens::type::caption)) + tokens::space::md;
-        drawText(graphics, name, key.removeFromLeft(width), tokens::type::caption, colour(ink));
+        const auto width = juce::roundToInt(textWidth(text, tokens::type::caption)) + tokens::space::xs;
+        drawText(graphics, text, key.removeFromLeft(width), tokens::type::caption, colour(ink));
     };
-    legend("Current", tokens::colour::press);
-    legend("Previous", tokens::colour::caption);
-    legend("Spread", tokens::colour::secondaryInk);
-    legend("Best", tokens::colour::glide);
-    drawText(graphics, "X: " + search.xLabel, axes.removeFromLeft(axes.getWidth() / 2), tokens::type::caption);
-    drawText(graphics, "Y: " + search.yLabel, axes, tokens::type::caption, juce::Justification::centredRight);
+    const auto low = colour(tokens::colour::press);
+    const auto high = colour(tokens::colour::glide);
+    legend("Loss", tokens::colour::secondaryInk);
+    legend(juce::String(minimum, 3), tokens::colour::press);
+    const auto scale = key.removeFromLeft(tokens::size::curveThumbnailWidth).reduced(0, tokens::space::xs);
+    graphics.setGradientFill(juce::ColourGradient(low, scale.getTopLeft().toFloat(), high, scale.getTopRight().toFloat(), false));
+    graphics.fillRect(scale);
+    key.removeFromLeft(tokens::space::xs);
+    legend(juce::String(maximum, 3), tokens::colour::glide);
+    drawText(graphics, "Gen " + number(search.generation), key, tokens::type::caption, juce::Justification::centredRight);
+    drawText(graphics, "PCA: PC 1 / PC 2", axes, tokens::type::caption);
+    drawText(graphics, hasKeyboardFocus(false) ? "Arrows inspect. Enter plays." : "Select a dot to listen",
+             axes, tokens::type::caption, juce::Justification::centredRight);
+    if (hasKeyboardFocus(false))
+        drawFocusRing(graphics, graph.toFloat(), false);
     juce::Graphics::ScopedSaveState state(graphics);
     graphics.reduceClipRegion(graph);
-    const auto plot = graph.reduced(tokens::space::sm).toFloat();
-    const auto position = [plot](PrismSearchPoint point)
+    const auto plot = graph.reduced(tokens::space::md).toFloat();
+    graphics.setColour(colour(tokens::colour::hairline));
+    for (int i = 1; i < 4; ++i)
     {
-        return juce::Point<float> { plot.getX() + static_cast<float>(point.x) * plot.getWidth(),
-                                    plot.getBottom() - static_cast<float>(point.y) * plot.getHeight() };
-    };
+        const auto ratio = static_cast<float>(i) / 4.0f;
+        const auto x = plot.getX() + ratio * plot.getWidth();
+        const auto y = plot.getY() + ratio * plot.getHeight();
+        graphics.drawLine(x, plot.getY(), x, plot.getBottom(), tokens::size::hairline);
+        graphics.drawLine(plot.getX(), y, plot.getRight(), y, tokens::size::hairline);
+    }
     if (search.majorRadius > 0 && search.minorRadius > 0)
     {
         // Rotate in normalized coordinates before stretching the two axes to the plot.
@@ -2043,20 +2360,45 @@ void PrismPanel::paintSearch(juce::Graphics& graphics) const
         const auto transform = juce::AffineTransform::rotation(static_cast<float>(search.angleRadians))
                                    .scaled(plot.getWidth(), -plot.getHeight()).translated(center.x, center.y);
         ellipse.applyTransform(transform);
+        graphics.setColour(colour(tokens::colour::grainWindow));
+        graphics.fillPath(ellipse);
         graphics.setColour(colour(tokens::colour::secondaryInk));
         graphics.strokePath(ellipse, juce::PathStrokeType(tokens::size::hairline));
     }
     const auto diameter = tokens::size::graphNodeDiameter;
     const juce::Rectangle<float> dot(diameter, diameter);
-    graphics.setColour(colour(tokens::colour::caption));
-    for (const auto& point : search.previous)
-        graphics.drawEllipse(dot.withCentre(position(point)), tokens::size::hairline);
-    graphics.setColour(colour(tokens::colour::press));
-    for (const auto& point : search.samples)
-        graphics.fillEllipse(dot.withCentre(position(point)));
-    graphics.setColour(colour(tokens::colour::glide));
-    graphics.drawRect(dot.withCentre(position(search.best)).expanded(tokens::size::focusRingWidth),
-                      tokens::size::focusRingWidth);
+    if (!search.trail.empty())
+    {
+        juce::Path path;
+        path.startNewSubPath(position(search.trail.front()));
+        graphics.setColour(colour(tokens::colour::secondaryInk));
+        for (const auto& point : search.trail)
+        {
+            path.lineTo(position(point));
+            graphics.fillEllipse(dot.withCentre(position(point)).reduced(tokens::size::indicatorWidth));
+        }
+        path.lineTo(position(search.center));
+        graphics.strokePath(path, juce::PathStrokeType(tokens::size::hairline));
+    }
+    for (const auto* points : { &search.previous, &search.samples })
+        for (const auto& point : *points)
+        {
+            const auto fraction = maximum > minimum ? (point.loss - minimum) / (maximum - minimum) : 0.0;
+            auto ink = low.interpolatedWith(high, static_cast<float>(fraction));
+            if (points == &search.previous)
+                ink = ink.withAlpha(colour(tokens::colour::inactiveVeil).getFloatAlpha());
+            graphics.setColour(ink);
+            graphics.fillEllipse(dot.withCentre(position(point)));
+        }
+    juce::Path star;
+    star.addStar(position(search.best), 5, diameter / 2, diameter);
+    graphics.setColour(colour(tokens::colour::display));
+    graphics.strokePath(star, juce::PathStrokeType(tokens::size::graphTraceWidth));
+    graphics.setColour(colour(tokens::colour::primaryInk));
+    graphics.fillPath(star);
+    if (selected != 0 || hasKeyboardFocus(false))
+        graphics.drawEllipse(dot.withCentre(position(*trials[selected])).expanded(tokens::size::trackWidth),
+                             tokens::size::focusRingWidth);
 }
 
 void PrismPanel::paintPage(juce::Graphics& graphics)
@@ -2102,7 +2444,7 @@ void PrismPanel::paintPage(juce::Graphics& graphics)
     }
 
     drawText(graphics, "SOURCE WAVEFORM", waveformTitle_, tokens::type::sectionTitle);
-    paintSearch(graphics);
+    searchMap_->paintHeatmap(graphics);
     if (!scoreGraph_.isEmpty())
         drawText(graphics, "SCORE HISTORY", scoreGraph_.withHeight(tokens::type::sectionTitle.lineHeight),
                  tokens::type::sectionTitle);

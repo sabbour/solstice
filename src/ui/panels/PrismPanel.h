@@ -210,13 +210,23 @@ struct PrismChangeRow
     bool clear { false };
 };
 
-/** A point on the two normalized search axes. Y increases upward. Any thread can copy it without failure. */
+/** A trial on the fixed PCA axes. Y increases upward. Values follow the control order.
+ * Generation zero is the starting sound. Draw starts at zero. Render zero has no audio.
+ * Any thread can copy the owned values. Allocation can fail.
+ */
 struct PrismSearchPoint
 {
     double x {}, y {};
+    double loss {};
+    std::size_t generation {}, draw {};
+    std::vector<double> values;
+    std::size_t render {};
 };
 
-/** One completed generation. Empty samples mean no projection. Any thread can copy it. Allocation can fail. */
+/** One completed generation. Explained is the fraction of variance on the two axes.
+ * The trail contains the search centers. Each heatmap column holds the normalized
+ * controls of one generation's winner. Any thread can copy the data. Allocation can fail.
+ */
 struct PrismSearchGeneration
 {
     std::size_t generation {};
@@ -224,6 +234,10 @@ struct PrismSearchGeneration
     std::vector<PrismSearchPoint> samples, previous;
     PrismSearchPoint best, center;
     double majorRadius {}, minorRadius {}, angleRadians {};
+    double explained {};
+    std::vector<PrismSearchPoint> trail;
+    std::vector<juce::String> controls;
+    std::vector<std::vector<double>> heatmap;
 };
 
 /**
@@ -284,6 +298,7 @@ struct PrismMatchModel
     juce::String timeLimitNotice;
     std::vector<ScorePoint> scores;
     PrismSearchGeneration search;
+    juce::String factoryPreset;
 };
 
 /**
@@ -724,6 +739,7 @@ public:
 
 private:
     class Waveform;
+    class SearchMap;
     class Thumbnail;
     struct Content final : juce::Component
     {
@@ -737,7 +753,6 @@ private:
     int layoutPage(int width);
     void paintPage(juce::Graphics&);
     void playClosest(const juce::MouseEvent&);
-    void paintSearch(juce::Graphics&) const;
     juce::Point<float> scorePosition(const PrismMatchModel::ScorePoint& point) const;
     void update();
     void updateYouTube(bool busy);
@@ -765,6 +780,10 @@ private:
     ProgressBar activityProgress_;
     MessageBanner error_;
     std::unique_ptr<Waveform> waveform_;
+    TextLine factoryPreset_ { tokens::type::controlLabel };
+    TextLine trial_ { tokens::type::detail };
+    ActionButton heatmap_ { "Show heatmap", ActionButton::Variant::Secondary };
+    std::unique_ptr<SearchMap> searchMap_;
     std::vector<std::unique_ptr<ListRow>> recent_;
     std::vector<std::unique_ptr<IconButton>> recentRemove_;
     SearchField search_;
@@ -829,7 +848,6 @@ private:
     juce::Rectangle<int> youtubeMessage_;
     juce::Rectangle<int> waveformTitle_;
     juce::Rectangle<int> scoreGraph_;
-    juce::Rectangle<int> searchGraph_;
     juce::Rectangle<int> emptyWaveform_;
     juce::Rectangle<int> sourceLines_;
     juce::Rectangle<int> axis_;
