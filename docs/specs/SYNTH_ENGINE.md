@@ -42,7 +42,7 @@ Each preset has six source slots. A source type can be Wavetable, Sampler, Noise
 
 Mute removes a source from the direct mix. If an enabled, unmuted source is soloed, the direct mix includes only soloed sources. If Pitch Keytracking is off, Wavetable uses middle C and sample sources use the region root. The played note still selects the region. The engine adds Octave Shift, Transpose and Fine Tune to each source's pitch before it applies Glide.
 
-For Equator 1 oscillators, Solstice rounds `48 × Coarse` to the nearest semitone before it applies Fine and live pitch changes. This keeps oscillators in tune when the stored Coarse values differ slightly within one semitone step.
+For Equator 1 oscillators and samplers, Solstice rounds `48 × Coarse` to the nearest semitone before it applies Fine and live pitch changes. A sampler uses the same semitone for region selection and playback. This keeps layered sounds in tune when their stored Coarse values differ slightly within one step.
 
 Voice Mode `Mono Retrigger` and `Mono Legato` play one voice, as in Equator2. The voice plays the last key that is down. Keys that arrive at the same time play in event order, so the last of them sounds. When the sounding key goes up, the voice returns to the most recent key that is still down. Equator 1 presets keep polyphonic playback. Portamento Duration glides between notes in both mono modes.
 

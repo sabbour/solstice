@@ -2679,7 +2679,8 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
         runtime.sources[i].config.legacyLevelGate =
             number (parameters, "Legacy Level Gate") > 0.5;
         runtime.sources[i].config.legacyOutputEnvelope = legacy;
-        if (legacy && runtime.sources[i].config.source == SourceType::WavetableAsset)
+        if (legacy && (runtime.sources[i].config.source == SourceType::WavetableAsset
+                       || runtime.sources[i].config.source == SourceType::Sampler))
             runtime.sources[i].config.coarseValue = runtime.sources[i].coarseSemitones / 48.0F;
         if (legacy && runtime.sources[i].config.source == SourceType::Sampler)
             runtime.sources[i].config.samplerKeyShift = presetKeyShift (parameters)

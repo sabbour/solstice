@@ -11563,7 +11563,7 @@ TEST_CASE("Equator 1 Sampler Level scales routes before Keytracking")
     CHECK(level ("2", "1") == doctest::Approx (plain).epsilon (0.001));
 }
 
-TEST_CASE("Equator 1 semitone tuning selects the sampler region")
+TEST_CASE("Equator 1 semitone tuning selects the sampler region and playback pitch")
 {
     const GeneratedAssets assets;
     const auto samples = [&] (const char* octave, const char* transpose, const char* coarse, int note)
@@ -11590,6 +11590,8 @@ TEST_CASE("Equator 1 semitone tuning selects the sampler region")
     REQUIRE(hasAudio (middleC));
     CHECK(samples ("-1", "-2", "0", 74) == middleC);
     CHECK(samples ("0", "0", "-0.25", 72) == middleC);
+    CHECK(samples ("0", "0", "-0.248", 72) == middleC);
+    CHECK(samples ("0", "0", "0.257", 48) == middleC);
     CHECK_FALSE(hasAudio (samples ("-1", "-2", "0", 60)));
 }
 
