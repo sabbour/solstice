@@ -590,6 +590,7 @@ TEST_CASE("plugin project restore preserves performance and clears contacts with
 {
     Processor processor;
     auto config = processor.performanceConfig();
+    config.routes[2][1] = {solstice::synth::ArpSource::Press3, -25, true};
     config.chords.enabled = true;
     config.chords.root = 0;
     config.arpeggiator = true;
@@ -606,6 +607,9 @@ TEST_CASE("plugin project restore preserves performance and clears contacts with
     restored.setStateInformation (state.getData(), static_cast<int> (state.getSize()));
     config.pads[2].contact = false;
     CHECK(solstice::synth::samePerformanceConfig (restored.performanceConfig(), config));
+    config.routes[2][1].amount = 100;
+    CHECK_FALSE(restored.setPerformanceConfig (config));
+    CHECK(restored.performanceConfig().routes[2][1].amount == -25);
     CHECK(restored.getActiveEditor() == nullptr);
     CHECK(restored.setPerformanceConfig ({}));
 }

@@ -5,6 +5,8 @@
 #include <algorithm>
 #include <string>
 
+constexpr std::size_t routeBytes = 36;
+
 TEST_CASE("plugin state round trips exact preset bytes and controls")
 {
     solstice::plugin::PluginState state;
@@ -28,6 +30,61 @@ TEST_CASE("plugin state round trips exact preset bytes and controls")
         decoded.state.mpe.mode
         == solstice::plugin::PluginMpeMode::Upper);
     CHECK(decoded.state.mpe.memberChannels == 7);
+}
+
+TEST_CASE("pattern routes keep the two sound payloads and restore signed amounts and bypass per layer")
+{
+    using namespace solstice::plugin;
+    using solstice::synth::ArpSource;
+    PluginState state;
+    state.requestedPreset = std::string ("a\0b", 3);
+    state.acceptedPreset = "opaque\r\n\xff";
+    auto& routes = state.performanceConfig.routes;
+    routes[0][0] = {ArpSource::MultiMod1, 1, false};
+    routes[0][1] = {ArpSource::MultiMod1, 25, false};
+    routes[1][1] = {ArpSource::Press4, -99, true};
+    routes[1][2] = {ArpSource::Lfo5, 32, false};
+    routes[2][3] = {ArpSource::Math4, -32, false};
+    const auto bytes = encodePluginState (state);
+    const auto decoded = decodePluginState (bytes.data(), bytes.size());
+    REQUIRE(decoded.valid());
+    CHECK(decoded.state.performanceConfig.routes == routes);
+    CHECK(decoded.state.requestedPreset == state.requestedPreset);
+    CHECK(decoded.state.acceptedPreset == state.acceptedPreset);
+    CHECK(encodePluginState (decoded.state) == bytes);
+
+    routes[1][1] = {};
+    const auto removed = encodePluginState (state);
+    const auto restored = decodePluginState (removed.data(), removed.size());
+    REQUIRE(restored.valid());
+    CHECK(restored.state.performanceConfig.routes == routes);
+    CHECK(restored.state.requestedPreset == state.requestedPreset);
+    CHECK(restored.state.acceptedPreset == state.acceptedPreset);
+}
+
+TEST_CASE("pattern routes reject invalid source IDs, signed amounts, bypass flags and extra bytes")
+{
+    using namespace solstice::plugin;
+    PluginState state;
+    state.performanceConfig.routes[0][0] = {solstice::synth::ArpSource::Lfo1, 16, true};
+    const auto bytes = encodePluginState (state);
+    const auto rejects = [&] (std::size_t offset, std::uint8_t value)
+    {
+        auto bad = bytes;
+        bad[bad.size() - routeBytes + offset] = value;
+        CHECK(decodePluginState (bad.data(), bad.size()).status == PluginStateDecode::Status::Corrupt);
+    };
+    rejects (0, 16);
+    rejects (0, 0);
+    rejects (1, 17);
+    rejects (1, 239); // -17
+    rejects (2, 2);
+    rejects (routeBytes - 1, 1); // An empty route cannot have bypass on.
+    auto extra = bytes;
+    extra.push_back (0);
+    CHECK_FALSE(decodePluginState (extra.data(), extra.size()).valid());
+    state.performanceConfig.routes[0][0].amount = -257;
+    CHECK_THROWS(static_cast<void> (encodePluginState (state)));
 }
 
 TEST_CASE("plugin state rejects corrupt lengths and values")
@@ -85,7 +142,7 @@ TEST_CASE("plugin state round trips the editor document")
         solstice::plugin::decodePluginState (bytes.data(), bytes.size());
 
     REQUIRE(decoded.valid());
-    CHECK(decoded.version == 8);
+    CHECK(decoded.version == 9);
     CHECK(decoded.state.document.path == state.document.path);
     CHECK(
         decoded.state.document.source
@@ -95,7 +152,7 @@ TEST_CASE("plugin state round trips the editor document")
     CHECK(solstice::plugin::encodePluginState (decoded.state) == bytes);
 
     auto changed = bytes;
-    changed[changed.size() - 108] = 'g';
+    changed[changed.size() - routeBytes - 108] = 'g';
     CHECK_FALSE(
         solstice::plugin::decodePluginState (
             changed.data(), changed.size()).valid());
@@ -225,10 +282,10 @@ TEST_CASE("plugin state restores all performance settings without pad contacts")
     CHECK(solstice::synth::samePerformanceConfig (decoded.state.performanceConfig, saved));
     CHECK(solstice::plugin::encodePluginState (decoded.state) == bytes);
     auto bad = bytes;
-    bad[bad.size() - 11] = 12;
+    bad[bad.size() - routeBytes - 11] = 12;
     CHECK_FALSE(solstice::plugin::decodePluginState (bad.data(), bad.size()).valid());
     bad = bytes;
-    bad[bad.size() - 107] = 0;
+    bad[bad.size() - routeBytes - 107] = 0;
     CHECK_FALSE(solstice::plugin::decodePluginState (bad.data(), bad.size()).valid());
     bad = bytes;
     bad.pop_back();
@@ -250,12 +307,12 @@ TEST_CASE("plugin state rejects invalid clocks and restores version 6 with the D
     REQUIRE(decoded.valid());
     CHECK_FALSE(decoded.state.clock.external);
     CHECK(decoded.state.clock.userBpm == 101.75F);
-    bytes[bytes.size() - 10] = 2;
+    bytes[bytes.size() - routeBytes - 10] = 2;
     CHECK_FALSE(decodePluginState (bytes.data(), bytes.size()).valid());
-    bytes[bytes.size() - 10] = 1;
-    bytes[bytes.size() - 6] = 0;
+    bytes[bytes.size() - routeBytes - 10] = 1;
+    bytes[bytes.size() - routeBytes - 6] = 0;
     CHECK_FALSE(decodePluginState (bytes.data(), bytes.size()).valid());
-    bytes.resize (bytes.size() - 10);
+    bytes.resize (bytes.size() - routeBytes - 10);
     bytes[4] = 6;
     const auto older = decodePluginState (bytes.data(), bytes.size());
     REQUIRE(older.valid());
@@ -263,14 +320,47 @@ TEST_CASE("plugin state rejects invalid clocks and restores version 6 with the D
     CHECK(older.state.clock.userBpm == 120.0F);
 }
 
-// Remove note settings, clock and Arp start to restore the 91-byte record of versions 3 to 5.
+// Remove routes, note settings, clock and Arp start to restore the 91-byte record of versions 3 to 5.
 std::vector<std::uint8_t> versionFiveFrame (std::vector<std::uint8_t> bytes)
 {
-    bytes.resize (bytes.size() - 10);
+    bytes.resize (bytes.size() - routeBytes - 10);
     bytes.erase (bytes.end() - 4);
     bytes[bytes.size() - 96] = 91;
     bytes[4] = 5;
     return bytes;
+}
+
+TEST_CASE("project versions 1 through 8 restore empty pattern routes")
+{
+    using namespace solstice::plugin;
+    PluginState state;
+    state.requestedPreset = "requested";
+    state.acceptedPreset = "accepted";
+    state.performanceConfig.layers[2].hits = 13;
+    state.performanceConfig.routes[2][2] = {solstice::synth::ArpSource::Lfo2, -5, false};
+    const auto current = encodePluginState (state);
+    const solstice::synth::PerformanceConfig defaults;
+    for (std::uint8_t version = 1; version <= 8; ++version)
+    {
+        CAPTURE(version);
+        auto bytes = current;
+        if (version <= 2)
+            bytes.resize (52 + state.requestedPreset.size() + state.acceptedPreset.size() + (version == 2 ? 12 : 0));
+        else if (version <= 5)
+        {
+            bytes = versionFiveFrame (bytes);
+            bytes.resize (bytes.size() - (version == 3 ? 3 : version == 4 ? 2 : 0));
+        }
+        else
+            bytes.resize (bytes.size() - routeBytes - (version == 6 ? 10 : version == 7 ? 5 : 0));
+        bytes[4] = version;
+        const auto decoded = decodePluginState (bytes.data(), bytes.size());
+        REQUIRE(decoded.valid());
+        CHECK(decoded.state.performanceConfig.routes == defaults.routes);
+        CHECK(decoded.state.performanceConfig.layers[2].hits == (version >= 3 ? 13 : 0));
+        CHECK(decoded.state.requestedPreset == state.requestedPreset);
+        CHECK(decoded.state.acceptedPreset == state.acceptedPreset);
+    }
 }
 
 TEST_CASE("a saved Free beat keeps its exact milliseconds across project versions")
@@ -295,7 +385,7 @@ TEST_CASE("plugin version 2 restores default performance settings")
     state.requestedPreset = "requested";
     state.acceptedPreset = "accepted";
     auto bytes = solstice::plugin::encodePluginState (state);
-    bytes.resize (bytes.size() - 107);
+    bytes.resize (bytes.size() - routeBytes - 107);
     bytes[4] = 2;
     const auto decoded = solstice::plugin::decodePluginState (bytes.data(), bytes.size());
     REQUIRE(decoded.valid());
@@ -309,11 +399,11 @@ TEST_CASE("plugin state stores tuning and migrates version 4 Quarter tones")
     state.acceptedPreset = "<preset>accepted</preset>";
     state.quarterTones = true;
     auto bytes = solstice::plugin::encodePluginState (state);
-    REQUIRE(bytes[4] == 8);
-    REQUIRE(bytes[bytes.size() - 13] == 1);
+    REQUIRE(bytes[4] == 9);
+    REQUIRE(bytes[bytes.size() - routeBytes - 13] == 1);
     const auto decoded = solstice::plugin::decodePluginState (bytes.data(), bytes.size());
     REQUIRE(decoded.valid());
-    CHECK(decoded.version == 8);
+    CHECK(decoded.version == 9);
     CHECK(decoded.state.quarterTones);
     CHECK(decoded.state.requestedPreset == state.requestedPreset);
     CHECK(decoded.state.acceptedPreset == state.acceptedPreset);
@@ -339,7 +429,7 @@ TEST_CASE("plugin state stores tuning and migrates version 4 Quarter tones")
     CHECK(standard.state.tuningMode == solstice::synth::TuningMode::Standard);
 
     auto invalid = bytes;
-    invalid[invalid.size() - 11] = 12;
+    invalid[invalid.size() - routeBytes - 11] = 12;
     CHECK(solstice::plugin::decodePluginState (invalid.data(), invalid.size()).status
           == solstice::plugin::PluginStateDecode::Status::Corrupt);
     auto missing = bytes;
@@ -393,7 +483,7 @@ TEST_CASE("plugin state stores every new Maqam profile and rejects an unknown ID
     }
 
     auto invalid = solstice::plugin::encodePluginState (state);
-    invalid[invalid.size() - 12] = 6;
+    invalid[invalid.size() - routeBytes - 12] = 6;
     CHECK(solstice::plugin::decodePluginState (
               invalid.data(), invalid.size()).status
           == solstice::plugin::PluginStateDecode::Status::Corrupt);
@@ -407,8 +497,8 @@ TEST_CASE("plugin state stores Arp start and older states restore Key press")
     state.performanceConfig.arpeggiator = true;
     state.performanceConfig.arpStart = solstice::synth::ArpStart::DawGrid;
     const auto bytes = solstice::plugin::encodePluginState (state);
-    REQUIRE(bytes[4] == 8);
-    REQUIRE(bytes[bytes.size() - 14] == 1);
+    REQUIRE(bytes[4] == 9);
+    REQUIRE(bytes[bytes.size() - routeBytes - 14] == 1);
     const auto decoded = solstice::plugin::decodePluginState (bytes.data(), bytes.size());
     REQUIRE(decoded.valid());
     CHECK(decoded.state.performanceConfig.arpStart == solstice::synth::ArpStart::DawGrid);
@@ -424,7 +514,7 @@ TEST_CASE("plugin state stores Arp start and older states restore Key press")
     CHECK(older.state.requestedPreset == state.requestedPreset);
 
     auto invalid = bytes;
-    invalid[invalid.size() - 14] = 2;
+    invalid[invalid.size() - routeBytes - 14] = 2;
     CHECK(solstice::plugin::decodePluginState (invalid.data(), invalid.size()).status
           == solstice::plugin::PluginStateDecode::Status::Corrupt);
     auto mixed = legacy;
@@ -442,9 +532,9 @@ TEST_CASE("plugin state rejects unknown bend choices and opens version 7 with no
     REQUIRE(decoded.valid());
     CHECK(decoded.state.mpe.standardUpperZone);
     CHECK(decoded.state.mpe.notes.standardChannel == 16);
-    bytes[bytes.size() - 2] = 13;
+    bytes[bytes.size() - routeBytes - 2] = 13;
     CHECK_FALSE(decodePluginState (bytes.data(), bytes.size()).valid());
-    bytes.resize (bytes.size() - 5);
+    bytes.resize (bytes.size() - routeBytes - 5);
     bytes[4] = 7;
     decoded = decodePluginState (bytes.data(), bytes.size());
     REQUIRE(decoded.valid());
