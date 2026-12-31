@@ -14,6 +14,12 @@ Test the output first. Then test the built-in piano. Use the results to find the
 
 If a preset gives an error, select **NEW** in the top bar. Select **Blank preset**, which shows `init MPE`. Select **Create**. If Solstice asks about unsaved edits, save a copy first. Then play the on-screen piano again.
 
+## PRISM cannot download the note model
+
+Open **Audio and MIDI Settings…** > **PRISM settings**. Select **Review model license**. Check access to the selected size with the Hugging Face account that issued your token. Each size has its own model page.
+
+If the token has expired, select **Get a read token**. Save the replacement in Solstice and retry the analysis. If you are offline, choose a model that has already finished downloading. See [Choose a note model](/guide/prism#choose-a-note-model).
+
 ## Solstice Error
 
 `Solstice Error` tells you that the engine cannot play the selected preset. Point at the status or press F1 to read the reason. A missing wavetable or sample shows `Asset unavailable`. A failed load keeps the previous sound active. If you prepared ROLI Studio Player, select **Select VST3…** in the app menu to try the compatibility engine.

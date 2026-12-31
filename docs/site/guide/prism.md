@@ -6,6 +6,26 @@ import LessonPlayer from '../.vitepress/theme/LessonPlayer.vue'
 
 PRISM listens to part of a recording and makes a preset that you can play. That preset is the candidate. The sound you want to match is the reference. Your original audio file stays unchanged.
 
+## Choose a note model
+
+MuScriptor finds the notes in your recording. PRISM uses their pitch, start time and length to play each preset it tries. The note model is separate from the **Factory** and **From scratch** searches.
+
+1. Open the app menu. Select **Audio and MIDI Settings…** > **PRISM settings**.
+2. Under **Note model**, Solstice selects **Large** (5.47 GB) by default. For a smaller download and lower memory use, choose **Medium** (1.23 GB) or **Small** (412 MB).
+3. Select **Review model license**. Sign in to Hugging Face and accept the terms for the selected model.
+4. Select **Get a read token** to open [Access Tokens](https://huggingface.co/settings/tokens). Create a token with read access.
+5. Paste it into **Hugging Face read token** in Solstice. Select **Save token**, then **Done**.
+
+The first analysis downloads the selected model and its CPU runtime. Later analyses can use the same model offline. Solstice remembers your choice and stores the token in Windows Credential Manager.
+
+### Check the notes before you match
+
+Choose a short phrase with a clear first note and a pause at the end. Mark it, select **Separate stems**, then select **Play stem**. Follow the pitches under **NOTES**. Check that the first note appears and that a held note does not split into several notes.
+
+If the stem contains another instrument, select a clearer stem first. Check for extra notes as well as missing ones. A larger model can find more of a lead and still miss a bass line.
+
+To try another model, finish or cancel the current job. Save any candidate you want to keep. Changing the model clears the notes and matches for both clips, but keeps the marked ranges. Run the analysis again to compare the same phrase.
+
 ## Match a lead and shorten its release
 
 <LessonPlayer clip="release" before="First match" after="Short lead" />

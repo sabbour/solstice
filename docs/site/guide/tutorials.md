@@ -132,6 +132,14 @@ Toggle **EFFECTS BYPASS**. The wide pair of saws remains audible without effects
 
 Play several short notes. Listen for a clear start on each one above the echoes. Save **Ember Cascade**. Try [the same progression as chords and as a pattern](/guide/perform#play-a-progression).
 
+## Turn a recording into a playable part
+
+Record four seconds of one instrument. Leave a gap after the last note. In PRISM, [choose a note model](/guide/prism#choose-a-note-model) and check the pitches before you start the search.
+
+For a layered arrangement, give each part its own pass. Start with a steady bass line. Save the candidate as `Bass`. Repeat with a chord part and a lead. Load the three presets on separate Solstice VST3 tracks. Play each part with the MIDI from the same passage you recorded.
+
+If the lead covers the next note, [shorten its release](/guide/prism#separate-the-note-from-the-echo). If the notes overlap only when the effects are on, lower the delay or reverb mix instead.
+
 ## More tutorials
 
 - [Pulse a chord at 128 BPM](/guide/perform#pulse-a-chord-at-128-bpm)
