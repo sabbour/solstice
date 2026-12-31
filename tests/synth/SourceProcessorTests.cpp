@@ -7019,9 +7019,9 @@ TEST_CASE("Equator 1 Keytracking limits interpolated amounts to 0 to 1")
     CHECK(render (high, 15) != render (clipped, 15));
 }
 
-TEST_CASE("Equator2 Filter 1 Comb keeps the dry input and moves the echo to the fixed delay")
+TEST_CASE("shared Comb keeps the dry input and moves the echo to the fixed delay")
 {
-    const GeneratedAssets assets;
+    const Equator1Assets assets;
     const auto base = graphDocument (0x01U, "1", "0", "0", {
         {"Filter 1 Enabled", "1"}, {"Filter 1 Type", "6"},
         {"Filter 1 Comb Delay", "0.25"}, {"Filter 1 Comb Mix", "1"},
@@ -7046,6 +7046,24 @@ TEST_CASE("Equator2 Filter 1 Comb keeps the dry input and moves the echo to the 
     CHECK(low[248] == doctest::Approx (2.0 / 3.0));
     CHECK(high[723] == doctest::Approx (3.0 / 7.0));
     CHECK(high == impulse (*graphEdit (*base, "Filter 1 Comb Delay", "0.75"), 0.0F));
+
+    const auto legacy = preset::parse (
+        "<EQUATOR_PRESET version=\"1.9.0\" uuid=\"00000000000000000000000000000049\" tags=\"fixture\">"
+        "<MODMATRIX/>"
+        "<PARAM id=\"OSC 1Enabled\" value=\"1\"/>"
+        "<PARAM id=\"OSC 1Waveform\" value=\"1\"/>"
+        "<PARAM id=\"OSC 1Level\" value=\"1\"/>"
+        "<PARAM id=\"OSC 1Filter 1\" value=\"1\"/>"
+        "<PARAM id=\"Filter 1Enabled\" value=\"1\"/>"
+        "<PARAM id=\"Filter 1Type\" value=\"6\"/>"
+        "<PARAM id=\"Filter 1CombDelay\" value=\"0.25\"/>"
+        "<PARAM id=\"Filter 1CombMix\" value=\"1\"/>"
+        "<PARAM id=\"Filter 1CombFeedback\" value=\"0.35\"/>"
+        "<PARAM id=\"Input 1 to FX\" value=\"1\"/>"
+        "</EQUATOR_PRESET>");
+    REQUIRE(legacy.document);
+    CHECK(impulse (*legacy.document, 0.0F) == low);
+    CHECK(impulse (*legacy.document, 0.5F) == high);
 }
 
 TEST_CASE("Filter 1 and Filter 2 controls modulate their own voice filters")
@@ -10727,8 +10745,7 @@ TEST_CASE("half source sends produce half output on each destination")
     }
 }
 
-// Equator 1 presets keep the 5 ms delay Comb. At Comb Mix 1 it passes only the delayed
-// signal, so these routing tests use it to mark a filter lane.
+// The delay-only Comb marks one lane for these routing tests.
 void useDelayComb (solstice::synth::FilterConfig& filter)
 {
     filter.additiveComb = false;

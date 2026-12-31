@@ -2637,7 +2637,7 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
     for (std::size_t i = 0; i < runtime.filterSends.size(); ++i)
     {
         runtime.filters[i] = compileFilter (
-            parameters, "Filter " + std::to_string (i + 1) + " ", ! legacy);
+            parameters, "Filter " + std::to_string (i + 1) + " ", true);
         runtime.filters[i].legacyLadder = legacy;
         if (! legacy)
             runtime.filters[i].keytrackingShift = presetKeyShift (parameters);
@@ -2671,7 +2671,7 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
         if (legacy && runtime.sources[i].config.source == SourceType::Sampler)
             runtime.sources[i].config.samplerKeyShift = presetKeyShift (parameters)
                 + static_cast<int> (runtime.sources[i].coarseSemitones);
-        // Equator2 uses the same additive Comb for Filter 1, Filter 2 and the source filters.
+        // Equator 1 source filters keep their own Comb conversion.
         runtime.sources[i].config.filter = compileFilter (
             parameters, "Source " + std::to_string (i + 1) + " Filter ", ! legacy);
         runtime.sources[i].config.filter.legacyLadder = legacy;
