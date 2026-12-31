@@ -2,6 +2,8 @@
 
 PRISM helps you recreate a synth sound from a song as a new Equator2 preset. Mark the sound on a waveform on the PRISM page. PRISM compares candidates and explains their settings. The editor shows a valid candidate and later improvements. You can adjust it and save it to **My presets**.
 
+The [next version of PRISM](PRISM_MATCH_QUALITY.md) asks a second question: does the preset still sound like the same instrument on a different melody? **Factory** will find presets by sound, including presets from newly installed Soundpacks. **From scratch** will try different ways to build the instrument. **Best Match** will play both sets of suggestions through the synth and put the closest sounds first.
+
 ## Background
 
 To recreate a synth by ear, [isolate the part](https://hqrips.miraheze.org/wiki/Recreating_synths) and listen for the oscillator waveform, filter type, and cutoff. Then listen for the envelope, modulation, unison and detune, and effects. A [spectrum analyzer and A/B playback](https://unison.audio/how-to-recreate-your-favorite-sounds/) show and play the differences as you change the controls.
@@ -201,7 +203,7 @@ At the same 300-second match deadline, each mode must complete more candidate ev
 
 ## Delivery
 
-The proposed [next matching phase](PRISM_MATCH_QUALITY.md) adds **Best Match** and tests the saved sound on a different passage. The current modes and defaults stay in effect until that phase passes its listening test.
+The [next model design](../design/phase-68-prism-match-quality.md) explains what to train after engine parity improves. The current modes and defaults stay in effect until that phase passes its listening test.
 
 PRISM uses editable fields and host state readback from [Phase 4](https://github.com/sabbour/solstice/issues/6). The [preset library](https://github.com/sabbour/solstice/issues/57) supplies optional factory candidates and **Save As**.
 
