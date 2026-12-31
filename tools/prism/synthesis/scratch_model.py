@@ -1021,6 +1021,8 @@ def decode(continuous, categorical, topology, active_logits, contract):
             parent = ident[:-5] + " Enabled"
             if selected.get(parent) == "1":
                 masks[ident] = True
+                if ident in ("Source 1 Type", "Source 2 Type") and selected[ident] == "2":
+                    masks[ident[:-5] + " Level"] = True
     for _ in range(len(contract["outputs"])):
         for output in contract["outputs"]:
             ident = output["id"]

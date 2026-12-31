@@ -106,6 +106,8 @@ From scratch rejects unsupported schema or vocabulary hashes and incompatible ON
 The package and native loader accept the bundled training schema pair and the current schema pair. They reject mixed revisions. The effects routing and Voice Count edits leave all 58 model outputs unchanged.
 The enabled choice for a source, filter, or effect owns its Type choice. The separate active head cannot hide that type. A disabled parent still hides its Type, and a pin keeps its supported value.
 
+For an enabled Noise source, **From scratch** uses the predicted Level even when the model marks it inactive. PRISM adjusts that level during refinement unless you pin it.
+
 When **Effects Bypass** is on, **From scratch** keeps the effect settings but skips them during refinement. PRISM still refines active source controls that you did not pin.
 
 When PRISM can adjust both a wavetable and a noise source, **From scratch** tries one cleaner mix in place of a random candidate. It lowers noise, filter drive and wet effect levels. It also shortens long unsynced amplitude envelopes to suit the notes. The same score decides whether the mix wins. Pinned controls keep their values and the render budget stays the same.
