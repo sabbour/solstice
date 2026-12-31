@@ -682,15 +682,15 @@ class ScratchModelTests(unittest.TestCase):
         self.assertEqual(result["Effect 3 Type"]["missing"]["train"], ["0", "4", "5"])
         self.assertEqual(result["Effect 1 Room Reverb Dry / Wet"]["active"]["train"], 0)
 
-    @unittest.skipUnless(importlib.util.find_spec("torch"), "requires PyTorch")
     def test_initial_wavetable_position_and_filter_drive_decode_with_dependencies(self):
-        import torch
         data = contract()
-        model = scratch.model_setup(data)
-        features = torch.zeros(1, 200, 2, 128)
-        valid = torch.tensor([100])
-        outputs = [tensor[0].detach().numpy() for tensor in model(features, valid)]
-        outputs[3][:] = 10
+        groups = scratch.groups(data)
+        outputs = [np.full(len(groups["continuous"]), .5),
+                   np.zeros(sum(len(item["choices"]) for item in groups["categorical"])),
+                   np.zeros(sum(len(item["choices"]) for item in groups["topology"])),
+                   np.full(len(data["outputs"]), 10)]
+        position = next(i for i, item in enumerate(data["outputs"]) if item["id"] == "Source 1 Wavetable Position")
+        outputs[3][position] = -10
         continuous = scratch.groups(data)["continuous"]
         for ident in ("Source 1 Wavetable Position", "Filter 1 Drive"):
             outputs[0][next(i for i, item in enumerate(continuous) if item["id"] == ident)] = .75
@@ -717,6 +717,7 @@ class ScratchModelTests(unittest.TestCase):
         self.assertTrue(masks["Filter 1 Drive"])
         self.assertEqual(values["Source 1 Wavetable Position"], .75)
         self.assertEqual(values["Filter 1 Drive"], .75)
+        outputs[3][position] = 10
         outputs[1][asset_offset:asset_offset+6] = [10, -10, -10, -10, -10, -10]
         outputs[1][filter_type_offset] = -10
         outputs[1][filter_type_offset+2] = 10

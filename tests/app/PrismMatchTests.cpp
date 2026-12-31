@@ -2437,6 +2437,42 @@ TEST_CASE("PRISM From scratch keeps detected pitch unless the user pins Source 1
     }
 }
 
+TEST_CASE("PRISM From scratch uses the wavetable after pins to select Position")
+{
+    const auto vocabulary = std::filesystem::path(SOLSTICE_SOURCE_DIR) / "tools" / "prism" / "scratch-model.json";
+    const std::string position = "Source 1 Wavetable Position";
+    const std::string asset = "Source 1 Wavetable Asset";
+    const auto head = scratchHead(position);
+    auto prediction = scratchFixture();
+    prediction.continuous[head.offset] = 0.25F;
+    prediction.active[head.active] = -10.0F;
+    const auto sine = app::decodePrismScratchPrediction(vocabulary, prediction);
+    REQUIRE(sine.document);
+    scratchSelect(prediction.categorical, asset, 5);
+    const auto morph = app::decodePrismScratchPrediction(vocabulary, prediction);
+    REQUIRE(morph.document);
+    CHECK(value(*morph.document, position) == "0.25");
+    CHECK(std::count(morph.controls.begin(), morph.controls.end(), position) == 1);
+
+    prediction.active[head.active] = 10.0F;
+    const auto pinnedSine = app::decodePrismScratchPrediction(vocabulary, prediction, sine.document, {asset});
+    REQUIRE(pinnedSine.document);
+    CHECK(pinnedSine.document->wavetableSlots().front().id.value == "sine");
+    CHECK(value(*pinnedSine.document, position) == value(*sine.document, position));
+    CHECK(std::count(pinnedSine.controls.begin(), pinnedSine.controls.end(), position) == 0);
+
+    prediction = scratchFixture();
+    const auto source = setValue(morph.document, position, "0.75");
+    const auto pinnedMorph = app::decodePrismScratchPrediction(vocabulary, prediction, source, {"Source 1 Wavetable"});
+    REQUIRE(pinnedMorph.document);
+    CHECK(pinnedMorph.document->wavetableSlots().front().id.value == "scratch-morph");
+    CHECK(value(*pinnedMorph.document, position) == "0.5");
+    CHECK(std::count(pinnedMorph.controls.begin(), pinnedMorph.controls.end(), position) == 1);
+    const auto pinnedBoth = app::decodePrismScratchPrediction(vocabulary, prediction, source, {asset, position});
+    REQUIRE(pinnedBoth.document);
+    CHECK(value(*pinnedBoth.document, position) == "0.75");
+}
+
 TEST_CASE("PRISM From scratch enabled parents own type choices even when their active heads are off")
 {
     const auto vocabulary = std::filesystem::path(SOLSTICE_SOURCE_DIR) / "tools" / "prism" / "scratch-model.json";
