@@ -312,9 +312,27 @@ TEST_CASE("the standalone native engine passes local MIDI separately and applies
         CHECK(a.getSample (1, frame) == b.getSample (1, frame));
     }
     CHECK(a.getMagnitude (0, 512) > 0);
-    auto filtered = standalone();
-    setStandalone (*filtered, 1.0F, 0.5F);
-    auto master = midi ({{0, true, 60, 96, 1}}, 0, 512);
-    filtered->processBlock (a, master);
-    CHECK(a.getMagnitude (0, 512) == 0);
+}
+
+TEST_CASE("standalone MPE accepts both endpoints and only the selected members")
+{
+    for (const auto mode : {synth::MidiChannelMode::Lower, synth::MidiChannelMode::Upper})
+    {
+        const auto magnitude = [mode] (const int channel)
+        {
+            auto engine = standalone();
+            engine->setMidiLayout ({mode, 1});
+            setStandalone (*engine, 1.0F, 0.5F);
+            juce::AudioBuffer<float> audio (2, 512);
+            auto note = midi ({{0, true, 60, 96, channel}}, 0, 512);
+            engine->processBlock (audio, note);
+            return audio.getMagnitude (0, 512);
+        };
+        const bool lower = mode == synth::MidiChannelMode::Lower;
+        CAPTURE(lower);
+        CHECK(magnitude (1) > 0);
+        CHECK(magnitude (16) > 0);
+        CHECK(magnitude (lower ? 2 : 15) > 0);
+        CHECK(magnitude (lower ? 3 : 14) == 0);
+    }
 }
