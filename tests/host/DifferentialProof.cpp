@@ -1134,9 +1134,22 @@ synth::PerformanceSnapshot performanceSnapshot (
 RenderResult renderNative (
     const synth::RuntimePreset& preset,
     const std::vector<solstice::host::MidiRenderEvent>& events,
-    const synth::PerformanceSnapshot& performance)
+    const synth::PerformanceSnapshot& performance,
+    bool primeWavetable = false)
 {
     const auto processor = std::make_unique<synth::PresetProcessor> (preset, renderRate);
+    if (primeWavetable && std::any_of (preset.sources.begin(), preset.sources.end(), [] (const auto& source)
+        {
+            return source.enabled && source.config.wavetable != nullptr && source.config.wavetable->id == "sine";
+        }))
+    {
+        // The reference applies the table, renders one empty block, then applies the same preset.
+        static_assert (synth::StereoBlock::frames == blockSize);
+        const auto previous = std::make_unique<synth::PresetProcessor> (preset, renderRate);
+        synth::StereoBlock silence;
+        previous->processBlock (silence, nullptr, 0, blockSize, performance);
+        processor->adoptVoicesFrom (*previous);
+    }
     const auto adapter = std::make_unique<synth::PresetProcessorAdapter> (*processor);
     const synth::MidiChannelLayout layout {
         synth::MidiChannelMode::Lower, differential::mpeMemberChannels
@@ -7563,7 +7576,8 @@ TEST_CASE("run the cross-family differential campaign")
             const auto performance = performanceSnapshot (definition.performance);
             for (std::size_t run = 0; run < repeats; ++run)
             {
-                native.renders.push_back (renderNative (*compiled.preset, midi, performance));
+                native.renders.push_back (renderNative (
+                    *compiled.preset, midi, performance, definition.source == CaseSource::Wavetable));
                 native.hash.push_back (hashRender (native.renders.back()));
                 native.latency.push_back (0);
             }
