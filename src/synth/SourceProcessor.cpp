@@ -1476,6 +1476,7 @@ private:
         cycles = {};
         wavetableBands.clear();
         pulseCycle.clear();
+        trailingPulse = table != nullptr && table->id == "pulse";
         if (table == nullptr || table->waveformCount() == 0)
             return;
         cycleLength = table->cycleLength;
@@ -1501,13 +1502,12 @@ private:
                     return route.destination
                         == RuntimeModulationDestination::WavetablePosition;
                 });
-        // Equator 1 code 0 is the same pulse at the height of its built-in table.
-        const bool pulse = table->id == "pulse"
+        const bool pulse = trailingPulse
             || (config.wavetablePulse && table->id == "0");
         if (pulse)
         {
             const auto height = std::abs (table->samples.front());
-            const auto offset = table->id == "pulse"
+            const auto offset = trailingPulse
                 ? height * (2.0F * config.wavetablePulseWidth - 1.0F) : 0.0F;
             pulseCycle.resize (cycleLength);
             for (std::size_t index = 0; index < cycleLength; ++index)
@@ -1515,6 +1515,9 @@ private:
                     static_cast<double> (index) / static_cast<double> (cycleLength)
                         < config.wavetablePulseWidth
                     ? height - offset : -height - offset;
+            // The built-in pulse falls at the cycle boundary. Equator 1 code 0 rises there.
+            if (trailingPulse)
+                std::reverse (pulseCycle.begin(), pulseCycle.end());
         }
         cycles = selectCycles (
             pulse ? pulseCycle.data() : table->samples.data(),
@@ -3666,10 +3669,12 @@ private:
                     if (warped < 0.0)
                         warped += 1.0;
                 }
-                const auto width = voice.wavetablePulseWidth;
                 if (config.wavetablePulse)
                 {
-                    const auto baseWidth = config.wavetablePulseWidth;
+                    const auto width = trailingPulse
+                        ? 1.0F - voice.wavetablePulseWidth : voice.wavetablePulseWidth;
+                    const auto baseWidth = trailingPulse
+                        ? 1.0F - config.wavetablePulseWidth : config.wavetablePulseWidth;
                     warped = width <= 0.0F ? baseWidth
                         : width >= 1.0F ? 0.0F
                         : warped < width
@@ -3923,6 +3928,7 @@ private:
     std::size_t cycleLength = 0;
     std::vector<float> wavetableBands;
     std::vector<float> pulseCycle;
+    bool trailingPulse = false;
     std::vector<RuntimeModulationRoute> noteRoutes;
     std::array<bool, runtimeDestinationCount> ampRoutes {};
     std::array<bool, runtimeDestinationCount> dynamicRoutes {};

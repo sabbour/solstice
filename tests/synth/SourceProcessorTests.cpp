@@ -9729,6 +9729,19 @@ TEST_CASE("pulse width sets the duty cycle of the native pulse waveform")
     const auto mean = std::accumulate (quarter.left.begin(), quarter.left.end(), 0.0) / quarter.left.size();
     CHECK(std::abs (mean) < 0.02 * rms (quarter.left));
     CHECK(rms (quarter.left) < rms (half.left));
+
+    config.wavetablePulse = true;
+    config.wavetablePulseWidth = 0.25F;
+    constexpr auto period = 128;
+    const std::vector<MidiEvent> a4 {{MidiEvent::Type::NoteOn, 0, 69, 127}};
+    const auto pulse = render (config, a4, period, 440.0 * period);
+    CHECK(pulse.left[period / 8] < 0.0F);
+    CHECK(pulse.left[7 * period / 8] > 0.0F);
+
+    table.id = "0";
+    const auto legacy = render (config, a4, period, 440.0 * period);
+    CHECK(legacy.left[period / 8] > 0.0F);
+    CHECK(legacy.left[7 * period / 8] < 0.0F);
 }
 
 TEST_CASE("Granular BPM Sync uses tempo for grain launches")

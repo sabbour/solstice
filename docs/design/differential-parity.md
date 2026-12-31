@@ -118,7 +118,9 @@ A `silence-pass` shows that both engines are silent. It does not show that a set
 
 The source matrix keeps ten intentional silence checks separate from field evidence. These are Wavetable Enabled 0, Level 0 and Mute 1, Sampler Start Offset 1, and the six Wavetable no-send slots. Each case records `expectedSilence`; all reference and native repeat peaks must stay at or below `1/32768`. An unexpected silent reference fails, and a silent case or control never earns an `audible-pass`. The first audible value becomes the field control when an earlier value is intentionally silent. A field with only one audible value has no audible field proof. Other campaigns keep their own silence rules.
 
-The frozen Pulse Width cases use the installed Digital table. It sounds the same at all three widths. The separate `active pulse width moves both engines in the same direction` host test selects the built-in `pulse` waveform and compares 25% and 50% widths. It uses the source sweep MIDI and two repeats per engine. The first metric that changes in Equator2 must also change in Solstice in the same direction. This test adds no row to the frozen matrix.
+The frozen Pulse Width cases use the installed Digital table. It sounds the same at all three widths. The separate `active pulse width moves both engines in the same direction` host test selects the built-in `pulse` waveform and compares 25% and 50% widths. It uses the source sweep MIDI and two repeats per engine. The default Wavetable anchor runs before and after the pair. Each width must also pass the strict comparison without anchor spread because that spread can hide a pulse phase error.
+
+The test checks direction with and without the measured load history. In each comparison, the first metric that changes in Equator2 must also change in Solstice in the same direction. This test adds no row to the frozen matrix.
 
 ### Turn a mismatch into two regressions
 
