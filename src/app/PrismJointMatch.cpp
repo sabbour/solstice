@@ -2438,6 +2438,10 @@ PrismScratchDecoded scratchDecode(const std::filesystem::path& vocabulary, const
             if (! route)
                 return invalid("The PRISM From scratch route cannot be written: " + id);
             document = route;
+            // Match the training envelope before restoring pins outside the model outputs.
+            if (id == "Envelope 2:0->Filter 1:0" && enabled("Filter 1 Enabled") && values.at(id) != 0.0
+                && (! write("Envelope 2 Attack", "0.0") || ! write("Envelope 2 Sustain", "0.0")))
+                return invalid("The PRISM From scratch filter envelope cannot be written.");
             continue;
         }
         if (! active[id]) {
