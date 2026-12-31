@@ -4722,11 +4722,7 @@ float PresetProcessor::modulationSourceValue (
             ? 0.0F : values.lift[route.sourceTarget];
     case RuntimeModulationSource::Keytracking:
         return voice == nullptr ? 0.0F
-            : std::clamp (evaluateModulationCurve (
-                keytracking[route.sourceTarget].curve,
-                std::clamp (static_cast<float> (
-                    voice->note + keytracking[route.sourceTarget].noteShift) / 120.0F, 0.0F, 1.0F)),
-                0.0F, 1.0F);
+            : keytracking[route.sourceTarget].amount (voice->note);
     case RuntimeModulationSource::Randomise:
         if (voice == nullptr)
             return 0.0F;

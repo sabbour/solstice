@@ -381,6 +381,9 @@ struct RuntimeKeytracking
     ModulationCurve curve;
     /** Semitones that Octave Shift and Transpose add to the played note before the curve. */
     int noteShift = 0;
+
+    /** Any thread can read this immutable curve. Returns the clamped amount, or zero for an empty curve. */
+    [[nodiscard]] float amount (int note) const noexcept;
 };
 
 /** Selects the playback state of one Multi-mod lane. */

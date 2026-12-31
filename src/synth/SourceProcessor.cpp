@@ -2475,13 +2475,7 @@ private:
         case RuntimeModulationSource::Keytracking:
             if (config.keytracking == nullptr || route.sourceTarget >= 4)
                 return 0.0F;
-            // Studio Player limits the interpolated Keytracking amount to 0 to 1.
-            return std::clamp (evaluateModulationCurve (
-                config.keytracking[route.sourceTarget].curve,
-                std::clamp (static_cast<float> (
-                    values.note + config.keytracking[route.sourceTarget].noteShift) / 120.0F,
-                    0.0F, 1.0F)),
-                0.0F, 1.0F);
+            return config.keytracking[route.sourceTarget].amount (values.note);
         case RuntimeModulationSource::Randomise:
             if (route.sourceTarget >= values.randomise.size())
                 return 0.0F;

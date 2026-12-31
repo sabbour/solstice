@@ -36,7 +36,7 @@ At a same-rate settings swap, `adoptVoicesFrom` transfers the continuing notes a
 
 The worker selects `KEYTRACKING1` through `KEYTRACKING4` by number, not file order. It copies 2 to 16 finite pitch and amount pairs in `[0,1]` with strictly increasing pitches. A missing or ambiguous active block, unsupported mode or invalid point returns a diagnostic. The worker never sorts, truncates or repairs imported data.
 
-The voice samples the curve at `min(note / 120.0, 1.0)` on a strike. An adopted voice samples a changed curve with its original key. The evaluator interpolates adjacent amounts and holds the end values. It passes the result through the connection once. The [mode](../specs/MODULATION_SOURCES.md#keytracking) selects the operation on the destination.
+The voice samples the curve at `clamp(note / 127.0, 0.0, 1.0)` on a strike. Direct controls and modulation sources use the same position. An adopted voice samples a changed curve with its original key. The evaluator interpolates adjacent amounts and holds the end values. It passes the result through the connection once. The [mode](../specs/MODULATION_SOURCES.md#keytracking) selects the operation on the destination.
 
 The [manual](https://roli.com/eu/manuals/equator2) names four modes but does not map their stored numbers. Paired exports must identify each code, including `2`. A flat curve with positive and negative Strike offsets distinguishes addition, scale and limits. Measure the mode alone and with a second mode in both orders. Block unproven combinations instead of treating every mode as Add.
 

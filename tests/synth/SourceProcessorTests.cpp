@@ -11543,6 +11543,45 @@ TEST_CASE("Equator 1 semitone tuning selects the sampler region")
     CHECK_FALSE(hasAudio (samples ("-1", "-2", "0", 60)));
 }
 
+TEST_CASE("Keytracking uses the full MIDI range for direct and envelope routes")
+{
+    const GeneratedAssets assets;
+    auto bytes = *graphDocument (0x01U, "1", "0", "0", {
+        {"Filter 1 Enabled", "1"}, {"Filter 1 Cutoff", "0.1"},
+        {"Envelope 2 Level", "1"}, {"Envelope 2 Attack", "0"},
+        {"Envelope 2 Decay", "0.02"}, {"Envelope 2 Sustain", "0"}
+    })->bytes();
+    const auto start = bytes.find ("<KEYTRACKING1 ");
+    const auto end = bytes.find ("</KEYTRACKING1>", start);
+    REQUIRE(end != std::string::npos);
+    bytes.replace (start, end - start,
+        "<KEYTRACKING1 mode=\"0\"><NODE pitch=\"0\" amount=\"0\"/>"
+        "<NODE pitch=\"0.568\" amount=\"0\"/><NODE pitch=\"1\" amount=\"1\"/>");
+    SUBCASE("Pan")
+    {
+        bytes.insert (bytes.find ("</MODMATRIX>"), connection ("Keytracking 1:0", "Source 1:3"));
+    }
+    SUBCASE("Envelope 2 Decay")
+    {
+        bytes.insert (bytes.find ("</MODMATRIX>"),
+            connection ("Keytracking 1:0", "Envelope 2:1", "0.2")
+            + connection ("Envelope 2:0", "Filter 1:0", "0.8"));
+    }
+    const auto parsed = preset::parse (std::move (bytes));
+    REQUIRE(parsed.valid());
+    const auto compiled = compileRuntimePreset (*parsed.document, assets);
+    REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*parsed.document));
+    const auto play = [&] (int note)
+    {
+        auto event = graphNote;
+        event.note = note;
+        return routeTimeline (*compiled.preset, 4096, {event}).left;
+    };
+    CHECK(play (68) == play (72));
+    CHECK(play (72) != play (73));
+    CHECK(play (120) != play (127));
+}
+
 TEST_CASE("Keytracking keeps the note result per voice")
 {
     const GeneratedAssets assets;
