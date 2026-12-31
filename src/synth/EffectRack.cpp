@@ -2181,11 +2181,12 @@ struct DelayState
         if (modelType == 1)
             holdFrames = static_cast<int> (
                 32.0 / (1.0 + 15.0 * unit (values[6], 1.0)));
-        tone = detail::Biquad (
-            detail::BiquadResponse::Lowpass,
-            detail::frequencyAngle (
-                1000.0 + 6500.0 * unit (values[6], 1.0), rate),
-            butterworth);
+        else if (modelType == 2)
+            tone = detail::Biquad (
+                detail::BiquadResponse::Lowpass,
+                detail::frequencyAngle (
+                    1000.0 + 6500.0 * unit (values[6], 1.0), rate),
+                butterworth);
         width = unit (values[7], 1.0);
         wet.fill (unit (values[8], 0.5));
         dry.fill (1.0 - wet[0]);
