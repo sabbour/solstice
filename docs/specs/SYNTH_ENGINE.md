@@ -68,6 +68,8 @@ An FM input adds the first channel of the selected source to the Wavetable phase
 
 Ring modulation takes both sources after Source Level and filtering but before Pan. It multiplies the two left channels together and the two right channels together. At full amount, the Ring Mod buses receive 1.4 times each product. The shortest routed attack applies the linear ramp once to each product. A source selected as its own ring modulator has no ring effect.
 
+With Pitch Keytracking on, the Sampler adds Octave Shift, Transpose and rounded Coarse to the played key before it selects a region. For example, key 72 with Coarse at −12 semitones selects the same sample as key 60 with Coarse at zero. Fine and live pitch changes do not select another region.
+
 The Sampler source reads its local sample set and applies start offset and level. Some instruments have velocity layers with overlapping ranges, such as 53 to 102 and 79 to 122. Equator2 then plays every region that holds the note key and velocity, each at full gain. For Attack - Mallets, Solstice now matches Equator2 within 0.2 dB at velocity 40, 64, 90, 100, 110 and 127. One note plays up to four regions.
 
 The Granular source also reads a local sample set. It measures grain size as a multiple of the interval between launches. Position selects a start in the sample after the engine reserves one nominal grain length, up to 99.9% of the sample. A reverse grain starts that length farther into the sample. Pitch changes the read speed, not the start range.

@@ -11594,6 +11594,29 @@ TEST_CASE("Equator 1 Sampler Level scales routes before Keytracking")
     CHECK(level ("2", "1") == doctest::Approx (plain).epsilon (0.001));
 }
 
+TEST_CASE("Equator2 sampler region selection follows stored semitone tuning with pitch keytracking")
+{
+    const GeneratedAssets assets;
+    const auto samples = [&] (int note, const char* coarse, const char* octave, const char* transpose,
+                              const char* tracking = "1")
+    {
+        const auto document = graphDocument (0x10U, "0", "0", "0", {
+            {"Source 5 Coarse", coarse}, {"Source 5 Pitch Keytracking Enabled", tracking},
+            {"Octave Shift", octave}, {"Transpose", transpose}});
+        const auto compiled = compileRuntimePreset (*document, assets);
+        REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*document));
+        auto event = graphNote;
+        event.note = note;
+        return renderGraph (*compiled.preset, &event, 1).left;
+    };
+    const auto middleC = samples (60, "0", "0", "0");
+    REQUIRE(hasAudio (middleC));
+    CHECK(samples (72, "-0.25", "0", "0") == middleC);
+    CHECK(samples (58, "0.25", "-1", "2") == middleC);
+    CHECK_FALSE(hasAudio (samples (60, "-0.25", "0", "0")));
+    CHECK(hasAudio (samples (60, "-0.25", "0", "0", "0")));
+}
+
 TEST_CASE("Equator 1 semitone tuning selects the sampler region and playback pitch")
 {
     const GeneratedAssets assets;

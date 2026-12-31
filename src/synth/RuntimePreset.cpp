@@ -2682,7 +2682,8 @@ static RuntimePresetResult compileParameters (const preset::PresetDocument& docu
         if (legacy && (runtime.sources[i].config.source == SourceType::WavetableAsset
                        || runtime.sources[i].config.source == SourceType::Sampler))
             runtime.sources[i].config.coarseValue = runtime.sources[i].coarseSemitones / 48.0F;
-        if (legacy && runtime.sources[i].config.source == SourceType::Sampler)
+        if (runtime.sources[i].config.source == SourceType::Sampler
+            && runtime.sources[i].config.pitchKeytracking)
             runtime.sources[i].config.samplerKeyShift = presetKeyShift (parameters)
                 + static_cast<int> (runtime.sources[i].coarseSemitones);
         runtime.sources[i].config.filter = compileFilter (
