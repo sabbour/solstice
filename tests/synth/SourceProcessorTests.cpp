@@ -10385,6 +10385,24 @@ struct SineWavetableAssets final : AssetResolver
     DecodedWavetable table;
 };
 
+TEST_CASE("full unison spread keeps the root on the left and raises the second oscillator")
+{
+    const SineWavetableAssets assets;
+    SourceProcessorConfig config;
+    config.source = SourceType::WavetableAsset;
+    config.wavetable = &assets.table;
+    config.wavetableUnison = 2;
+    config.wavetableDetune = 1.0F;
+    config.wavetableStereoSpread = 1.0F;
+    constexpr auto period = 128;
+    const auto audio = render (config, {{MidiEvent::Type::NoteOn, 0, 69, 127}},
+                               21 * period, 440.0 * period);
+    // At 5% detune the right channel gains a quarter cycle in five root cycles.
+    CHECK(std::abs (audio.left[5 * period]) < 0.01 * rms (audio.left));
+    CHECK(audio.right[5 * period] > rms (audio.right));
+    CHECK(std::abs (audio.right[20 * period]) < 0.01 * rms (audio.right));
+}
+
 std::shared_ptr<const preset::PresetDocument> sineWavetables (
     std::shared_ptr<const preset::PresetDocument> document, int lastSlot)
 {
