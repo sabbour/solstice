@@ -320,6 +320,7 @@ TEST_CASE("both editor profiles create Dreamy after the player accepts the repla
         const auto before = engine.performance;
         editor::EditorPlatform platform;
         platform.profile = profile;
+        platform.paths.factoryPresets = std::filesystem::current_path() / "missing-dreamy-library";
         editor::EditorView view;
         editor::EditorController controller(engine, platform);
         controller.attach(view);
