@@ -326,7 +326,8 @@ bool operator==(const PerformanceSettings& a, const PerformanceSettings& b) noex
     return a.chords == b.chords && a.root == b.root && a.scale == b.scale && a.shapes == b.shapes && a.bass == b.bass
         && a.invert == b.invert && a.strum == b.strum && a.subdivision == b.subdivision && a.arpeggiator == b.arpeggiator
         && a.patternId == b.patternId && a.layers == b.layers && a.swing == b.swing && a.hold == b.hold && a.sync == b.sync
-        && a.freeBeatMs == b.freeBeatMs && a.gridStart == b.gridStart && a.effects == b.effects && a.pads == b.pads;
+        && a.freeBeatMs == b.freeBeatMs && a.gridStart == b.gridStart && a.routes == b.routes
+        && a.effects == b.effects && a.pads == b.pads;
 }
 
 const std::array<const char*, 19>& performanceScaleNames()

@@ -42,7 +42,14 @@ ui::PerformanceSettings performanceSettings(const synth::PerformanceConfig& conf
     result.arpeggiator = config.arpeggiator;
     result.patternId = config.patternId;
     for (std::size_t index = 0; index < config.layers.size(); ++index)
+    {
         result.layers[index] = layerSettings(config.layers[index]);
+        for (std::size_t slot = 0; slot < config.routes[index].size(); ++slot)
+        {
+            const auto& route = config.routes[index][slot];
+            result.routes[index][slot] = { static_cast<int>(route.source), route.amount, route.bypassed };
+        }
+    }
     result.swing = config.swing;
     result.hold = config.hold;
     result.sync = config.sync;
@@ -76,7 +83,14 @@ synth::PerformanceConfig performanceConfig(const ui::PerformanceSettings& settin
     result.arpeggiator = settings.arpeggiator;
     result.patternId = settings.patternId;
     for (std::size_t index = 0; index < result.layers.size(); ++index)
+    {
         result.layers[index] = arpLayer(settings.layers[index]);
+        for (std::size_t slot = 0; slot < result.routes[index].size(); ++slot)
+        {
+            const auto& route = settings.routes[index][slot];
+            result.routes[index][slot] = { static_cast<synth::ArpSource>(route.source), route.amount, route.bypassed };
+        }
+    }
     result.swing = settings.swing;
     result.hold = settings.hold;
     result.sync = settings.sync;

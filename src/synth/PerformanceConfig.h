@@ -109,6 +109,29 @@ struct ArpLayer
     int gate = 50;
 };
 
+/** Stable project IDs for the source lanes of a pattern route. */
+enum class ArpSource
+{
+    None, Math1, Math2, Math3, Math4, Lfo1, Lfo2, Lfo3, Lfo4, Lfo5,
+    MultiMod1, MultiMod2, Press1, Press2, Press3, Press4
+};
+
+/** One owned route. Any thread can copy or compare it without failure. */
+struct ArpRoute
+{
+    ArpSource source = ArpSource::None;
+    int amount = 0;
+    bool bypassed = false;
+
+    bool operator== (const ArpRoute& other) const noexcept
+    {
+        return source == other.source && amount == other.amount && bypassed == other.bypassed;
+    }
+};
+
+/** The project stores routes in Rate, Gate, Hits and Offset order. */
+inline constexpr std::array<int, 4> arpRouteLimits {16, 99, 32, 32};
+
 /** One complete instrument setting. The caller owns it. Any thread can copy it without failure. */
 struct PerformanceConfig
 {
@@ -117,6 +140,7 @@ struct PerformanceConfig
     int patternId = 0;
     std::array<ArpLayer, 3> layers {{ {24, 0, 8, ArpFeel::Triplet, -1, 1, ArpOrder::AsPlayed, 50},
         {}, {} }};
+    std::array<std::array<ArpRoute, arpRouteLimits.size()>, 3> routes {};
     int swing = 0;
     bool hold = false;
     bool sync = true;
