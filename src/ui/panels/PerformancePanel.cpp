@@ -324,6 +324,8 @@ bool operator==(const PerformancePadSettings& a, const PerformancePadSettings& b
 bool operator==(const PerformanceSettings& a, const PerformanceSettings& b) noexcept
 {
     return a.chords == b.chords && a.root == b.root && a.scale == b.scale && a.shapes == b.shapes && a.bass == b.bass
+        && a.chordPress == b.chordPress && a.chordGlide == b.chordGlide && a.chordSlide == b.chordSlide
+        && a.chordStrike == b.chordStrike && a.chordLift == b.chordLift
         && a.invert == b.invert && a.strum == b.strum && a.subdivision == b.subdivision && a.arpeggiator == b.arpeggiator
         && a.patternId == b.patternId && a.layers == b.layers && a.swing == b.swing && a.hold == b.hold && a.sync == b.sync
         && a.freeBeatMs == b.freeBeatMs && a.gridStart == b.gridStart && a.routes == b.routes

@@ -810,6 +810,35 @@ TEST_CASE("Smart Chord Press adds one scale seventh and respects shared pitches"
     CHECK(notes.back().event.performanceSerial == notes[3].event.performanceSerial);
 }
 
+TEST_CASE("Native chord Glide reads the player bend range and transport stop clears Lift and Strike")
+{
+    auto runtime = runtimeFixture();
+    auto processor = std::make_unique<PresetProcessor> (*runtime, 48000.0);
+    PerformanceSnapshot performance;
+    performance.config.chords = dreamySmartChords();
+    performance.bendRange = 2;
+    performance.transport.playing = true;
+    StereoBlock output;
+    PerformanceActivity activity;
+    const MidiEvent start[] {note (0, 60, 127), gesture (MidiEvent::Type::PitchBend, 8400, 1)};
+    processor->processBlock (output, start, 2, 64, performance);
+    processor->performanceActivity (activity);
+    CHECK(activity.notes[1] == 0b1001);
+    const MidiEvent move[] {gesture (MidiEvent::Type::PitchBend, 12500), off (1, 60, 127), note (2, 62, 1, 3)};
+    processor->processBlock (output, move, 3, 64, performance);
+    processor->performanceActivity (activity);
+    CHECK(activity.notes[1] == 0b100000);
+    CHECK(activity.notes[0] == (std::uint64_t {1} << 62));
+    performance.transport.playing = false;
+    processor->processBlock (output, nullptr, 0, 64, performance);
+    processor->performanceActivity (activity);
+    CHECK(activity.notes == std::array<std::uint64_t, 2> {});
+    for (int block = 0; block < 20; ++block)
+        processor->processBlock (output, nullptr, 0, 512, performance);
+    processor->performanceActivity (activity);
+    CHECK(activity.notes == std::array<std::uint64_t, 2> {});
+}
+
 TEST_CASE("Smart Chords share tones and preserve independent MPE channels")
 {
     Harness h;
@@ -1522,6 +1551,42 @@ TEST_CASE("a silent layer keeps its phase until Hits are enabled")
     REQUIRE(layer.size() >= 2);
     CHECK(layer[0].frame == 6000);
     CHECK(layer[1].frame == 9000);
+}
+
+TEST_CASE("Chord Repeat takes the new gesture voicing on the next hit without changing the gate or beat")
+{
+    for (const auto block : {127U, 512U})
+    {
+        Harness h;
+        h.config = chords (true);
+        h.config.chords = dreamySmartChords();
+        h.config.layers[0].order = ArpOrder::ChordRepeat;
+        h.config.layers[0].gate = 75;
+        h.begin();
+        h.input (note (0, 60, 127));
+        h.play (6000, block);
+        h.key (gesture (MidiEvent::Type::PitchBend, 8500), 6000, block);
+        h.key (gesture (MidiEvent::Type::ChannelPressure, 108), 6001, block);
+        h.play (12001, block);
+        const auto events = h.notes (0);
+        REQUIRE(events.size() == 10);
+        for (std::size_t i = 0; i < 3; ++i)
+        {
+            CHECK(events[i].frame == 0);
+            CHECK(events[i + 3].frame == 9000);
+            CHECK(events[i + 3].event.performanceSerial == events[i].event.performanceSerial);
+        }
+        std::vector<int> next;
+        for (std::size_t i = 6; i < events.size(); ++i)
+        {
+            CHECK(events[i].frame == 12000);
+            next.push_back (events[i].event.note);
+        }
+        CHECK(next == std::vector<int> {60, 64, 69, 71});
+        h.key (off (0, 60, 127), 12001, block);
+        h.play (24001, block);
+        CHECK(h.notes (0).size() == 14);
+    }
 }
 
 TEST_CASE("Chord Repeat gates all held keys together and advances octaves on hits")

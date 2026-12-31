@@ -163,7 +163,8 @@ private:
     void pitches (Key& key) noexcept;
     bool voiceChord (Key& key) noexcept;
     void updateChord (Key& key, Emit emit) noexcept;
-    void addTones (Key& key, Emit emit, bool moving) noexcept;
+    enum class Attack { Rebuild, Strike, Gesture };
+    void addTones (const Key& key, Emit emit, Attack attack) noexcept;
     [[nodiscard]] std::size_t choices (std::size_t stream, std::array<Choice, toneCapacity>& output) const noexcept;
     [[nodiscard]] Choice choice (std::size_t stream, std::size_t layer, const ArpLayer& settings) noexcept;
     [[nodiscard]] long double beatSamples() const noexcept;
