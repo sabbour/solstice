@@ -39,6 +39,8 @@ If the pattern is silent, check that **Layer 1** has more than zero hits. If the
 
 ## Play a progression
 
+[Find all performance and tuning comparisons in the tutorial library](/guide/tutorial-library#performance-and-tuning).
+
 <LessonPlayer clip="arp" before="Triads" after="Triplets" />
 
 Listen to C and F with Smart Chords. Switch to **Triplets** to hear the same notes one at a time.

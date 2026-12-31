@@ -12,6 +12,8 @@ Solstice is a synthesizer for Windows. A synthesizer makes sound from the notes 
 
 ## Tutorials
 
+[Open the tutorial library](/guide/tutorial-library) for videos, effect demos, and audio comparisons.
+
 - [Build six synth patches](/guide/tutorials). Start with brass, an FM bass, or a pad that responds to pressure.
 - [Play with expression](/guide/tutorials#play-with-expression). Bend one note in a chord and change its tone.
 - [Play Smart Chords and arpeggios](/guide/perform#play-a-progression) or [pulse a chord at 128 BPM](/guide/perform#pulse-a-chord-at-128-bpm).

@@ -363,6 +363,13 @@ body {
   overflow-wrap: anywhere;
 }
 
+@media (min-width: 768px) and (max-width: 900px) {
+  #local-search .DocSearch-Button-Placeholder,
+  #local-search .DocSearch-Button-Keys {
+    display: none;
+  }
+}
+
 @media (max-width: 900px) {
   .studio {
     width: min(90%, 680px);

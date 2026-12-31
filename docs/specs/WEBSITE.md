@@ -34,11 +34,13 @@ The guide organizes tasks in the order that a user meets Solstice:
 
 Short videos beside the exercises show each control and play the result. Readers can start, pause, replay, and turn on English captions. The player waits for the reader to start the video so opening a guide does not download every lesson.
 
+The tutorial library groups videos by task. Readers can open a player, download the video and captions, or follow the written instructions. The library also links to the patch exercises, audio comparisons, and listening lab.
+
 ### Static search and navigation
 
 A static search index builds at compile time from all guide pages and headings. Visitors open search from the top bar and filter results inside the browser without a backend server.
 
-The top bar links to the guide, the Soundpack section, and the GitHub repository. A sidebar lists guide pages in workflow order.
+The top bar and guide sidebar both link to the tutorial library. Each guide with a video links back to its topic in the library.
 
 ### Visuals and captures
 

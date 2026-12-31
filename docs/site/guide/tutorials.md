@@ -4,6 +4,8 @@ import LessonPlayer from '../.vitepress/theme/LessonPlayer.vue'
 
 # Sound design tutorials
 
+[Browse the tutorial library](/guide/tutorial-library) for videos and audio comparisons.
+
 Build two brass sounds from the same pair of sawtooth waves. Try a triangle wave for bass. Then turn a soft pad into a sound for fast patterns.
 
 Select **Play** in any lesson. Switch between the two sounds while the phrase plays. The notes and playback position stay the same.

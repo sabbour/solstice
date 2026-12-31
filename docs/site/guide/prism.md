@@ -30,6 +30,8 @@ To try another model, finish or cancel the current job. Save any candidate you w
 
 ## Match a lead and shorten its release
 
+[Find related listening exercises in the tutorial library](/guide/tutorial-library#prism-and-the-listening-lab).
+
 <LessonPlayer clip="release" before="First match" after="Short lead" />
 
 Switch between the two patches as the notes play. Listen for the gap after each note.

@@ -6,6 +6,13 @@ import GuideVideo from '../.vitepress/theme/GuideVideo.vue'
 
 Effects change audio after the voice paths join. A delay adds echoes. A reverb adds a tail like the sound in a room. Each slot receives the output of the slot before it.
 
+In the [tutorial library](/guide/tutorial-library#effects-and-parallel-paths), compare effects with the original sound. Choose a demo by task:
+
+- [Add echoes or reverb](/guide/tutorial-library#delay-and-reverb)
+- [Compare Chorus, Flanger and Phaser](/guide/tutorial-library#chorus-flanger-and-phaser)
+- [Shape the tone](/guide/tutorial-library#distortion-eq-and-filter)
+- [Control the level](/guide/tutorial-library#dynamics-and-level)
+
 ## Add a room tail
 
 <GuideVideo clip="effects" title="Compare dry notes with Chorus and Room Reverb" />
@@ -36,6 +43,8 @@ Each lane processes active slots from left to right. An `Empty` slot passes audi
 
 ## Time, phase, and space
 
+### Delays
+
 <GuideVideo clip="delay" title="Set the gap and number of echoes with Simple Delay" />
 
 A delay stores audio and reads it back later. `Time` sets the gap between the input and the first repeat. Feedback returns part of the delayed signal to the input. Each trip through that loop creates a new repeat. Less feedback gives fewer audible repeats.
@@ -44,15 +53,21 @@ A delay stores audio and reads it back later. `Time` sets the gap between the in
 
 Left and right delay lengths set the timing on each side. The length link ties those settings together. Tempo sync uses beat divisions instead of seconds. `Ping Pong` sends successive repeats to alternating sides. `Crossover` controls the feed between sides, while `Width` controls the stereo span. High-pass and low-pass settings remove bass and treble from the effect signal.
 
+### Grain Delay
+
 `Grain Delay` breaks the signal into short pieces and repeats those pieces at different times. `Time` sets the delay, while `Feedback` sends part of the grain output back for more repeats. `Rate` governs the pace of the grains, and `Density` controls how full the grain texture sounds.
 
 `Pitch` shifts the grains together, and `Detune` adds pitch variation. `Tilt` shifts the amplitude contour of the grains. `Spread` distributes the grains, and `Width` controls the stereo span. Separate `Dry` and `Wet` levels balance the original and the grain output.
+
+### Chorus, Flanger and Phaser
 
 `Chorus` mixes the original with short copies whose delay times vary. As the delay time changes, the copies shift slightly in pitch. A `Flanger` uses a shorter variable delay. Its delayed copy mixes with the input to move a series of comb-filter dips through the spectrum. A `Phaser` uses frequency-dependent phase shifts instead of a single delay. The original and shifted signals cancel at selected frequencies as those shifts change.
 
 `Depth` sets the size of the sweep. `Rate` or `Speed` sets how often it repeats. A phase offset separates the timing of the sweeps, and stereo width changes their left-right separation. Feedback strengthens the peaks around the moving dips.
 
 In a flanger, `Position` sets the center of the delay sweep and `Mode` selects its operating response. In a phaser, `Pitch` sets the center of the sweep and `Resonance` emphasizes its response. `Stages` changes the number of phase-shift sections and thus the pattern of dips. `Sync` ties the sweep rate to the beat.
+
+### Reverb
 
 Reverb builds a dense pattern of reflections instead of distinct beats. The first reflections give cues about nearby surfaces. The dense tail gives a sense of space after the note stops. `Size` changes the scale of that space. `Room Reverb` gives the impression of a room. `Big Reverb` suits a longer, more diffuse tail.
 
@@ -62,15 +77,25 @@ In `Big Reverb`, early and late gains balance the first reflections against the 
 
 ## Dynamics, harmonics, and level
 
+### Compressor
+
 A compressor measures signal level and reduces gain when that level crosses its threshold. With a 4:1 ratio, a steady input 8 dB above threshold gives an output 2 dB above threshold before makeup gain. Attack sets how fast the gain reduction increases. Release sets how fast the gain returns after the signal gets quieter. A slower attack preserves more of the first peak.
 
 Input gain changes how often the compressor crosses its threshold. Output gain changes the level after compression. A dry and wet blend keeps part of the uncompressed input alongside the quieter peaks of the compressed signal.
 
+### Noise Gate
+
 A noise gate reduces gain below its threshold. A high threshold can cut the quiet end of a note. `Attack` controls how fast the gate opens. `Hold` keeps the gate open for a set time before `Release` closes it. `Hysteresis` separates the opening threshold from the closing threshold to prevent rapid switching. `High Pass` and `Low Pass` shape the frequency band that drives the gate detector.
+
+### EQ and Filter
 
 An `EQ` raises or lowers selected frequency bands. Each band has a center frequency, a gain, and a Q value that sets its width. Higher Q gives a narrower band. A `Filter` applies the selected response to the full lane signal, with the type-specific controls described in [Filters](/guide/filters).
 
+### Utility Gain
+
 `Utility Gain` scales the level of the signal. `Pan` shifts the left-right balance and `Width` changes the stereo span. `Output Config` sets how the effect sends the channels to the output. Left and right phase controls change how the channels combine.
+
+### Distortion and Bitcrusher
 
 `Simple Dist` and `Model Dist` alter the waveform through a nonlinear response. As the input level rises, the response changes the peaks and adds harmonics. `Bitcrusher` reduces digital resolution. Fewer amplitude levels give larger quantization steps. A lower sample rate adds alias tones when the audio exceeds half that rate.
 

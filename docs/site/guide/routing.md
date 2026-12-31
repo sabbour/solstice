@@ -57,6 +57,8 @@ You can edit supported sends, VCA levels, and **FILTER CONFIGURATION**. In **SER
 
 ## Examples
 
+In the tutorial library, watch [Routing](/guide/tutorial-library#routing) or [Parallel reverb](/guide/tutorial-library#parallel-reverb).
+
 ### Example: Hear what the filter adds
 
 <GuideVideo clip="routing" title="Blend a filtered sawtooth with the direct sound" />

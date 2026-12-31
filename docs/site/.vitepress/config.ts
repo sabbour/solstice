@@ -23,7 +23,8 @@ export default defineConfig({
     search: { provider: 'local' },
     nav: [
       { text: 'Home', link: '/' },
-      { text: 'User Guide', link: '/guide/', activeMatch: '^/guide/' },
+      { text: 'User Guide', link: '/guide/', activeMatch: '^/guide/(?!tutorial-library)' },
+      { text: 'Tutorials', link: '/guide/tutorial-library' },
       { text: 'Release Notes', link: '/release-notes' },
       { text: 'GitHub', link: repo }
     ],
@@ -33,8 +34,9 @@ export default defineConfig({
           text: 'Start Here',
           items: [
             { text: 'Overview', link: '/guide/' },
+            { text: 'Tutorial library', link: '/guide/tutorial-library' },
             { text: 'Hear your first note', link: '/guide/get-started' },
-            { text: 'Sound design tutorials', link: '/guide/tutorials' },
+            { text: 'Build six synth patches', link: '/guide/tutorials' },
             { text: 'Find and save presets', link: '/guide/find-and-save-presets' },
             { text: 'Play and audition', link: '/guide/play-and-audition' },
             { text: 'Troubleshoot', link: '/guide/troubleshoot' }
