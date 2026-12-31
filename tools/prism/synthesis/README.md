@@ -125,6 +125,46 @@ The wider search reduced the keyboard treble error but increased its decay error
 On the bass, feature retrieval increased the time-to-peak error from 66 to 116 ms.
 The two Basic Pitch comparisons use the original note files, not the later Large transcriptions.
 
+#### Learn a distance from numeric features
+
+Use the same local cache and probe for the held-preset comparison. Choose a new report path.
+
+```powershell
+$env:OPENBLAS_NUM_THREADS = '1'
+$env:OMP_NUM_THREADS = '1'
+python tools\prism\synthesis\factory_retrieval.py --cache $cache --presets $presets --metric --known 32 --replay 6 --output $report
+```
+
+The fit excludes all nine performances of each query preset. The search still covers all 1,042 presets.
+The classifier already knows these identities. It serves as the control for the installed library.
+The query uses a different four-note phrase, velocity and render seed from the index.
+
+The descriptor averages the first two 100 ms frames across strikes. It keeps the mid and side log-mel bands separate.
+It subtracts the loudest band and limits the range to ten natural log units. Each preset has one mean descriptor.
+The simple comparison centers these descriptors on the training mean and ranks them by cosine similarity.
+The trained comparison also scales them by the variation between performances of the same training preset.
+It adds 10% of the mean diagonal to the scatter matrix diagonal before the Cholesky solve.
+
+The `recall` rows give one-based ranks. The first six queries compare four starts per method on identical notes.
+The spectral score selects each winner before the second phrase. The `reopened` scores use that second phrase.
+
+| Method | First of 32 | First four | First 16 |
+| --- | ---: | ---: | ---: |
+| Bundled classifier | 25 | 29 | 31 |
+| Original feature distance | 2 | 6 | 11 |
+| Mean descriptor | 7 | 13 | 17 |
+| Trained distance | 12 | 13 | 19 |
+
+The descriptor accounts for the top-four improvement over the original feature distance.
+Training improves the first choice but does not close the gap to the classifier.
+
+The `cached_recall` rows use a separate fit. From the other 1,010 sorted identities, the experiment reserved every twelfth for development.
+It selected every fifth of the rest for evaluation. Both selections start at the first eligible identity.
+The fit excludes the 32 original queries and these 185 evaluation identities.
+The three queries per preset use cache variants 9 to 11: a melody, repeated strikes and a chord.
+The original distance found 228 of 555 in four starts. The mean descriptor found 247 and the trained distance found 462.
+These queries share the cache engine and familiar pitches. They do not predict the improvement on new notes.
+
 ### Compare Factory and Scratch starts
 
 `joint_precision.py` renders the same pilot notes through both models before refinement.

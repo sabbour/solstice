@@ -7,6 +7,39 @@ import factory_retrieval as search
 
 
 class FactoryRetrievalTests(unittest.TestCase):
+    def test_query_identities_change_gallery_but_not_fit(self):
+        rows = np.repeat([12, 30, 41], 9)
+        vectors = np.arange(54, dtype=float).reshape(-1, 2)
+        before = search.fit_metric(rows, vectors, [30])
+        vectors[rows == 30] *= 100
+        after = search.fit_metric(rows, vectors, [30])
+        np.testing.assert_array_equal(before[2], after[2])
+        np.testing.assert_array_equal(before[3], after[3])
+        self.assertFalse(np.array_equal(before[1], after[1]))
+        with self.assertRaisesRegex(ValueError, "nine performances"):
+            search.fit_metric(rows[1:], vectors[1:], [30])
+
+    def test_metric_discounts_variation_between_strikes_of_the_same_instrument(self):
+        rows = np.repeat([1, 2, 3, 4], 9)
+        vectors = np.repeat([[0., 1.], [0., -1.], [1., 1.], [6., -1.]], 9, axis=0)
+        vectors[:18, 0] = np.tile(np.arange(-4, 5), 2)
+        metric = search.fit_metric(rows, vectors, [3, 4])
+        raw, trained = search.metric_rank(metric, np.array([6., 1.]))
+        self.assertEqual(raw[0], 4)
+        self.assertEqual(trained[0], 3)
+
+    def test_metric_only_compares_four_starts_and_shares_overlapping_renders(self):
+        renderer = Mock()
+        keys = list(range(20))
+        notes = [[60, .1, .5]]
+        with patch.object(search, "compare", return_value=(keys, keys[3:])), \
+                patch.object(search, "score", return_value=None):
+            report = search.evaluate(None, keys, renderer, np.ones((24000, 2)), notes,
+                                     None, learned=keys[6:])
+        self.assertEqual(report["starts"], {"classifier4": keys[:4], "feature4": keys[3:7],
+                                            "learned4": keys[6:10]})
+        self.assertEqual(renderer.render.call_count, 10)
+
     def test_replay_opens_one_copy_per_frozen_winner_and_rejects_clipping(self):
         renderer = Mock()
         renderer.render.side_effect = [np.full((168000, 2), .3), np.full((168000, 2), 1.2)]

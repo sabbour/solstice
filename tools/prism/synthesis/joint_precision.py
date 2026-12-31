@@ -47,11 +47,11 @@ def distances(reference, candidate):
     return [float(np.mean(ratios)), float(objectives.mel_loss(reference, candidate))]
 
 
-def session(path):
+def session(path, threads=2):
     import onnxruntime as ort
 
     options = ort.SessionOptions()
-    options.intra_op_num_threads = 2
+    options.intra_op_num_threads = threads
     return ort.InferenceSession(str(path), options, providers=["CPUExecutionProvider"])
 
 

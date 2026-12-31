@@ -55,12 +55,48 @@ def describe(features, notes):
     return np.r_[np.sqrt(spectrum).ravel(), brightness / 3, decay / 3]
 
 
-def load_index(folder, ids):
-    manifest = json.loads((folder / "manifest.json").read_text())
-    if (manifest["version"], manifest["rate"], manifest["feature_hop"], manifest["bands"]) != (
-            "factory-stereo-logmel-64-v2", lab.RATE, 4800, 64):
-        raise ValueError("expected the 64-band Factory v2 cache")
-    rows, vectors = [], []
+def attack_vector(features, notes):
+    """Keep the first two 100 ms stereo frames of each distinct strike."""
+    starts = [round(start * 10) for start, _ in strikes(notes)]
+    if not starts or max(starts) + 1 >= len(features):
+        raise ValueError("need two feature frames per strike")
+    frames = features[np.array(starts)[:, None] + [0, 1]]
+    vector = frames.mean(axis=0, dtype=np.float64).ravel()
+    return np.maximum(vector - vector.max(), -10)
+
+
+def fit_metric(rows, vectors, held_out):
+    """Estimate within-preset variation without using the query identities."""
+    keys, counts = np.unique(rows, return_counts=True)
+    if np.any(counts != 9):
+        raise ValueError("expected nine performances per preset")
+    gallery = np.asarray(vectors)[np.argsort(rows)].reshape(len(keys), 9, -1)
+    centers = gallery.mean(axis=1)
+    train = ~np.isin(keys, held_out)
+    if not train.any():
+        raise ValueError("no training presets remain")
+    residual = (gallery[train] - centers[train, None]).reshape(-1, centers.shape[1])
+    scatter = residual.T @ residual
+    # A ridge keeps quiet or redundant bands from dominating the distance.
+    ridge = .1 * np.trace(scatter) / len(scatter)
+    if not np.isfinite(ridge) or ridge <= 0:
+        raise ValueError("invalid within-preset variation")
+    factor = np.linalg.cholesky(scatter + ridge * np.eye(len(scatter)))
+    return keys, centers, centers[train].mean(axis=0), factor
+
+
+def metric_rank(metric, target):
+    keys, centers, mean, factor = metric
+    vectors = np.vstack((target, centers)) - mean
+
+    def order(x):
+        similarity = (x[1:] @ x[0]) / np.maximum(np.linalg.norm(x[1:], axis=1), 1e-12)
+        return keys[np.argsort(-similarity, kind="stable")].tolist()
+
+    return order(vectors), order(np.linalg.solve(factor, vectors.T).T)
+
+
+def cache_rows(folder, ids):
     for path in sorted(folder.glob("*.npz")):
         meta = json.loads(path.with_suffix(".json").read_text())
         with np.load(path) as shard:
@@ -69,9 +105,29 @@ def load_index(folder, ids):
             raise ValueError("incompatible feature shard: " + path.name)
         for row, feature in zip(meta, features):
             key = row["original_sha256"]
-            if key in ids and row["variant"] < 9 and not row["changes"] and not row["asset"]:
-                rows.append(ids[key])
-                vectors.append(describe(feature, row["notes"]))
+            if key in ids and not row["changes"] and not row["asset"]:
+                yield ids[key], row, feature
+
+
+def load_index(folder, ids, metric_vectors=None):
+    manifest = json.loads((folder / "manifest.json").read_text())
+    if (manifest["version"], manifest["rate"], manifest["feature_hop"], manifest["bands"]) != (
+            "factory-stereo-logmel-64-v2", lab.RATE, 4800, 64):
+        raise ValueError("expected the 64-band Factory v2 cache")
+    rows, vectors = [], []
+    seen = set()
+    patterns = data.base_notes()
+    for key, row, feature in cache_rows(folder, ids):
+        variant = row["variant"]
+        if not 0 <= variant < 9:
+            continue
+        rows.append(key)
+        vectors.append(describe(feature, row["notes"]))
+        if metric_vectors is not None:
+            if (key, variant) in seen or (row["notes"], row["velocity"]) != patterns[variant]:
+                raise ValueError("duplicate or unexpected gallery performance")
+            seen.add((key, variant))
+            metric_vectors.append(attack_vector(feature, row["notes"]))
     if set(rows) != set(ids.values()):
         raise ValueError("missing eligible presets in the feature cache")
     return np.array(rows), np.stack(vectors), manifest["probe_sha256"]
@@ -80,6 +136,29 @@ def load_index(folder, ids):
 def ranked(rows, vectors, target):
     distance = np.sum((vectors - target) ** 2, axis=1)
     return list(dict.fromkeys(rows[np.argsort(distance, kind="stable")].tolist()))
+
+
+def cached_recall(folder, ids, index, metric_vectors, held_out):
+    """Check separate identities and performances on the original cache engine."""
+    rows, vectors, _ = index
+    available = np.setdiff1d(rows, held_out)
+    # Every twelfth remaining identity was used to choose the strike window.
+    extra = np.setdiff1d(available, available[::12])[::5].tolist()
+    metric = fit_metric(rows, metric_vectors, held_out + extra)
+    pending = {(k, variant) for k in extra for variant in (9, 10, 11)}
+    results = []
+    for key, row, feature in cache_rows(folder, ids):
+        variant = row["variant"]
+        if (key, variant) not in pending:
+            continue
+        pending.remove((key, variant))
+        base = ranked(rows, vectors, describe(feature, row["notes"]))
+        raw, learned = metric_rank(metric, attack_vector(feature, row["notes"]))
+        results.append(dict(truth=key, variant=variant, feature_rank=base.index(key)+1,
+                            centroid_rank=raw.index(key)+1, learned_rank=learned.index(key)+1))
+    if pending:
+        raise ValueError("missing cached query performances")
+    return results
 
 
 def compare(index, reference, notes, logits):
@@ -125,12 +204,16 @@ def score(reference, shape, audio, notes):
                 treble_db=treble, treble_bias_db=delta[:, 2].mean(), peak=peak)
 
 
-def evaluate(index, paths, renderer, reference, notes, logits, velocity=100):
+def evaluate(index, paths, renderer, reference, notes, logits, velocity=100, learned=None):
     classifier, features = compare(index, reference, notes, logits)
-    arms = dict(classifier4=classifier[:4], feature4=features[:4], feature16=features[:16])
+    arms = dict(classifier4=classifier[:4], feature4=features[:4])
+    if learned is None:
+        arms["feature16"] = features[:16]
+    else:
+        arms["learned4"] = learned[:4]
     shape = note_shape(reference, notes)
     scores = {}
-    for key in dict.fromkeys(classifier[:4] + features[:16]):
+    for key in dict.fromkeys(k for keys in arms.values() for k in keys):
         audio = renderer.render([], notes, len(reference), preset=paths[key], velocity=velocity, seed=68)
         scores[key] = score(reference, shape, audio, notes)
     results = {}
@@ -172,16 +255,17 @@ def replay(paths, renderer, truth, results):
     return scores
 
 
-def recall(index, paths, renderer, count, replay_count):
+def recall(index, paths, renderer, count, replay_count, metric_vectors=None):
     if not 0 <= replay_count <= count <= len(paths):
         raise ValueError("expected replay count <= known queries <= library size")
     if not count:
         return []
-    model = joint.session(MODEL / "model.onnx")
+    held_out = [sorted(paths)[k] for k in np.linspace(0, len(paths)-1, count, dtype=int)]
+    metric = fit_metric(index[0], metric_vectors, held_out) if metric_vectors is not None else None
+    model = joint.session(MODEL / "model.onnx", threads=1)
     notes = [[55, .1, .55], [67, .65, 1.1], [62, 1.2, 1.8], [64, 1.95, 2.7]]
     rows = []
-    for position, k in enumerate(np.linspace(0, len(paths)-1, count, dtype=int)):
-        key = sorted(paths)[k]
+    for position, key in enumerate(held_out):
         reference = renderer.render([], notes, data.FRAMES, preset=paths[key], velocity=92, seed=68)
         peak = np.abs(reference).max()
         if not 1e-8 < peak <= 1:
@@ -194,8 +278,13 @@ def recall(index, paths, renderer, count, replay_count):
         classifier, features = compare(index, reference, notes, logits)
         row = dict(truth=key, classifier_rank=classifier.index(key)+1,
                    feature_rank=features.index(key)+1)
+        learned = None
+        if metric is not None:
+            vector = attack_vector(data.pooled(reference, 64, 4800, 1200), notes)
+            raw, learned = metric_rank(metric, vector)
+            row.update(centroid_rank=raw.index(key)+1, learned_rank=learned.index(key)+1)
         if position < replay_count:
-            fit = evaluate(index, paths, renderer, reference, notes, logits, velocity=92)
+            fit = evaluate(index, paths, renderer, reference, notes, logits, velocity=92, learned=learned)
             row["fit"] = fit
             row["reopened"] = replay(paths, renderer, key, fit["results"])
         rows.append(row)
@@ -205,6 +294,8 @@ def recall(index, paths, renderer, count, replay_count):
 def run(args):
     if args.output.exists():
         raise FileExistsError(args.output)
+    if args.metric and (args.clips or not args.known):
+        raise ValueError("the metric comparison needs known queries without song clips")
     labels = joint.factory_labels(MODEL)
     ids = {row["sha256"]: int(key) for key, row in labels.items()}
     paths = {}
@@ -214,7 +305,8 @@ def run(args):
             paths[ids[digest]] = path
     if set(paths) != set(ids.values()):
         raise ValueError("install all labeled presets for the equal-library comparison")
-    index = load_index(args.cache, ids)
+    metric_vectors = [] if args.metric else None
+    index = load_index(args.cache, ids, metric_vectors)
     report = dict(presets=len(paths), renders=len(index[0]), cache_probe=index[2], notes=args.notes,
                   probe=hashlib.sha256(Path(lab.PROBE).read_bytes()).hexdigest(), clips=[])
     with closing(lab.Renderer(1)) as renderer:
@@ -229,7 +321,10 @@ def run(args):
             result = evaluate(index, paths, renderer, reference, notes, logits)
             report["clips"].append(result)
             print(json.dumps(result["results"]), flush=True)
-        report["recall"] = recall(index, paths, renderer, args.known, args.replay)
+        report["recall"] = recall(index, paths, renderer, args.known, args.replay, metric_vectors)
+    if args.metric:
+        held_out = [row["truth"] for row in report["recall"]]
+        report["cached_recall"] = cached_recall(args.cache, ids, index, metric_vectors, held_out)
     with args.output.open("x") as output:
         json.dump(report, output, allow_nan=False, indent=2)
 
@@ -240,6 +335,7 @@ if __name__ == "__main__":
         parser.add_argument("--" + name, type=Path, required=True)
     parser.add_argument("--known", type=int, default=32)
     parser.add_argument("--replay", type=int, default=0)
+    parser.add_argument("--metric", action="store_true", help="fit a distance outside the known query identities")
     parser.add_argument("--notes", default="large-keys.json")
     parser.add_argument("clips", type=Path, nargs="*")
     run(parser.parse_args())
