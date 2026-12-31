@@ -1,0 +1,33 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:02.650
+Room Reverb | Dry
+Make a small room sound larger.
+
+00:00:02.650 --> 00:00:05.250
+Enable slot 1.
+Set Dry / Wet to 0.33.
+
+00:00:05.250 --> 00:00:07.850
+Listen for a short reflection after each note.
+
+00:00:07.850 --> 00:00:10.350
+Raise Size from 0.10 to 0.86.
+
+00:00:10.350 --> 00:00:12.950
+Hear the room ring between notes.
+
+00:00:12.950 --> 00:00:15.000
+Listen as the last note fades.
+
+00:00:15.000 --> 00:00:17.950
+[Slot off] Hear how quickly the source falls silent.
+
+00:00:17.950 --> 00:00:20.100
+Turn slot 1 back on and replay.
+
+00:00:20.100 --> 00:00:22.650
+[Slot on] The room now fills those gaps.
+
+00:00:22.650 --> 00:00:25.000
+Reduce Size if the notes run together.
