@@ -11,9 +11,9 @@ namespace solstice::synth
 /** Stable scale and chord choices. Any thread can copy these values without failure. */
 enum class PerformanceScale { Major, Minor };
 /** Shape IDs are stored in plug-in state. Add new shapes only at the end. */
-enum class ChordShape { Off, Fifth, Triad, Sus4, Sixth, Seventh, Ninth, Eleventh };
+enum class ChordShape { Off, Fifth, Triad, Sus4, Sixth, Seventh, Ninth, Eleventh, DoubleFifth = 8 };
 enum class ArpFeel { Straight, Dotted, Triplet };
-enum class ArpOrder { AsPlayed, Up, Down, UpDown, DownUp, UpUpDown, DownDownUp, Random };
+enum class ArpOrder { AsPlayed, Up, Down, UpDown, DownUp, UpUpDown, DownDownUp, Random, ChordRepeat = 8 };
 /** Where a new pattern takes its first step. The IDs are stored in plug-in state. */
 enum class ArpStart { KeyPress, DawGrid };
 

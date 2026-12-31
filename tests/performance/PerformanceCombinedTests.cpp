@@ -244,6 +244,64 @@ TEST_CASE("combined 9th and 11th shapes sound their measured notes in the standa
     }
 }
 
+TEST_CASE("Chord Repeat reports the same notes and ring in the standalone and VST3")
+{
+    auto engine = standalone();
+    REQUIRE(engine);
+    engine->prepare (48000.0, 512);
+    SolsticeAudioProcessor plugin;
+    preparePlugin (plugin);
+    setStandalone (*engine, 0.5F, 0.5F);
+    setPlugin (plugin, 0.5F, 0.5F);
+    auto config = configuration();
+    config.arpeggiator = true;
+    config.layers[0].feel = synth::ArpFeel::Straight;
+    config.layers[0].order = synth::ArpOrder::ChordRepeat;
+    config.chords.root = 4;
+    config.chords.scale = synth::PerformanceScale::Minor;
+    config.chords.shapes[0] = synth::ChordShape::DoubleFifth;
+
+    for (const bool smart : {true, false})
+    {
+        CAPTURE(smart);
+        config.chords.enabled = smart;
+        engine->setPerformanceConfig (config);
+        REQUIRE(plugin.setPerformanceConfig (config));
+        const std::vector<int> keys = smart ? std::vector<int> {52} : std::vector<int> {54, 61, 69};
+        const std::vector<int> pitches = smart ? std::vector<int> {52, 59, 71} : keys;
+        juce::AudioBuffer<float> a (2, 500), b (2, 500);
+        for (int frame = 0; frame <= 13500; frame += 500)
+        {
+            CAPTURE(frame);
+            juce::MidiBuffer midi;
+            if (frame == 0 || frame == 13500)
+                for (const auto pitch : keys)
+                    midi.addEvent (frame == 0 ? juce::MidiMessage::noteOn (midiChannel, pitch, 0.8F)
+                                              : juce::MidiMessage::noteOff (midiChannel, pitch), 0);
+            auto copy = midi;
+            engine->processBlock (a, midi);
+            plugin.processBlock (b, copy);
+            synth::PerformanceActivity actual, expected;
+            engine->performanceActivity (actual);
+            const auto hosted = plugin.performanceActivity();
+            if (frame < 13500)
+                expected.steps[0] = frame / 12000;
+            if (frame < 6000 || (frame >= 12000 && frame < 13500))
+                for (const auto pitch : pitches)
+                    expected.notes[pitch / 64] |= std::uint64_t {1} << (pitch % 64);
+            CHECK(actual.notes == expected.notes);
+            CHECK(actual.steps == expected.steps);
+            CHECK(hosted.notes == expected.notes);
+            CHECK(hosted.steps == expected.steps);
+            if (frame == 500 || frame == 12500)
+            {
+                CHECK(a.getMagnitude (0, 500) > 0.0F);
+                CHECK(b.getMagnitude (0, 500) > 0.0F);
+            }
+        }
+    }
+}
+
 TEST_CASE("combined performance keeps accepted sound when the standalone and VST3 reject candidates")
 {
     auto accepted = standalone();

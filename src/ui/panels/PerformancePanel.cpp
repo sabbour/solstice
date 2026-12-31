@@ -15,12 +15,12 @@ constexpr int macroY { 4 };
 constexpr int degreeCount { 7 };
 constexpr std::array<const char*, 3> moduleNames { "Smart Chords", "Arpeggiator", "Audio Effects" };
 // Fader order matches the stable ChordShape IDs.
-constexpr std::array<const char*, 8> shapeNames { "Off", "5th", "Triad", "Sus4", "6th", "7th", "9th", "11th" };
+constexpr std::array<const char*, 9> shapeNames { "Off", "5th", "Triad", "Sus4", "6th", "7th", "9th", "11th", "5+12" };
 constexpr int lastShape { static_cast<int>(shapeNames.size()) - 1 };
 constexpr std::array<const char*, 12> noteNames { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
 constexpr std::array<const char*, 3> feelNames { "Straight", "Dotted", "Triplet" };
-constexpr std::array<const char*, 8> orderNames { "As played", "Up", "Down", "Up Down", "Down Up", "Up Up Down",
-                                                  "Down Down Up", "Random" };
+constexpr std::array<const char*, 9> orderNames { "As played", "Up", "Down", "Up Down", "Down Up", "Up Up Down",
+                                                  "Down Down Up", "Random", "Chord Repeat" };
 // Plain rates first, then the fine divisions.
 constexpr int rateChoiceCount { static_cast<int>(performanceRates.size()) + performanceDivisionCount };
 // Numerator and denominator in beats, in the order of synth::performanceDivisions.
@@ -642,7 +642,10 @@ PerformancePanel::PerformancePanel() : parts_(std::make_unique<Parts>())
             orders.add(name);
         p.order.setOptions(orders);
     }
-    p.order.setEventCallback(editLayer([](PerformanceLayerSettings& layer, int value) { layer.order = juce::jlimit(0, 7, value); }));
+    p.order.setEventCallback(editLayer([](PerformanceLayerSettings& layer, int value)
+    {
+        layer.order = juce::jlimit(0, static_cast<int>(orderNames.size()) - 1, value);
+    }));
     p.gate.setEventCallback(editLayer([](PerformanceLayerSettings& layer, int value) { layer.gate = juce::jlimit(1, 100, value); }));
     p.swing.setEventCallback([this](const ControlEvent& event)
     {
@@ -961,7 +964,7 @@ void PerformancePanel::update()
     p.rate.setModel(dial("perform.rate", "Rate", rate, 0.0, rateChoiceCount - 1, rateText(rate)));
     p.octave.setModel(dial("perform.octave", "Octave", layer.octaves, 1.0, 4.0, juce::String(layer.octaves)));
     p.feel.setModel(choiceModel("perform.feel", "Feel", layer.feel, 3));
-    p.order.setModel(choiceModel("perform.order", "Order", layer.order, 8));
+    p.order.setModel(choiceModel("perform.order", "Order", layer.order, static_cast<int>(orderNames.size())));
     auto gate = valueModel("perform.gate", "Gate", layer.gate, 1.0, 100.0);
     gate.unit = "%";
     gate.defaultValue = 50.0;

@@ -185,6 +185,7 @@ TEST_CASE("plugin state restores all performance settings without pad contacts")
     config.chords.scale = solstice::synth::PerformanceScale::Major;
     for (std::size_t i = 0; i < config.chords.shapes.size(); ++i)
         config.chords.shapes[i] = static_cast<solstice::synth::ChordShape> (i % 8);
+    config.chords.shapes[0] = solstice::synth::ChordShape::DoubleFifth;
     config.chords.bass = false;
     config.chords.invert = true;
     config.chords.strum = -100;
@@ -200,7 +201,7 @@ TEST_CASE("plugin state restores all performance settings without pad contacts")
         layer.feel = solstice::synth::ArpFeel::Dotted;
         layer.fineSubdivision = i == 0 ? -1 : static_cast<int> (i);
         layer.octaves = static_cast<int> (i + 2);
-        layer.order = solstice::synth::ArpOrder::Random;
+        layer.order = i == 1 ? solstice::synth::ArpOrder::ChordRepeat : solstice::synth::ArpOrder::Random;
         layer.gate = 100;
     }
     config.swing = 75;
@@ -223,6 +224,11 @@ TEST_CASE("plugin state restores all performance settings without pad contacts")
     for (auto& pad : saved.pads)
         pad.contact = false;
     CHECK(solstice::synth::samePerformanceConfig (decoded.state.performanceConfig, saved));
+    // The 92-byte performance record precedes the 13 tuning, clock and MIDI bytes.
+    const auto record = bytes.size() - 13 - 92;
+    CHECK(bytes[record + 3] == 8);
+    CHECK(bytes[record + 27] == 7);
+    CHECK(bytes[record + 35] == 8);
     CHECK(solstice::plugin::encodePluginState (decoded.state) == bytes);
     auto bad = bytes;
     bad[bad.size() - 11] = 12;
@@ -233,9 +239,12 @@ TEST_CASE("plugin state restores all performance settings without pad contacts")
     bad = bytes;
     bad.pop_back();
     CHECK_FALSE(solstice::plugin::decodePluginState (bad.data(), bad.size()).valid());
-    config.chords.shapes[11] = static_cast<solstice::synth::ChordShape> (8);
+    config.chords.shapes[11] = static_cast<solstice::synth::ChordShape> (9);
     CHECK_THROWS(static_cast<void> (solstice::plugin::encodePluginState (state)));
     config.chords.shapes[11] = solstice::synth::ChordShape::Off;
+    config.layers[1].order = static_cast<solstice::synth::ArpOrder> (9);
+    CHECK_THROWS(static_cast<void> (solstice::plugin::encodePluginState (state)));
+    config.layers[1].order = solstice::synth::ArpOrder::ChordRepeat;
     config.chords.strum = 101;
     CHECK_THROWS(static_cast<void> (solstice::plugin::encodePluginState (state)));
 }
