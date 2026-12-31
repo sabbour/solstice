@@ -382,6 +382,29 @@ and learns a projection before the same prediction heads. This compares
 27,080 and 4,988,632 parameters with the same inputs, labels and batch order.
 The checkpoint records the architecture for `--export-only`.
 
+Set `PRISM_PROBE` to the native probe that produced the transfer. Set
+`PRISM_LAB_DIR` to a local run folder. Each model folder must contain its
+checkpoint, ONNX file and export manifest.
+
+```powershell
+python tools\prism\synthesis\scratch_pilot.py --dataset <transfer> --small <small> --large <large> --output <new-folder> --bundled
+```
+
+`validation.json` gives the waveform order and confusion matrices. Rows
+show the target and columns show the prediction. `replay.jsonl` compares
+six fresh patches per waveform from seed 1040, starting at index 300000.
+These patches stay separate from both product holdouts. The test skips
+quiet or overloaded references before the models see them.
+
+Each strategy gets four fitting renders. The first tries the predicted
+patch and three variations. Each variation halves one envelope time:
+attack, decay or release. The second tries the four highest-ranked
+waveforms with the predicted controls. The test rejects overloads before
+ranking. It saves each candidate and reopens the one with the lowest
+spectral error. Playback must match exactly before the test plays new notes.
+Each distance pair gives spectral convergence and mid/side log-mel error.
+Check `replay_peak` for overloads on the new notes.
+
 For a bounded Pulse trial, pass `--cap-pulse --max-steps 2500` to
 `scratch_model.py` with a verified combined transfer. The seed selects whole
 Pulse patches so Pulse fills at most one-sixth of the training pool. All other
