@@ -68,6 +68,8 @@ Before you start, set **TIME LIMIT**. Enter 1 to 86,400 whole seconds or use the
 
 The score history shows **Current** and **Best** out of 100 against the render count. For two clips, each point uses the combined score. When Factory chooses a starting preset, its original name stays visible as the search edits the copy.
 
+For each reference clip that contains sound, the candidate must produce at least one nonzero sample in either channel. A silent trial cannot replace a playable preset, even if its score is higher.
+
 The search map combines all free controls into two fixed axes. It shows the control count and the share of variation visible in the map. Color shows the error of each trial. Previous trials fade, a star marks the best result, and a line traces the search center. The ellipse shows the sampling distribution. Select a trial to hear it and inspect its control values.
 
 Expand the heatmap to follow the best trial of each generation. Each row shows one control across time. The rows group related controls by synth section. Each mode keeps its own map and history. A new match clears both.
