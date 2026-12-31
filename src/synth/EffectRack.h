@@ -231,11 +231,13 @@ inline constexpr double maximumEffectSampleRate = 384000.0;
 inline constexpr std::size_t maximumSimpleDelayRingFrames = 12'288'003;
 inline constexpr std::size_t maximumSimpleDelayRackFrames = maximumSimpleDelayRingFrames;
 
-/** Simple Delay channel settings. The settings own no state and copy without failure on any thread. */
+/** Simple Delay channel settings. An unlinked Equator 1 delay uses both channels.
+ * The settings own no state and copy without failure on any thread. */
 struct SimpleDelayConfig
 {
     std::array<double, 2> feedback {0.1, 0.1};
     std::array<double, 2> wet {0.6, 0.6};
+    bool independentChannels = false;
 };
 
 /** Model Delay settings. The settings own no state and copy without failure on any thread. */

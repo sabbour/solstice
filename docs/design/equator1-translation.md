@@ -196,7 +196,7 @@ Equator 1 stores named switches and controls instead of effect slots. The propos
 | 5 channel controls | `FeedbackLeft`, `FeedbackRight`, `LevelLeft`, `LevelRight` | `simpleDelay.feedback[0..1]`, `simpleDelay.wet[0..1]` |
 | 7 `RoomReverb` | `ReverbEnabled`, `Reverb Wet`, `Reverb Pre Delay`, `Reverb Damping`, `Reverb Size` | `enabled`, then `roomReverb` fields `dryWet`, `delay`, `damping`, `size` |
 
-`EQ Frequecny 1` through `EQ Frequecny 3` also occur beside the correctly spelled IDs. The values differ. The reader retains both and the reference test selects the effective value. The delay test uses different left and right values because the current 2.x compiler initializes both channels from the right. `Effect Modulation Mode` needs a separate test with two simultaneous notes.
+`EQ Frequecny 1` through `EQ Frequecny 3` also occur beside the correctly spelled IDs. The values differ. The reader retains both and the reference test selects the effective value. The Simple Delay test uses different settings on the two sides. With Link off, the left and right echoes follow their stored times, wet levels, and feedback. With Link on, both echoes follow the stored right settings. The delay line reserves enough space for the longer echo. `Effect Modulation Mode` needs a separate test with two simultaneous notes.
 
 Bitcrusher and Distortion destinations use their parameter names with `:0`. Chorus uses `Chorus Wet:0` for `Chorus Amount`. Reverb uses `Reverb Damp:0` and `Reverb Delay:0` for damping and pre-delay. The other Chorus and Reverb destinations use their parameter names.
 

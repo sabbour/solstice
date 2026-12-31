@@ -11964,6 +11964,44 @@ TEST_CASE("the compiler models the measured delay length load state")
           == doctest::Approx (0.9));
 }
 
+TEST_CASE("Equator 1 Simple Delay plays the stored echoes separately when unlinked")
+{
+    const GeneratedAssets assets;
+    for (const std::string link : {"", " value=\"0\"", " value=\"1\""})
+    {
+        CAPTURE(link);
+        const auto bytes = std::string {
+            "<EQUATOR_PRESET version=\"1.12.1\" uuid=\"00000000000000000000000000000054\" tags=\"fixture\">"
+            "<PARAM id=\"NoiseEnabled\" value=\"0\"/>"
+            "<PARAM id=\"DelayEnabled\" value=\"1\"/><PARAM id=\"LRLinkEnabled\""}
+            + link + "/>"
+            "<PARAM id=\"DelayLeft\" value=\"0.125\"/><PARAM id=\"DelayRight\" value=\"0.0625\"/>"
+            "<PARAM id=\"LevelLeft\" value=\"0.25\"/><PARAM id=\"LevelRight\" value=\"0.75\"/>"
+            "<PARAM id=\"FeedbackLeft\" value=\"0.5\"/><PARAM id=\"FeedbackRight\" value=\"0.25\"/>"
+            "</EQUATOR_PRESET>";
+        const auto document = preset::parse (bytes).document;
+        REQUIRE(document);
+        const auto compiled = compileRuntimePreset (*document, assets);
+        REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*document));
+        solstice::synth::EffectRack rack (compiled.preset->effects, 1000.0);
+        std::array<float, 512> left {}, right {}, otherLeft {}, otherRight {};
+        left[0] = right[0] = 1.0F;
+        rack.processBlock (left.data(), right.data(), otherLeft.data(), otherRight.data(), left.size());
+        CHECK(right[126] == 0.75F);
+        CHECK(right[252] == 0.1875F);
+        if (link == " value=\"1\"")
+        {
+            CHECK(left == right);
+        }
+        else
+        {
+            CHECK(left[126] == 0.0F);
+            CHECK(left[251] == 0.25F);
+            CHECK(left[502] == 0.125F);
+        }
+    }
+}
+
 TEST_CASE("the compiler translates an Equator 1 oscillator and mapped route in memory")
 {
     const std::string bytes =

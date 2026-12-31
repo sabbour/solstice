@@ -1459,10 +1459,11 @@ std::size_t delayStorageFrames (const EffectSlotConfig& config, double rate) noe
             + grainBlockFrames + 3;
     }
     auto frames = 1.0;
+    const auto useRight = config.type == EffectType::SimpleDelay
+        ? ! config.simpleDelay.independentChannels : config.delay.link;
     for (std::size_t channel = 0; channel < 2; ++channel)
     {
-        const auto raw = unit (config.delay.length[
-            config.type == EffectType::SimpleDelay || config.delay.link ? 1 : channel], 0.25);
+        const auto raw = unit (config.delay.length[useRight ? 1 : channel], 0.25);
         const auto beats = delayBeats[static_cast<std::size_t> (
             std::round (raw * static_cast<double> (delayBeats.size() - 1)))];
         auto seconds = config.delay.sync ? beats * 60.0 / minimumTempo : 2.0 * raw;
@@ -1958,14 +1959,16 @@ struct DelayState
 {
     DelayState (const EffectSlotConfig& config, double sampleRate)
         : line (delayStorageFrames (config, sampleRate)),
-          kind (config.type), timing (config.delay), rate (sampleRate)
+          kind (config.type), timing (config.delay),
+          independentChannels (config.simpleDelay.independentChannels), rate (sampleRate)
     {
         if (kind == EffectType::SimpleDelay)
             for (std::size_t ch = 0; ch < 2; ++ch)
             {
                 dry[ch] = 1.0;
-                wet[ch] = unit (config.simpleDelay.wet[1], 0.6);
-                feedback[ch] = unit (config.simpleDelay.feedback[1], 0.1);
+                const auto channel = independentChannels ? ch : 1;
+                wet[ch] = unit (config.simpleDelay.wet[channel], 0.6);
+                feedback[ch] = unit (config.simpleDelay.feedback[channel], 0.1);
             }
         else if (kind == EffectType::ModelDelay)
         {
@@ -2024,10 +2027,10 @@ struct DelayState
         if (tempo == bpm || (tempo != 0.0 && ! timing.sync))
             return;
         tempo = bpm;
+        const auto useRight = kind == EffectType::SimpleDelay ? ! independentChannels : timing.link;
         for (std::size_t ch = 0; ch < 2; ++ch)
         {
-            const auto raw = unit (
-                timing.length[kind == EffectType::SimpleDelay || timing.link ? 1 : ch], 0.25);
+            const auto raw = unit (timing.length[useRight ? 1 : ch], 0.25);
             const auto beats = delayBeats[static_cast<std::size_t> (
                 std::round (raw * static_cast<double> (delayBeats.size() - 1)))];
             const auto seconds = timing.sync ? beats * 60.0 / bpm : 2.0 * raw;
@@ -2211,6 +2214,7 @@ struct DelayState
     DelayLine line;
     EffectType kind;
     DelayTimingConfig timing;
+    bool independentChannels;
     double rate, tempo = 0.0, tapSpeed = 1.0, reverseSpeed = 1.0;
     std::array<double, 2> dry {}, wet {}, feedback {}, target {}, tap {}, step {};
     std::size_t tapeFrame = 0;
@@ -3163,7 +3167,8 @@ bool sameSlotSettings (const EffectSlotConfig& a, const EffectSlotConfig& b) noe
             if (a.delay.length != b.delay.length || a.delay.sync != b.delay.sync || a.delay.link != b.delay.link)
                 return false;
             if (a.type == EffectType::SimpleDelay)
-                return a.simpleDelay.feedback == b.simpleDelay.feedback && a.simpleDelay.wet == b.simpleDelay.wet;
+                return a.simpleDelay.feedback == b.simpleDelay.feedback && a.simpleDelay.wet == b.simpleDelay.wet
+                    && a.simpleDelay.independentChannels == b.simpleDelay.independentChannels;
             if (a.type == EffectType::ModelDelay)
                 return std::array {a.modelDelay.lowPass, a.modelDelay.highPass, a.modelDelay.inputGain,
                     a.modelDelay.drive, a.modelDelay.slew, a.modelDelay.feedback, a.modelDelay.crossover,
@@ -3530,6 +3535,7 @@ struct SlotState
         {
             const auto& x = settings.simpleDelay;
             delay->timing = settings.delay;
+            delay->independentChannels = x.independentChannels;
             delay->tempo = 0.0;
             for (std::size_t channel = 0; channel < 2; ++channel)
             {
