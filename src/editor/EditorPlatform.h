@@ -52,7 +52,9 @@ enum class FileRequest
     OpenEffectChain,
     SaveEffectChain,
     LoadEffectPreset,
-    SaveEffectPreset
+    SaveEffectPreset,
+    LoadMultiMod,
+    SaveMultiMod
 };
 
 /** An update command of the desktop app menu. Any thread can read it. It cannot fail. */

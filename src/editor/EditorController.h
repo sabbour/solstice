@@ -193,6 +193,7 @@ private:
     void choosePreset(std::function<void(const std::filesystem::path&)> complete);
     void routeCurveFile(const ui::RouteCurveFileAction& action);
     void expressionCurveFile(const ui::ExpressionCurveFileAction& action);
+    void multiModFile(ui::MultiModFileAction action);
     void chooseFile(FileRequest request, std::function<void(const std::filesystem::path&)> complete);
     void effectChainFile(ui::EffectChainFileAction action);
     void effectPresetFile(const ui::EffectPresetFileAction& action);

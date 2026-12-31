@@ -114,6 +114,8 @@ struct EditorParts
     std::function<void(const ui::RouteCurveFileAction&)> routeCurveFile;
     // Runs the file action of the selected MPE Expression slot. Empty: no file action.
     std::function<void(const ui::ExpressionCurveFileAction&)> expressionCurveFile;
+    // Runs the file action for the selected Multi-mod lane. Empty: no file action.
+    std::function<void(ui::MultiModFileAction)> multiModFile;
     ui::EditorPanelState panel;
     ui::EditorPanelCallback panelAction;
     std::function<void(std::function<void()>)> saveDocument;

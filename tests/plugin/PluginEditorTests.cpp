@@ -286,6 +286,29 @@ TEST_CASE ("A restored plug-in state opens in the editor of a new instance")
     CHECK (controller.session().path() == std::nullopt);
 }
 
+TEST_CASE ("Multi-mod file: a fresh plug-in restores the imported lane without the file")
+{
+    const juce::ScopedJuceInitialiser_GUI juce;
+    juce::MemoryBlock state;
+    std::string bytes;
+    {
+        Processor source;
+        auto& controller = source.editorController();
+        auto& wiring = controller.wiring();
+        REQUIRE(wiring.control({ "Multi-mod 1 Sustain Position", solstice::ui::ControlGesture::Commit, 0.75 }).changed);
+        const auto file = solstice::preset::exportMultiModPreset(*controller.session().document(), 1);
+        REQUIRE(file);
+        REQUIRE(wiring.loadMultiMod(2, wiring.documentGeneration(), *file).changed);
+        bytes = *controller.session().document()->bytes();
+        CHECK(bytes.find("Multi-mod 2 Sustain Position\" value=\"0.75\"") != std::string::npos);
+        CHECK(source.requestedPresetBytes() == bytes);
+        source.getStateInformation(state);
+    }
+    Processor restored;
+    restored.setStateInformation(state.getData(), static_cast<int>(state.getSize()));
+    CHECK(*restored.editorController().session().document()->bytes() == bytes);
+}
+
 TEST_CASE ("Poly voice count restores in a fresh plug-in instance")
 {
     const juce::ScopedJuceInitialiser_GUI juce;
@@ -1199,7 +1222,7 @@ static void checkSaveAcrossHostRestore(bool singleEffect)
     std::filesystem::remove(path);
 }
 
-TEST_CASE ("Curve and chain saves: host restore before the chooser result cannot publish the old preset")
+TEST_CASE ("Curve, Multi-mod and chain saves: host restore before the chooser result cannot publish the old preset")
 {
     const juce::ScopedJuceInitialiser_GUI juce;
     Processor processor;
@@ -1225,11 +1248,11 @@ TEST_CASE ("Curve and chain saves: host restore before the chooser result cannot
     REQUIRE(engine->documentRevision().has_value());
     CHECK(*engine->documentRevision() == revision);
 
-    bool transfer = false;
+    std::string extension;
     std::function<void()> start;
     SUBCASE("transfer curve export")
     {
-        transfer = true;
+        extension = ".equatorcurve";
         const auto& routes = controller->session().document()->connections();
         const auto route = std::find_if(routes.begin(), routes.end(), [](const auto& item) {
             return item.source == "Strike 1:0" && item.destination == "Amp Envelope:4";
@@ -1243,7 +1266,17 @@ TEST_CASE ("Curve and chain saves: host restore before the chooser result cannot
     }
     SUBCASE("effect chain save")
     {
+        extension = ".equatoreffectchain";
         start = [&controller] { controller->parts()->effectChainFile(solstice::ui::EffectChainFileAction::Save); };
+    }
+    SUBCASE("Multi-mod save")
+    {
+        extension = ".equatormultimod";
+        controller->parts()->panelAction(solstice::ui::SelectModulator { { solstice::ui::ModulatorKind::Lfo, 5 } });
+        start = [&controller] {
+            controller->parts()->panelAction(solstice::ui::MultiModFileAction {
+                solstice::ui::MultiModFileAction::Operation::Save, 0 });
+        };
     }
     REQUIRE(static_cast<bool>(start));
     start();
@@ -1263,13 +1296,12 @@ TEST_CASE ("Curve and chain saves: host restore before the chooser result cannot
     CHECK(*controller->session().document()->bytes() == before);
 
     const auto id = std::to_string(juce::Time::currentTimeMillis());
-    const auto path = std::filesystem::current_path() / (transfer
-        ? "transfer-host-restore-" + id + ".equatorcurve" : "chain-host-restore-" + id + ".equatoreffectchain");
+    const auto path = std::filesystem::current_path() / ("file-host-restore-" + id + extension);
     CHECK_FALSE(std::filesystem::exists(path));
     pending(path);
     CHECK_FALSE(std::filesystem::exists(path));
     CHECK(*controller->session().document()->bytes() == before);
-    if (transfer)
+    if (extension == ".equatorcurve")
     {
         CHECK_FALSE(messages.empty());
         if (!messages.empty())

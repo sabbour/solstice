@@ -1171,11 +1171,25 @@ private:
     SchemaControls& controls_;
 };
 
+IconButtonModel iconModel(const juce::String& id, const juce::String& label, Icon icon, bool enabled = true,
+                          bool selected = false)
+{
+    IconButtonModel model;
+    model.id = id;
+    model.label = label;
+    model.icon = icon;
+    model.framed = false;
+    model.enabled = enabled;
+    model.selected = selected;
+    model.compact = true;
+    return model;
+}
+
 /** The controls of one Multi-mod and its graph with the LOOP START, SUSTAIN, and LOOP END handles. */
 class MultiModView
 {
 public:
-    MultiModView(int index, SchemaControls& controls, ControlEventCallback send,
+    MultiModView(int index, SchemaControls& controls, EditorPanelCallback panel, ControlEventCallback send,
                  NodeEventCallback sendNode)
         : section_("Multi-mod " + juce::String(index + 1)),
           send_(std::move(send)),
@@ -1187,6 +1201,14 @@ public:
           freq_(controls.value(section_ + " Frequency", "Freq")),
           level_(controls.value(section_ + " Level", "Level"))
     {
+        load_.setModel(iconModel("workspace.multimod.load." + juce::String(index), "Load Multi-mod", Icon::Import, false));
+        save_.setModel(iconModel("workspace.multimod.save." + juce::String(index), "Save Multi-mod as", Icon::Save, false));
+        load_.setEventCallback([panel, index](const ItemEvent&) {
+            panel(MultiModFileAction { MultiModFileAction::Operation::Load, index });
+        });
+        save_.setEventCallback([panel, index](const ItemEvent&) {
+            panel(MultiModFileAction { MultiModFileAction::Operation::Save, index });
+        });
         graph_.setComponentID("workspace.multimod.graph." + juce::String(index));
         graph_.getProperties().set(controlKey, "Editable graph");
         graph_.getProperties().set(handlesKey, true);
@@ -1216,13 +1238,15 @@ public:
         const auto side = expanded ? "Full" : "Right";
         region_.setRegion("LFO and Multi-mod/Multi-mod", side);
         graphRegion_.setRegion("LFO and Multi-mod/Multi-mod graph", side);
-        setChildren(region_, { &mode_, &sync_, &trigger_, &release_, &polarity_, &freq_, &level_ });
+        setChildren(region_, { &mode_, &sync_, &trigger_, &release_, &polarity_, &load_, &save_, &freq_, &level_ });
         setChildren(graphRegion_, { &graph_ });
 
         if (!expanded)
         {
             panel.place(region_, rect(geometry::multiModControls));
             panel.place(graphRegion_, rect(geometry::multiModGraphArea));
+            region_.place(load_, rect(geometry::multiModLoad));
+            region_.place(save_, rect(geometry::multiModSave));
             region_.place(mode_, rect(geometry::multiModMode));
             region_.place(sync_, rect(geometry::multiModSync));
             region_.place(trigger_, rect(geometry::multiModTrigger));
@@ -1236,6 +1260,8 @@ public:
 
         panel.place(region_, rect(geometry::expandedMultiModControls));
         panel.place(graphRegion_, rect(geometry::expandedMultiModGraphArea));
+        region_.place(load_, rect(geometry::expandedMultiModLoad));
+        region_.place(save_, rect(geometry::expandedMultiModSave));
         region_.place(mode_, rect(geometry::expandedMultiModMode));
         region_.place(sync_, rect(geometry::expandedMultiModSync));
         region_.place(trigger_, rect(geometry::expandedMultiModTrigger));
@@ -1249,6 +1275,20 @@ public:
     void update(const ControlValues& values, const std::vector<GraphPoint>& shape,
                 const std::vector<GraphPoint>& nodes, bool enabled, bool editable)
     {
+        auto load = load_.model();
+        load.enabled = enabled && editable;
+        load_.setModel(std::move(load));
+        auto save = save_.model();
+        save.enabled = enabled && !nodes.empty();
+        save_.setModel(std::move(save));
+        std::vector<HelpNotice> loadNotices;
+        if (!editable)
+            loadNotices.push_back(storedCurveNotice());
+        attachHelp(load_, workspaceHelp("workspace.multimod.load", std::move(loadNotices)));
+        std::vector<HelpNotice> saveNotices;
+        if (nodes.empty())
+            saveNotices.push_back(unsupported("This lane has no supported shape.", "Select a lane with a stored shape."));
+        attachHelp(save_, workspaceHelp("workspace.multimod.save", std::move(saveNotices)));
         CurveModel model;
         model.id = section_;
         model.label = "Multi-mod curve";
@@ -1312,6 +1352,8 @@ private:
     juce::Component& trigger_;
     juce::Component& release_;
     Bare<SegmentedSelector>& polarity_;
+    IconButton load_;
+    IconButton save_;
     juce::Component& freq_;
     juce::Component& level_;
     CurveGraph graph_;
@@ -1373,20 +1415,6 @@ CurveModel expressionCurve(const DimensionCurveModel* curve, MpeDimension dimens
                                 false,
                                 index < curve->bends.size() ? curve->bends[index] : 0.0 });
     }
-    return model;
-}
-
-IconButtonModel iconModel(const juce::String& id, const juce::String& label, Icon icon, bool enabled = true,
-                          bool selected = false)
-{
-    IconButtonModel model;
-    model.id = id;
-    model.label = label;
-    model.icon = icon;
-    model.framed = false;
-    model.enabled = enabled;
-    model.selected = selected;
-    model.compact = true;
     return model;
 }
 
@@ -2402,7 +2430,7 @@ LowerWorkspace::Parts::Parts(LowerWorkspace& workspace)
     }
     for (int index = 0; index < multiModCount; ++index)
     {
-        multiMods.push_back(std::make_unique<MultiModView>(index, controls, send,
+        multiMods.push_back(std::make_unique<MultiModView>(index, controls, panel, send,
             [&workspace](const NodeEvent& event) { workspace.send(event); }));
         lfos.addAndMakeVisible(multiMods.back()->region());
         lfos.addAndMakeVisible(multiMods.back()->graphRegion());

@@ -251,6 +251,10 @@ public:
     /** Loads a standalone curve in one undo step. Stale, locked or invalid input writes nothing. */
     [[nodiscard]] PresetWiringResult importExpressionCurve(const ui::ExpressionCurveFileAction& action,
         const std::string& bytes);
+    /** Loads one lane (1 or 2) on the message thread in one undo step. No input is retained.
+     * Invalid, stale or read-only targets return an error without an edit. Allocation errors propagate. */
+    [[nodiscard]] PresetWiringResult loadMultiMod(std::size_t instance, std::uint64_t generation,
+        std::string bytes);
     /**
      * Returns the current document generation of the session.
      * Structural edit calls pass this value so stale actions after undo,
