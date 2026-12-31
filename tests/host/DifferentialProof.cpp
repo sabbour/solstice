@@ -2453,15 +2453,23 @@ RenderBatch renderReferenceBatch (
                 [] (const auto& event) { return event.sampleOffset < readinessFrames; });
             bool audible = false;
             std::string readinessError;
+            const bool primeGranularBank = definition.sourceFixture
+                && definition.source == differential::CaseSource::Granular;
+            const std::vector<solstice::host::MidiRenderEvent> noEvents;
             const auto deadline =
                 std::chrono::steady_clock::now() + referenceSampleReadinessTimeout;
+            // A silent note can advance the Granular random streams. Reload the cold
+            // bank without MIDI and reserve the last five seconds for the first note.
+            const auto primeUntil = deadline - std::chrono::seconds (5);
             std::size_t attempt = 0;
             do
             {
+                const bool priming = primeGranularBank && std::chrono::steady_clock::now() < primeUntil;
+                const auto stage = priming ? "bank-prime" : "sample-readiness";
                 solstice::host::pumpMessages (250);
                 auto readiness = renderReferenceTimeline (
-                    *loaded.session, readinessEvents, readinessFrames, definition.id,
-                    repeatNumber, "sample-readiness");
+                    *loaded.session, priming ? noEvents : readinessEvents,
+                    readinessFrames, definition.id, repeatNumber, stage);
                 if (! readiness.ok())
                 {
                     readinessError = readiness.error;
@@ -2470,7 +2478,7 @@ RenderBatch renderReferenceBatch (
                 constexpr std::size_t channelCount = 2;
                 constexpr std::size_t sustainedStart = 20480;
                 constexpr std::size_t sustainedEnd = 28672;
-                audible = std::any_of (
+                audible = ! priming && std::any_of (
                     readiness.interleavedSamples.begin()
                         + sustainedStart * channelCount,
                     readiness.interleavedSamples.begin()
@@ -2502,8 +2510,13 @@ RenderBatch renderReferenceBatch (
                     haveReadyPrefix = true;
                     break;
                 }
+                if (primeGranularBank && ! priming)
+                {
+                    readinessError = "The first Granular note was silent. Retry with a fresh reference instance.";
+                    break;
+                }
                 referenceStage (
-                    definition.id, repeatNumber, "sample-readiness",
+                    definition.id, repeatNumber, stage,
                     "poll", "attempt " + std::to_string (++attempt));
                 referenceStage (
                     definition.id, repeatNumber, "state", "start", "readiness-retry");
