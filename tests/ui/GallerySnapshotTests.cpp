@@ -642,6 +642,7 @@ TEST_CASE("The PRISM YouTube states match the committed snapshots on the full ca
     firstUse.youtube.state = ui::PrismYouTubeState::Ready;
 
     auto results = prismFixture(ui::PrismImportState::Idle);
+    results.sourceId.clear();
     results.youtube.state = ui::PrismYouTubeState::Ready;
     results.youtube.toolsReady = true;
     results.youtube.query = "night drive neon coast";
@@ -785,7 +786,7 @@ TEST_CASE("The PRISM clip and stem states match the committed snapshots on the f
     auto saved = saveable;
     saved.match.savedName = "Night Keys PRISM";
 
-    // The same candidate with Open Candidate beside Save As, and after it opened in the editor with Discard.
+    // The same candidate with Load Candidate beside Save As, and after it opened in the editor with Discard.
     auto openable = saveable;
     openable.match.canOpen = true;
     auto opened = matched;
@@ -928,6 +929,7 @@ TEST_CASE("The PRISM match mode row matches the committed snapshots on the full 
     auto model = separatorFixture();
     model.canChooseMatchMode = true;
     model.matchMode = "scratch";
+    model.canStartMatch = true;
 
     for (const auto width : { 0, normalWidth, narrowWidth })
     {
@@ -944,8 +946,8 @@ TEST_CASE("The PRISM match mode row matches the committed snapshots on the full 
         const auto limit = prism.matchTimeLimit().getBounds();
         CHECK(prism.matchTimeLimit().isVisible());
         CHECK(limit.getWidth() == ui::tokens::canvas::prism::timeLimitWidth);
-        CHECK(limit.getX() >= prism.matchModeSelector().getRight());
-        CHECK(limit.getBottom() <= prism.matchModeCaption().getY());
+        CHECK(limit.getX() == prism.matchModeSelector().getX());
+        CHECK(limit.getY() >= prism.matchModeCaption().getBottom());
         checkSnapshot(shell, "prism-match-mode-" + (width == 0 ? juce::String("canvas") : juce::String(width)), update);
         auto pending = model;
         pending.stems.clear();
@@ -959,7 +961,7 @@ TEST_CASE("The PRISM match mode row matches the committed snapshots on the full 
         const auto& banner = prism.errorBanner();
         const auto& start = prism.separateButton();
         REQUIRE(start.isVisible());
-        CHECK(start.getButtonText() == "Start analysis");
+        CHECK(start.getButtonText() == "Separate stems");
         CHECK(banner.getTitle() == pending.error);
         CHECK(banner.getY() >= prism.matchModeCaption().getBottom());
         CHECK(banner.getHeight() > ui::MessageBanner::preferredHeight());
@@ -977,26 +979,54 @@ TEST_CASE("The PRISM match mode row matches the committed snapshots on the full 
         running.activeMatchSeconds = 300;
         running.match.scores = { { 1, 0.4, 34, 34 }, { 5, 2.1, 53, 53 }, { 16, 6.5, 70, 70 },
                                  { 24, 9.8, 81, 81 }, { 42, 17.2, 75, 81 } };
-        running.previews = { running.match.scores[1], running.match.scores[2], running.match.scores[3] };
+        running.matchMode = "both";
+        running.canSwitchResult = true;
+        running.resultMode = "scratch";
+        running.canPlayReference = true;
+        running.match.search = { 4, "Cutoff", "Resonance",
+                                 { { 0.55, 0.38 }, { 0.64, 0.62 }, { 0.52, 0.5 }, { 0.76, 0.52 }, { 0.66, 0.45 } },
+                                 { { 0.28, 0.23 }, { 0.56, 0.36 }, { 0.35, 0.49 }, { 0.41, 0.41 }, { 0.49, 0.55 } },
+                                 { 0.64, 0.62 }, { 0.62, 0.48 }, 0.14, 0.09, 0.6 };
+        running.previews = { running.match.scores[3], running.match.scores[2], running.match.scores[1] };
         running.playingRender = 16;
         prism.setModel(running);
-        auto* first = prism.findChildWithID("Play 1");
-        auto* last = prism.findChildWithID("Play 3");
-        auto* stop = prism.findChildWithID("Stop audio");
+        auto& page = *prism.waveformView().getParentComponent();
+        auto* first = page.findChildWithID("Play 1");
+        auto* last = page.findChildWithID("Play 3");
+        auto* stop = page.findChildWithID("Stop audio");
         REQUIRE(first != nullptr);
         REQUIRE(last != nullptr);
         REQUIRE(stop != nullptr);
         CHECK(first->isVisible());
         CHECK(prism.waveformView().getHeight() == ui::tokens::canvas::prism::waveformHeight);
         CHECK(first->getHeight() == ui::tokens::size::compactControlHeight);
-        if (width == 0)
+        if (width != narrowWidth)
             CHECK(first->getX() > prism.matchTimeLimit().getRight());
         else
-            CHECK(first->getY() >= prism.matchModeCaption().getBottom());
+            CHECK(first->getBottom() <= prism.matchModeSelector().getY());
         CHECK(last->getRight() <= stop->getX());
         CHECK(prism.getLocalBounds().contains(stop->getBounds()));
         CHECK(first->getX() < last->getX());
         checkSnapshot(shell, "prism-match-live-" + (width == 0 ? juce::String("canvas") : juce::String(width)), update);
+        running.matchPaused = true;
+        running.match.timeLimitNotice = "Time limit reached. Continue the search or keep the best sound.";
+        running.activity = "Time limit reached";
+        running.match.state = ui::PrismMatchState::Improved;
+        running.match.beforeScore = 34;
+        running.match.afterScore = 81;
+        running.match.scratch = true;
+        running.match.changes = { { "Filter 1 Cutoff", "Filter 1 Cutoff", "105 Hz", "1.5 kHz", "More highs.", true },
+                                  { "Amp Envelope Release", "Amp Envelope Release", "8 ms", "0.39 s", "Longer fade.", false } };
+        prism.setModel(running);
+        auto* resume = page.findChildWithID("+60 s");
+        auto* finish = page.findChildWithID("Stop and keep");
+        REQUIRE(resume != nullptr);
+        REQUIRE(finish != nullptr);
+        CHECK(resume->getRight() <= finish->getX());
+        CHECK(finish->getRight() <= prism.resultModeSelector().getX());
+        CHECK(prism.playReferenceButton().getRight() <= first->getX());
+        CHECK(prism.changeRow(0).getHeight() == ui::tokens::size::compactControlHeight);
+        checkSnapshot(shell, "prism-match-paused-" + (width == 0 ? juce::String("canvas") : juce::String(width)), update);
         shell.setPage(nullptr, {});
     }
 }

@@ -10,6 +10,7 @@
 #include "components/NumberEditor.h"
 #include "components/ProgressBar.h"
 #include "components/SearchField.h"
+#include "components/ScrollPanel.h"
 #include "components/SegmentedSelector.h"
 #include "components/TextLine.h"
 #include "components/Toggle.h"
@@ -209,6 +210,22 @@ struct PrismChangeRow
     bool clear { false };
 };
 
+/** A point on the two normalized search axes. Y increases upward. Any thread can copy it without failure. */
+struct PrismSearchPoint
+{
+    double x {}, y {};
+};
+
+/** One completed generation. Empty samples mean no projection. Any thread can copy it. Allocation can fail. */
+struct PrismSearchGeneration
+{
+    std::size_t generation {};
+    juce::String xLabel, yLabel;
+    std::vector<PrismSearchPoint> samples, previous;
+    PrismSearchPoint best, center;
+    double majorRadius {}, minorRadius {}, angleRadians {};
+};
+
 /**
  * The bounded match of the selected stem. beforeScore is the score of the
  * editor preset and afterScore is the score of the candidate, both from 0 to
@@ -219,7 +236,7 @@ struct PrismChangeRow
  * changes, in display order. An Improved or Opened result shows it as the
  * Changes list. Without changes, the change line shows control.
  * hasCandidate marks a model-selected preset, including one without edits.
- * canSave shows Save As. canOpen shows Open Candidate.
+ * canSave shows Save As. canOpen shows Load Candidate.
  * savedName is the name of the last saved copy in My presets, or empty.
  * canPlay shows Play Reference, Play Candidate, Stop, and Loop with an
  * candidate. loop is true when playback repeats the clip. rootNote is
@@ -266,6 +283,7 @@ struct PrismMatchModel
     bool scratch { false };
     juce::String timeLimitNotice;
     std::vector<ScorePoint> scores;
+    PrismSearchGeneration search;
 };
 
 /**
@@ -329,10 +347,10 @@ struct PrismListenModel
  * canChooseSeparator, the SEPARATOR row shows HTDemucs and DeFormer, and
  * separator has the ID of the model of the selected clip: "htdemucs" or
  * "deformer". With canChooseMatchMode, the MATCH MODE row shows Factory and
- * From scratch, and matchMode is "factory" or "scratch". listen gives the
+ * From scratch, or Compare both. matchMode is "factory", "scratch" or "both". listen gives the
  * source transport. pendingClips is the number of
  * marked clips without stems for their current range and model. With
- * pendingClips above 0, Start analysis shows. A value type.
+ * pendingClips above 0, Separate stems shows. A value type.
  * Any thread can make and copy it. Copy can throw an allocation exception.
  */
 struct PrismPanelModel
@@ -378,6 +396,12 @@ struct PrismPanelModel
     int pendingClips { 0 };
     std::vector<PrismSourceRow> recent;
     PrismYouTubeModel youtube;
+    bool canStartMatch { false };
+    bool matchPaused { false };
+    bool canPlayReference { false };
+    // The result selector changes the displayed match and its ranked previews, not the next match mode.
+    bool canSwitchResult { false };
+    juce::String resultMode { "factory" };
 };
 
 /** One user action of the PRISM panel. Any thread can read it. It cannot fail. */
@@ -397,13 +421,16 @@ enum class PrismActionKind
     MatchBothClips,   // Match both clips. It matches one candidate to both clips.
     SelectStem,       // a stem chip. value has the stem ID.
     SelectSeparator,  // a SEPARATOR choice. value is "htdemucs" or "deformer".
-    SelectMatchMode,  // a MATCH MODE choice. value is "factory" or "scratch".
+    SelectMatchMode,  // a MATCH MODE choice. value is "factory", "scratch" or "both".
+    SelectResultMode, // View "factory" or "scratch" without changing the search.
+    StartMatch,       // Match the notes of the selected stem.
+    ContinueMatch,    // Continue the paused run for another minute.
     SetMatchSeconds,  // seconds sets the time limit of the next match.
     ExtendMatch,      // Add one minute to run without restarting it.
     StopAndKeep,      // Finish run with the best completed candidate.
     PreviewImprovement, // Play the accepted render of run, or stop playback when render is zero.
     SaveCandidate,    // Save As in MATCH
-    OpenCandidate,    // Open Candidate in MATCH
+    OpenCandidate,    // Load Candidate in MATCH
     DiscardCandidate, // Discard in MATCH while the candidate is open in the editor
     PlayReference,    // Play Reference in MATCH
     PlayCandidate,    // Play Candidate in MATCH
@@ -421,7 +448,7 @@ enum class PrismActionKind
     CancelMark,       // Escape while a clip start waits for its end
     PlayClip,         // Play clip. value has the clip index. It plays the source frames of that clip once.
     PlayStem,         // Play stem. It plays the selected stem of the selected clip once.
-    SeparateClips,    // Start analysis separates each marked clip that has no stems for its range and model.
+    SeparateClips,    // Separate stems for each marked clip without stems for its range and model.
     HighlightControl, // a line of the Changes list. value has the schema ID of its control.
     RemoveSource      // Remove on a recent source row. value has the source ID. The owner asks before it removes the source.
 };
@@ -441,11 +468,9 @@ struct PrismAction
  * has the title, a drop target with Open file, the job activity with Cancel,
  * an error banner, the YouTube section, the waveform of the open source, the
  * stems of the marked clip, the notes of the selected stem, the match, and
- * the recent sources. At tokens::size::workflowNarrowWidth and wider, the
- * source column of tokens::canvas::prism::sourceColumnWidth holds the drop
- * target, the activity, the error, YouTube, and the recent sources. The work
- * area beside it shows the waveform and the clip chips over two equal
- * columns: the stems and notes, and the match. A narrower page shows one
+ * the recent sources. Change source expands the import controls. The full
+ * waveform sits above setup and notes on the left and results on the right.
+ * A narrower page shows one
  * column in the order of the work. Each note line shows the
  * pitch, the frequency in Hz, and the start and end in the source, for
  * example "A4, 440.0 Hz, 0:12.10 to 0:12.90". The lines are static text, so
@@ -455,7 +480,7 @@ struct PrismAction
  * changed control: the control and its values, for example "Filter 1 Cutoff
  * 1.0 kHz → 3.2 kHz", the reason, and a clear or estimate badge. A row sends
  * HighlightControl with the schema ID of its control. The
- * candidate stays out of the editor until the user selects Open Candidate,
+ * candidate stays out of the editor until the user selects Load Candidate,
  * which sends OpenCandidate. Save As beside the score sends SaveCandidate.
  * Both are disabled while a job runs. While the candidate is open in the
  * editor, Discard beside the score sends DiscardCandidate. With a result that can
@@ -488,7 +513,7 @@ struct PrismAction
  * waveform after a click, so Space and P keep working. With a source and the
  * keyboard focus on the waveform or on the page, Space sends MarkPoint and P
  * sends PlaySource. Escape sends CancelMark while marking is true. A text field
- * keeps its keys. With pendingClips above 0, Start analysis shows below the settings and
+ * keeps its keys. With pendingClips above 0, Separate stems shows below the settings and
  * sends SeparateClips. The panel never starts audio itself.
  *
  * With clip slots in the model, a row below the clip caption shows one chip
@@ -509,10 +534,9 @@ struct PrismAction
  * no action while a job runs.
  *
  * With canChooseMatchMode and a source, the MATCH MODE row below the
- * SEPARATOR row shows Factory and From scratch, and the mode in matchMode is
+ * SEPARATOR row shows Factory, From scratch and Compare both. The mode in matchMode is
  * selected. A caption below the row tells what each mode does. A change sends
- * SelectMatchMode with "factory" or "scratch". The row also sends it while a
- * job runs, because a mode change stops a running match.
+ * SelectMatchMode. Start matching sends StartMatch when canStartMatch is true.
  *
  * The STEMS section shows one chip for each stem, at most maximumStems. The
  * chips wrap into more rows when a row is full. A chip click sends SelectStem
@@ -538,7 +562,7 @@ public:
         "DeFormer takes about one minute for each second of audio. The first use downloads about 330 MB."
     };
     static constexpr const char* matchModeText {
-        "Factory changes a copy of an installed factory preset. From scratch makes a new patch from the audio."
+        "Factory edits a preset copy. From scratch makes a new patch. Compare both runs each mode."
     };
     static constexpr int maximumRecentRows { 5 };
     static constexpr int maximumSearchRows { 6 };
@@ -621,7 +645,11 @@ public:
     ActionButton& addClipButton() noexcept { return addClip_; }
     /** Returns Match both clips. It shows with canMatchBoth. The panel owns it. */
     ActionButton& matchBothButton() noexcept { return matchBoth_; }
-    /** Returns Start analysis. It shows with pendingClips above 0 and sends SeparateClips. The panel owns it. */
+    /** The panel owns these workflow controls. The message thread can access them without failure. */
+    ActionButton& changeSourceButton() noexcept { return changeSource_; }
+    ActionButton& startMatchButton() noexcept { return startMatch_; }
+    SegmentedSelector& resultModeSelector() noexcept { return resultMode_; }
+    /** Returns Separate stems. It shows with pendingClips above 0 and sends SeparateClips. The panel owns it. */
     ActionButton& separateButton() noexcept { return separate_; }
     /** Returns Play or Pause of the transport row. It shows with a source and is enabled with listen.canPlay. The panel owns it. */
     ActionButton& playSourceButton() noexcept { return playSource_; }
@@ -668,7 +696,7 @@ public:
     TextLine& matchCaption() noexcept { return matchCaption_; }
     /** Returns Save As of the match. It shows with an Improved result that can be saved. The panel owns it. */
     ActionButton& saveCandidateButton() noexcept { return saveCandidate_; }
-    /** Returns Open Candidate of the match. It shows with an Improved result that can open. The panel owns it. */
+    /** Returns Load Candidate of the match. It shows with an Improved result that can open. The panel owns it. */
     ActionButton& openCandidateButton() noexcept { return openCandidate_; }
     /** Returns Discard of the match. It shows while the candidate is open in the editor. The panel owns it. */
     ActionButton& discardCandidateButton() noexcept { return discardCandidate_; }
@@ -688,10 +716,7 @@ public:
     ActionButton& noteButton(std::size_t index) noexcept { return noteButtons_.at(index); }
 
     /** JUCE calls these methods on the message thread. */
-    void paint(juce::Graphics&) override;
     void resized() override;
-    /** On the message thread, play the closest available improvement under the pointer. A miss does nothing. */
-    void mouseDown(const juce::MouseEvent&) override;
     bool isInterestedInFileDrag(const juce::StringArray& files) override;
     void fileDragEnter(const juce::StringArray& files, int x, int y) override;
     void fileDragExit(const juce::StringArray& files) override;
@@ -700,8 +725,19 @@ public:
 private:
     class Waveform;
     class Thumbnail;
+    struct Content final : juce::Component
+    {
+        explicit Content(PrismPanel& panel) : owner(panel) { setTitle(titleText); }
+        void paint(juce::Graphics& g) override { owner.paintPage(g); }
+        void mouseDown(const juce::MouseEvent& event) override { owner.playClosest(event); }
+        PrismPanel& owner;
+    };
 
     void send(PrismAction action);
+    int layoutPage(int width);
+    void paintPage(juce::Graphics&);
+    void playClosest(const juce::MouseEvent&);
+    void paintSearch(juce::Graphics&) const;
     juce::Point<float> scorePosition(const PrismMatchModel::ScorePoint& point) const;
     void update();
     void updateYouTube(bool busy);
@@ -719,6 +755,9 @@ private:
     void layoutRecent(juce::Rectangle<int>& area);
 
     PrismPanelModel model_;
+    Content content_ { *this };
+    bool choosingSource_ { false };
+    ActionButton changeSource_ { "Change source", ActionButton::Variant::Secondary };
     std::function<void(const PrismAction&)> callback_;
     ActionButton open_ { "Open file", ActionButton::Variant::Primary };
     ActionButton cancel_ { "Cancel", ActionButton::Variant::Secondary };
@@ -740,13 +779,15 @@ private:
     std::vector<std::unique_ptr<Chip>> clipChips_;
     ActionButton addClip_ { "Add clip", ActionButton::Variant::Secondary };
     ActionButton matchBoth_ { "Match both clips", ActionButton::Variant::Secondary };
-    ActionButton separate_ { "Start analysis", ActionButton::Variant::Primary };
+    ActionButton separate_ { "Separate stems", ActionButton::Variant::Primary };
+    ActionButton startMatch_ { "Start matching", ActionButton::Variant::Primary };
     ActionButton playSource_ { "Play", ActionButton::Variant::Secondary };
     ActionButton playClip_ { "Play clip", ActionButton::Variant::Secondary };
     ActionButton playStem_ { "Play stem", ActionButton::Variant::Secondary };
     SegmentedSelector separator_;
     TextLine separatorCaption_ { tokens::type::caption };
     SegmentedSelector matchMode_;
+    SegmentedSelector resultMode_;
     NumberEditor matchTimeLimit_;
     ActionButton extendMatch_ { "+60 s", ActionButton::Variant::Secondary };
     ActionButton stopAndKeep_ { "Stop and keep", ActionButton::Variant::Secondary };
@@ -768,7 +809,7 @@ private:
     TextLine matchClipScores_ { tokens::type::detail };
     TextLine matchCaption_ { tokens::type::caption };
     ActionButton saveCandidate_ { "Save As", ActionButton::Variant::Secondary };
-    ActionButton openCandidate_ { "Open Candidate", ActionButton::Variant::Secondary };
+    ActionButton openCandidate_ { "Load Candidate", ActionButton::Variant::Primary };
     ActionButton discardCandidate_ { "Discard", ActionButton::Variant::Secondary };
     ActionButton playReference_ { "Play Reference", ActionButton::Variant::Secondary };
     ActionButton playCandidate_ { "Play Candidate", ActionButton::Variant::Secondary };
@@ -788,6 +829,7 @@ private:
     juce::Rectangle<int> youtubeMessage_;
     juce::Rectangle<int> waveformTitle_;
     juce::Rectangle<int> scoreGraph_;
+    juce::Rectangle<int> searchGraph_;
     juce::Rectangle<int> emptyWaveform_;
     juce::Rectangle<int> sourceLines_;
     juce::Rectangle<int> axis_;
@@ -802,6 +844,7 @@ private:
     juce::Rectangle<int> recentTitle_;
     juce::Rectangle<int> emptyRecent_;
     bool dragging_ { false };
+    ScrollPanel scroll_ { content_, [this](int width) { return layoutPage(width); } };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PrismPanel)
 };

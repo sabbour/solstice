@@ -882,6 +882,11 @@ TEST_CASE("The PRISM YouTube section shows the search at once and sends typed ro
     model.sourceName = "Source 0";
     model.waveform.assign(64, { -0.5f, 0.5f });
     panel.setModel(model);
+    CHECK_FALSE(panel.searchField().isVisible());
+    CHECK_FALSE(panel.recentRow(0).isVisible());
+    panel.changeSourceButton().onClick();
+    CHECK(panel.searchField().isVisible());
+    CHECK(panel.recentRow(0).isVisible());
     for (int index = 0; index < PrismPanel::maximumSearchRows; ++index)
     {
         const auto row = static_cast<std::size_t>(index);
@@ -909,12 +914,13 @@ TEST_CASE("The PRISM YouTube section shows the search at once and sends typed ro
     CHECK(panel.resultRow(0).model().selected);
     CHECK(panel.permissionBox().isVisible());
 
-    // Visible content stays above the footer and inside the panel.
-    const auto footerTop = panel.getHeight() - tokens::space::xl - tokens::type::caption.lineHeight;
-    for (auto* child : panel.getChildren())
+    const auto& page = *panel.waveformView().getParentComponent();
+    const auto footerTop = page.getHeight() - tokens::space::lg - tokens::type::caption.lineHeight;
+    for (auto* child : page.getChildren())
         if (child->isVisible())
             CHECK(child->getBottom() <= footerTop);
     CHECK(panel.waveformView().getY() > panel.permissionBox().getBottom());
+    CHECK(page.getHeight() > panel.getHeight());
 
     panel.resultRow(1).select();
     CHECK(actions.back().kind == PrismActionKind::SelectResult);
@@ -927,6 +933,10 @@ TEST_CASE("The PRISM YouTube section shows the search at once and sends typed ro
     panel.setModel(model);
     CHECK_FALSE(panel.importButton(0).isEnabled());
     CHECK_FALSE(panel.searchButton().isEnabled());
+    model.sourceId = "imported";
+    panel.setModel(model);
+    CHECK_FALSE(panel.searchField().isVisible());
+    CHECK_FALSE(panel.recentRow(0).isVisible());
 }
 
 TEST_CASE("Each PRISM recent source row has a Remove button that names the source and works during a job")
@@ -1022,7 +1032,7 @@ TEST_CASE("The PRISM panel shows the notes of the selected stem as readable stat
     CHECK_FALSE(panel.noteLine(0).isVisible());
 }
 
-TEST_CASE("The PRISM transport sends Play, Seek, and Space marks, and Start analysis shows for waiting clips")
+TEST_CASE("The PRISM transport sends Play, Seek, and Space marks, and Separate stems shows for waiting clips")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
     PrismPanel panel;
@@ -1114,7 +1124,7 @@ TEST_CASE("The PRISM transport sends Play, Seek, and Space marks, and Start anal
     REQUIRE(panel.playClipButton().isVisible());
     REQUIRE(panel.playStemButton().isVisible());
     REQUIRE(panel.separateButton().isVisible());
-    CHECK(panel.separateButton().getButtonText() == "Start analysis");
+    CHECK(panel.separateButton().getButtonText() == "Separate stems");
     click(panel.playClipButton());
     click(panel.playStemButton());
     click(panel.separateButton());
@@ -1128,7 +1138,7 @@ TEST_CASE("The PRISM transport sends Play, Seek, and Space marks, and Start anal
     model.pendingClips = 2;
     panel.setModel(model);
     CHECK(panel.playClipButton().getButtonText() == "Stop clip");
-    CHECK(panel.separateButton().getButtonText() == "Start analysis");
+    CHECK(panel.separateButton().getButtonText() == "Separate stems");
 }
 
 TEST_CASE("The PRISM clip chips select a clip slot, Add clip adds one, and both wait while a job runs")
@@ -1391,7 +1401,7 @@ TEST_CASE("The PRISM note actions send their semitones, and a note above MIDI 12
     CHECK_FALSE(panel.noteButton(0).isEnabled());
 }
 
-TEST_CASE("The full-width PRISM page puts the source column beside the work area, and a narrow page shows one column")
+TEST_CASE("PRISM uses the full waveform width and stacks setup and results on narrow pages")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
     PrismPanel panel;
@@ -1413,26 +1423,91 @@ TEST_CASE("The full-width PRISM page puts the source column beside the work area
     panel.setModel(model);
 
     panel.setSize(tokens::canvas::width, tokens::canvas::height - tokens::editor::topBarHeight);
-    const auto sourceRight = tokens::space::xl + tokens::canvas::prism::sourceColumnWidth;
-    CHECK(panel.openButton().getRight() <= sourceRight);
-    CHECK(panel.recentRow(0).isVisible());
-    CHECK(panel.recentRow(0).getRight() <= sourceRight);
-    // The work area starts beside the source column, so the waveform and the drop target share their rows.
-    CHECK(panel.waveformView().getX() > sourceRight);
-    CHECK(panel.waveformView().getY() < panel.openButton().getBottom());
-    // The stems and notes column and the match column split the work area under the waveform.
+    CHECK_FALSE(panel.openButton().isVisible());
+    CHECK_FALSE(panel.recentRow(0).isVisible());
+    CHECK(panel.waveformView().getX() == tokens::space::xl);
+    CHECK(panel.waveformView().getRight() == panel.getWidth() - tokens::space::xl);
+    CHECK(panel.waveformView().getY() > panel.changeSourceButton().getBottom());
     CHECK(panel.stemChip(0).getY() > panel.waveformView().getBottom());
     CHECK(panel.noteLine(0).getRight() < panel.matchScoreLine().getX());
     CHECK(panel.matchScoreLine().getY() < panel.noteLine(0).getY());
     CHECK(panel.saveCandidateButton().getRight() <= panel.getWidth() - tokens::space::xl);
-    for (auto* child : panel.getChildren())
+    for (auto* child : panel.waveformView().getParentComponent()->getChildren())
         if (child->isVisible())
             CHECK(panel.getLocalBounds().contains(child->getBounds()));
 
     panel.setSize(narrowPageWidth, tokens::canvas::height - tokens::editor::topBarHeight);
-    CHECK(panel.waveformView().getY() > panel.openButton().getBottom());
+    CHECK(panel.waveformView().getY() > panel.changeSourceButton().getBottom());
     CHECK(panel.stemChip(0).getY() > panel.waveformView().getBottom());
     CHECK(panel.matchScoreLine().getY() > panel.noteLine(0).getBottom());
+}
+
+TEST_CASE("PRISM separates search mode, viewed result and ranked playback across the time limit")
+{
+    juce::ScopedJuceInitialiser_GUI juceInitialiser;
+    PrismPanel panel;
+    panel.setSize(600, tokens::canvas::height);
+    PrismPanelModel model;
+    model.sourceId = "a1";
+    model.stems = { { "keys", "Keys" } };
+    model.selectedStem = "keys";
+    model.canChooseMatchMode = true;
+    model.matchMode = "scratch";
+    model.canStartMatch = true;
+    std::vector<PrismAction> actions;
+    panel.setActionCallback([&](const auto& action) { actions.push_back(action); });
+    panel.setModel(model);
+    panel.matchModeSelector().keyPressed(juce::KeyPress(juce::KeyPress::rightKey));
+    REQUIRE(actions.size() == 1);
+    CHECK(actions.back().kind == PrismActionKind::SelectMatchMode);
+    CHECK(actions.back().value == "both");
+    REQUIRE(panel.startMatchButton().isVisible());
+    panel.startMatchButton().onClick();
+    CHECK(actions.back().kind == PrismActionKind::StartMatch);
+    model.state = PrismImportState::Importing;
+    model.activeMatchRun = 123;
+    model.activeMatchSeconds = 300;
+    model.matchMode = "both";
+    model.canSwitchResult = true;
+    model.canPlayReference = true;
+    panel.setModel(model);
+    auto& page = *panel.waveformView().getParentComponent();
+    auto* extend = dynamic_cast<ActionButton*>(page.findChildWithID("+60 s"));
+    REQUIRE(extend != nullptr);
+    CHECK(extend->isVisible());
+    CHECK_FALSE(panel.startMatchButton().isVisible());
+    extend->onClick();
+    CHECK(actions.back().kind == PrismActionKind::ExtendMatch);
+    panel.resultModeSelector().keyPressed(juce::KeyPress(juce::KeyPress::rightKey));
+    CHECK(actions.back().kind == PrismActionKind::SelectResultMode);
+    CHECK(actions.back().value == "scratch");
+    model.resultMode = "scratch";
+    model.previews = { { 41, 5.1, 88, 88 }, { 38, 4.9, 86, 86 }, { 39, 5.0, 83, 86 } };
+    model.matchPaused = true;
+    panel.setModel(model);
+    REQUIRE(panel.playReferenceButton().isEnabled());
+    panel.playReferenceButton().onClick();
+    CHECK(actions.back().kind == PrismActionKind::PlayReference);
+    auto* third = dynamic_cast<ActionButton*>(page.findChildWithID("Play 3"));
+    REQUIRE(third != nullptr);
+    REQUIRE(third->isVisible());
+    CHECK(third->getTitle().contains("score 83"));
+    third->onClick();
+    CHECK(actions.back().kind == PrismActionKind::PreviewImprovement);
+    CHECK(actions.back().value == "scratch");
+    CHECK(actions.back().run == 123);
+    CHECK(actions.back().render == 39);
+    CHECK(extend->getButtonText() == "Continue +60 s");
+    extend->onClick();
+    CHECK(actions.back().kind == PrismActionKind::ContinueMatch);
+    CHECK(actions.back().run == 123);
+    model.activeMatchRun = 0;
+    model.matchPaused = false;
+    model.state = PrismImportState::Idle;
+    panel.setModel(model);
+    CHECK_FALSE(extend->isVisible());
+    CHECK(third->isVisible());
+    CHECK(panel.playReferenceButton().isVisible());
 }
 
 TEST_CASE("The PRISM header names the stage, the selected clip and stem, and the next action")
@@ -1458,15 +1533,15 @@ TEST_CASE("The PRISM header names the stage, the selected clip and stem, and the
     model.clipEnd = model.clipStart + 44100;
     model.pendingClips = 1;
     panel.setModel(model);
-    CHECK(panel.stageLine().getText() == "STEP 3 OF 4: ANALYZE CLIPS");
-    CHECK(panel.nextStepLine().getText() == "Next: Select Start analysis to separate the clip, find notes and match the sound.");
+    CHECK(panel.stageLine().getText() == "STEP 3 OF 4: SEPARATE STEMS");
+    CHECK(panel.nextStepLine().getText().contains("Select Separate stems."));
 
     // A running job names its activity and asks the user to wait.
     model.pendingClips = 0;
     model.state = PrismImportState::Importing;
     model.activity = "Separating 0:12.0 to 0:13.0";
     panel.setModel(model);
-    CHECK(panel.stageLine().getText() == "STEP 3 OF 4: ANALYZE CLIPS, SEPARATING 0:12.0 TO 0:13.0");
+    CHECK(panel.stageLine().getText() == "STEP 3 OF 4: SEPARATE STEMS, SEPARATING 0:12.0 TO 0:13.0");
     CHECK(panel.nextStepLine().getText().startsWith("Next: Wait for this step"));
 
     model.state = PrismImportState::Idle;
@@ -1482,7 +1557,7 @@ TEST_CASE("The PRISM header names the stage, the selected clip and stem, and the
     CHECK(panel.stageLine().getText() == "STEP 4 OF 4: MATCH");
     CHECK(panel.selectionLine().getText() == "Clip 0:12.0 to 0:13.0, Other stem, in Lead.wav");
     CHECK(panel.nextStepLine().getText()
-          == "Next: Select Open Candidate to play it in the editor, or Save As to keep it in My presets.");
+          == "Next: Select Load Candidate to play it in the editor, or Save As to keep it in My presets.");
     REQUIRE(panel.matchHelpLine().isVisible());
     CHECK(panel.matchHelpLine().getText().startsWith("The reference is the Other stem of the clip."));
     CHECK(panel.matchHelpLine().getY() >= panel.matchScoreLine().getBottom());
@@ -1492,7 +1567,7 @@ TEST_CASE("The PRISM header names the stage, the selected clip and stem, and the
 
     model.match.state = PrismMatchState::NoImprovement;
     panel.setModel(model);
-    CHECK(panel.nextStepLine().getText() == "Next: Mark another clip or select another stem. PRISM then matches again.");
+    CHECK(panel.nextStepLine().getText() == "Next: Mark another clip or select another stem, then select Start matching.");
     CHECK(panel.matchHelpLine().getText().endsWith("how close the editor preset sounds to it."));
 
     // On a narrow page, a long source name is the part that the line cuts. The clip and the stem stay in view.
