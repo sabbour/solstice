@@ -594,9 +594,9 @@ The PRISM panel is closed, and the **SYNTH** page uses the full width. The **PRI
 - **Issue:** #68
 - **Spec:** [PRISM.md](../../docs/specs/PRISM.md#delivery)
 - **Regions:** top bar PRISM entry with the running-job badge 1, **JOBS** tray header with the running count and close, current job row with **Cancel**, last result row
-- **States:** separation running with an import done, match cancelling with a note analysis failed
+- **States:** automatic stem choice, DeFormer download, match cancellation
 
-The image puts the top right of two gallery renders side by side. The tray sits below the top bar at the right edge of the canvas, over the editor page. The current row has the busy dot, the job title and detail, the **Running** or **Cancelling** status, and **Cancel**. **Cancel** is disabled while the job cancels. The last row shows **Done**, **Stopped**, or **Failed** and the reason. Differences from mock 36: one running job and one result, no progress bar, time left, **Retry**, **Clear finished**, or footer note, and the tray shows without a click on the badge.
+The tray sits below the top bar at the right edge of the editor. Each model job shows its stage and elapsed time beside **Cancel**. A segment moves along the track while MuScriptor finds pitches. The DeFormer download fills the track from the left as files arrive. During cancellation, **Cancelling** replaces elapsed time and **Cancel** becomes unavailable. The last row shows **Done**, **Stopped**, or **Failed** and the reason.
 
 <a id="prism-open-candidate"></a>
 ## PRISM panel: open the candidate in the editor
@@ -697,7 +697,7 @@ The page shows in AppShell in place of PRISM. The browser view fills the page be
 - **Issue:** #495, #68, #918
 - **Spec:** [PRISM.md](../../docs/specs/PRISM.md#choose-the-separator)
 - **Regions:** waveform, transport, SEPARATOR, MATCH MODE, TIME LIMIT, STEMS, NOTES, VIEW RESULT, plots and playback
-- **States:** ready to match with DeFormer and From scratch, live comparison with the second sound selected
+- **States:** ready to match with DeFormer and From scratch, DeFormer download with measured progress, live comparison with elapsed time
 
 The **SEPARATOR** row sets the model for the selected clip. Select **Separate stems** to process a new clip. Listen to the suggested stem or choose another. **Start matching** uses the notes of the selected stem.
 

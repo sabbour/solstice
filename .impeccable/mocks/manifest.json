@@ -3685,7 +3685,7 @@
         "play improvements, stop audio, add 60 seconds or stop and keep",
         "match mode caption",
         "STEMS with 12 chips in wrapped rows",
-        "activity row with progress bar"
+        "activity row with elapsed time and a measured or moving progress bar"
       ],
       "states": [
         "DeFormer selected with its stems",

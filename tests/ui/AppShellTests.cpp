@@ -1422,13 +1422,13 @@ TEST_CASE("The PRISM panel shows the 12 DeFormer stems in wrapped rows and the p
     panel.setModel(model);
     REQUIRE(panel.activityProgressBar().isVisible());
     CHECK(panel.activityProgressBar().isIndeterminate());
-    CHECK(panel.activityProgressBar().getAccessibilityHandler()->getValueInterface() == nullptr);
+    CHECK(panel.activityProgressBar().createAccessibilityHandler()->getValueInterface() == nullptr);
     model.activityProgress = 0.25;
     panel.setModel(model);
     REQUIRE(panel.activityProgressBar().isVisible());
     CHECK(panel.activityProgressBar().getValue() == 0.25);
     CHECK_FALSE(panel.activityProgressBar().isIndeterminate());
-    CHECK(panel.activityProgressBar().getAccessibilityHandler()->getValueInterface() != nullptr);
+    CHECK(panel.activityProgressBar().createAccessibilityHandler()->getValueInterface() != nullptr);
     CHECK(panel.activityProgressBar().getY() >= panel.cancelButton().getBottom());
     model.state = PrismImportState::Idle;
     panel.setModel(model);
