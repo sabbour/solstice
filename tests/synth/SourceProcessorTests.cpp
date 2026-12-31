@@ -9465,8 +9465,11 @@ TEST_CASE("Equator 1 Noise Width imports as Source 6 index 13")
     CHECK(*document.document->bytes() == bytes);
 }
 
-TEST_CASE("Equator 1 Reverb Wet modulates the legacy Room Reverb slot")
+TEST_CASE("Equator 1 Reverb Wet modulates the FX and Reverb sends")
 {
+    std::string send;
+    SUBCASE("FX send only") { send = "FX"; }
+    SUBCASE("Reverb send only") { send = "Reverb"; }
     const std::string bytes =
         "<EQUATOR_PRESET version=\"1.12.1\" uuid=\"00000000000000000000000000000044\" tags=\"fixture\">\n"
         "  <MODMATRIX>\n"
@@ -9477,8 +9480,8 @@ TEST_CASE("Equator 1 Reverb Wet modulates the legacy Room Reverb slot")
         "  <PARAM id=\"OSC 1Enabled\" value=\"1\"/>\n"
         "  <PARAM id=\"OSC 1Level\" value=\"0.8\"/>\n"
         "  <PARAM id=\"OSC 1Waveform\" value=\"7\"/>\n"
-        "  <PARAM id=\"OSC 1Reverb\" value=\"1\"/>\n"
-        "  <PARAM id=\"Output gain to Reverb\" value=\"1\"/>\n"
+        "  <PARAM id=\"OSC 1" + send + "\" value=\"1\"/>\n"
+        "  <PARAM id=\"Output gain to " + send + "\" value=\"1\"/>\n"
         "  <PARAM id=\"ReverbEnabled\" value=\"1\"/>\n"
         "  <PARAM id=\"Reverb Wet\" value=\"0\"/>\n"
         "  <PARAM id=\"PresetLevel\" value=\"0.8\"/>\n"
@@ -12211,9 +12214,9 @@ TEST_CASE("Equator 1 Simple Delay plays the stored echoes separately when unlink
         const auto compiled = compileRuntimePreset (*document, assets);
         REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*document));
         solstice::synth::EffectRack rack (compiled.preset->effects, 1000.0);
-        std::array<float, 512> left {}, right {}, otherLeft {}, otherRight {};
-        left[0] = right[0] = 1.0F;
-        rack.processBlock (left.data(), right.data(), otherLeft.data(), otherRight.data(), left.size());
+        std::array<float, 512> fxLeft {}, fxRight {}, left {}, right {};
+        fxLeft[0] = fxRight[0] = 1.0F;
+        rack.processBlock (fxLeft.data(), fxRight.data(), left.data(), right.data(), left.size());
         CHECK(right[126] == 0.75F);
         CHECK(right[252] == 0.1875F);
         if (link == " value=\"1\"")

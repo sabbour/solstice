@@ -286,7 +286,7 @@ Parameters legacyParameters (const preset::PresetDocument& document)
     copy ("Slide Absolute To Relative Mode Enabled",
           "Slide Absolute To Relative Mode Enabled", "1");
     parameters["Effects Bypass"] = "0";
-    parameters["Effect Routing Type"] = "1";
+    parameters["Effect Routing Type"] = "0";
     parameters["Effect Routing Feedback"] = "0";
 
     for (std::size_t macro = 0; macro < 5; ++macro)
