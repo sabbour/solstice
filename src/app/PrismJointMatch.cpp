@@ -2323,6 +2323,7 @@ PrismScratchDecoded scratchDecode(const std::filesystem::path& vocabulary, const
             active["route:enabled:" + pin] = true;
         }
     }
+    active["Source 1 Wavetable Position"] = choices.at("Source 1 Wavetable Asset") == "scratch-morph";
     for (const auto& output : *outputs) {
         if (output.kind != "categorical" || ! endsWith(output.id, " Type"))
             continue;
