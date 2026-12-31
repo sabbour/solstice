@@ -651,6 +651,43 @@ TEST_CASE("PRISM articulation uses one tight draw in both modes and respects mas
     }
 }
 
+TEST_CASE("PRISM articulation selects a single envelope stage in the first population of both modes")
+{
+    auto input = request();
+    input.population = 8;
+    input.controls = {"Amp Envelope Attack", "Amp Envelope Decay", "Amp Envelope Sustain", "Amp Envelope Release"};
+    input.document = set(input.document, "Source 2 Enabled", "0.0");
+    input.document = set(input.document, "Amp Envelope Attack", "0.01");
+    input.document = set(input.document, "Amp Envelope Decay", "0.09");
+    input.document = set(input.document, "Amp Envelope Sustain", "0.08");
+    input.document = set(input.document, "Amp Envelope Release", "0.08");
+    auto& clip = input.clips.front().clip;
+    clip.notes = phrase(false, false, true).notes;
+    for (auto& note : clip.notes)
+        note.endSeconds -= 0.025;
+    const app::PrismRenderRequest render{clip.notes, 0, 48000, 48000};
+    input.initialAudio = {app::renderPrismNotes(*input.document, render, {})};
+    REQUIRE(input.initialAudio.front().ok());
+    for (const std::string stage : {"Amp Envelope Decay", "Amp Envelope Release"}) {
+        const auto target = set(input.document, stage, stage == app::prismReleaseFieldId ? "0.014" : "0.047");
+        clip.reference = app::renderPrismNotes(*target, render, {});
+        REQUIRE(clip.reference.ok());
+        for (const bool scratch : {false, true}) {
+            CAPTURE(stage);
+            CAPTURE(scratch);
+            input.tryCleanMix = scratch;
+            std::size_t completed = 0;
+            input.search = [&](const auto& plot) { completed = plot.generation; };
+            const auto result = app::runPrismRefinement(input, app::renderPrismNotes, {}, [&] { return completed == 1; });
+            REQUIRE(result.renders == 8);
+            REQUIRE(result.best.combined.loss < result.initial.combined.loss);
+            REQUIRE(result.changes.size() == 1);
+            CHECK(result.changes.front().fieldId == stage);
+            CHECK(result.changes.front().value < result.changes.front().startValue);
+        }
+    }
+}
+
 TEST_CASE("PRISM articulation keeps release when just one note ending is exposed")
 {
     auto input = request();
@@ -662,6 +699,37 @@ TEST_CASE("PRISM articulation keeps release when just one note ending is exposed
     CHECK(result.status == app::PrismRefinementStatus::FieldInactive);
     CHECK(result.releaseEstimate);
     CHECK(result.renders == 0);
+}
+
+TEST_CASE("PRISM articulation skips pinned stages and leaves synced draws unchanged")
+{
+    auto input = request();
+    input.population = 8;
+    input.clips.front().clip = phrase();
+    input.initialAudio = {input.clips.front().clip.reference};
+    input.controls = {"Amp Envelope Decay", "Amp Envelope Release", "Amp Envelope Sustain", "Filter 1 Cutoff"};
+    input.document = set(input.document, "Amp Envelope Decay", "0.35");
+    input.document = set(input.document, "Amp Envelope Release", "0.35");
+    input.pinned = {"Amp Envelope Decay", "Amp Envelope Release"};
+    std::vector<std::string> draws;
+    input.evaluated = [&](const auto& snapshot, auto, const auto&) {
+        CHECK(field(*snapshot.document, "Amp Envelope Decay") == 0.35);
+        CHECK(field(*snapshot.document, "Amp Envelope Release") == 0.35);
+        draws.push_back(*snapshot.document->bytes());
+    };
+    const auto run = [&] {
+        draws.clear();
+        const auto result = app::runPrismRefinement(input, fake(), {}, [&] { return draws.size() == 8; });
+        REQUIRE(result.renders == 8);
+    };
+    run();
+    input.document = set(input.document, "Amp Envelope BPM Sync Enabled", "1.0");
+    run();
+    const auto synced = draws;
+    for (auto& note : input.clips.front().clip.notes)
+        note.confidence = 0.1F;
+    run();
+    CHECK(draws == synced);
 }
 
 TEST_CASE("PRISM keeps a deliberate pad envelope when alternate note shapes score worse")

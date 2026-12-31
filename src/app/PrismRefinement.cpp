@@ -563,14 +563,12 @@ void proposeAttacks(prism::PrismCmaEsRequest& search, double duration)
     };
     // Scale with the median note, but keep these proposals percussive for slower phrases.
     const auto attack = time(std::clamp(duration / 48.0, 0.002, 0.012));
-    std::vector<double> values, fast;
-    bool changed = false;
-    bool faster = false;
+    std::vector<double> values, initial;
+    std::size_t changes = 0;
     for (const auto& control : search.controls) {
         const auto& id = control.id;
         auto value = control.initial;
-        fast.push_back(id == "Amp Envelope Attack" ? std::min(attack, value) : value);
-        faster |= fast.back() != value;
+        initial.push_back(value);
         if (id == "Amp Envelope Attack")
             value = attack;
         else if (id == "Amp Envelope Decay")
@@ -583,16 +581,29 @@ void proposeAttacks(prism::PrismCmaEsRequest& search, double duration)
                  && id.compare(id.size() - 4, 4, " Wet") == 0)
             value = control.minimum;
         values.push_back(std::clamp(value, control.minimum, control.maximum));
-        changed |= values.back() != control.initial;
+        if (values.back() != control.initial)
+            ++changes;
     }
-    if (changed)
+    // A short search can stop before the later mix comparisons. Keep each stage independent.
+    if (changes > 1) {
+        std::size_t slot = 2;
+        for (std::size_t i = 0; i < search.controls.size(); ++i) {
+            const auto& id = search.controls[i].id;
+            if (values[i] >= initial[i] || (id != "Amp Envelope Attack" && id != "Amp Envelope Decay"
+                && id != "Amp Envelope Release"))
+                continue;
+            if (search.population != 0 && slot >= search.population && id != "Amp Envelope Attack")
+                break;
+            auto single = initial;
+            single[i] = values[i];
+            if (search.population == 2)
+                search.proposals[{1, 0}] = std::move(single);
+            else
+                search.proposals[{0, slot++}] = std::move(single);
+        }
+    }
+    if (changes != 0)
         search.proposals[{0, 1}] = std::move(values);
-    if (faster) {
-        if (search.population == 2)
-            search.proposals[{1, 0}] = std::move(fast);
-        else
-            search.proposals[{0, 2}] = std::move(fast);
-    }
 }
 
 std::vector<double> envelope(const PrismRenderAudio& audio)

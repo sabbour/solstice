@@ -143,6 +143,8 @@ When several notes have distinct attacks and lose energy before they end, both m
 
 For these phrases, PRISM tries a faster attack and a tight envelope with less delay within the same render budget. The faster attack keeps the original mix. The score decides which version wins. Smooth or unclear phrases keep the usual search. Both proposals respect pins and envelope sync.
 
+In the first generation, both modes also try a shorter decay and a shorter release separately. Each comparison keeps the other controls and note times unchanged. PRISM skips a pinned control, a synced envelope or a release without enough evidence.
+
 When a lead stands out above the background, PRISM checks how much of the sound stays near its pitch as the notes change. Noise at the same level cannot replace the lead. A noisy reference still favors a noisy sound.
 
 The search compares distances before it rounds the score for display. Two candidates can have the same displayed score and different distances. Headless results report `scoreVersion`, `beforeLoss` and `loss` beside the scores. Compare distances from the same [score version](../design/prism.md#render-rank-and-refine).
