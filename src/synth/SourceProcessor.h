@@ -161,6 +161,7 @@ struct SourceProcessorConfig
     const DecodedWavetable* wavetable = nullptr;
     const SampleRegion* sampleRegions = nullptr;
     std::size_t sampleRegionCount = 0;
+    int samplerKeyShift = 0; // Stored semitone shift for region selection, -95 to 95.
     float pitchSemitones = 0.0F; // Source and preset tuning combined, -97 to 97.
     float portamentoDuration = 0.0F; // Normalized Portamento Duration value (0 to 1).
     bool portamentoSync = false; // Uses the tempo-synced duration when true.

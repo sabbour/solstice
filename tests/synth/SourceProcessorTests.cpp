@@ -11283,6 +11283,36 @@ TEST_CASE("Equator 1 Sampler Level scales routes before Keytracking")
     CHECK(level ("2", "1") == doctest::Approx (plain).epsilon (0.001));
 }
 
+TEST_CASE("Equator 1 semitone tuning selects the sampler region")
+{
+    const GeneratedAssets assets;
+    const auto samples = [&] (const char* octave, const char* transpose, const char* coarse, int note)
+    {
+        const auto bytes = std::string {
+            "<EQUATOR_PRESET version=\"1.9.4\" uuid=\"00000000000000000000000000000054\" tags=\"fixture\">"
+            "<MODMATRIX><CONNECTION source=\"Amp Envelope:0\" dest=\"Sampler Level:0\" weight=\"1\" mapping=\"0\"/></MODMATRIX>"
+            "<PARAM id=\"Sampler 1Enabled\" value=\"1\"/><PARAM id=\"Sampler 1Level\" value=\"0.5\"/>"
+            "<PARAM id=\"Sampler 1Dry\" value=\"1\"/><PARAM id=\"Amp EnvelopeAttack\" value=\"0\"/>"
+            "<PARAM id=\"Octave Shift\" value=\""}
+            + octave + "\"/><PARAM id=\"Transpose\" value=\"" + transpose + "\"/>"
+            "<PARAM id=\"Sampler 1Coarse\" value=\"" + coarse + "\"/>"
+            "<SAMPLER><Module_0><Instrument Name=\"Fixture\" UUID=\"" + mappedId + "\"/></Module_0></SAMPLER>"
+            "</EQUATOR_PRESET>";
+        const auto parsed = preset::parse (bytes);
+        REQUIRE(parsed.document);
+        const auto compiled = compileRuntimePreset (*parsed.document, assets);
+        REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*parsed.document));
+        auto event = graphNote;
+        event.note = note;
+        return renderGraph (*compiled.preset, &event, 1).left;
+    };
+    const auto middleC = samples ("0", "0", "0", 60);
+    REQUIRE(hasAudio (middleC));
+    CHECK(samples ("-1", "-2", "0", 74) == middleC);
+    CHECK(samples ("0", "0", "-0.25", 72) == middleC);
+    CHECK_FALSE(hasAudio (samples ("-1", "-2", "0", 60)));
+}
+
 TEST_CASE("Keytracking keeps the note result per voice")
 {
     const GeneratedAssets assets;

@@ -258,7 +258,7 @@ struct PreparedRegion
     int sequencePosition;
 };
 
-std::optional<PreparedRegion> prepareRegion (const SampleRegion& region) noexcept
+std::optional<PreparedRegion> prepareRegion (const SampleRegion& region, int keyShift = 0) noexcept
 {
     const auto* audio = region.audio;
     if (audio == nullptr || ! std::isfinite (audio->sampleRate)
@@ -288,8 +288,8 @@ std::optional<PreparedRegion> prepareRegion (const SampleRegion& region) noexcep
         audio->channels[audio->channels.size() > 1 ? 1 : 0].data(),
         audio->sampleRate,
         region.rootNote,
-        region.lowNote,
-        region.highNote,
+        region.lowNote - keyShift,
+        region.highNote - keyShift,
         region.lowVelocity,
         region.highVelocity,
         region.startFrame,
@@ -312,13 +312,15 @@ std::vector<PreparedRegion> prepareRegions (const SourceProcessorConfig& config)
     if (! usesSampleRegions (config.source))
         return regions;
 
+    const auto keyShift = config.source == SourceType::Sampler
+        ? std::clamp (config.samplerKeyShift, -95, 95) : 0;
     if (config.sampleRegions != nullptr && config.sampleRegionCount > 0)
     {
         for (std::size_t i = 0; i < config.sampleRegionCount; ++i)
-            if (const auto region = prepareRegion (config.sampleRegions[i]))
+            if (const auto region = prepareRegion (config.sampleRegions[i], keyShift))
                 regions.push_back (*region);
     }
-    else if (const auto region = prepareRegion (SampleRegion {config.sampleAudio}))
+    else if (const auto region = prepareRegion (SampleRegion {config.sampleAudio}, keyShift))
         regions.push_back (*region);
     return regions;
 }
