@@ -10,16 +10,23 @@
 namespace solstice::prism
 {
 
-/** Owned coordinates on the first two control ranges, each from zero to one. */
+/** Owned coordinates on fixed principal axes, each from zero to one.
+ * Samples and the best point include mean loss and normalized control values.
+ * Generations start at one and draws start at zero. The baseline is generation zero.
+ */
 struct PrismSearchPoint
 {
     double x = 0.0;
     double y = 0.0;
+    double loss = 0.0;
+    std::size_t generation = 0, draw = 0;
+    std::vector<double> values;
 };
 
-/** One completed generation. The ellipse spans one population standard deviation.
+/** One completed generation. The first population sets the axes for the run.
+ * The ellipse shows one standard deviation of the search before boundary reflection.
  * The major axis angle increases counterclockwise from positive X, with Y up.
- * Each list holds at most 64 draws. The best point includes the baseline.
+ * Samples and previous each hold at most 64 draws. The best point includes the baseline.
  */
 struct PrismSearchGeneration
 {
@@ -30,6 +37,13 @@ struct PrismSearchGeneration
     double majorRadius = 0.0;
     double minorRadius = 0.0;
     double angleRadians = 0.0;
+    /** Fraction of current sample variance on both axes, before display scaling. */
+    double explained = 0.0;
+    /** Sampling centers through this generation. */
+    std::vector<PrismSearchPoint> trail;
+    std::vector<std::string> controls;
+    /** Normalized values of this generation's lowest mean loss draw in controls order. */
+    std::vector<double> winner;
 };
 
 /** The calling thread lends one snapshot after each complete generation with
