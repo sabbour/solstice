@@ -1,0 +1,256 @@
+WEBVTT
+
+00:01.050 --> 00:03.144
+Solstice is a standalone synth and
+
+00:03.144 --> 00:05.238
+a VST3 plug-in.
+
+00:05.238 --> 00:08.029
+It loads ROLI's Equator2 soundpacks and works
+
+00:08.029 --> 00:11.170
+with MPE keyboards like the ROLI Seaboard.
+
+00:12.220 --> 00:14.417
+I'll show you how to build these sounds
+
+00:14.417 --> 00:16.613
+in Solstice, starting with two saw waves for
+
+00:16.613 --> 00:18.810
+brass and a little FM for bass.
+
+00:22.000 --> 00:24.873
+For Jump, start with one unfiltered saw.
+
+00:30.000 --> 00:31.548
+Pan the saws apart.
+
+00:31.548 --> 00:33.870
+Tune the second seven cents sharp.
+
+00:38.000 --> 00:40.777
+Cutoff at four point three kilohertz.
+
+00:40.777 --> 00:42.628
+Envelope two adds bite.
+
+00:53.000 --> 00:56.231
+For the Take On Me bass, start with a low triangle.
+
+01:01.000 --> 01:02.928
+Bring a sine wave up above it.
+
+01:09.000 --> 01:11.179
+Source three modulates source two.
+
+01:11.179 --> 01:13.793
+Set FM to twenty-nine percent.
+
+01:17.000 --> 01:18.294
+Short decay.
+
+01:18.294 --> 01:20.235
+Fifty-two percent sustain.
+
+01:25.050 --> 01:26.821
+First, the dry bass.
+
+01:30.000 --> 01:32.837
+In Chorus, raise Dry / Wet to ten percent.
+
+01:49.000 --> 01:51.102
+Click an Equator2 soundpack cover
+
+01:51.102 --> 01:53.553
+to see matching presets in your library.
+
+01:56.200 --> 02:00.804
+Here's an Equator2 factory preset, Big Synth Brass Ensemble.
+
+02:00.804 --> 02:02.646
+Five samplers play together.
+
+02:12.000 --> 02:13.269
+Open Source One.
+
+02:13.269 --> 02:16.655
+Wavetable position chooses which shape to play.
+
+02:19.000 --> 02:20.816
+Move the position up.
+
+02:20.816 --> 02:23.540
+Add slightly detuned voices with Unison.
+
+02:26.000 --> 02:27.807
+A sampler plays a recording.
+
+02:27.807 --> 02:30.698
+Listen for the pick hitting the guitar string.
+
+02:33.000 --> 02:34.863
+Raise Start Offset to skip the pick
+
+02:34.863 --> 02:36.727
+and hear the body of the note.
+
+02:40.000 --> 02:42.082
+Granular plays tiny slices.
+
+02:42.082 --> 02:44.684
+Here, the position stays still.
+
+02:46.000 --> 02:48.602
+Increase Size to overlap more grains.
+
+02:52.000 --> 02:54.677
+Raise Scan Rate to move through the recording.
+
+02:58.000 --> 02:59.860
+Source six is white noise.
+
+03:01.000 --> 03:03.679
+For Africa, start with a single saw.
+
+03:09.000 --> 03:11.663
+Tune the second just under four cents sharp.
+
+03:17.000 --> 03:19.514
+Envelope two opens the filter briefly.
+
+03:25.000 --> 03:26.326
+Soften the attack.
+
+03:49.000 --> 03:50.115
+Open Seaboard.
+
+03:50.115 --> 03:51.788
+Hold three notes.
+
+03:52.200 --> 03:53.850
+Bend just the top note.
+
+03:56.400 --> 03:58.442
+Press harder, then slide up.
+
+04:02.400 --> 04:03.955
+Now switch to Perform.
+
+04:05.000 --> 04:06.110
+Here's one C.
+
+04:07.600 --> 04:10.332
+Smart Chords turns one note into a chord.
+
+04:19.100 --> 04:20.405
+That's the harmony.
+
+04:20.405 --> 04:22.579
+For the melody, open PRISM.
+
+04:23.050 --> 04:26.713
+Search YouTube for High on Life by Martin Garrix and Bonn.
+
+04:27.000 --> 04:28.875
+Import the official video.
+
+04:29.700 --> 04:32.750
+At one fifteen, mark four seconds of the song.
+
+04:33.080 --> 04:34.683
+Separate the stems.
+
+04:34.683 --> 04:35.752
+Choose Other.
+
+04:35.940 --> 04:36.999
+Compare both.
+
+04:36.999 --> 04:38.057
+Start matching.
+
+04:38.280 --> 04:39.166
+Factory.
+
+04:43.520 --> 04:44.581
+From scratch.
+
+04:48.850 --> 04:50.824
+Mute Noise and lower Drive.
+
+04:51.250 --> 04:53.107
+Set Unison to five.
+
+04:53.107 --> 04:54.035
+Lower Detune.
+
+04:54.300 --> 04:55.838
+Shorten the release.
+
+04:55.838 --> 04:57.375
+Reduce the effects.
+
+05:07.000 --> 05:09.124
+Open Seaboard, then Perform.
+
+05:10.300 --> 05:12.073
+Turn on the arpeggiator.
+
+05:13.000 --> 05:14.772
+Set the tempo to one hundred
+
+05:14.772 --> 05:16.543
+and twenty eight beats per minute.
+
+05:18.000 --> 05:19.594
+Turn Rate down to eight.
+
+05:20.700 --> 05:21.410
+Choose Dotted.
+
+05:21.410 --> 05:23.895
+Now each step lasts a dotted eighth.
+
+05:23.950 --> 05:27.586
+Raise Gate to sixty seven percent for a gap between notes.
+
+05:28.450 --> 05:31.632
+Choose Key Press to restart the pattern with each chord.
+
+05:36.500 --> 05:38.231
+Now stack the chord tones.
+
+05:47.150 --> 05:48.967
+Here’s Maqam Rast on C.
+
+06:06.100 --> 06:09.993
+Let's finish with two sounds from Veridis Quo by Daft Punk.
+
+06:10.700 --> 06:12.604
+Here's the organ from the opening.
+
+06:24.000 --> 06:26.113
+Later, the synth bass comes in.
+
+06:26.113 --> 06:28.225
+Listen to it on its own.
+
+06:39.000 --> 06:41.656
+Solstice is a VST3 plug-in.
+
+06:41.656 --> 06:43.981
+In your DAW, put the organ on
+
+06:43.981 --> 06:46.305
+one track and the bass on another.
+
+06:47.000 --> 06:48.846
+Now play both tracks together.
+
+07:00.000 --> 07:02.412
+Try Solstice with a song you know.
+
+07:02.412 --> 07:05.858
+If you'd like to contribute, join the project on GitHub.
