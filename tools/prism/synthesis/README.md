@@ -406,6 +406,36 @@ Each distance pair gives spectral convergence and mid/side log-mel error.
 Check `replay_peak` for overloads on the new notes. If all four starts
 overload, `winner` is null. Count that case as a missing result.
 
+### Equal waveform, attack and noise draws
+
+The [first size comparison](https://github.com/sabbour/solstice/issues/68#issuecomment-8265643022)
+found that a much larger model lost accuracy on three waveform families.
+The next experiment changes the sampling first. The small network stays
+fixed. A second network shares a convolution across eight frequency groups
+instead of learning a large projection. It has 104,264 parameters.
+
+Use the same frozen transfer, seed, optimizer and 7,500 updates. Replace
+`--family-mixed` with `--stratified` for both runs. Add `--compact` to the
+second run. For the 87 streamed shards on the 56 GiB worker, use
+`--shard-cache 96`. Give each run a separate output folder.
+
+The sampler uses one attack value per training patch to find the lowest
+quartile. That quartile defines fast attacks. The other patches form the
+slow group. Each waveform and attack group has two subdivisions: Source 2
+noise on or off. A clean patch here can still use a filter. Each group
+uses all its clips before it repeats one. Queues carry over between epochs.
+The sampler shortens the last few batches to finish each epoch with equal
+counts in all 24 groups. The split and validation order stay fixed.
+
+Compare `draw_sha256` in the final `metrics.jsonl` records. The hashes
+must match. `draws` and `unique_patches` give cumulative exposure per group.
+Use the last checkpoint from each run. Rank the models by mean recall
+across the six waveforms. Then compare the saved winners on new notes.
+
+```powershell
+python tools\prism\synthesis\scratch_pilot.py --dataset <transfer> --small <stratified-small> --compact <stratified-compact> --previous-small <mixed-small> --bundled --output <new-folder>
+```
+
 For a bounded Pulse trial, pass `--cap-pulse --max-steps 2500` to
 `scratch_model.py` with a verified combined transfer. The seed selects whole
 Pulse patches so Pulse fills at most one-sixth of the training pool. All other

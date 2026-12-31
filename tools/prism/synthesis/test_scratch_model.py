@@ -125,6 +125,47 @@ def write_labels(root, labels, prefix="000000"):
 
 
 class ScratchModelTests(unittest.TestCase):
+    def test_stratified_draws_cover_the_pool_before_repeating_each_bin(self):
+        examples = []
+        for family in data.WAVES:
+            for attack in (.01, .1, .2, .3):
+                for noise in ("0", "1"):
+                    values = {"Amp Envelope Attack": attack, "Source 2 Enabled": noise, "Source 2 Type": "2"}
+                    examples.append((dict(split="train", family=family, patch=len(examples), values=values), None, 1))
+        threshold, keys = scratch.training_strata(examples)
+        self.assertLess(threshold, .1)
+        order = [list(range(len(keys)))]
+        queues = {}
+        batches = [batch for epoch in range(2)
+                   for batch in scratch.stratified_batches(keys, queues, order, 8, 6, 68 + epoch)]
+        draws = [i for batch in batches for i in batch]
+        self.assertEqual(Counter(keys[i] for i in draws), {key: 4 for key in keys})
+        self.assertEqual(set(draws), set(order[0]))
+        self.assertEqual(batches[:6], list(scratch.stratified_batches(keys, {}, order, 8, 6, 68)))
+        examples[0][0]["split"] = "validation"
+        with self.assertRaisesRegex(ValueError, "training rows only"):
+            scratch.training_strata(examples)
+
+    def test_stratified_sampler_shortens_batches_without_dropping_updates(self):
+        keys = list(map(str, range(24))) * 2
+        batches = list(scratch.stratified_batches(keys, {}, [list(range(47))], 8, 6, 68))
+        self.assertEqual(len(batches), 6)
+        self.assertTrue(all(0 < len(batch) <= 8 for batch in batches))
+        self.assertEqual(sorted(keys[i] for batch in batches for i in batch), sorted(set(keys)))
+
+    @unittest.skipUnless(importlib.util.find_spec("torch"), "requires PyTorch")
+    def test_compact_model_keeps_frequency_position_and_ignores_padding(self):
+        import torch
+        net = scratch.model_setup(contract(), compact=True)
+        features = torch.zeros((3, 200, 2, 128))
+        features[:2, :30, 0, 12] = 1
+        features[1, 30:] = 500
+        features[2, :30, 0, 92] = 1
+        with torch.no_grad():
+            _, logits, _, _ = net(features, torch.tensor([30, 30, 30]))
+        torch.testing.assert_close(logits[0], logits[1])
+        self.assertFalse(torch.allclose(logits[0], logits[2]))
+
     def test_direct_trainer_rejects_evaluation_rows_and_reserved_ids(self):
         for change in ({"split": "evaluation"}, {"split": "unexpected"},
                        {"patch": 600000}, {"patch": 601000}, {"purpose": "evaluation-only"}):
