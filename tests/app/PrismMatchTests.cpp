@@ -2354,12 +2354,16 @@ ScratchHead scratchHead(const std::string& id)
     const auto data = juce::JSON::parse(bytes);
     const auto* outputs = data["outputs"].getArray();
     REQUIRE(outputs);
-    int categorical = 0, topology = 0;
+    int categorical = 0, topology = 0, continuous = 0;
     for (int index = 0; index < outputs->size(); ++index) {
         const auto& output = (*outputs)[index];
         const auto kind = output["kind"].toString().toStdString();
-        if (kind == "continuous")
+        if (kind == "continuous") {
+            if (output["id"].toString().toStdString() == id)
+                return { index, continuous, 1 };
+            ++continuous;
             continue;
+        }
         const auto width = output["choices"].getArray()->size();
         if (output["id"].toString().toStdString() == id)
             return { index, kind == "categorical" ? categorical : topology, width };
@@ -2433,6 +2437,97 @@ TEST_CASE("PRISM From scratch keeps detected pitch unless the user pins Source 1
     }
 }
 
+TEST_CASE("PRISM From scratch uses the wavetable after pins to select Position")
+{
+    const auto vocabulary = std::filesystem::path(SOLSTICE_SOURCE_DIR) / "tools" / "prism" / "scratch-model.json";
+    const std::string position = "Source 1 Wavetable Position";
+    const std::string asset = "Source 1 Wavetable Asset";
+    const auto head = scratchHead(position);
+    auto prediction = scratchFixture();
+    prediction.continuous[head.offset] = 0.25F;
+    prediction.active[head.active] = -10.0F;
+    const auto sine = app::decodePrismScratchPrediction(vocabulary, prediction);
+    REQUIRE(sine.document);
+    scratchSelect(prediction.categorical, asset, 5);
+    const auto morph = app::decodePrismScratchPrediction(vocabulary, prediction);
+    REQUIRE(morph.document);
+    CHECK(value(*morph.document, position) == "0.25");
+    CHECK(std::count(morph.controls.begin(), morph.controls.end(), position) == 1);
+
+    prediction.active[head.active] = 10.0F;
+    const auto pinnedSine = app::decodePrismScratchPrediction(vocabulary, prediction, sine.document, {asset});
+    REQUIRE(pinnedSine.document);
+    CHECK(pinnedSine.document->wavetableSlots().front().id.value == "sine");
+    CHECK(value(*pinnedSine.document, position) == value(*sine.document, position));
+    CHECK(std::count(pinnedSine.controls.begin(), pinnedSine.controls.end(), position) == 0);
+
+    prediction = scratchFixture();
+    const auto source = setValue(morph.document, position, "0.75");
+    const auto pinnedMorph = app::decodePrismScratchPrediction(vocabulary, prediction, source, {"Source 1 Wavetable"});
+    REQUIRE(pinnedMorph.document);
+    CHECK(pinnedMorph.document->wavetableSlots().front().id.value == "scratch-morph");
+    CHECK(value(*pinnedMorph.document, position) == "0.5");
+    CHECK(std::count(pinnedMorph.controls.begin(), pinnedMorph.controls.end(), position) == 1);
+    const auto pinnedBoth = app::decodePrismScratchPrediction(vocabulary, prediction, source, {asset, position});
+    REQUIRE(pinnedBoth.document);
+    CHECK(value(*pinnedBoth.document, position) == "0.75");
+}
+
+TEST_CASE("PRISM replays fixed morph Position winners on unseen notes")
+{
+    const auto* replay = std::getenv("SOLSTICE_PRISM_MORPH_REPLAY");
+    if (! replay || std::string(replay) != "1") return;
+
+    const auto vocabulary = std::filesystem::path(SOLSTICE_SOURCE_DIR) / "tools" / "prism" / "scratch-model.json";
+    const std::string position = "Source 1 Wavetable Position";
+    auto prediction = scratchFixture();
+    scratchSelect(prediction.categorical, "Source 1 Wavetable Asset", 5);
+    prediction.continuous[scratchHead(position).offset] = 0.25F;
+    const auto decoded = app::decodePrismScratchPrediction(vocabulary, prediction);
+    REQUIRE(decoded.document);
+    REQUIRE(std::count(decoded.controls.begin(), decoded.controls.end(), position) == 1);
+    const auto target = setValue(decoded.document, position, "0.82");
+    const app::PrismRenderRequest fit {{{0.01, 0.21, 57, 220.0, 1.0F}}, 0, 48000, 14400};
+    const auto reference = app::renderPrismNotes(*target, fit, {});
+    REQUIRE(reference.ok());
+    std::array<app::PrismRefinementResult, 2> winners;
+    for (std::size_t arm = 0; arm < winners.size(); ++arm) {
+        app::PrismRefinementRequest request;
+        request.clips = {{"fit", {reference, fit.notes}}};
+        request.seed = 941;
+        request.generations = 150;
+        request.population = 8;
+        request.controls = {"Source 1 Level"};
+        if (arm == 0) {
+            // The old decoder left Position at the scaffold value and omitted it from the search.
+            request.document = setValue(decoded.document, position, value(*parseFixture(), position));
+        } else {
+            request.document = decoded.document;
+            request.controls.push_back(position);
+        }
+        winners[arm] = app::runPrismRefinement(request);
+        INFO(winners[arm].error);
+        REQUIRE(winners[arm].status == app::PrismRefinementStatus::Completed);
+        REQUIRE(winners[arm].renders == 1 + request.generations * request.population);
+        REQUIRE(winners[arm].best.document);
+    }
+    const app::PrismRenderRequest unseen {
+        {{0.01, 0.17, 64, 329.6276, 1.0F}, {0.21, 0.41, 69, 440.0, 1.0F}}, 0, 48000, 24000};
+    const auto second = app::renderPrismNotes(*target, unseen, {});
+    REQUIRE(second.ok());
+    std::array<double, 2> losses {};
+    for (std::size_t arm = 0; arm < winners.size(); ++arm) {
+        const auto& winner = winners[arm].best;
+        const auto audio = app::renderPrismNotes(*winner.document, unseen, {});
+        const auto score = app::scorePrismRefinementAudio(second, audio);
+        REQUIRE(score.valid);
+        losses[arm] = score.loss;
+        MESSAGE("arm=" << arm << " renders=" << winners[arm].renders << " fit=" << winner.combined.loss
+                << " replay=" << score.loss << " position=" << value(*winner.document, position));
+    }
+    CHECK(losses[1] < losses[0]);
+}
+
 TEST_CASE("PRISM From scratch enabled parents own type choices even when their active heads are off")
 {
     const auto vocabulary = std::filesystem::path(SOLSTICE_SOURCE_DIR) / "tools" / "prism" / "scratch-model.json";
@@ -2501,6 +2596,46 @@ TEST_CASE("PRISM From scratch refines masked Noise levels and respects source pi
         REQUIRE(changed.document);
         CHECK(std::find(changed.controls.begin(), changed.controls.end(), level) == changed.controls.end());
     }
+}
+
+TEST_CASE("PRISM From scratch uses the training envelope for active Filter 1 sweeps and keeps pins")
+{
+    const auto vocabulary = std::filesystem::path(SOLSTICE_SOURCE_DIR) / "tools" / "prism" / "scratch-model.json";
+    auto prediction = scratchFixture();
+    const auto weight = scratchHead("Envelope 2:0->Filter 1:0");
+    const auto decay = scratchHead("Envelope 2 Decay");
+    prediction.continuous[weight.offset] = 0.375F;
+    prediction.continuous[decay.offset] = 0.25F;
+    prediction.active[decay.active] = 10.0F;
+    const auto scaffold = parseFixture();
+    const auto unchanged = [&] {
+        const auto decoded = app::decodePrismScratchPrediction(vocabulary, prediction);
+        REQUIRE(decoded.document);
+        for (const auto* id : {"Envelope 2 Attack", "Envelope 2 Sustain"})
+            CHECK(value(*decoded.document, id) == value(*scaffold, id));
+    };
+    unchanged();
+    scratchSelect(prediction.topology, "route:enabled:Envelope 2:0->Filter 1:0", 1);
+    const auto decoded = app::decodePrismScratchPrediction(vocabulary, prediction);
+    REQUIRE(decoded.document);
+    CHECK(std::stod(value(*decoded.document, "Envelope 2 Attack")) == 0.0);
+    CHECK(std::stod(value(*decoded.document, "Envelope 2 Sustain")) == 0.0);
+    CHECK(std::stod(value(*decoded.document, "Envelope 2 Decay")) == 0.25);
+    const auto pins = setValue(setValue(scaffold, "Envelope 2 Attack", "0.125"), "Envelope 2 Sustain", "0.6");
+    const auto attack = app::decodePrismScratchPrediction(vocabulary, prediction, pins, {"Envelope 2 Attack"});
+    REQUIRE(attack.document);
+    CHECK(value(*attack.document, "Envelope 2 Attack") == "0.125");
+    CHECK(std::stod(value(*attack.document, "Envelope 2 Sustain")) == 0.0);
+    const auto pinned = app::decodePrismScratchPrediction(vocabulary, prediction, pins,
+        {"Envelope 2 Attack", "Envelope 2 Sustain"});
+    REQUIRE(pinned.document);
+    CHECK(value(*pinned.document, "Envelope 2 Attack") == "0.125");
+    CHECK(value(*pinned.document, "Envelope 2 Sustain") == "0.6");
+    scratchSelect(prediction.topology, "Filter 1 Enabled", 0);
+    unchanged();
+    scratchSelect(prediction.topology, "Filter 1 Enabled", 1);
+    prediction.continuous[weight.offset] = 0.5F;
+    unchanged();
 }
 
 TEST_CASE("PRISM From scratch route topology owns the weight and rejects malformed predictions")
