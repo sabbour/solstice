@@ -531,7 +531,7 @@ TEST_CASE("The effect type panel opens over the lanes and loads the chosen type 
     constexpr std::array<int, 3> tileX { 743, 861, 981 };
     constexpr std::array<int, 6> tileY { 178, 257, 336, 415, 494, 573 };
 
-    for (const auto scale : { 1.0, 0.75 })
+    for (const auto scale : { 1.0, 0.75, 1.25 })
     {
         CAPTURE(scale);
         ui::EffectsPage page;
@@ -582,23 +582,24 @@ TEST_CASE("The effect type panel opens over the lanes and loads the chosen type 
         CHECK(chorus->type == static_cast<int>(preset::EffectType::Chorus));
 
         // A click on the type name of a card header selects the slot and opens the panel. A click on EMPTY clears it.
-        auto& card = static_cast<juce::Component&>(page.card(6));
         const auto now = juce::Time::getCurrentTime();
-        const auto press = [&page, &card, now](juce::Point<float> point)
+        const auto press = [&page, now](int slot, juce::Point<float> point)
         {
+            auto& card = static_cast<juce::Component&>(page.card(slot));
             const juce::MouseEvent event { juce::Desktop::getInstance().getMainMouseSource(),
                                            point, juce::ModifierKeys(juce::ModifierKeys::leftButtonModifier),
                                            0.0f, 0.0f, 0.0f, 0.0f, 0.0f, &card, &card, now, point, now, 1, false };
             card.mouseDown(event);
-            page.card(6).onClick();
+            page.card(slot).onClick();
             card.mouseUp(event);
         };
-        press({ 60.0f, 60.0f });
+        press(6, { 60.0f, 60.0f });
         CHECK(page.selectedSlot() == 6);
         CHECK(type.openMenu() == nullptr);
-        press({ 80.0f, 10.0f });
+        press(6, { 80.0f, 10.0f });
         menu = type.openMenu();
         REQUIRE(menu != nullptr);
+        checkBounds(shell, *menu, { 342, 282, 372, 507 });
         CHECK(menu->choice(menu->selectedIndex()).getTitle() == "Room Reverb");
         menu->choice(16).onClick();
         CHECK(type.openMenu() == nullptr);
@@ -613,8 +614,31 @@ TEST_CASE("The effect type panel opens over the lanes and loads the chosen type 
             juce::KeyPress(juce::KeyPress::downKey, juce::ModifierKeys::altModifier, 0)));
         CHECK(page.selectedSlot() == 1);
         REQUIRE(type.openMenu() != nullptr);
+        checkBounds(shell, *type.openMenu(), { 495, 126, 372, 507 });
         CHECK(type.openMenu()->choice(type.openMenu()->selectedIndex()).getTitle() == "Chorus");
         static_cast<juce::Component&>(type.openMenu()->choice(0)).keyPressed(juce::KeyPress(juce::KeyPress::escapeKey));
+
+        // The last empty slot has room on the left. A short, scrolled editor also moves the panel up.
+        press(11, { 80.0f, 10.0f });
+        REQUIRE(type.openMenu() != nullptr);
+        checkBounds(shell, *type.openMenu(), { 581, 282, 372, 507 });
+        static_cast<juce::Component&>(type.openMenu()->choice(0)).keyPressed(juce::KeyPress(juce::KeyPress::escapeKey));
+        shell.setMinimumCanvasScale(0.75);
+        shell.setSize(620, 420);
+        auto& view = shell.canvasViewport();
+        view.setViewPosition(350, 70);
+        const auto visible = view.getViewArea();
+        REQUIRE(visible.getX() > 0);
+        REQUIRE(visible.getY() > 0);
+        press(11, { 80.0f, 10.0f });
+        menu = type.openMenu();
+        REQUIRE(menu != nullptr);
+        CHECK(view.getViewArea() == visible);
+        CHECK(visible.contains(view.getViewedComponent()->getLocalArea(menu, menu->getLocalBounds())));
+        CHECK(menu->getRight() == shell.canvas().getLocalArea(&page.card(11), page.card(11).getLocalBounds()).getX() - 4);
+        CHECK(menu->getY() < 282);
+        CHECK(menu->getHeight() == 507);
+        static_cast<juce::Component&>(menu->choice(0)).keyPressed(juce::KeyPress(juce::KeyPress::escapeKey));
 
         // A model that is not structural opens no panel.
         page.setModel({ gallery::editor::effectsLoadedValues(), true, false });

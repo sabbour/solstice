@@ -834,6 +834,7 @@ struct EffectsPage::Parts
     Area inspectorBody;
     ToggleFrame inspectorPower;
     SelectorFrame inspectorType;
+    bool openingFromCard {};
     SelectorFrame effectLoad;
     SaveHelpFrame effectSave;
     EffectTitle title;
@@ -896,7 +897,10 @@ EffectsPage::EffectsPage() : parts_(std::make_unique<Parts>())
         const auto openType = [this, slot]
         {
             if (selectedSlot() == slot)
+            {
+                const juce::ScopedValueSetter<bool> fromCard(parts_->openingFromCard, true);
                 parts_->inspectorType.control.showMenu();
+            }
         };
         parts.cards.back()->onClick = [this, slot, openType]
         {
@@ -944,8 +948,31 @@ EffectsPage::EffectsPage() : parts_(std::make_unique<Parts>())
     typeBox.setMenuGridOrigin(rect(geometry::typeTile).getPosition() - rect(geometry::typePanel).getPosition());
     typeBox.setMenuArea([this, &typeBox]
     {
-        // The tile panel opens over the lanes at its measured place, not under the selector.
-        return typeBox.getLocalArea(this, rect(geometry::typePanel) - rect(tokens::canvas::topPanel).getPosition());
+        auto panel = rect(geometry::typePanel) - rect(tokens::canvas::topPanel).getPosition();
+        auto* canvas = OverlayPopup::parentFor(typeBox);
+        if (canvas == nullptr)
+            return juce::Rectangle<int> {};
+
+        // The viewport scrolls a scaled holder. Place the panel in page coordinates before the canvas scales it.
+        auto visible = getLocalArea(canvas, canvas->getLocalBounds());
+        if (auto* view = canvas->findParentComponentOfClass<juce::Viewport>())
+            visible = visible.getIntersection(getLocalArea(view->getViewedComponent(), view->getViewArea()));
+        visible = visible.reduced(tokens::space::xs);
+
+        if (parts_->openingFromCard)
+        {
+            auto& slot = card(selectedSlot());
+            const auto anchor = getLocalArea(&slot, slot.getLocalBounds());
+            const auto right = anchor.getRight() + tokens::space::xs;
+            const auto left = anchor.getX() - tokens::space::xs - panel.getWidth();
+            if (right + panel.getWidth() <= visible.getRight())
+                panel.setPosition(right, anchor.getY());
+            else if (left >= visible.getX())
+                panel.setPosition(left, anchor.getY());
+            else
+                panel.setPosition(anchor.getX(), anchor.getY() + rect(geometry::loadedType).getBottom());
+        }
+        return typeBox.getLocalArea(this, panel.constrainedWithin(visible));
     });
     parts.inspectorType.control.setEventCallback([this](const ControlEvent& event)
     {
