@@ -42,7 +42,7 @@ struct PerformanceLayerSettings
     int fineSubdivision { -1 };  // -1, or a division index that replaces the rate
     int feel { 0 };              // Straight, Dotted, Triplet
     int octaves { 1 };           // 1 to 4
-    int order { 1 };             // As played, Up, Down, Up Down, Down Up, Up Up Down, Down Down Up, Random
+    int order { 1 };             // Stable ArpOrder ID.
     int gate { 50 };             // 1 to 100 percent
 };
 
@@ -65,7 +65,7 @@ struct PerformanceSettings
     bool chords { false };
     int root { 9 };  // pitch class, 0 is C
     int scale { 1 }; // index into performanceScaleNames
-    std::array<int, performanceShapeCount> shapes { 1, 1, 1, 1, 1, 1, 1 }; // ChordShape IDs: Off, 5th, Triad, Sus4, 6th, 7th, 9th, 11th
+    std::array<int, performanceShapeCount> shapes { 1, 1, 1, 1, 1, 1, 1 }; // Stable ChordShape IDs.
     bool bass { true };
     bool invert { false };
     int strum { 0 };        // -100 to 100 percent

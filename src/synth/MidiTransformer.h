@@ -102,14 +102,11 @@ private:
     {
         bool running = false, gate = false;
         std::int64_t start = 0, anchor = 0;
-        std::uint64_t step = 0, cursor = 0, serial = 0, owner = 0;
+        std::uint64_t step = 0, cursor = 0;
         std::uint64_t anchorStep = 0;
-        int pitch = 0, channel = 0;
-        int tuningCents = 0;
         std::uint8_t stream = 0;
         std::int8_t layer = -1;
         int swing = 0;
-        bool local = false;
         bool boundary = false;
         bool started = false;
         // A DAW grid start waits for gridBeat. Until the first strike, start is the planned strike sample.
@@ -129,6 +126,7 @@ private:
         const Key* key = nullptr;
         int pitch = 0;
         int tuningCents = 0;
+        std::uint16_t owners = 0;
     };
     struct Emit
     {
@@ -143,7 +141,7 @@ private:
     [[nodiscard]] std::size_t keyIndex (const MidiEvent& event) const noexcept;
     [[nodiscard]] const Key* owner (const Tone& tone) const noexcept;
     [[nodiscard]] bool hasKeys (std::size_t stream) const noexcept;
-    [[nodiscard]] bool retainClock (Clock& clock, std::size_t excluded = keyCapacity) noexcept;
+    void releaseKey (std::size_t index, int velocity, Emit emit, bool silence = false) noexcept;
     void mirror (const MidiEvent& event) noexcept;
     void beginBlockImpl (double sampleRate, double tempo, const PerformanceConfig& config,
                          const PerformanceTransport& hostTransport, std::uint64_t frameNumber, Emit emit) noexcept;
@@ -163,7 +161,8 @@ private:
     [[nodiscard]] long double duration (const Clock& clock, std::uint64_t step, int swing) const noexcept;
     [[nodiscard]] std::int64_t stepDeadline (const Clock& clock) const noexcept;
     void strike (Tone& tone, const Key& key, int layer, Emit emit) noexcept;
-    void release (const Tone& tone, int velocity, Emit emit) noexcept;
+    void release (const Tone& tone, int velocity, Emit emit, int layer = -1) noexcept;
+    void hit (std::size_t stream, std::size_t layer, Emit emit) noexcept;
     void releaseClock (Clock& clock, int velocity, Emit emit) noexcept;
     void rebuild (Emit emit) noexcept;
     void advance (std::size_t stream, std::size_t layer, Emit emit) noexcept;
@@ -179,6 +178,7 @@ private:
     std::uint64_t now = 0, blockStart = 0, nextKey = 0, nextStrike = 0;
     std::array<Key, keyCapacity> keys {};
     std::array<Tone, toneCapacity> tones {};
+    std::array<std::array<Tone, toneCapacity>, 3> layerTones {};
     std::array<std::array<Clock, 3>, 32> clocks {};
     std::array<std::array<Gesture, 16>, 2> gestures {};
     bool limit = false;

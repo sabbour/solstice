@@ -262,19 +262,19 @@ TEST_CASE("PERFORM degree faders step through every chord shape in stored ID ord
     });
 
     auto& fader = panel.shape(2);
-    CHECK(fader.model().maximum == 7.0);
-    const std::vector<juce::String> names { "Off", "5th", "Triad", "Sus4", "6th", "7th", "9th", "11th" };
+    CHECK(fader.model().maximum == 8.0);
+    const std::vector<juce::String> names { "Off", "5th", "Triad", "Sus4", "6th", "7th", "9th", "11th", "5+12" };
     CHECK(fader.model().valueText == names[0]);
-    for (int shape = 1; shape <= 7; ++shape)
+    for (int shape = 1; shape <= 8; ++shape)
     {
         CHECK(fader.keyPressed(key(juce::KeyPress::upKey)));
         REQUIRE(sent.size() == static_cast<std::size_t>(shape));
         CHECK(sent.back() == shape);
         CHECK(fader.model().valueText == names[static_cast<std::size_t>(shape)]);
     }
-    // 11th is the top of the fader. The other degrees keep their shapes.
+    // The other degrees keep their shapes.
     fader.keyPressed(key(juce::KeyPress::upKey));
-    CHECK(panel.model().settings.shapes[2] == 7);
+    CHECK(panel.model().settings.shapes[2] == 8);
     CHECK(panel.model().settings.shapes[1] == 1);
 }
 

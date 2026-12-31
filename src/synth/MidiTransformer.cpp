@@ -25,9 +25,10 @@ struct ShapeSteps
     std::size_t count;
     std::array<int, 3> steps;
 };
-constexpr std::array<ShapeSteps, 8> shapeSteps {{
+constexpr std::array<ShapeSteps, 9> shapeSteps {{
     {0, {}}, {1, {{4}}}, {2, {{2, 4}}}, {2, {{3, 4}}},
-    {3, {{2, 4, 5}}}, {3, {{2, 4, 6}}}, {3, {{2, 4, 8}}}, {3, {{2, 4, 10}}}
+    {3, {{2, 4, 5}}}, {3, {{2, 4, 6}}}, {3, {{2, 4, 8}}}, {3, {{2, 4, 10}}},
+    {2, {{4, 11}}}
 }};
 
 int scalePitch (int index, const SmartChordConfig& config)
@@ -119,14 +120,14 @@ bool validPerformanceConfig (const PerformanceConfig& config) noexcept
         || (config.arpStart != ArpStart::KeyPress && config.arpStart != ArpStart::DawGrid))
         return false;
     for (const auto shape : chords.shapes)
-        if (shape < ChordShape::Off || shape > ChordShape::Eleventh)
+        if (shape < ChordShape::Off || shape > ChordShape::DoubleFifth)
             return false;
     for (const auto& layer : config.layers)
     {
         if (layer.hits < 0 || layer.hits > 32 || layer.offset < 0 || layer.offset > 32
             || layer.octaves < 1 || layer.octaves > 4 || layer.gate < 1 || layer.gate > 100
             || layer.feel < ArpFeel::Straight || layer.feel > ArpFeel::Triplet
-            || layer.order < ArpOrder::AsPlayed || layer.order > ArpOrder::Random)
+            || layer.order < ArpOrder::AsPlayed || layer.order > ArpOrder::ChordRepeat)
             return false;
         if (layer.fineSubdivision >= 0)
         {
@@ -218,6 +219,7 @@ void MidiTransformer::reset() noexcept
 {
     keys = {};
     tones = {};
+    layerTones = {};
     clocks = {};
     gestures = {};
     nextKey = 0;
@@ -335,13 +337,12 @@ void MidiTransformer::beginBlockImpl (double sampleRate, double newTempo, const 
                     schedule (tone, *key);
     if (change && old.hold && ! config.hold)
     {
-        for (auto& key : keys)
-            if (key.active && ! key.held)
-                key = {};
-        for (auto& stream : clocks)
-            for (auto& clock : stream)
-                if (clock.gate && ! retainClock (clock))
-                    releaseClock (clock, 0, emit);
+        for (std::size_t i = 0; i < keys.size(); ++i)
+            if (keys[i].active && ! keys[i].held)
+            {
+                releaseKey (i, 0, emit);
+                keys[i] = {};
+            }
         for (std::size_t stream = 0; stream < clocks.size(); ++stream)
             stopEmpty (stream, emit);
     }
@@ -531,26 +532,44 @@ bool MidiTransformer::hasKeys (std::size_t stream) const noexcept
         { return key.active && key.stream == stream; });
 }
 
-bool MidiTransformer::retainClock (Clock& clock, std::size_t excluded) noexcept
+void MidiTransformer::releaseKey (std::size_t index, int velocity, Emit emit, bool silence) noexcept
 {
-    const Key* found = nullptr;
-    for (std::size_t i = 0; i < keys.size(); ++i)
+    const auto remove = [&] (Tone& tone, int layer)
     {
-        const auto& key = keys[i];
-        if (i == excluded || ! key.active || key.channel != clock.channel || key.local != clock.local)
-            continue;
-        for (std::size_t pitch = 0; pitch < key.count; ++pitch)
-            for (int octave = 0; octave < config.layers[clock.layer].octaves; ++octave)
-                if (key.pitches[pitch] + 12 * octave == clock.pitch
-                    && key.outputTuningCents (key.pitches[pitch] + 12 * octave)
-                        == clock.tuningCents
-                    && (found == nullptr || key.serial < found->serial))
-                    found = &key;
+        if (! tone.active || (tone.owners & (1U << index)) == 0)
+            return;
+        tone.owners &= static_cast<std::uint16_t> (~(1U << index));
+        if (tone.owners == 0)
+        {
+            if (silence && tone.serial != 0)
+            {
+                MidiEvent off;
+                off.type = MidiEvent::Type::AllSoundOff;
+                off.channel = tone.channel;
+                off.local = tone.local;
+                off.stream = tone.stream;
+                off.performanceSerial = tone.serial;
+                off.tuningCents = tone.tuningCents;
+                off.sampleOffset = now - blockStart;
+                emit (off);
+            }
+            else
+                release (tone, velocity, emit, layer);
+            tone = {};
+        }
+        else if (tone.pending)
+            if (const auto* remaining = owner (tone))
+                schedule (tone, *remaining);
+    };
+    if (config.arpeggiator)
+    {
+        for (std::size_t layer = 0; layer < layerTones.size(); ++layer)
+            for (auto& tone : layerTones[layer])
+                remove (tone, static_cast<int> (layer));
     }
-    if (found == nullptr)
-        return false;
-    clock.owner = found->serial;
-    return true;
+    else
+        for (auto& tone : tones)
+            remove (tone, -1);
 }
 
 void MidiTransformer::pitches (Key& key) noexcept
@@ -664,7 +683,7 @@ std::uint64_t MidiTransformer::strumDeadline (const Key& key, int pitch, int tun
 {
     if (config.chords.strum == 0)
         return key.frame;
-    std::array<int, 4> sorted {};
+    decltype (key.pitches) sorted {};
     std::size_t count = 0;
     for (std::size_t i = 0; i < key.count; ++i)
         if (key.pitches[i] >= 0 && key.pitches[i] <= 127)
@@ -727,7 +746,7 @@ void MidiTransformer::strike (Tone& tone, const Key& key, int layer, Emit emit) 
     emitGesture (key, tone.serial, layer, emit);
 }
 
-void MidiTransformer::release (const Tone& tone, int velocity, Emit emit) noexcept
+void MidiTransformer::release (const Tone& tone, int velocity, Emit emit, int layer) noexcept
 {
     if (! tone.active || tone.serial == 0)
         return;
@@ -740,6 +759,7 @@ void MidiTransformer::release (const Tone& tone, int velocity, Emit emit) noexce
     event.local = tone.local;
     event.stream = tone.stream;
     event.performanceSerial = tone.serial;
+    event.performanceLayer = static_cast<std::int8_t> (layer);
     event.tuningCents = tone.tuningCents;
     emit (event);
 }
@@ -748,18 +768,12 @@ void MidiTransformer::releaseClock (Clock& clock, int velocity, Emit emit) noexc
 {
     if (! clock.gate)
         return;
-    MidiEvent event;
-    event.type = MidiEvent::Type::NoteOff;
-    event.sampleOffset = now - blockStart;
-    event.note = clock.pitch;
-    event.velocity = velocity;
-    event.channel = clock.channel;
-    event.local = clock.local;
-    event.stream = clock.stream;
-    event.performanceSerial = clock.serial;
-    event.performanceLayer = clock.layer;
-    event.tuningCents = clock.tuningCents;
-    emit (event);
+    for (auto& tone : layerTones[clock.layer])
+        if (tone.active && tone.stream == clock.stream)
+        {
+            release (tone, velocity, emit, clock.layer);
+            tone = {};
+        }
     clock.gate = false;
 }
 
@@ -859,30 +873,10 @@ void MidiTransformer::keyEvent (const MidiEvent& event, Emit emit) noexcept
             key.held = false;
             return;
         }
-        for (auto& tone : tones)
-            if (tone.active && (tone.owners & (1U << index)) != 0)
-            {
-                tone.owners &= static_cast<std::uint16_t> (~(1U << index));
-                if (tone.owners == 0)
-                {
-                    release (tone, event.velocity, emit);
-                    tone = {};
-                }
-                else if (tone.pending)
-                    if (const auto* remaining = owner (tone))
-                        schedule (tone, *remaining);
-            }
+        releaseKey (index, event.velocity, emit);
+        key = {};
         if (config.arpeggiator)
-        {
-            for (auto& clock : clocks[key.stream])
-                if (clock.gate && clock.owner == key.serial)
-                    if (! retainClock (clock, index))
-                        releaseClock (clock, event.velocity, emit);
-            key = {};
             stopEmpty (streamIndex (event.stream), emit);
-        }
-        else
-            key = {};
         if (! hasKeys (streamIndex (event.stream)))
         {
             const bool channelHeld = std::any_of (keys.begin(), keys.end(), [&] (const Key& candidate)
@@ -894,21 +888,7 @@ void MidiTransformer::keyEvent (const MidiEvent& event, Emit emit) noexcept
     }
     if (index < keys.size())
     {
-        auto& key = keys[index];
-        for (auto& tone : tones)
-            if (tone.active && (tone.owners & (1U << index)) != 0)
-            {
-                tone.owners &= static_cast<std::uint16_t> (~(1U << index));
-                if (tone.owners == 0) { release (tone, 0, emit); tone = {}; }
-                else if (tone.pending)
-                    if (const auto* remaining = owner (tone))
-                        schedule (tone, *remaining);
-            }
-        if (config.arpeggiator)
-            for (auto& clock : clocks[key.stream])
-                if (clock.gate && clock.owner == key.serial && ! retainClock (clock, index))
-                    releaseClock (clock, 0, emit);
-        key = {};
+        releaseKey (index, 0, emit);
     }
     else
     {
@@ -1002,61 +982,13 @@ void MidiTransformer::stopEmpty (std::size_t stream, Emit emit) noexcept
 void MidiTransformer::clearChannel (const MidiEvent& event, Emit emit) noexcept
 {
     const auto stream = streamIndex (event.stream);
-    const auto all = config.arpeggiator ? false : true;
     for (std::size_t i = 0; i < keys.size(); ++i)
     {
         auto& key = keys[i];
         if (! key.active || key.channel != event.channel || key.local != event.local
-            || (! all && key.stream != stream))
+            || (config.arpeggiator && key.stream != stream))
             continue;
-        if (config.arpeggiator)
-        {
-            for (auto& clock : clocks[key.stream])
-                if (clock.gate && clock.channel == event.channel && clock.local == event.local)
-                {
-                    if (event.type == MidiEvent::Type::AllSoundOff)
-                    {
-                        MidiEvent off;
-                        off.type = MidiEvent::Type::AllSoundOff;
-                        off.channel = event.channel;
-                        off.local = event.local;
-                        off.stream = event.stream;
-                        off.performanceSerial = clock.serial;
-                        off.tuningCents = clock.tuningCents;
-                        off.sampleOffset = now - blockStart;
-                        emit (off);
-                        clock.gate = false;
-                    }
-                    else
-                        releaseClock (clock, event.velocity, emit);
-                }
-        }
-        else
-        {
-            for (auto& tone : tones)
-                if (tone.active && (tone.owners & (1U << i)) != 0)
-                {
-                    tone.owners &= static_cast<std::uint16_t> (~(1U << i));
-                    if (tone.owners == 0)
-                    {
-                        if (event.type == MidiEvent::Type::AllSoundOff && tone.serial != 0)
-                        {
-                            MidiEvent off;
-                            off.type = MidiEvent::Type::AllSoundOff;
-                            off.channel = event.channel;
-                            off.local = event.local;
-                            off.stream = event.stream;
-                            off.performanceSerial = tone.serial;
-                            off.tuningCents = tone.tuningCents;
-                            off.sampleOffset = now - blockStart;
-                            emit (off);
-                        }
-                        else
-                            release (tone, event.velocity, emit);
-                        tone = {};
-                    }
-                }
-        }
+        releaseKey (i, event.velocity, emit, event.type == MidiEvent::Type::AllSoundOff);
         key = {};
     }
     for (std::size_t s = 0; s < clocks.size(); ++s)
@@ -1084,10 +1016,12 @@ void MidiTransformer::clearOrigin (bool local, Emit emit) noexcept
 std::size_t MidiTransformer::choices (std::size_t stream, std::array<Choice, toneCapacity>& output) const noexcept
 {
     std::size_t count = 0;
-    for (const auto& key : keys)
+    for (std::size_t index = 0; index < keys.size(); ++index)
     {
+        const auto& key = keys[index];
         if (! key.active || key.stream != stream)
             continue;
+        const auto ownerBit = static_cast<std::uint16_t> (1U << index);
         for (std::size_t p = 0; p < key.count; ++p)
         {
             const int pitch = key.pitches[p];
@@ -1103,12 +1037,13 @@ std::size_t MidiTransformer::choices (std::size_t stream, std::array<Choice, ton
                 {
                     if (key.serial < output[i].key->serial)
                         output[i].key = &key;
+                    output[i].owners |= ownerBit;
                     found = true;
                     break;
                 }
             if (! found && count < output.size())
                 output[count++] = {
-                    &key, pitch, key.outputTuningCents (pitch)};
+                    &key, pitch, key.outputTuningCents (pitch), ownerBit};
         }
     }
     return count;
@@ -1142,7 +1077,7 @@ MidiTransformer::Choice MidiTransformer::choice (std::size_t stream, std::size_t
     for (int octave = 0; octave < settings.octaves; ++octave)
         for (std::size_t i = 0; i < count; ++i)
             if (const auto pitch = list[i].pitch + 12 * octave + transpose; pitch >= 0 && pitch <= 127)
-                expanded[available++] = {list[i].key, pitch, list[i].tuningCents};
+                expanded[available++] = {list[i].key, pitch, list[i].tuningCents, list[i].owners};
     if (available == 0)
         return {};
     if (settings.order == ArpOrder::Random)
@@ -1220,6 +1155,7 @@ void MidiTransformer::advance (std::size_t stream, std::size_t layer, Emit emit)
         releaseClock (clock, 0, emit);
     if (! clock.boundary && static_cast<std::int64_t> (now) < end)
         return;
+    releaseClock (clock, 0, emit);
     const bool boundary = clock.boundary;
     clock.start = boundary ? static_cast<std::int64_t> (now) : end;
     clock.boundary = false;
@@ -1262,26 +1198,50 @@ void MidiTransformer::advance (std::size_t stream, std::size_t layer, Emit emit)
     const auto position = (clock.step + 2 * ring - static_cast<std::uint64_t> (selected.offset) % ring) % ring;
     if ((position * static_cast<std::uint64_t> (selected.hits)) % ring >= static_cast<std::uint64_t> (selected.hits))
         return;
-    const auto found = choice (stream, layer, clock.settings);
-    if (found.key == nullptr)
-        return;
-    auto& key = *found.key;
-    Tone tone;
-    tone.active = true;
-    tone.pitch = found.pitch;
-    tone.channel = key.channel;
-    tone.local = key.local;
-    tone.stream = key.stream;
-    tone.tuningCents = found.tuningCents;
-    strike (tone, key, static_cast<int> (layer), emit);
-    clock.gate = true;
-    clock.pitch = found.pitch;
-    clock.channel = key.channel;
-    clock.local = key.local;
-    clock.stream = key.stream;
-    clock.tuningCents = found.tuningCents;
-    clock.serial = tone.serial;
-    clock.owner = key.serial;
+    hit (stream, layer, emit);
+}
+
+void MidiTransformer::hit (std::size_t stream, std::size_t layer, Emit emit) noexcept
+{
+    auto& clock = clocks[stream][layer];
+    auto& activeTones = layerTones[layer];
+    auto slot = activeTones.begin();
+    const auto play = [&] (const Choice& found, int transpose)
+    {
+        const auto pitch = found.pitch + transpose;
+        if (pitch < 0 || pitch > 127)
+            return;
+        while (slot != activeTones.end() && slot->active)
+            ++slot;
+        if (slot == activeTones.end()) { limit = true; return; }
+        auto& tone = *slot++;
+        tone.active = true;
+        tone.pitch = pitch;
+        tone.channel = found.key->channel;
+        tone.local = found.key->local;
+        tone.stream = found.key->stream;
+        tone.owners = found.owners;
+        strike (tone, *found.key, static_cast<int> (layer), emit);
+        clock.gate = true;
+        clock.stream = tone.stream;
+    };
+    if (clock.settings.order == ArpOrder::ChordRepeat)
+    {
+        std::array<Choice, toneCapacity> list {};
+        const auto count = choices (stream, list);
+        if (count == 0)
+            return;
+        const auto octave = static_cast<int> (clock.cursor % clock.settings.octaves);
+        for (std::size_t i = 0; i < count; ++i)
+            play (list[i], performanceLayerTranspose[layer] + 12 * octave);
+    }
+    else
+    {
+        const auto found = choice (stream, layer, clock.settings);
+        if (found.key == nullptr)
+            return;
+        play (found, 0);
+    }
     ++clock.cursor;
 }
 
@@ -1322,29 +1282,7 @@ void MidiTransformer::frameImpl (std::uint64_t frameNumber, Emit emit) noexcept
                 const auto pos = (ring - static_cast<std::uint64_t> (settings.offset) % ring) % ring;
                 if (settings.hits > 0 && (pos * static_cast<std::uint64_t> (settings.hits)) % ring
                     < static_cast<std::uint64_t> (settings.hits))
-                {
-                    const auto found = choice (stream, layer, clock.settings);
-                    if (found.key != nullptr)
-                    {
-                        Tone tone;
-                        tone.active = true;
-                        tone.pitch = found.pitch;
-                        tone.channel = found.key->channel;
-                        tone.local = found.key->local;
-                        tone.stream = found.key->stream;
-                        tone.tuningCents = found.tuningCents;
-                        strike (tone, *found.key, static_cast<int> (layer), emit);
-                        clock.gate = true;
-                        clock.pitch = found.pitch;
-                        clock.channel = found.key->channel;
-                        clock.local = found.key->local;
-                        clock.stream = found.key->stream;
-                        clock.tuningCents = found.tuningCents;
-                        clock.serial = tone.serial;
-                        clock.owner = found.key->serial;
-                        ++clock.cursor;
-                    }
-                }
+                    hit (stream, layer, emit);
                 continue;
             }
             advance (stream, layer, emit);
@@ -1371,11 +1309,10 @@ void MidiTransformer::activity (PerformanceActivity& out) const noexcept
         if (pitch >= 0 && pitch < 128)
             out.notes[static_cast<std::size_t> (pitch / 64)] |= std::uint64_t {1} << (pitch % 64);
     };
-    // The Arpeggiator sounds its step on the clock. Smart Chords alone sounds its tones directly.
-    for (const auto& stream : clocks)
-        for (const auto& clock : stream)
-            if (clock.running && clock.gate)
-                mark (clock.pitch);
+    for (const auto& layer : layerTones)
+        for (const auto& tone : layer)
+            if (tone.active)
+                mark (tone.pitch);
     if (! config.arpeggiator)
         for (const auto& tone : tones)
             if (tone.active && ! tone.pending)

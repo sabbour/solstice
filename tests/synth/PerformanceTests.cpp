@@ -1425,6 +1425,172 @@ TEST_CASE("a silent layer keeps its phase until Hits are enabled")
     CHECK(layer[1].frame == 9000);
 }
 
+TEST_CASE("Chord Repeat gates all held keys together and advances octaves on hits")
+{
+    Harness h;
+    h.config = chords (true);
+    h.config.chords.enabled = false;
+    auto& layer = h.config.layers[0];
+    layer.order = ArpOrder::ChordRepeat;
+    layer.hits = 8;
+    layer.octaves = 2;
+    h.config.layers[1].hits = 16;
+    h.begin();
+    h.input (note (0, 55, 95));
+    h.input (note (0, 62, 83));
+    h.run (12001);
+    PerformanceActivity rest;
+    h.transformer.activity (rest);
+    CHECK(rest.steps[0] == 1);
+    const auto second = h.notes (1);
+    REQUIRE_FALSE(second.empty());
+    CHECK(second.front().event.note == 43);
+    h.input (note (13000, 65, 75));
+    h.run (24001);
+    const auto events = h.notes (0);
+    REQUIRE(events.size() == 7);
+    for (std::size_t i = 0; i < 2; ++i)
+    {
+        CHECK(events[i].frame == 0);
+        CHECK(events[i + 2].frame == 6000);
+        CHECK(events[i + 2].event.type == MidiEvent::Type::NoteOff);
+        CHECK(events[i + 2].event.performanceSerial == events[i].event.performanceSerial);
+    }
+    CHECK(events[4].frame == 24000);
+    CHECK(events[4].event.note == 67);
+    CHECK(events[5].event.note == 74);
+    CHECK(events[6].event.note == 77);
+    CHECK(events[6].event.velocity == 75);
+}
+
+TEST_CASE("Chord Repeat keeps shared tones through Hold and an order change at full gate")
+{
+    Harness h;
+    h.config = chords (true);
+    h.config.layers[0].order = ArpOrder::ChordRepeat;
+    h.config.layers[0].gate = 100;
+    h.config.hold = true;
+    h.begin();
+    h.input (note (0, 60));
+    h.input (note (0, 64));
+    h.run (1);
+    h.input (off (1, 60));
+    h.run (12001);
+    auto events = h.notes (0);
+    REQUIRE(events.size() == 12);
+    for (std::size_t i = 0; i < 4; ++i)
+    {
+        CHECK(events[i + 4].frame == 12000);
+        CHECK(events[i + 4].event.type == MidiEvent::Type::NoteOff);
+        CHECK(events[i + 4].event.performanceSerial == events[i].event.performanceSerial);
+        CHECK(events[i + 8].frame == 12000);
+        CHECK(events[i + 8].event.type == MidiEvent::Type::NoteOn);
+    }
+    h.config.hold = false;
+    h.config.layers[0].order = ArpOrder::Up;
+    h.begin (12001);
+    events = h.notes (0);
+    REQUIRE(events.size() == 13);
+    CHECK(events.back().event.note == 60);
+    h.run (24001);
+    h.input (off (12001, 64));
+    h.run (50000);
+    events = h.notes (0);
+    REQUIRE(events.size() == 18);
+    for (std::size_t i = 0; i < events.size(); ++i)
+        if (events[i].event.type == MidiEvent::Type::NoteOn)
+            CHECK(std::count_if (events.begin(), events.end(), [&] (const Result& result)
+            {
+                return result.event.type == MidiEvent::Type::NoteOff
+                    && result.event.performanceSerial == events[i].event.performanceSerial;
+            }) == 1);
+}
+
+TEST_CASE("Chord Repeat admits each fifth at its Strum deadline and clears the pattern on reset")
+{
+    Harness h;
+    h.config = chords (true);
+    h.config.layers[0].order = ArpOrder::ChordRepeat;
+    h.config.chords.shapes.fill (ChordShape::DoubleFifth);
+    h.config.chords.strum = 100;
+    h.begin();
+    h.input (note (0, 59));
+    h.run (96001);
+    const auto strikes = h.strikes();
+    CHECK(strikes == std::vector<std::uint64_t> {0, 12000, 24000, 36000, 48000, 48000, 60000, 60000,
+                                                  72000, 72000, 84000, 84000, 96000, 96000, 96000});
+    const auto events = h.notes (0);
+    REQUIRE(events.size() >= 3);
+    // B in C Major has a diminished fifth.
+    CHECK(events[events.size() - 3].event.note == 59);
+    CHECK(events[events.size() - 2].event.note == 65);
+    CHECK(events.back().event.note == 77);
+    h.input (gesture (MidiEvent::Type::Reset, 0, 96001));
+    h.run (120001);
+    CHECK(h.strikes() == strikes);
+    PerformanceActivity idle;
+    h.transformer.activity (idle);
+    CHECK(idle.steps[0] == -1);
+    CHECK(idle.notes == std::array<std::uint64_t, 2> {});
+}
+
+TEST_CASE("Chord Repeat stops one channel without clearing another channel or stream")
+{
+    Harness h;
+    h.config = chords (true);
+    h.config.layers[0].order = ArpOrder::ChordRepeat;
+    h.begin();
+    h.input (note (0, 60));
+    h.input (note (0, 64, 72, 3));
+    auto local = note (0, 67);
+    local.local = true;
+    local.stream = 16;
+    h.input (local);
+    h.run (1);
+    REQUIRE(h.count == 9);
+    h.input (gesture (MidiEvent::Type::AllSoundOff, 0, 1));
+    REQUIRE(h.count == 12);
+    for (std::size_t i = 0; i < 3; ++i)
+    {
+        CHECK(h.output[i + 9].event.type == MidiEvent::Type::AllSoundOff);
+        CHECK(h.output[i + 9].event.performanceSerial == h.output[i].event.performanceSerial);
+    }
+    h.input (gesture (MidiEvent::Type::AllNotesOff, 0, 2, 3));
+    h.run (12001);
+    const auto events = h.notes (0);
+    REQUIRE(events.size() == 18);
+    CHECK(events.back().event.local);
+    CHECK(events.back().event.note == 74);
+}
+
+TEST_CASE("Chord Repeat fits sixteen five-tone chords with Add Bass and Strum")
+{
+    Harness h;
+    h.config = chords (true);
+    h.config.layers[0].order = ArpOrder::ChordRepeat;
+    h.config.chords.shapes.fill (ChordShape::Eleventh);
+    h.config.chords.bass = true;
+    h.config.chords.strum = 1;
+    h.begin();
+    allocationCount = 0;
+    countAllocations = true;
+    for (int channel = 1; channel <= 16; ++channel)
+        h.input (note (0, 60, 92, channel));
+    h.run (18001);
+    countAllocations = false;
+    CHECK(allocationCount == 0);
+    CHECK_FALSE(h.transformer.limitReached());
+    const auto events = h.notes (0);
+    REQUIRE(events.size() == 192);
+    for (std::size_t i = 32; i < 112; ++i)
+    {
+        CHECK(events[i].frame == 12000);
+        CHECK(events[i].event.type == MidiEvent::Type::NoteOn);
+        CHECK(events[i + 80].frame == 18000);
+        CHECK(events[i + 80].event.performanceSerial == events[i].event.performanceSerial);
+    }
+}
+
 TEST_CASE("Hold, zero Hits and reset cancel their own strikes")
 {
     Harness h;
