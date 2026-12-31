@@ -868,7 +868,8 @@ int activeFmModulator (const RuntimePreset& preset, std::size_t source, std::siz
 }
 
 std::array<bool, 6> activeSourceSlots (
-    const RuntimePreset& preset, const bool soloActive) noexcept
+    const RuntimePreset& preset, const bool soloActive,
+    std::array<bool, 6>* ringInputs = nullptr) noexcept
 {
     std::array<bool, 6> active {};
     for (std::size_t source = 0; source < active.size(); ++source)
@@ -936,7 +937,15 @@ std::array<bool, 6> activeSourceSlots (
                             == RuntimeModulationDestination::SourceRingModAmount;
                 });
             if (config.ringModAmount != 0.0F || ringAmountRouted)
+            {
                 add (config.ringModSource);
+                if (ringInputs && ringBus && config.ringModSource != target
+                    && config.ringModSource < active.size() && active[config.ringModSource])
+                {
+                    (*ringInputs)[target] = true;
+                    (*ringInputs)[config.ringModSource] = true;
+                }
+            }
         }
     } while (changed);
     return active;
@@ -5732,7 +5741,8 @@ PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate
                 {modulation.curve, modulation.weight};
     }
     const bool soloActive = hasSolo (preset);
-    const auto active = activeSourceSlots (preset, soloActive);
+    std::array<bool, 6> ringInputs {};
+    const auto active = activeSourceSlots (preset, soloActive, &ringInputs);
     // A routed voice outlives its Amp Envelope only on an output bus that no envelope route
     // controls. The release gate does not stop the voices of a preset with a Granular source.
     bool granularActive = false;
@@ -5749,6 +5759,7 @@ PresetProcessor::PresetProcessor (const RuntimePreset& preset, double sampleRate
         if (active[i])
         {
             auto config = source.config;
+            config.ringInput = ringInputs[i];
             config.holdAfterEnvelope = ! granularActive && unroutedBus;
             config.noiseSeedSalt ^= static_cast<std::uint32_t> (i) * 0x9E3779B9U;
             config.mpeSlideRelative = preset.mpeSlideRelative;
@@ -6779,11 +6790,11 @@ void PresetProcessor::processBlock (
                 const auto& modulator = sourceFrames[ringModSources[target]][voice];
                 if (carrier.serial == 0 || modulator.serial != carrier.serial)
                     continue;
-                const auto gain = 2.0F * carrier.ringModAmount;
+                const auto gain = 1.4F * carrier.ringModAmount;
                 if (gain == 0.0F)
                     continue;
-                const auto left = gain * carrier.left * modulator.left;
-                const auto right = gain * carrier.right * modulator.right;
+                const auto left = gain * carrier.ringLeft * modulator.ringLeft;
+                const auto right = gain * carrier.ringRight * modulator.ringRight;
                 for (std::size_t bus = 0; bus < ringModSends.size(); ++bus)
                 {
                     auto send = ringModSends[bus];
