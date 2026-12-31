@@ -19,6 +19,7 @@ constexpr std::size_t digestSize = 64;
 constexpr std::size_t legacyPerformanceSize = 91;
 constexpr std::size_t performanceSize = 92;
 constexpr std::size_t clockSize = 5;
+constexpr std::size_t patternRoutesSize = 3 * synth::arpRouteLimits.size() * 3;
 constexpr std::uint64_t maximumPresetBytes = 64ULL * 1024ULL * 1024ULL;
 constexpr std::uint32_t maximumPathBytes = 32U * 1024U;
 
@@ -168,8 +169,7 @@ bool readPerformance (const std::uint8_t* bytes, const std::size_t size, synth::
         config.arpStart = static_cast<synth::ArpStart> (bytes[91]);
     }
     return flag (bytes[0]) && flag (bytes[15]) && flag (bytes[16]) && flag (bytes[19])
-        && flag (bytes[46]) && flag (bytes[47]) && flag (bytes[50])
-        && synth::validPerformanceConfig (config);
+        && flag (bytes[46]) && flag (bytes[47]) && flag (bytes[50]);
 }
 
 float readFloat (const std::uint8_t* bytes)
@@ -254,7 +254,7 @@ std::vector<std::uint8_t> encodePluginState (const PluginState& state)
     std::vector<std::uint8_t> bytes;
     bytes.reserve (
         fixedHeaderSize + requestedSize + acceptedSize + documentHeaderSize
-        + document.path.size() + document.savedDigest.size() + 10 + performanceSize + clockSize);
+        + document.path.size() + document.savedDigest.size() + 10 + performanceSize + clockSize + patternRoutesSize);
     bytes.insert (bytes.end(), magic.begin(), magic.end());
     appendUint32 (bytes, stateFormatVersion);
     appendUint64 (bytes, requestedSize);
@@ -296,6 +296,13 @@ std::vector<std::uint8_t> encodePluginState (const PluginState& state)
     bytes.push_back (static_cast<std::uint8_t> (state.mpe.notes.memberBend));
     bytes.push_back (static_cast<std::uint8_t> (state.mpe.notes.globalBend));
     bytes.push_back (state.mpe.standardUpperZone);
+    for (const auto& layer : state.performanceConfig.routes)
+        for (const auto& route : layer)
+        {
+            bytes.push_back (static_cast<std::uint8_t> (route.source));
+            bytes.push_back (static_cast<std::uint8_t> (route.amount));
+            bytes.push_back (route.bypassed);
+        }
     return bytes;
 }
 
@@ -376,7 +383,8 @@ PluginStateDecode decodePluginState (
         const auto recordSize = version >= 6 ? performanceSize : legacyPerformanceSize;
         const std::size_t tailSize = 2 + recordSize
             + (version >= 5 ? 3 : version == 4 ? 1 : 0)
-            + (version >= 7 ? clockSize : 0) + (version >= 8 ? 5 : 0);
+            + (version >= 7 ? clockSize : 0) + (version >= 8 ? 5 : 0)
+            + (version >= 9 ? patternRoutesSize : 0);
         if (size - documentEnd != tailSize || readUint16 (bytes + documentEnd) != recordSize
             || ! readPerformance (bytes + documentEnd + 2, recordSize, state.performanceConfig))
             return corrupt ("The Solstice performance settings are not valid.");
@@ -418,6 +426,22 @@ PluginStateDecode decodePluginState (
                 state.mpe.standardUpperZone = notes[4] != 0;
             }
         }
+        if (version >= 9)
+        {
+            const auto* slot = bytes + documentEnd + 2 + recordSize + 3 + clockSize + 5;
+            for (auto& layer : state.performanceConfig.routes)
+                for (auto& route : layer)
+                {
+                    if (slot[2] > 1)
+                        return corrupt ("The pattern route bypass setting is not valid.");
+                    route.source = static_cast<synth::ArpSource> (slot[0]);
+                    route.amount = slot[1] < 128 ? slot[1] : static_cast<int> (slot[1]) - 256;
+                    route.bypassed = slot[2] != 0;
+                    slot += 3;
+                }
+        }
+        if (! synth::validPerformanceConfig (state.performanceConfig))
+            return corrupt ("The Solstice performance settings are not valid.");
     }
     const auto* const path = tail + documentHeaderSize;
     if (! validPathText (path, pathSize))
