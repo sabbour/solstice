@@ -527,7 +527,7 @@ PrismSeparationResult separatePrismClipWithDeFormer(
         request.belowNormalPriority = true;
         request.memoryLimitBytes = kMemoryLimit;
         if (progress)
-            progress(0.0, "Separating with DeFormer");
+            progress(-1.0, "Separating with DeFormer");
         // runProcess polls the cancellation between its waits, so the same poll reads the progress of the worker.
         double reported = 0.0;
         auto nextRead = std::chrono::steady_clock::now();

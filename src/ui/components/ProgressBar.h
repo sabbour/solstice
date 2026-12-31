@@ -9,14 +9,18 @@ namespace solstice::ui
  * on the JUCE message thread. Values outside [0, 1] are clamped. It writes no
  * disk state.
  */
-class ProgressBar : public juce::Component
+class ProgressBar : public juce::Component, private juce::Timer
 {
 public:
     /** Construction cannot fail. */
     ProgressBar();
 
-    /** Clamps progress to [0, 1] and repaints. */
+    /** Stops the moving segment, clamps progress to [0, 1] and repaints. */
     void setValue(double progress);
+    /** Shows activity without a numeric value. Cannot fail. */
+    void setIndeterminate();
+    /** Returns true while the bar shows activity without a fraction. */
+    bool isIndeterminate() const noexcept { return isTimerRunning(); }
     /** Returns the clamped progress. */
     double getValue() const;
 
@@ -26,6 +30,8 @@ public:
     std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
 
 private:
+    void timerCallback() override;
+    float phase_ {};
     double value_ { 0.0 };
 };
 } // namespace solstice::ui

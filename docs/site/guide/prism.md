@@ -88,7 +88,9 @@ While the source plays, press Space at the start of the sound and press Space ag
 
 A stem is one part of the mix. Solstice suggests a stem from the pitches in the clip. Selecting a different stem updates the notes without starting a match. If the stem has no detected notes, choose another stem or mark a clip with a clearer pitch.
 
-If you mark the clip again or change its separator, select **Separate stems** again. Select **Cancel** in the activity row to stop separation or note analysis.
+The activity row shows the stage and elapsed time during separation, stem choice, note analysis, and matching. A moving segment means that the model has no progress count. When DeFormer reports progress, the bar fills from the left. If you leave PRISM, the **JOBS** tray shows the same progress.
+
+If you mark the clip again or change its separator, select **Separate stems** again. Select **Cancel** in the activity row or the **JOBS** tray to stop the job.
 
 ## Start a match
 

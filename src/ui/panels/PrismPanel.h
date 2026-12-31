@@ -373,6 +373,7 @@ struct PrismPanelModel
     juce::String activityDetail;
     // The completed fraction of the job from 0 to 1. A negative value means that the job gives no progress.
     double activityProgress { -1.0 };
+    juce::String activityElapsed;
     juce::String error;
     juce::String sourceId;
     juce::String sourceName;
@@ -557,7 +558,8 @@ struct PrismAction
  * with the stem ID. The chips send no action while a job runs.
  *
  * While a job runs, a progress bar below the activity row shows
- * activityProgress when it is 0 or more. A negative value hides the bar.
+ * activityProgress when it is 0 or more. With elapsed time and no
+ * fraction, the bar shows a moving segment.
  *
  * The panel shows the model that the app sends and does not change it. It
  * does no file work and calls no service. A file drop over the panel sends
@@ -653,7 +655,9 @@ public:
     NumberEditor& matchTimeLimit() noexcept { return matchTimeLimit_; }
     /** Returns the caption below the MATCH MODE selector. It shows with the selector. The panel owns it. */
     TextLine& matchModeCaption() noexcept { return matchModeCaption_; }
-    /** Returns the progress bar of the activity row. It shows with the row when activityProgress is 0 or more. The panel owns it. */
+    /** Updates the elapsed time on the active row without rebuilding the page. Cannot fail. */
+    void setActivityElapsed(const juce::String& elapsed);
+    /** Returns the progress bar of the activity row. The panel owns it. */
     ProgressBar& activityProgressBar() noexcept { return activityProgress_; }
     /** Returns Add clip. It shows with one marked clip and no second slot. The panel owns it. */
     ActionButton& addClipButton() noexcept { return addClip_; }

@@ -44,7 +44,7 @@ ListRowModel rowModel(const juce::String& id, const PrismJobRow& row, bool busy,
     model.id = id;
     model.title = row.title;
     model.detail = row.detail;
-    model.statusText = statusText(row.state);
+    model.statusText = row.elapsed.isNotEmpty() ? row.elapsed : statusText(row.state);
     model.statusTone = statusTone(row.state);
     model.busy = busy;
     model.trailingWidth = trailingWidth;
@@ -121,13 +121,14 @@ void PrismJobTray::setModel(PrismJobTrayModel model)
         current_.setModel(rowModel("prism.jobs.current", *model_.current, true,
                                    cancel_.preferredWidth(tokens::space::md) + tokens::space::md));
     current_.setVisible(current);
-    const auto progress = current && model_.current->progress >= 0.0;
-    if (progress)
-    {
+    const auto moving = current && model_.current->elapsed.isNotEmpty() && model_.current->progress < 0.0;
+    if (current)
         currentProgress_.setTitle(model_.current->title + " progress");
-        currentProgress_.setValue(model_.current->progress);
-    }
-    currentProgress_.setVisible(progress);
+    if (moving)
+        currentProgress_.setIndeterminate();
+    else
+        currentProgress_.setValue(current ? model_.current->progress : 0.0);
+    currentProgress_.setVisible(moving || (current && model_.current->progress >= 0.0));
     cancel_.setVisible(current);
     cancel_.setEnabled(current && model_.current->state == PrismJobState::Running);
 
@@ -170,7 +171,7 @@ int PrismJobTray::preferredHeight() const
     auto height = padding * 2 + close_.preferredSize();
     if (model_.current)
         height += tokens::space::sm + current_.preferredHeight();
-    if (model_.current && model_.current->progress >= 0.0)
+    if (currentProgress_.isVisible())
         height += tokens::space::sm;
     if (model_.interrupted)
         height += tokens::space::sm + interrupted_.preferredHeight();
