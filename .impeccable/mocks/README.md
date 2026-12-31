@@ -689,7 +689,13 @@ The **SEPARATOR** row sets the model for the selected clip. Select **Separate st
 
 **Compare both** runs **Factory** and **From scratch** on one clock. **VIEW RESULT** switches the plots, ranked sounds and candidate actions without a new search. The **TIME LIMIT** starts at 300 seconds. A change applies to the next match.
 
-The score history tracks the current and best scores by render count. The search plot shows the current and previous samples, their spread and the best point. Select a score dot or a ranked button to hear one of the three best distinct sounds. **Stop audio** ends playback. At the time limit, select **Continue +60 s** or **Stop and keep**.
+The score history tracks the current and best scores by render count. Select a score dot or a ranked button to hear one of the three best distinct sounds. **Stop audio** ends playback. At the time limit, select **Continue +60 s** or **Stop and keep**.
+
+### PRISM search map and heatmap
+
+![The original Factory preset, trial map and expanded control history](prism-search-map.png)
+
+[Phase 932](../../docs/design/phase-932-prism-map.md) places **Factory start** above the two graphs. **SEARCH MAP** shows the number of free controls and the variation visible on the two axes. The star marks the best result. Select a dot to hear that trial. The heatmap groups its settings by section, beside the best settings from each generation.
 
 **STEMS** shows one chip for each stem, and the chips wrap into more rows. During the first DeFormer download, a progress bar shows below the activity row. The **JOBS** tray shows the same bar below the current job.
 
