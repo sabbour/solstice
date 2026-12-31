@@ -407,7 +407,7 @@ The [35 control renders](simple-delay-controls.jsonl) measure timing, gain, feed
 
 With sync on at 120 BPM, settings `0.25` and `0.5` give taps at 3001 and 16001 frames. Equator2 produces an unstable tail at free time zero. Solstice uses a one-frame minimum. The three highest sync settings produce no wet signal in the 393,216-frame probe.
 
-Equator2 always reads Delay Left Length from Delay Right Length for Simple Delay. It also reads each left gain or feedback setting from the right setting. The compiler and processor model this load state with Link on or off. Link off keeps the original left value in the preset and uses the right value for audio.
+In these Equator2-format fixtures, Simple Delay uses the right time, wet level, and feedback on both channels. The compiler and processor model this load state with Link on or off. Link off keeps the original left value in the preset and uses the right value for audio. The [Equator 1 translation](../../../../docs/design/equator1-translation.md#build-the-effect-rack) has a separate rule for Link off.
 
 The compiler and processor cap each ring at 12,288,003 stereo frames. They cap total Simple Delay ring storage at the same count. This range covers 16 beats at 30 BPM and 384 kHz. Both paths reject a larger rack before delay allocation.
 

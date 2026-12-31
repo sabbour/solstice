@@ -513,7 +513,7 @@ Parameters legacyParameters (const preset::PresetDocument& document)
     copy ("Effect 4 Chorus Depth", "Chorus Depth");
     enable (5, 5, "DelayEnabled");
     copy ("Effect 5 Delay BPM Sync Enabled", "DelayBPMSyncEnabled", "0");
-    copy ("Effect 5 LR Delay Link Enabled", "LRLinkEnabled", "1");
+    copy ("Effect 5 LR Delay Link Enabled", "LRLinkEnabled", "0");
     copy ("Effect 5 Delay Left Length", "DelayLeft");
     copy ("Effect 5 Delay Right Length", "DelayRight");
     copy ("Effect 5 Simple Delay Left Feedback", "FeedbackLeft");
@@ -2031,10 +2031,11 @@ void compileEffects (RuntimeEffectChain& effects, const Parameters& parameters,
         if (slot.type == EffectType::SimpleDelay)
         {
             const auto right = setting ("Delay Right Length", 0.25);
-            const auto left = raw ("Legacy Stereo Channels") > 0.5
+            slot.delay.link = toggle ("LR Delay Link Enabled", true);
+            slot.simpleDelay.independentChannels = raw ("Legacy Stereo Channels") > 0.5 && ! slot.delay.link;
+            const auto left = slot.simpleDelay.independentChannels
                 ? setting ("Delay Left Length", right) : right;
             slot.delay.length = {left, right};
-            slot.delay.link = toggle ("LR Delay Link Enabled", true);
         }
         else if (slot.type == EffectType::ModelDelay)
         {
@@ -2183,14 +2184,11 @@ void compileEffects (RuntimeEffectChain& effects, const Parameters& parameters,
             {
                 const auto feedback = setting ("Simple Delay Right Feedback", 0.1);
                 const auto wet = setting ("Simple Delay Right Wet", 0.6);
-                const auto legacyStereo = raw ("Legacy Stereo Channels") > 0.5;
-                slot.simpleDelay = {
-                    {legacyStereo
-                         ? setting ("Simple Delay Left Feedback", feedback)
-                         : feedback, feedback},
-                    {legacyStereo
-                         ? setting ("Simple Delay Left Wet", wet)
-                         : wet, wet}};
+                const auto independent = slot.simpleDelay.independentChannels;
+                slot.simpleDelay.feedback = {
+                    independent ? setting ("Simple Delay Left Feedback", feedback) : feedback, feedback};
+                slot.simpleDelay.wet = {
+                    independent ? setting ("Simple Delay Left Wet", wet) : wet, wet};
                 break;
             }
             case EffectType::ModelDelay:
