@@ -80,7 +80,8 @@ const performance = [
     <p class="release"><a href="./release-notes#public-dev-build">Signed Dev preview</a> · Windows 10 or 11 x64</p>
   </div>
   <div class="tour">
-    <GuideVideo clip="Solstice" title="Sound design tour (3:06)" poster="/images/hero-synth.png" />
+    <GuideVideo clip="Meet-Solstice" title="Meet Solstice (14:45)" poster="/images/hero-synth.png" />
+    <a href="./guide/perform#play-six-short-hits-and-a-long-seventh">Get the Six Plus One rhythm pattern</a> ·
     <a href="./images/hero-synth.png">View the full Synth screenshot</a>
   </div>
 </header>

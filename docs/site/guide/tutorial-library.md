@@ -19,6 +19,12 @@ Select **Watch** to open a video and its downloads. Use the links in each lesson
 
 ## Tour and playlists
 
+### Meet Solstice
+
+At 3:46, build the [Six Plus One rhythm](/guide/perform#play-six-short-hits-and-a-long-seventh). Watch the seventh hit at 4:53. At 6:05, listen for one note moving inside a chord. At 6:52, follow PRISM as it turns a recording into a playable preset.
+
+<GuideVideo library clip="Meet-Solstice" title="Meet Solstice (14:45)" poster="/images/hero-synth.png" />
+
 ### Sound design tour
 
 Hear how a second oscillator widens a brass sound. [Edit a sound](/guide/edit-sounds) or [match a recording with PRISM](/guide/prism).
@@ -47,13 +53,13 @@ Create [Dreamy](/guide/perform#play-a-melody-inside-a-dreamy-chord). Hear how Pr
 
 ### Repeat the whole chord
 
-Try the **5+12** shape in E minor. Listen for the change from sixteenth notes to eighth notes with [Chord Repeat](/guide/perform#pulse-a-chord-at-128-bpm).
+In **Smart Chords**, choose **5+12**. Open the arpeggiator and select [Chord Repeat](/guide/perform#pulse-a-chord-at-128-bpm) on **Layer 1**. Listen to all three notes repeat together as the rhythm changes from sixteenth notes to eighth notes.
 
 <GuideVideo library clip="chord-repeat" title="the Chord Repeat lesson" />
 
 ### Make every seventh hit longer
 
-[Download SixPlusOne and follow the steps](/guide/perform#play-six-short-hits-and-a-long-seventh). Use the same Multi-mod shape for Rate and Gate. Compare the base values with the values for each hit.
+**Six Plus One** is a saved pattern for six short hits and a long seventh. [Download the pattern and load it into Multi-mod 1](/guide/perform#play-six-short-hits-and-a-long-seventh). In the arpeggiator, **Rate** sets the time between hits. **Gate** controls how much of that time the note sounds.
 
 <GuideVideo library clip="pattern-routes" title="the pattern routes lesson" />
 

@@ -8,19 +8,19 @@ Start with a sound you hear in a song. **PRISM** separates the instruments and f
 
 Download the [signed Windows x64 Dev installer](https://github.com/sabbour/solstice/releases/download/dev/Solstice-dev-windows-x64-setup.exe). The [user guide](https://sabbour.me/solstice/guide/) covers setup and sound design. The [release notes](https://sabbour.me/solstice/release-notes) describe the Dev download.
 
-## Watch the sound design tour
+## Meet Solstice
 
-[![Watch the Solstice sound design tour](docs/site/public/images/hero-synth.png)](https://github.com/sabbour/solstice/releases/download/sound-design-tour/Solstice.mp4)
+[![Watch Meet Solstice](docs/site/public/images/hero-synth.png)](https://sabbour.me/solstice/)
 
-[Watch the video (3:06)](https://github.com/sabbour/solstice/releases/download/sound-design-tour/Solstice.mp4) · [English captions](https://github.com/sabbour/solstice/releases/download/sound-design-tour/Solstice.srt)
+[Watch the full demo (14:45)](https://sabbour.me/solstice/) · [Download MP4](https://github.com/sabbour/solstice/releases/download/sound-design-tour/Meet-Solstice.mp4) · [English captions](https://github.com/sabbour/solstice/releases/download/sound-design-tour/Meet-Solstice.srt)
 
-Hear how detuning changes a brass sound and how FM sharpens a bass line. Follow PRISM from a four-second recording to a playable lead. Listen to the organ, bass and lead from Veridis Quo on their own, then together. The tour ends with Smart Chords, MPE and two Maqam tunings.
+At 3:46, build a rhythm with six short hits and a long seventh. At 6:05, hear one note jump an octave while the rest of the chord keeps ringing. At 6:52, follow PRISM from a four-second recording to a playable preset. Skip to 13:03 to hear Bayati tuning.
 
 ## Try it at the keyboard
 
 Hold C in [Dreamy](https://sabbour.me/solstice/guide/perform#play-a-melody-inside-a-dreamy-chord). You hear C, E and G. Press harder to add B. Slide up to move just the E up an octave.
 
-For a rhythm, choose **Chord Repeat**. [Route one Multi-mod curve to Rate and Gate](https://sabbour.me/solstice/guide/perform#play-six-short-hits-and-a-long-seventh). Hold the chord to hear six short hits and a longer seventh.
+To repeat the whole chord, open the arpeggiator and choose **Chord Repeat** on **Layer 1**. For six short hits and a long seventh, [download the Six Plus One pattern and follow the steps](https://sabbour.me/solstice/guide/perform#play-six-short-hits-and-a-long-seventh). The pattern changes the time between hits and how long each note sounds.
 
 The [tutorial library](https://sabbour.me/solstice/guide/tutorial-library#prism-performance-and-editor-controls) has captioned videos for both exercises, PRISM, MIDI setup and sound editing.
 

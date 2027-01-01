@@ -1,0 +1,665 @@
+WEBVTT
+
+00:00.320 --> 00:01.556
+Meet Solstice.
+
+00:02.000 --> 00:06.988
+Build your own sounds, or play your
+existing ROLI Equator2 soundpacks.
+
+00:10.200 --> 00:13.820
+Let's start with a blank preset
+and a single sawtooth wave.
+
+00:16.000 --> 00:17.907
+A little thin, isn't it?
+
+00:18.600 --> 00:22.269
+Let's bring in a second oscillator,
+using the same waveform.
+
+00:23.200 --> 00:26.430
+Right now, they're playing
+at exactly the same pitch.
+
+00:26.430 --> 00:30.565
+But listen to what happens when I move
+one of them slightly out of tune.
+
+00:31.600 --> 00:33.200
+Hear that movement?
+
+00:33.200 --> 00:36.570
+That's the two oscillators
+drifting in and out of phase.
+
+00:37.000 --> 00:39.835
+Too much, and it starts
+to sound out of tune.
+
+00:41.000 --> 00:45.208
+Somewhere around seven cents gives
+us that nice, thick brass sound.
+
+00:46.500 --> 00:49.112
+Now let's take a little
+brightness off the top,
+
+00:49.112 --> 00:51.724
+soften the attack,
+and add a touch of reverb.
+
+00:54.200 --> 00:55.421
+Sound familiar?
+
+01:05.200 --> 01:08.084
+So far, we've been mixing
+two oscillators together.
+
+01:08.084 --> 01:10.608
+But there's another way to use them.
+
+01:11.100 --> 01:14.490
+Instead of listening to the
+second oscillator directly,
+
+01:14.490 --> 01:17.124
+I can use it to change the
+frequency of the first.
+
+01:17.300 --> 01:20.266
+This is frequency modulation, or FM.
+
+01:21.100 --> 01:22.831
+Here's a simple sine wave.
+
+01:24.200 --> 01:27.523
+And here's what happens as I
+bring in the second oscillator.
+
+01:28.000 --> 01:31.768
+Listen to how quickly that clean
+tone develops a metallic edge.
+
+01:32.200 --> 01:34.820
+I want that brightness at
+the beginning of each note,
+
+01:34.820 --> 01:36.751
+but I don't want it to stay there.
+
+01:37.600 --> 01:41.003
+So let's use an envelope to
+control the amount of FM.
+
+01:42.200 --> 01:44.609
+Now each note starts with a little bite
+
+01:44.609 --> 01:47.018
+and settles into a much
+rounder bass sound.
+
+01:48.200 --> 01:49.985
+A little chorus, and...
+
+02:05.200 --> 02:07.867
+Let's go back to that
+brass sound from earlier.
+
+02:08.800 --> 02:11.490
+What if, instead of
+changing the oscillators,
+
+02:11.490 --> 02:14.450
+we change the way the
+sound develops over time?
+
+02:15.300 --> 02:17.295
+I'll bring down the filter cutoff.
+
+02:18.500 --> 02:21.550
+That takes away some of
+the brighter harmonics.
+
+02:21.550 --> 02:24.447
+Now let's give the filter
+an envelope of its own.
+
+02:25.000 --> 02:28.726
+With a short attack, the filter
+opens almost immediately.
+
+02:29.400 --> 02:31.047
+Stretch that out a little...
+
+02:32.000 --> 02:34.604
+Now the brightness swells into each chord.
+
+02:35.300 --> 02:37.850
+Let's slow down the
+volume envelope as well,
+
+02:37.850 --> 02:40.479
+and give the notes a little
+more time to fade away.
+
+02:42.200 --> 02:45.940
+Same oscillators.
+A completely different character.
+
+03:04.655 --> 03:06.490
+For a rough, buzzy lead,
+
+03:06.490 --> 03:09.046
+I'll blend this wavetable with a sawtooth.
+
+03:11.715 --> 03:15.036
+I'll close the filters and give
+each note a short release.
+
+03:20.411 --> 03:23.320
+In Smart Chords, choose five plus twelve.
+
+03:25.658 --> 03:28.990
+Hold one key. You hear the root, a fifth,
+
+03:28.990 --> 03:31.070
+and that same fifth an octave higher.
+
+03:32.057 --> 03:34.053
+Now turn on the arpeggiator.
+
+03:35.615 --> 03:39.004
+On layer one, open Order
+and choose Chord Repeat.
+
+03:40.607 --> 03:43.456
+Now every hit plays all
+three notes together.
+
+03:46.711 --> 03:49.404
+I want six short hits, then a long one.
+
+03:50.215 --> 03:53.595
+I saved that rhythm as a
+pattern called Six Plus One.
+
+03:54.611 --> 03:57.995
+Download Six Plus One from
+the guide below the video.
+
+03:59.209 --> 04:02.074
+Back on the synth, select Multi-mod one.
+
+04:03.132 --> 04:05.686
+Choose Load and open Six Plus One.
+
+04:07.015 --> 04:09.180
+The curve loops every two beats.
+
+04:09.180 --> 04:11.834
+It stays low for the first six hits.
+
+04:12.838 --> 04:14.620
+To bring the accent in earlier,
+
+04:14.620 --> 04:16.646
+drag these two points to the left.
+
+04:18.138 --> 04:20.150
+Choose Save Multi-mod As.
+
+04:20.150 --> 04:22.503
+I'll call this one Early Accent.
+
+04:23.315 --> 04:25.270
+I'll load the original again.
+
+04:25.270 --> 04:28.184
+Now let's connect the
+curve to the arpeggiator.
+
+04:29.109 --> 04:32.066
+Back in Perform, open Routes on layer one.
+
+04:33.505 --> 04:37.760
+For Rate, choose Multi-mod one
+and set the amount to plus one.
+
+04:38.811 --> 04:41.545
+That gives the seventh
+hit twice as much time.
+
+04:42.705 --> 04:47.103
+For Gate, choose the same source and
+set the amount to plus twenty-five.
+
+04:48.075 --> 04:51.693
+Gate controls how long each
+chord rings before it cuts off.
+
+04:53.010 --> 04:54.544
+Watch the seventh hit.
+
+04:56.707 --> 05:00.073
+Three quarters of the way through
+the loop, the curve is high.
+
+05:01.101 --> 05:02.600
+Look at Base and Now.
+
+05:02.600 --> 05:05.060
+Rate goes from sixteen to eight.
+
+05:05.060 --> 05:08.158
+Gate goes from fifty to
+seventy-five percent.
+
+05:09.111 --> 05:12.301
+On the next hit, both go
+back to their base values.
+
+05:13.315 --> 05:15.321
+Here's that rhythm at full speed.
+
+05:21.110 --> 05:22.875
+Now listen to the whole riff.
+
+05:33.105 --> 05:35.140
+Every hit played the whole chord.
+
+05:35.140 --> 05:37.398
+I'll turn the arpeggiator off.
+
+05:38.351 --> 05:42.455
+Now I want to change just one note
+inside that chord, with a touch.
+
+05:43.357 --> 05:47.129
+After that, I'll use PRISM to
+build a sound from a recording.
+
+05:48.500 --> 05:50.240
+Choose Dreamy under New.
+
+05:50.240 --> 05:53.500
+It layers a Rhodes piano
+with sampled strings.
+
+05:56.650 --> 05:59.230
+Dreamy starts with all five gestures on.
+
+05:59.230 --> 06:02.707
+I'll switch them off,
+then add them back one at a time.
+
+06:05.000 --> 06:07.675
+Hold C. Smart Chords adds E and G.
+
+06:11.000 --> 06:14.140
+Press a little harder
+to add B, the seventh.
+
+06:14.140 --> 06:16.125
+Ease off, and it disappears.
+
+06:19.000 --> 06:21.030
+Glide left for F, or right for A.
+
+06:21.030 --> 06:22.770
+C and E keep ringing.
+
+06:26.000 --> 06:29.342
+Slide up the key.
+The E moves up an octave.
+
+06:32.000 --> 06:34.158
+A soft strike rolls the chord.
+
+06:34.158 --> 06:36.676
+Lift quickly to let the melody linger.
+
+06:52.350 --> 06:55.450
+A couple of oscillators,
+a filter, an envelope,
+
+06:55.450 --> 06:58.633
+and a few effects can take
+you a surprisingly long way.
+
+06:59.100 --> 07:01.130
+But what if you hear a sound you love,
+
+07:01.130 --> 07:03.132
+and you have no idea where to start?
+
+07:03.800 --> 07:05.600
+That's where PRISM comes in.
+
+07:06.300 --> 07:09.080
+Give it a recording,
+and it'll listen to the sound,
+
+07:09.080 --> 07:12.970
+identify the notes, and search
+for a preset that gets you close.
+
+07:13.600 --> 07:16.620
+From there, you can use
+everything you've just seen
+
+07:16.620 --> 07:18.770
+to make it your own. Let's try it.
+
+07:20.200 --> 07:21.550
+I'm looking for the lead
+
+07:21.550 --> 07:24.365
+in High on Life,
+by Martin Garrix and Bonn.
+
+07:25.800 --> 07:27.936
+I've already imported the official video,
+
+07:27.936 --> 07:30.073
+so I'll open my local copy.
+
+07:30.900 --> 07:34.500
+I'll take four seconds,
+from one fifteen to one nineteen.
+
+07:34.500 --> 07:36.690
+That gives me the start of the note,
+
+07:36.690 --> 07:39.062
+and a little room to hear how it ends.
+
+07:40.127 --> 07:42.973
+The blue strip marks the
+part I want to match.
+
+07:44.800 --> 07:48.050
+There's a bass line and a
+lot of drums underneath it.
+
+07:48.050 --> 07:50.947
+Let's use DeFormer to
+separate the instruments.
+
+07:54.200 --> 07:55.750
+There are twelve parts.
+
+07:55.750 --> 07:58.630
+Watch the notes as I
+move from Bass to Keys.
+
+07:59.050 --> 08:02.676
+Bass gave us twelve notes.
+Now look at Keys.
+
+08:02.676 --> 08:06.301
+Fifty-five notes, with several
+starting at the same time.
+
+08:07.219 --> 08:10.281
+F sharp, A and C sharp form a minor chord.
+
+08:11.800 --> 08:15.060
+That's MuScriptor. It listens
+to the part I've selected
+
+08:15.060 --> 08:17.350
+and works out which notes are playing,
+
+08:17.350 --> 08:19.727
+when they start, and how long they last.
+
+08:20.250 --> 08:23.673
+Now PRISM can play that same
+phrase with different sounds.
+
+08:23.673 --> 08:27.439
+That makes it much easier to
+hear which one comes closest.
+
+08:28.200 --> 08:30.730
+Let's give PRISM two ways to get there.
+
+08:30.730 --> 08:34.916
+Factory starts with a preset from
+my library and works on a copy.
+
+08:35.350 --> 08:37.695
+From scratch builds a new sound.
+
+08:37.695 --> 08:40.432
+Both play the notes MuScriptor just found.
+
+08:41.100 --> 08:45.110
+Behind the scenes, Solstice is
+playing that phrase over and over.
+
+08:45.110 --> 08:47.220
+Each time, PRISM changes a few settings
+
+08:47.220 --> 08:50.212
+and compares the result
+with the recording.
+
+08:50.690 --> 08:53.750
+See that dip? That version scored lower.
+
+08:53.750 --> 08:58.194
+The other line stays put because
+PRISM keeps the highest score so far.
+
+08:58.850 --> 09:00.560
+Each dot here is a sound.
+
+09:00.560 --> 09:03.310
+PRISM tries a whole group of variations,
+
+09:03.310 --> 09:06.830
+then uses the closest ones
+to decide what to try next.
+
+09:07.450 --> 09:11.948
+CMA-ES stands for Covariance Matrix
+Adaptation Evolution Strategy.
+
+09:11.948 --> 09:15.884
+PRISM learns which settings
+work best together.
+
+09:18.130 --> 09:20.400
+That oval shows where it's looking.
+
+09:20.400 --> 09:23.025
+The star marks the closest match so far.
+
+09:23.650 --> 09:25.720
+Here's what changed on the synth.
+
+09:25.720 --> 09:28.880
+Each row is one control.
+Read it from left to right
+
+09:28.880 --> 09:32.182
+and you can follow the winning
+sound from each round.
+
+09:32.620 --> 09:35.730
+The colour tells you how
+high the control is set.
+
+09:35.730 --> 09:38.698
+Let's hear Factory first,
+then From scratch.
+
+09:47.970 --> 09:50.290
+Listen to the way each note starts.
+
+09:50.290 --> 09:53.195
+Now listen to the space
+before the next one.
+
+10:02.640 --> 10:05.350
+In a separate test both scored forty-one.
+
+10:05.350 --> 10:08.030
+I prefer the earlier From scratch sound.
+
+10:08.030 --> 10:10.643
+Here's how I turned that one into Tight.
+
+10:18.250 --> 10:21.540
+The end of the note is still
+running into the next one.
+
+10:21.540 --> 10:22.972
+Let's find out why.
+
+10:23.250 --> 10:25.645
+Let's switch the effects off for a second.
+
+10:30.200 --> 10:32.342
+Still there. I'll shorten the release,
+
+10:32.342 --> 10:34.841
+and give each note a quicker attack.
+
+10:35.450 --> 10:38.310
+I'll bring the effects back,
+turn down the delay,
+
+10:38.310 --> 10:40.590
+and shape the decay and sustain.
+
+10:40.590 --> 10:42.233
+Listen to the difference.
+
+10:42.700 --> 10:44.720
+I'll raise unison to three voices
+
+10:44.720 --> 10:47.076
+and spread them across the stereo field.
+
+10:47.850 --> 10:50.875
+Here's the same phrase with
+one voice, then three.
+
+11:00.600 --> 11:03.730
+There. You can hear each
+note come through now.
+
+11:03.730 --> 11:06.387
+I'll save that and play the lead myself.
+
+11:26.000 --> 11:28.140
+Now listen underneath that melody.
+
+11:28.140 --> 11:31.362
+There's a change of chord that
+gives the whole thing a lift.
+
+11:32.250 --> 11:35.048
+I'm playing F sharp, D, A and E.
+
+11:35.048 --> 11:37.178
+Just one note at a time.
+
+11:37.178 --> 11:40.642
+Listen to what happens when
+I turn on Smart Chords.
+
+11:41.550 --> 11:43.550
+I'm still holding one key.
+
+11:43.550 --> 11:47.390
+Solstice adds the other two
+notes to make F sharp minor.
+
+11:47.390 --> 11:50.303
+And when I move down to D, I get D major.
+
+11:51.400 --> 11:53.655
+Let's put those changes back in time.
+
+12:04.100 --> 12:07.158
+The chords are there.
+Now let's give them a pulse.
+
+12:07.650 --> 12:10.130
+I'll start with straight eighth notes.
+
+12:10.130 --> 12:14.150
+Same keys, but now the notes of
+each chord play one at a time.
+
+12:18.800 --> 12:21.107
+Now I'll make those eighth notes dotted.
+
+12:25.850 --> 12:28.467
+Hear how the accents
+move against the beat?
+
+12:28.467 --> 12:30.757
+That's the bounce I was looking for.
+
+12:31.300 --> 12:32.936
+I'll shorten the gate a little
+
+12:32.936 --> 12:34.844
+so there's some air between the notes.
+
+12:35.300 --> 12:37.123
+Let's bring that lead back in.
+
+12:48.120 --> 12:51.320
+You can also play microtonal
+music in Solstice.
+
+12:51.320 --> 12:54.720
+Some of the notes fall
+between the keys on a piano.
+
+12:54.720 --> 12:57.554
+Listen to this little phrase on the flute.
+
+13:03.000 --> 13:05.693
+Now listen to the second note in Bayati.
+
+13:15.810 --> 13:19.504
+Same notes. This time, listen
+to how I get to the first one.
+
+13:33.100 --> 13:34.880
+Sideways bends the pitch.
+
+13:34.880 --> 13:38.716
+Moving up the key brings out
+that little edge of feedback.
+
+13:39.040 --> 13:41.860
+Let's leave those low strings
+exactly where they are.
+
+13:41.860 --> 13:43.773
+Listen to what happens above them.
+
+13:43.940 --> 13:45.610
+I haven't played another key.
+
+13:45.610 --> 13:49.592
+That's one finger bringing in a
+whole section of higher strings.
+
+13:54.500 --> 13:56.938
+Now let's put a whole track together.
+
+14:34.000 --> 14:36.660
+Download Solstice for Windows on GitHub.
+
+14:36.660 --> 14:40.350
+Pick a sound you love,
+and see where you can take it.
