@@ -108,7 +108,7 @@ To return to ordinary keyboard input, turn off **Smart Chords** and the **Arpegg
 
 ## Play six short hits and a long seventh
 
-Use one Multi-mod curve to change both the time between hits and the length of each note. This exercise works in the desktop Solstice engine and Solstice VST3.
+**Six Plus One** is a two-beat rhythm pattern. It uses a curve to change the time between hits and the length of each note. Download the example here. The Windows installer does not include it.
 
 1. Save [SixPlusOne.equatormultimod](https://raw.githubusercontent.com/sabbour/solstice/main/examples/SixPlusOne.equatormultimod) under its original name.
 2. Open an editable sound with a short release. In **SYNTH**, select **MULTI-MOD 1**. Select [Load Multi-mod](/guide/modulation#edit-and-reuse-a-multi-mod-shape) and open the file.
@@ -119,7 +119,15 @@ Use one Multi-mod curve to change both the time between hits and the length of e
 7. In the **Gate** row, select **Multi-mod 1** and set the amount to **+25**. Leave **Hits** and **Offset** without routes.
 8. Hold one key. Compare **Base** with **Now** on the seventh hit.
 
-The first six hits use sixteenth notes at 50% gate. On hit seven, **Rate** moves one position to **8** and **Gate** rises to **75%**. The note lasts three times as long. The loop starts again after two beats. Try [bypassing one route at a time](/guide/tutorials#hear-the-difference-between-rate-and-gate).
+For the first six hits, each note sounds for half of a sixteenth note. On hit seven, **Rate** changes from **16** to **8**. That gives the step twice as much time. **Gate** rises from **50%** to **75%**, so the note fills three quarters of that longer step. The seventh note lasts three times as long as each of the first six. After two beats, both values reset. Try [bypassing one route at a time](/guide/tutorials#hear-the-difference-between-rate-and-gate).
+
+### Make your own pattern
+
+Open **SYNTH** > **MULTI-MOD 1** and look at the six points in the example. The horizontal axis shows time. The height controls how much the pattern changes **Rate** and **Gate**.
+
+The line starts at zero and stays there for 65% of the loop. It reaches full height at 70%, stays there until 85% and returns to zero at 90%. The seventh hit starts at 75%, inside the high part.
+
+To make **Early Accent** from the video, move the two points on the rising edge to the left. Move the lower point from 65% to 50% and the upper point from 70% to 55%. Hold a key to hear the change. Choose **Save Multi-mod as** to save a new `.equatormultimod` file. This file saves the curve and its settings. Save the synth preset to keep the arpeggiator routes too.
 
 ### Read and change a route
 
