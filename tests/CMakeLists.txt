@@ -14,6 +14,9 @@ add_test(NAME solstice_windows_promotion
     COMMAND powershell.exe -NoProfile -ExecutionPolicy Bypass
         -File "${CMAKE_CURRENT_SOURCE_DIR}/release/WindowsPromotion.ps1")
 
+add_test(NAME solstice_workflow_decision
+    COMMAND python "${CMAKE_CURRENT_SOURCE_DIR}/release/test_workflow_decision.py")
+
 add_test(NAME solstice_dev_publication
     COMMAND powershell.exe
         -NoProfile

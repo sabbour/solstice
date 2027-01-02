@@ -28,7 +28,7 @@ The Solstice VST3 does not check for updates. Leave the optional VST3 task off t
 
 Automated Windows releases identify unsigned builds in the release notes. GitHub provenance identifies the workflow, not a Windows publisher. The signed local publisher verifies the app, both helpers, VST3 binary, and installer. Stable provides checksum files. Dev uses the installer digest from GitHub and the release record.
 
-Dev stages the installer and corresponding source under commit-qualified names. It verifies each asset by ID, size, and SHA-256 digest. It removes the update offer while it replaces the files. It writes the final record after the tag and assets agree. A retry reuses matching assets and finishes the update. There are no backups or rollback.
+Dev stages the installer and corresponding source under commit-qualified names. It verifies each asset by ID, size, and SHA-256 digest. It removes the update offer while it replaces the files. It writes the final record after the tag and assets agree. The record binds the source asset identity to the same commit. The updater continues to check the installer identity. A retry reuses matching assets and finishes the update. There are no backups or rollback.
 
 ## Acceptance
 

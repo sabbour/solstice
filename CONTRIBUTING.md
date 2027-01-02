@@ -127,7 +127,7 @@ Do not commit `build/`, CMake cache, Visual Studio files, local binaries, or ROL
 
 ## Continuous integration
 
-For pull requests and pushes to `main`, `Repository checks` defines `Generated views`, `Assets`, and `Changed prose`. `Build and test Solstice` defines `windows-x64`. If a check is missing, ask the maintainer to check the workflow status before merging.
+For pull requests and pushes to `main`, `Repository checks` defines `Generated views`, `Assets`, and `Changed prose`. For pull requests, `Build and test Solstice` runs `windows-x64` when the changed files need a build. `PR build gate` reports success for a verified documentation-only skip or a passing build. It fails when the decision or required build fails or is cancelled. If a check is missing, ask the maintainer to check the workflow status before merging.
 
 The `windows-x64` job runs the `x64-debug` configure, build, and CTest commands on `windows-2022`. The job runs the portable module tests and schema tests. It reports the `realhost` entries as skips. It does not use ROLI applications or ROLI content.
 

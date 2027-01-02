@@ -78,9 +78,12 @@ try {
         Assert-Rejected { & $artifacts Stage Dev $dev } 'signing policy'
     }
     $env:SOLSTICE_SIGNING = 'unsigned'
+    $env:GITHUB_EVENT_NAME = 'workflow_dispatch'
     & $artifacts Stage Dev $dev
     $env:EXPECTED_MANIFEST = (Get-Content $env:GITHUB_OUTPUT -Raw).Trim().Split('=')[1]
     & $artifacts Verify Dev $dev
+    Assert-Rejected { Assert-PublishEvent Dev $version } 'authorized'
+    $env:GITHUB_EVENT_NAME = 'push'
     $env:GITHUB_RUN_ID = '456'
     Assert-Rejected { & $artifacts Verify Dev $dev } 'manifest'
     $env:GITHUB_RUN_ID = '123'
