@@ -73,7 +73,28 @@ Run `npm run changeset` for each user-visible change. Run `npm run version:plan`
 ## Build
 
 - Windows 10/11
-- Visual Studio 2022 Build Tools (Desktop development with C++ / MSVC v143)
+- Git and Python 3 on `PATH`
+- Visual Studio 2022 Build Tools with MSVC x64, the Windows SDK, CMake, and Ninja
+
+Install the C++ tools with WinGet in PowerShell:
+
+```powershell
+winget install --id Microsoft.VisualStudio.2022.BuildTools --exact --source winget `
+    --silent --accept-package-agreements --accept-source-agreements --disable-interactivity `
+    --override '--quiet --wait --norestart --add Microsoft.VisualStudio.Workload.VCTools --add Microsoft.VisualStudio.Component.VC.Tools.x86.x64 --add Microsoft.VisualStudio.Component.Windows11SDK.26100 --add Microsoft.VisualStudio.Component.VC.CMake.Project'
+```
+
+Install [Git](https://git-scm.com/install/windows) and [Python 3](https://www.python.org/downloads/windows/) if they are not on `PATH`. Open a new PowerShell window after installation.
+
+Install Inno Setup 6 to create an installer:
+
+```powershell
+winget install --id JRSoftware.InnoSetup --exact --source winget `
+    --silent --accept-package-agreements --accept-source-agreements --disable-interactivity `
+    --override '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /CURRENTUSER'
+```
+
+Inno Setup is not needed to build or test Solstice. See [Windows release packaging](docs/VERSIONING.md) for the packaging steps.
 
 The build uses Visual Studio's CMake and Ninja tools. CMake fetches JUCE 8.0.10 and doctest 2.4.11.
 
