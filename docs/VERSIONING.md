@@ -99,7 +99,7 @@ The local publisher signs the app, helpers, VST3 binary, and installer. It verif
 
 ## Rolling dev prerelease
 
-The GitHub `dev` prerelease tracks the latest commit on `main`. The dev workflow builds `x64-release` and runs its tests before publication. It runs on code and workflow changes on `main` and supports manual runs from `main`. It skips Markdown and `docs/` changes.
+The GitHub `dev` prerelease tracks the latest commit on `main`. The dev workflow builds `x64-release` and runs its tests before publication. It runs on every push to `main`, including documentation changes, and supports manual runs from `main`. Every push needs a run because a newer commit can interrupt an in-progress publication after it removes the update offer.
 
 Dev publishes only `Solstice-dev-windows-x64-setup.exe` and `Solstice-dev-source.zip`. Dev packaging creates no portable ZIP or checksum file. The updater checks the GitHub installer ID, size and digest against the release record. The release notes name the packaged commit. The package and app keep their version from `package.json`. Dev builds use commit-based notes instead of a changelog section.
 

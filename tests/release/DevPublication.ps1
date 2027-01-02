@@ -10,7 +10,20 @@ $env:SOLSTICE_TEST_FIXTURE_LOAD_ONLY = '1'
 . (Join-Path $SourceDirectory 'tests\release\fixtures\gh-fixture.ps1')
 . (Join-Path $SourceDirectory 'tests\release\fixtures\git-fixture.ps1')
 function gh { $global:LASTEXITCODE = 0; Invoke-MockGh -Arguments @($args) }
-function git { $global:LASTEXITCODE = 0; Invoke-MockGit -Arguments @($args) }
+function git {
+    $global:LASTEXITCODE = 0
+    if ($script:advanceMainAfterPending -and $args -contains 'ls-remote' `
+            -and (Test-Path -LiteralPath $env:MOCK_GH_LOG) `
+            -and (Get-Content -LiteralPath $env:MOCK_GH_LOG | Where-Object {
+                $_ -match '^release edit dev .*--notes-file .*pending\.md'
+            })) {
+        $state = Get-Content -Raw -LiteralPath $env:MOCK_GIT_STATE_FILE | ConvertFrom-Json
+        $state.main = $script:advanceMainAfterPending
+        [IO.File]::WriteAllText($env:MOCK_GIT_STATE_FILE, ($state | ConvertTo-Json -Compress))
+        $script:advanceMainAfterPending = ''
+    }
+    Invoke-MockGit -Arguments @($args)
+}
 
 $names = @(
     'Solstice-dev-windows-x64-setup.exe',
@@ -24,6 +37,7 @@ $oldName = 'Previous Dev release name'
 $output = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory)
 New-Item -ItemType Directory -Path $output -Force | Out-Null
 $script:caseCount = 0
+$script:advanceMainAfterPending = ''
 
 function New-Fixture([string] $Case, [switch] $First) {
     ++$script:caseCount
@@ -212,6 +226,21 @@ function Get-ReadsAfterRename {
 }
 
 try {
+    $workflow = Get-Content -Raw -LiteralPath (Join-Path $SourceDirectory '.github\workflows\dev-release.yml')
+    if ($workflow -notmatch '(?ms)^on:\s*\r?\n  push:\s*\r?\n    branches:\s*\r?\n      - main\s*\r?\n  workflow_dispatch:' `
+            -or $workflow -notmatch '(?ms)^concurrency:\s*\r?\n  group: dev-release\s*\r?\n  cancel-in-progress: false') {
+        throw 'Every main push must queue a non-cancelling Dev workflow.'
+    }
+    New-Fixture 'docs-push-during-publication'
+    $script:advanceMainAfterPending = $priorCommit
+    $failed = $false
+    try { Invoke-Publish } catch { $failed = $_.Exception.Message -match 'latest commit on origin/main' }
+    if (-not $failed) { throw 'A Dev publication did not stop when main advanced.' }
+    Assert-Interrupted
+    Set-LocalArtifacts $priorCommit
+    Invoke-Publish $priorCommit
+    Assert-New $priorCommit
+
     $installerPatch = 'api --method PATCH .* -f name=Solstice-dev-windows-x64-setup\.exe$'
     $installerIdPatch = 'api --method PATCH repos/sabbour/solstice/releases/assets/201 -f name=Solstice-dev-windows-x64-setup\.exe$'
     foreach ($when in @('before', 'after')) {
