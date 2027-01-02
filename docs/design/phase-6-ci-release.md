@@ -117,7 +117,7 @@ Tests: Run the CTest check with `0.1.0`, then change the test checkout to `0.1.0
 
 ### Slice D: Repository checks
 
-Branch `ci/phase-6-repo-checks`. Owner: Repository maintainer. Dependencies: None. Add the asset and prose checks. Keep these checks separate from the native build so a prose check does not wait for compilation.
+Historical branch: `ci/phase-6-repo-checks`. Owner: Repository maintainer. Dependencies: None. Add the asset and prose checks. Keep these checks separate from the native build so a prose check does not wait for compilation.
 
 Tests: A stale generated view fails the existing schema target. An invalid SVG and a scanner phrase in changed prose fail the new checks. A phrase in a new Changeset entry also fails the prose check.
 
