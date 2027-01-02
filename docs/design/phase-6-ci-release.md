@@ -90,14 +90,14 @@ The same stage builds `Solstice-<version>-windows-x64-setup.exe`. The installer 
 Slices A, B, C, and D start together. Slice E uses the x64 CI baseline from A, the native version check from C, and the asset check from D. Slice B serves contributors who change host behavior. It has no release dependency. Each slice has its own branch, worktree, and pull request.
 
 ```text
-A Native CI          ──┐
-C Native version     ──┼──> E Release ZIP and workflow
-D Repository checks  ──┘
+A Build and test Solstice ──┐
+C Native version          ──┼──> E Release ZIP and workflow
+D Repository checks       ──┘
 
 B Local host acceptance
 ```
 
-### Slice A: Native CI
+### Slice A: Build and test Solstice
 
 Branch `ci/phase-6-native`. Owner: Build maintainer. Dependencies: None. Add the Windows x64 build and CTest job, source caching, and gallery failure artifacts. Keep the local preset commands as the build entry point.
 
