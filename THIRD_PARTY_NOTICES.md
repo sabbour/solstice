@@ -21,7 +21,7 @@ This software is based in part on the work of the Independent JPEG Group.
 ## doctest 2.4.11
 
 Solstice uses doctest 2.4.11 for tests. Doctest uses the MIT License.
-The source archive contains the pinned doctest source and its license.
+The Stable source archive contains the pinned doctest source and its license. Dev lists the exact doctest revision in its release notes and installed notices.
 
 ## ONNX Runtime 1.32.0
 
@@ -66,4 +66,4 @@ The release ZIP and installer contain the full OFL text in the `licenses` folder
 
 The Solstice application and VST3 include JUCE under the AGPLv3.
 A person who redistributes these binaries must meet the AGPLv3 terms, including the complete corresponding source requirement.
-Each Solstice release includes the complete corresponding source of that build.
+Stable includes a source archive. Dev provides build-specific source links in the release notes and installed notices.

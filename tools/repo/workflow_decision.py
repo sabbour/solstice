@@ -11,7 +11,6 @@ from pathlib import Path, PurePosixPath
 
 
 INSTALLER = "Solstice-dev-windows-x64-setup.exe"
-SOURCE = "Solstice-dev-source.zip"
 COMMIT = re.compile(r"^[0-9a-f]{40}$")
 DIGEST = re.compile(r"^sha256:[0-9a-f]{64}$")
 VERSION = re.compile(
@@ -136,8 +135,6 @@ def published_commit(repo):
             or not valid_asset(record.get("installer"), release["assets"], INSTALLER)
             or not valid_asset(record.get("installer"), assets, INSTALLER)):
         raise ValueError("Dev installer identity is inconsistent")
-    if not valid_asset(record.get("source"), assets, SOURCE):
-        raise ValueError("Dev source identity is missing or inconsistent")
     return commit
 
 

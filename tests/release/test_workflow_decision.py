@@ -29,7 +29,7 @@ class WorkflowDecisionTests(unittest.TestCase):
         self.write("README.md", "first")
         self.base = self.commit("initial")
         self.installer = self.asset(decision.INSTALLER, 11)
-        self.source = self.asset(decision.SOURCE, 12)
+        self.source = self.asset("Solstice-dev-source.zip", 12)
         self.record = {
             "schema": 1, "version": "1.2.3", "commit": self.base,
             "installer": self.identity(self.installer),
@@ -126,8 +126,7 @@ class WorkflowDecisionTests(unittest.TestCase):
         release = self.release()
         release["body"] = "Dev publication is incomplete"
         cases.append((release, [self.installer, self.source], None))
-        cases.append((self.release(), [self.installer], None))
-        cases.append((self.release(), [self.installer, self.source, self.source], None))
+        cases.append((self.release(), [self.installer, self.installer], None))
         cases.append((self.release(), [dict(self.installer, digest="sha256:" + "b" * 64), self.source], None))
         cases.append((self.release(), [self.installer, self.source,
                                       self.asset("Solstice-dev-transaction-old.json", 13)], None))
@@ -139,9 +138,21 @@ class WorkflowDecisionTests(unittest.TestCase):
             with self.subTest(release=release, assets=assets, tag=tag):
                 with self.assertRaises(ValueError):
                     self.run_dev(head, release, assets, tag)
+
+    def test_legacy_source_metadata_does_not_block_skip(self):
+        self.write("README.md", "docs")
+        head = self.commit("docs")
+        self.assertEqual(self.run_dev(head, assets=[self.installer]), "skip")
         del self.record["source"]
-        with self.assertRaises(ValueError):
-            self.run_dev(head)
+        release = self.release()
+        release["assets"] = [self.installer]
+        self.assertEqual(self.run_dev(head, release, [self.installer]), "skip")
+
+    def test_product_specs_remain_build_inputs(self):
+        self.write("docs/specs/UPDATES.md", "spec change")
+        head = self.commit("spec")
+        self.assertFalse(decision.docs_only(self.repo, self.base, head))
+        self.assertEqual(self.run_dev(head), "build")
 
     def test_stale_event_and_manual_dispatch(self):
         self.write("README.md", "docs")
@@ -174,6 +185,7 @@ class WorkflowDecisionTests(unittest.TestCase):
         self.assertIn("ref: ${{ github.sha }}", dev)
         self.assertIn("cancel-in-progress: false", dev)
         self.assertIn("github.event_name == 'push'", dev)
+        self.assertNotIn("Solstice-dev-source.zip", dev)
         self.assertIn('- "v*"', stable)
         self.assertIn('- "release-test-*"', stable)
         self.assertIn("workflow_dispatch:", stable)

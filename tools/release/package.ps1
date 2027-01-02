@@ -223,6 +223,25 @@ if ($scratchBundled) {
 $sourcePathResolver = Join-Path $PSScriptRoot 'resolve-source-path.ps1'
 $juceSourcePath = & $sourcePathResolver `
     -BuildDirectory $BuildDirectory -Dependency JUCE
+$doctestSourcePath = & $sourcePathResolver `
+    -BuildDirectory $BuildDirectory -Dependency DOCTEST
+if ($DevBuild) {
+    $sourceCommits = @(
+        foreach ($path in @($juceSourcePath, $doctestSourcePath)) {
+            if (-not (Test-Path -LiteralPath (Join-Path $path '.git'))) {
+                throw "Cannot identify the Git revision of the pinned source at '$path'."
+            }
+            $revision = & git -C $path rev-parse HEAD
+            if ($LASTEXITCODE -ne 0) {
+                throw "Cannot read the pinned source at '$path'."
+            }
+            $revision
+        }
+    )
+    $devSourceNotes = Get-DevSourceNotes $commit $sourceCommits[0] $sourceCommits[1]
+    Add-Content -LiteralPath (Join-Path $stagePath 'THIRD_PARTY_NOTICES.md') `
+        -Value "`n## Source for this Dev installer`n`n$devSourceNotes" -Encoding utf8
+}
 $onnxRuntimeSourcePath = & $sourcePathResolver `
     -BuildDirectory $BuildDirectory -Dependency ONNXRUNTIME
 $licensesPath = Join-Path $stagePath 'licenses'
@@ -493,24 +512,6 @@ if (-not $SkipInstaller) {
     }
 }
 
-$sourceStagePath = Join-Path $OutputDirectory '.source-stage'
-New-Item -ItemType Directory -Path $sourceStagePath | Out-Null
-
-$trackedFiles = & git -C $RepositoryRoot ls-files
-if ($LASTEXITCODE -ne 0) {
-    throw 'Cannot list the tracked Solstice source files.'
-}
-foreach ($relativePath in $trackedFiles) {
-    $sourcePath = Join-Path $RepositoryRoot $relativePath
-    if (-not (Test-Path -LiteralPath $sourcePath -PathType Leaf)) {
-        continue
-    }
-    $destinationPath = Join-Path $sourceStagePath $relativePath
-    $destinationParent = Split-Path -Parent $destinationPath
-    New-Item -ItemType Directory -Path $destinationParent -Force | Out-Null
-    Copy-Item -LiteralPath $sourcePath -Destination $destinationPath -Force
-}
-
 function Add-GitSource([string] $SourcePath, [string] $DestinationPath) {
     $commit = & git -C $SourcePath rev-parse HEAD
     if ($LASTEXITCODE -ne 0) {
@@ -527,18 +528,32 @@ function Add-GitSource([string] $SourcePath, [string] $DestinationPath) {
     return [string] $commit
 }
 
-$doctestSourcePath = & $sourcePathResolver `
-    -BuildDirectory $BuildDirectory -Dependency DOCTEST
-$juceCommit = Add-GitSource $juceSourcePath `
-    (Join-Path $sourceStagePath '_deps\juce-src')
-$doctestCommit = Add-GitSource $doctestSourcePath `
-    (Join-Path $sourceStagePath '_deps\doctest-src')
-$solsticeCommit = & git -C $RepositoryRoot rev-parse HEAD
+if (-not $DevBuild) {
+    $sourceStagePath = Join-Path $OutputDirectory '.source-stage'
+    New-Item -ItemType Directory -Path $sourceStagePath | Out-Null
 
-$sourceGuide = @"
+    $trackedFiles = & git -C $RepositoryRoot ls-files
+    if ($LASTEXITCODE -ne 0) {
+        throw 'Cannot list the tracked Solstice source files.'
+    }
+    foreach ($relativePath in $trackedFiles) {
+        $sourcePath = Join-Path $RepositoryRoot $relativePath
+        if (-not (Test-Path -LiteralPath $sourcePath -PathType Leaf)) {
+            continue
+        }
+        $destinationPath = Join-Path $sourceStagePath $relativePath
+        $destinationParent = Split-Path -Parent $destinationPath
+        New-Item -ItemType Directory -Path $destinationParent -Force | Out-Null
+        Copy-Item -LiteralPath $sourcePath -Destination $destinationPath -Force
+    }
+    $juceCommit = Add-GitSource $juceSourcePath `
+        (Join-Path $sourceStagePath '_deps\juce-src')
+    $doctestCommit = Add-GitSource $doctestSourcePath `
+        (Join-Path $sourceStagePath '_deps\doctest-src')
+    $sourceGuide = @"
 This archive contains the Solstice source for version $version.
 It includes the pinned JUCE source at $juceCommit and doctest source at $doctestCommit.
-The base Solstice commit is $solsticeCommit.
+The base Solstice commit is $commit.
 
 Install Visual Studio 2022 Build Tools with the C++ workload, Node.js 22, and Python 3.
 Put Python 3 on PATH.
@@ -553,23 +568,28 @@ npm ci --registry=https://registry.npmjs.org
 ./tools/dev.ps1 build -Preset x64-release
 ./tools/dev.ps1 test -Preset x64-release
 "@
-Set-Content -LiteralPath (Join-Path $sourceStagePath 'SOURCE-BUILD.txt') `
-    -Value $sourceGuide -Encoding utf8
+    Set-Content -LiteralPath (Join-Path $sourceStagePath 'SOURCE-BUILD.txt') `
+        -Value $sourceGuide -Encoding utf8
 
-$sourceArchiveName = "Solstice-$version-source.zip"
-$sourceArchivePath = Join-Path $OutputDirectory $sourceArchiveName
-[IO.Compression.ZipFile]::CreateFromDirectory(
-    $sourceStagePath,
-    $sourceArchivePath,
-    [IO.Compression.CompressionLevel]::Optimal,
-    $false)
-Remove-Item -LiteralPath $sourceStagePath -Recurse -Force
+    $sourceArchiveName = "Solstice-$version-source.zip"
+    $sourceArchivePath = Join-Path $OutputDirectory $sourceArchiveName
+    [IO.Compression.ZipFile]::CreateFromDirectory(
+        $sourceStagePath,
+        $sourceArchivePath,
+        [IO.Compression.CompressionLevel]::Optimal,
+        $false)
+    Remove-Item -LiteralPath $sourceStagePath -Recurse -Force
+}
 
 if ($DevBuild) {
     $releaseNotes = @"
 Rolling development build from main.
 
-Commit: $solsticeCommit
+Commit: $commit
+
+[Download the source code (ZIP)](https://github.com/sabbour/solstice/archive/refs/tags/dev.zip).
+
+$devSourceNotes
 "@
 } else {
     $changelogLines = (Get-Content -LiteralPath $ChangelogPath) -as [string[]]
@@ -595,9 +615,9 @@ $releaseNotesPath = Join-Path $OutputDirectory `
     "Solstice-$version-release-notes.md"
 Set-Content -LiteralPath $releaseNotesPath -Value $releaseNotes -Encoding utf8
 
-$artifactNames = @($sourceArchiveName)
+$artifactNames = @()
 if (-not $DevBuild) {
-    $artifactNames += @($binaryArchiveName, (Split-Path -Leaf $checksumPath))
+    $artifactNames += @($sourceArchiveName, $binaryArchiveName, (Split-Path -Leaf $checksumPath))
 }
 if ($installerName) {
     $artifactNames += $installerName
@@ -615,7 +635,7 @@ if ($installerName) {
     Write-Output $installerName
     if (-not $DevBuild) { Write-Output (Split-Path -Leaf $installerChecksumPath) }
 }
-Write-Output $sourceArchiveName
+if (-not $DevBuild) { Write-Output $sourceArchiveName }
 } finally {
     try {
         Remove-Item -LiteralPath $OutputDirectory -Recurse -Force
