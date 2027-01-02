@@ -15,7 +15,7 @@ Read `docs/ARCHITECTURE.md` before changing source. User behavior lives in the f
 2. If the feature changes product behavior or a file format, update the matching spec in `docs/specs/` first. For a new feature, copy [`docs/specs/TEMPLATE.md`](docs/specs/TEMPLATE.md) and add the spec to [`docs/specs/README.md`](docs/specs/README.md).
 3. Copy [`docs/design/TEMPLATE.md`](docs/design/TEMPLATE.md) to `docs/design/phase-<N>-<name>.md` and write the design. Explain what the phase delivers, the current code, each problem and the reason for its solution, the work slices and their tests, and what is out of scope.
 4. Get one review of the design. Fix real problems. Ignore suggestions that only add process.
-5. Commit the design to `main` and add a link to it at the top of the issue's `## Specification` list.
+5. Merge the design into `main` through a pull request. Link it first in the issue's `## Specification` list.
 6. Create one branch and one fresh worktree for each pull request: `git worktree add .worktrees/<slug> -b <area>/<slug> main`. Do not reuse a worktree for a second pull request.
 7. Build the slice with focused tests. Run the build and tests from [Build](#build). Add header contracts and comments as [Code comments](#code-comments) tells you. Add a Changeset for user-visible changes.
 8. Review the complete diff locally once before you open the pull request. Fix real bugs.
@@ -30,7 +30,9 @@ Read `docs/ARCHITECTURE.md` before changing source. User behavior lives in the f
 
 ## Development version
 
-The project starts at `0.1.0`. Use Changesets for every user-visible change. Solstice is a private native application, so Changesets versions the application and writes release notes without npm publication.
+Include a Changeset in each pull request that changes what users see or hear. Select `solstice`, choose the version change, and describe the result for users. Commit the new Markdown file in `.changeset/` with the change. Documentation and test changes need no Changeset when product behavior stays the same.
+
+Changesets updates the application version and release notes without publishing to npm. Leave the version update to the release maintainer.
 
 ```bash
 npm install
@@ -125,9 +127,17 @@ Do not commit `build/`, CMake cache, Visual Studio files, local binaries, or ROL
 
 ## Continuous integration
 
-GitHub Actions runs the `x64-debug` configure, build, and CTest commands on `windows-2022` for pull requests and pushes to `main`. The job runs the portable module tests and schema tests. It reports the `realhost` entries as skips. It does not use ROLI applications or ROLI content.
+For pull requests and pushes to `main`, `Repository checks` defines `Generated views`, `Assets`, and `Changed prose`. `Native CI` defines `windows-x64`. If a check is missing, ask the maintainer to check the workflow status before merging.
+
+The `windows-x64` job runs the `x64-debug` configure, build, and CTest commands on `windows-2022`. The job runs the portable module tests and schema tests. It reports the `realhost` entries as skips. It does not use ROLI applications or ROLI content.
 
 The job caches the JUCE source tree, including the VST3 SDK, and the doctest source tree. An exact cache hit supplies both paths during configure. The key includes the Windows image, x64 architecture, and dependency declarations from `CMakeLists.txt`.
+
+### Fork pull requests
+
+Before you approve a fork workflow run, review the full diff for that revision. Check workflows, local actions, build scripts, dependencies, and tests for unexpected commands or access to secrets. If a command is unsafe, request a change instead of approving the run. Repeat the review after each push.
+
+Run fork checks with a read-only token and no repository secrets. Do not run fork code in a release job. Approval to run checks does not approve the pull request. For changes to [owned files](.github/CODEOWNERS), request review from `@sabbour`.
 
 ## Change boundaries
 
