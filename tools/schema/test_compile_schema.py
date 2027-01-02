@@ -9,6 +9,7 @@ from pathlib import Path
 
 import compile_controls
 import compile_schema
+from control_groups import load_groups
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -59,6 +60,24 @@ def proof_record(field, passed=True, minimum="0.0", maximum="1.0", **extra):
 
 
 class CompileSchemaTests(unittest.TestCase):
+    def test_control_groups_reject_invalid_membership(self):
+        schema = {"paramCount": 2, "fields": [
+            {"id": "A", "rawDefault": "1"}, {"id": "B", "rawDefault": "2"}]}
+        cases = [
+            ([{"name": "One", "fields": ["A", "A", "B"]}], "duplicate control group field"),
+            ([{"name": "One", "fields": ["A", "Unknown"]}], "unknown control group field"),
+            ([{"name": "One", "fields": ["A"]}], "missing fields"),
+            ([{"name": "One", "fields": ["A"]}, {"name": "One", "fields": ["B"]}], "duplicate control group"),
+            ([{"name": "One", "fields": "A"}], "has no fields"),
+        ]
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "groups.json"
+            for sections, error in cases:
+                with self.subTest(sections=sections):
+                    path.write_text(json.dumps({"sections": sections}), encoding="utf-8")
+                    with self.assertRaisesRegex(SystemExit, error):
+                        load_groups(schema, path)
+
     @staticmethod
     def add_help_fixture(repo):
         descriptions = repo / "help-descriptions.json"
@@ -87,12 +106,7 @@ class CompileSchemaTests(unittest.TestCase):
             }),
             encoding="utf-8",
         )
-        layout = repo / "layout.md"
-        layout.write_text(
-            "| `Level` | `Y` | `Test` |",
-            encoding="utf-8",
-        )
-        return descriptions, layout
+        return descriptions
 
     def make_fixture_set(self, bad_hash=False):
         temporary = tempfile.TemporaryDirectory(
@@ -163,23 +177,11 @@ class CompileSchemaTests(unittest.TestCase):
             ],
             "implementationState": {},
         }
-        matrix = (
-            "# Test\n\n"
-            "**Observed numeric parameters:** 2\n\n"
-            "## Global\n\n"
-            "Parameters: 2\n\n"
-            "| Native parameter ID | Initial raw value |\n"
-            "| --- | --- |\n"
-            "| `Source 1 Level` | `0.5` |\n"
-            "| `Y` | `0.25` |\n\n"
-            "## Structural controls\n\n"
-            "- None\n"
-        )
         schema_path = repo / "schema.json"
-        matrix_path = repo / "matrix.md"
+        groups_path = repo / "groups.json"
         schema_path.write_text(json.dumps(schema), encoding="utf-8")
-        matrix_path.write_text(matrix, encoding="utf-8")
-        return temporary, repo, schema_path, matrix_path, field_values_path, evidence
+        groups_path.write_text(json.dumps({"sections": [{"name": "Global", "fields": ["Source 1 Level", "Y"]}]}), encoding="utf-8")
+        return temporary, repo, schema_path, groups_path, field_values_path, evidence
 
     def add_equator2_proof(
         self, repo, field_values_path, evidence, saved_values=(0.0, 0.5, 1.0),
@@ -274,20 +276,20 @@ class CompileSchemaTests(unittest.TestCase):
         )
 
     def test_bad_hash_fails(self):
-        temporary, repo, schema_path, matrix_path, field_values_path, evidence = self.make_fixture_set(
+        temporary, repo, schema_path, groups_path, field_values_path, evidence = self.make_fixture_set(
             bad_hash=True
         )
         with temporary:
             with self.assertRaisesRegex(SystemExit, "SHA-256 mismatch"):
                 compile_schema.generate(
-                    schema_path, matrix_path, field_values_path, evidence.parent, repo
+                    schema_path, groups_path, field_values_path, evidence.parent, repo
                 )
 
     def test_field_without_evidence_stays_read_only(self):
-        temporary, repo, schema_path, matrix_path, field_values_path, evidence = self.make_fixture_set()
+        temporary, repo, schema_path, groups_path, field_values_path, evidence = self.make_fixture_set()
         with temporary:
             schema_text, _ = compile_schema.generate(
-                schema_path, matrix_path, field_values_path, evidence.parent, repo
+                schema_path, groups_path, field_values_path, evidence.parent, repo
             )
             schema = json.loads(schema_text)
             fields = {field["id"]: field for field in schema["fields"]}
@@ -296,90 +298,83 @@ class CompileSchemaTests(unittest.TestCase):
             self.assertIsNone(fields["Y"]["writer"])
 
     def test_compile_controls_rejects_editable_field_without_evidence(self):
-        temporary, repo, schema_path, matrix_path, field_values_path, evidence = self.make_fixture_set()
+        temporary, repo, schema_path, groups_path, field_values_path, evidence = self.make_fixture_set()
         with temporary:
-            schema_text, matrix_text = compile_schema.generate(
-                schema_path, matrix_path, field_values_path, evidence.parent, repo
+            schema_text, _ = compile_schema.generate(
+                schema_path, groups_path, field_values_path, evidence.parent, repo
             )
             schema = json.loads(schema_text)
             schema["fields"][0]["evidence"] = []
             schema_path.write_text(json.dumps(schema), encoding="utf-8")
-            matrix_path.write_text(matrix_text, encoding="utf-8")
-            help_path, layout_path = self.add_help_fixture(repo)
+            help_path = self.add_help_fixture(repo)
             with self.assertRaisesRegex(SystemExit, "no confirming evidence"):
                 compile_controls.compile_controls(
                     schema_path,
-                    matrix_path,
+                    groups_path,
                     repo / "ControlCatalog.cpp",
                     help_path,
-                    layout_path,
                 )
 
     def test_compile_controls_rejects_editable_field_without_host_evidence(self):
-        temporary, repo, schema_path, matrix_path, field_values_path, evidence = self.make_fixture_set()
+        temporary, repo, schema_path, groups_path, field_values_path, evidence = self.make_fixture_set()
         with temporary:
-            schema_text, matrix_text = compile_schema.generate(
-                schema_path, matrix_path, field_values_path, evidence.parent, repo
+            schema_text, _ = compile_schema.generate(
+                schema_path, groups_path, field_values_path, evidence.parent, repo
             )
             schema = json.loads(schema_text)
             schema["fields"][0]["hostEvidence"]["studioPlayerVst3"] = False
             schema_path.write_text(json.dumps(schema), encoding="utf-8")
-            matrix_path.write_text(matrix_text, encoding="utf-8")
-            help_path, layout_path = self.add_help_fixture(repo)
+            help_path = self.add_help_fixture(repo)
             with self.assertRaisesRegex(SystemExit, "host evidence"):
                 compile_controls.compile_controls(
                     schema_path,
-                    matrix_path,
+                    groups_path,
                     repo / "ControlCatalog.cpp",
                     help_path,
-                    layout_path,
                 )
 
     def test_compile_controls_rejects_missing_help(self):
-        temporary, repo, schema_path, matrix_path, field_values_path, evidence = self.make_fixture_set()
+        temporary, repo, schema_path, groups_path, field_values_path, evidence = self.make_fixture_set()
         with temporary:
-            schema_text, matrix_text = compile_schema.generate(
-                schema_path, matrix_path, field_values_path, evidence.parent, repo
+            schema_text, _ = compile_schema.generate(
+                schema_path, groups_path, field_values_path, evidence.parent, repo
             )
             schema_path.write_text(schema_text, encoding="utf-8")
-            matrix_path.write_text(matrix_text, encoding="utf-8")
-            help_path, layout_path = self.add_help_fixture(repo)
+            help_path = self.add_help_fixture(repo)
             help = json.loads(help_path.read_text(encoding="utf-8"))
             help["fields"] = help["fields"][:1]
             help_path.write_text(json.dumps(help), encoding="utf-8")
             with self.assertRaisesRegex(SystemExit, 'control "Y" has no help'):
                 compile_controls.compile_controls(
-                    schema_path, matrix_path, repo / "ControlCatalog.cpp",
-                    help_path, layout_path
+                    schema_path, groups_path, repo / "ControlCatalog.cpp",
+                    help_path
                 )
 
     def test_compile_controls_rejects_missing_help_label(self):
-        temporary, repo, schema_path, matrix_path, field_values_path, evidence = self.make_fixture_set()
+        temporary, repo, schema_path, groups_path, field_values_path, evidence = self.make_fixture_set()
         with temporary:
-            schema_text, matrix_text = compile_schema.generate(
-                schema_path, matrix_path, field_values_path, evidence.parent, repo
+            schema_text, _ = compile_schema.generate(
+                schema_path, groups_path, field_values_path, evidence.parent, repo
             )
             schema_path.write_text(schema_text, encoding="utf-8")
-            matrix_path.write_text(matrix_text, encoding="utf-8")
-            help_path, layout_path = self.add_help_fixture(repo)
+            help_path = self.add_help_fixture(repo)
             help = json.loads(help_path.read_text(encoding="utf-8"))
             del help["fields"][0]["title"]
             help_path.write_text(json.dumps(help), encoding="utf-8")
             with self.assertRaisesRegex(SystemExit, "has no title"):
                 compile_controls.compile_controls(
-                    schema_path, matrix_path, repo / "ControlCatalog.cpp",
-                    help_path, layout_path
+                    schema_path, groups_path, repo / "ControlCatalog.cpp",
+                    help_path
                 )
 
     def test_compile_controls_rejects_unknown_help_field(self):
-        temporary, repo, schema_path, matrix_path, field_values_path, evidence = self.make_fixture_set()
+        temporary, repo, schema_path, groups_path, field_values_path, evidence = self.make_fixture_set()
         with temporary:
-            schema_text, matrix_text = compile_schema.generate(
-                schema_path, matrix_path, field_values_path, evidence.parent, repo
+            schema_text, _ = compile_schema.generate(
+                schema_path, groups_path, field_values_path, evidence.parent, repo
             )
             schema_path.write_text(schema_text, encoding="utf-8")
-            matrix_path.write_text(matrix_text, encoding="utf-8")
-            help_path, layout_path = self.add_help_fixture(repo)
+            help_path = self.add_help_fixture(repo)
             help = json.loads(help_path.read_text(encoding="utf-8"))
             help["fields"].append({
                 "match": "Unknown",
@@ -390,59 +385,57 @@ class CompileSchemaTests(unittest.TestCase):
             help_path.write_text(json.dumps(help), encoding="utf-8")
             with self.assertRaisesRegex(SystemExit, 'does not match a schema field'):
                 compile_controls.compile_controls(
-                    schema_path, matrix_path, repo / "ControlCatalog.cpp",
-                    help_path, layout_path
+                    schema_path, groups_path, repo / "ControlCatalog.cpp",
+                    help_path
                 )
 
     def test_compile_controls_rejects_ambiguous_help(self):
-        temporary, repo, schema_path, matrix_path, field_values_path, evidence = self.make_fixture_set()
+        temporary, repo, schema_path, groups_path, field_values_path, evidence = self.make_fixture_set()
         with temporary:
-            schema_text, matrix_text = compile_schema.generate(
-                schema_path, matrix_path, field_values_path, evidence.parent, repo
+            schema_text, _ = compile_schema.generate(
+                schema_path, groups_path, field_values_path, evidence.parent, repo
             )
             schema_path.write_text(schema_text, encoding="utf-8")
-            matrix_path.write_text(matrix_text, encoding="utf-8")
-            help_path, layout_path = self.add_help_fixture(repo)
+            help_path = self.add_help_fixture(repo)
             help = json.loads(help_path.read_text(encoding="utf-8"))
             help["fields"].append(dict(help["fields"][0]))
             help_path.write_text(json.dumps(help), encoding="utf-8")
             with self.assertRaisesRegex(SystemExit, "ambiguous help descriptions"):
                 compile_controls.compile_controls(
-                    schema_path, matrix_path, repo / "ControlCatalog.cpp",
-                    help_path, layout_path
+                    schema_path, groups_path, repo / "ControlCatalog.cpp",
+                    help_path
                 )
 
     def test_compile_controls_rejects_unknown_related_field(self):
-        temporary, repo, schema_path, matrix_path, field_values_path, evidence = self.make_fixture_set()
+        temporary, repo, schema_path, groups_path, field_values_path, evidence = self.make_fixture_set()
         with temporary:
-            schema_text, matrix_text = compile_schema.generate(
-                schema_path, matrix_path, field_values_path, evidence.parent, repo
+            schema_text, _ = compile_schema.generate(
+                schema_path, groups_path, field_values_path, evidence.parent, repo
             )
             schema_path.write_text(schema_text, encoding="utf-8")
-            matrix_path.write_text(matrix_text, encoding="utf-8")
-            help_path, layout_path = self.add_help_fixture(repo)
+            help_path = self.add_help_fixture(repo)
             help = json.loads(help_path.read_text(encoding="utf-8"))
             help["fields"][0]["related"] = ["Unknown"]
             help_path.write_text(json.dumps(help), encoding="utf-8")
             with self.assertRaisesRegex(SystemExit, 'unknown help ID "Unknown"'):
                 compile_controls.compile_controls(
-                    schema_path, matrix_path, repo / "ControlCatalog.cpp",
-                    help_path, layout_path
+                    schema_path, groups_path, repo / "ControlCatalog.cpp",
+                    help_path
                 )
 
     def test_missing_proof_keeps_field_read_only(self):
-        temporary, repo, schema_path, matrix_path, field_values_path, evidence = self.make_fixture_set()
+        temporary, repo, schema_path, groups_path, field_values_path, evidence = self.make_fixture_set()
         (evidence.parent / "host-vst3.json").unlink()
         with temporary:
             schema_text, _ = compile_schema.generate(
-                schema_path, matrix_path, field_values_path, evidence.parent, repo
+                schema_path, groups_path, field_values_path, evidence.parent, repo
             )
             field = json.loads(schema_text)["fields"][0]
             self.assertEqual(field["editability"], "read-only")
             self.assertFalse(field["hostEvidence"]["studioPlayerVst3"])
 
     def test_failed_proof_keeps_field_read_only(self):
-        temporary, repo, schema_path, matrix_path, field_values_path, evidence = self.make_fixture_set()
+        temporary, repo, schema_path, groups_path, field_values_path, evidence = self.make_fixture_set()
         (evidence.parent / "host-vst3.json").write_text(
             json.dumps({
                 "fields": [{
@@ -459,13 +452,13 @@ class CompileSchemaTests(unittest.TestCase):
         )
         with temporary:
             schema_text, _ = compile_schema.generate(
-                schema_path, matrix_path, field_values_path, evidence.parent, repo
+                schema_path, groups_path, field_values_path, evidence.parent, repo
             )
             field = json.loads(schema_text)["fields"][0]
             self.assertEqual(field["editability"], "read-only")
 
     def equator2_field(self, **proof):
-        temporary, repo, schema_path, matrix_path, field_values_path, evidence = (
+        temporary, repo, schema_path, groups_path, field_values_path, evidence = (
             self.make_fixture_set()
         )
         self.add_equator2_proof(
@@ -473,7 +466,7 @@ class CompileSchemaTests(unittest.TestCase):
         )
         with temporary:
             schema_text, _ = compile_schema.generate(
-                schema_path, matrix_path, field_values_path, evidence.parent, repo
+                schema_path, groups_path, field_values_path, evidence.parent, repo
             )
             return json.loads(schema_text)["fields"][0]
 
@@ -503,7 +496,7 @@ class CompileSchemaTests(unittest.TestCase):
         )
 
     def test_equator2_save_back_requires_route_scale(self):
-        temporary, repo, schema_path, matrix_path, field_values_path, evidence = (
+        temporary, repo, schema_path, groups_path, field_values_path, evidence = (
             self.make_fixture_set()
         )
         self.add_equator2_proof(
@@ -515,7 +508,7 @@ class CompileSchemaTests(unittest.TestCase):
         host_path.write_text(json.dumps(host), encoding="utf-8")
         with temporary:
             schema_text, _ = compile_schema.generate(
-                schema_path, matrix_path, field_values_path, evidence.parent, repo
+                schema_path, groups_path, field_values_path, evidence.parent, repo
             )
             self.assertEqual(
                 json.loads(schema_text)["fields"][0]["editability"],
@@ -523,7 +516,7 @@ class CompileSchemaTests(unittest.TestCase):
             )
 
     def test_equator2_save_back_requires_all_host_scale_points(self):
-        temporary, repo, schema_path, matrix_path, field_values_path, evidence = (
+        temporary, repo, schema_path, groups_path, field_values_path, evidence = (
             self.make_fixture_set()
         )
         self.add_equator2_proof(
@@ -535,7 +528,7 @@ class CompileSchemaTests(unittest.TestCase):
         host_path.write_text(json.dumps(host), encoding="utf-8")
         with temporary:
             schema_text, _ = compile_schema.generate(
-                schema_path, matrix_path, field_values_path, evidence.parent, repo
+                schema_path, groups_path, field_values_path, evidence.parent, repo
             )
             self.assertEqual(
                 json.loads(schema_text)["fields"][0]["editability"],
@@ -543,7 +536,7 @@ class CompileSchemaTests(unittest.TestCase):
             )
 
     def test_equator2_proven_field_requires_host_note(self):
-        temporary, repo, schema_path, matrix_path, field_values_path, evidence = (
+        temporary, repo, schema_path, groups_path, field_values_path, evidence = (
             self.make_fixture_set()
         )
         self.add_equator2_proof(
@@ -556,20 +549,20 @@ class CompileSchemaTests(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, "studioPlayerNote"):
                 compile_schema.generate(
                     schema_path,
-                    matrix_path,
+                    groups_path,
                     field_values_path,
                     evidence.parent,
                     repo,
                 )
 
     def level_editability(self, records):
-        temporary, repo, schema_path, matrix_path, field_values_path, evidence = self.make_fixture_set()
+        temporary, repo, schema_path, groups_path, field_values_path, evidence = self.make_fixture_set()
         (evidence.parent / "host-vst3.json").write_text(
             json.dumps({"fields": records}), encoding="utf-8"
         )
         with temporary:
             schema_text, _ = compile_schema.generate(
-                schema_path, matrix_path, field_values_path, evidence.parent, repo
+                schema_path, groups_path, field_values_path, evidence.parent, repo
             )
             return json.loads(schema_text)["fields"][0]["editability"]
 
@@ -594,7 +587,7 @@ class CompileSchemaTests(unittest.TestCase):
         self.assertEqual(self.level_editability([inherited]), "read-only")
 
     def test_passing_vst3_proof_wins_over_equator2_save_back(self):
-        temporary, repo, schema_path, matrix_path, field_values_path, evidence = (
+        temporary, repo, schema_path, groups_path, field_values_path, evidence = (
             self.make_fixture_set()
         )
         self.add_equator2_proof(
@@ -606,7 +599,7 @@ class CompileSchemaTests(unittest.TestCase):
         )
         with temporary:
             schema_text, _ = compile_schema.generate(
-                schema_path, matrix_path, field_values_path, evidence.parent, repo
+                schema_path, groups_path, field_values_path, evidence.parent, repo
             )
             field = json.loads(schema_text)["fields"][0]
             self.assertEqual(field["editProof"], "studio-player-vst3")
@@ -622,7 +615,7 @@ class CompileSchemaTests(unittest.TestCase):
         )
 
     def test_export_range_mismatch_fails(self):
-        temporary, repo, schema_path, matrix_path, field_values_path, evidence = self.make_fixture_set()
+        temporary, repo, schema_path, groups_path, field_values_path, evidence = self.make_fixture_set()
         values = json.loads(field_values_path.read_text(encoding="utf-8"))
         values["fields"][0]["rawMin"] = 0.6
         field_values_path.write_text(json.dumps(values), encoding="utf-8")
@@ -630,14 +623,14 @@ class CompileSchemaTests(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, "mismatch"):
                 compile_schema.generate(
                     schema_path,
-                    matrix_path,
+                    groups_path,
                     field_values_path,
                     evidence.parent,
                     repo,
                 )
 
     def test_export_display_mismatch_fails(self):
-        temporary, repo, schema_path, matrix_path, field_values_path, evidence = self.make_fixture_set()
+        temporary, repo, schema_path, groups_path, field_values_path, evidence = self.make_fixture_set()
         record_path = evidence / "confirmed.json"
         record = json.loads(record_path.read_text(encoding="utf-8"))
         record["facts"][0]["displayValues"][0]["unit"] = "Hz"
@@ -646,7 +639,7 @@ class CompileSchemaTests(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, "display unit mismatch"):
                 compile_schema.generate(
                     schema_path,
-                    matrix_path,
+                    groups_path,
                     field_values_path,
                     evidence.parent,
                     repo,

@@ -395,30 +395,31 @@ std::ostream& operator<<(std::ostream& stream, const std::vector<ContractRow>& r
     return stream;
 }
 
-// Reads the control table of the INSTALL section in EDITOR_UI.md, so the test follows the spec text.
 std::map<juce::String, std::vector<ContractRow>> installContract()
 {
-    const auto spec = juce::File(juce::CharPointer_UTF8(SOLSTICE_SOURCE_DIR)).getChildFile("docs/specs/EDITOR_UI.md");
-    auto lines = juce::StringArray::fromLines(spec.loadFileAsString());
+    const auto fixture = juce::File(juce::CharPointer_UTF8(SOLSTICE_SOURCE_DIR))
+                             .getChildFile("tests/ui/install-layout.json");
+    REQUIRE(fixture.existsAsFile());
+    const auto data = juce::JSON::parse(fixture.loadFileAsString());
+    REQUIRE(data.isObject());
+    const auto controlsValue = data["controls"];
+    const auto* controls = controlsValue.getArray();
+    REQUIRE(controls != nullptr);
+    REQUIRE_FALSE(controls->isEmpty());
     std::map<juce::String, std::vector<ContractRow>> groups;
-    auto inside = false;
-
-    for (const auto& line : lines)
+    for (const auto& entry : *controls)
     {
-        if (line.startsWith("### "))
-            inside = line.trim() == "### INSTALL";
-
-        if (!inside || !line.startsWith("|"))
-            continue;
-
-        auto cells = juce::StringArray::fromTokens(line, "|", {});
-        cells.trim();
-        cells.removeEmptyStrings();
-
-        if (cells.size() < 3 || cells[0] == "Group" || cells[0].startsWith("---"))
-            continue;
-
-        groups[cells[0]].push_back({ cells[1].removeCharacters("`"), cells[2] });
+        REQUIRE(entry.isObject());
+        REQUIRE(entry["group"].isString());
+        REQUIRE(entry["control"].isString());
+        REQUIRE(entry["type"].isString());
+        const auto group = entry["group"].toString();
+        const ContractRow row { entry["control"].toString(), entry["type"].toString() };
+        REQUIRE(group.isNotEmpty());
+        REQUIRE(row.control.isNotEmpty());
+        REQUIRE(row.type.isNotEmpty());
+        REQUIRE(std::find(groups[group].begin(), groups[group].end(), row) == groups[group].end());
+        groups[group].push_back(row);
     }
 
     return groups;
@@ -489,7 +490,7 @@ std::vector<ContractRow> liveControls(juce::Component& composite)
 }
 } // namespace
 
-TEST_CASE("The INSTALL controls match the labels, order, and types in EDITOR_UI.md")
+TEST_CASE("The INSTALL controls match the fixture labels, order, and types")
 {
     juce::ScopedJuceInitialiser_GUI juceInitialiser;
     const auto contract = installContract();

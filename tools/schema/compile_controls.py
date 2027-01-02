@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Generate the UI control catalog from the schema and control matrix."""
+"""Generate the UI control catalog from the schema and control groups."""
 
 import argparse
 import fnmatch
 import json
-import re
 from pathlib import Path
+
+from control_groups import load_groups
 
 
 TOGGLE_SUFFIXES = ("Enabled", "Mute", "Solo", "Bypass")
@@ -55,94 +56,6 @@ EDITABILITY = {
     "out-of-scope": "OutOfScope",
 }
 
-SECTION = re.compile(r"^## (.+)$")
-COUNT = re.compile(r"^Parameters: (\d+)$")
-ROW = re.compile(r"^\| `([^`]+)` \| `([^`]+)` \|")
-
-
-def parse_matrix(path):
-    sections = []
-    section = None
-    expected_count = None
-    rows = []
-
-    def finish_section():
-        if section is None:
-            return
-        if expected_count is None:
-            raise SystemExit(f'matrix section "{section}" has no parameter count')
-        if len(rows) != expected_count:
-            raise SystemExit(
-                f'matrix section "{section}" declares {expected_count} fields but has {len(rows)} rows'
-            )
-        sections.append((section, tuple(rows)))
-
-    # The ID prefix does not always give the section. "Effect Routing Type" belongs to Global.
-    for line in path.read_text(encoding="utf-8").splitlines():
-        heading = SECTION.match(line)
-        if heading:
-            finish_section()
-            section = heading.group(1)
-            expected_count = None
-            rows = []
-            if section == "Structural controls":
-                section = None
-            continue
-        if section is None:
-            continue
-        count = COUNT.match(line)
-        if count:
-            expected_count = int(count.group(1))
-            continue
-        row = ROW.match(line)
-        if row:
-            rows.append(row.groups())
-
-    finish_section()
-    return sections
-
-
-def validate(schema, sections):
-    fields = schema.get("fields")
-    if not isinstance(fields, list):
-        raise SystemExit("schema has no fields list")
-
-    schema_fields = {field["id"]: field["rawDefault"] for field in fields}
-    if len(schema_fields) != len(fields):
-        raise SystemExit("schema contains a duplicate field ID")
-
-    matrix_fields = {}
-    total = 0
-    for section, rows in sections:
-        for schema_id, raw in rows:
-            if schema_id in matrix_fields:
-                raise SystemExit(f'matrix contains duplicate ID "{schema_id}"')
-            matrix_fields[schema_id] = raw
-            total += 1
-    if total != len(fields):
-        raise SystemExit(
-            f"matrix contains {total} fields but the schema contains {len(fields)} fields"
-        )
-
-    for schema_id, raw in schema_fields.items():
-        if schema_id not in matrix_fields:
-            raise SystemExit(f'matrix is missing schema ID "{schema_id}"')
-        if matrix_fields[schema_id] != raw:
-            raise SystemExit(
-                f'raw value mismatch for "{schema_id}": matrix has '
-                f'{matrix_fields[schema_id]!r}, schema has {raw!r}'
-            )
-    for schema_id in matrix_fields:
-        if schema_id not in schema_fields:
-            raise SystemExit(f'matrix ID "{schema_id}" does not exist in the schema')
-
-    if schema.get("paramCount") != len(fields):
-        raise SystemExit(
-            f'schema paramCount is {schema.get("paramCount")} but fields contains {len(fields)} entries'
-        )
-    return matrix_fields
-
-
 def classify(schema_id):
     # "Trigger Enabled" is a Toggle, so check toggles before stepper suffixes.
     if schema_id == "FMEnabled" or schema_id.endswith(TOGGLE_SUFFIXES):
@@ -178,7 +91,7 @@ DISPLAY_ENUM = {
 }
 
 
-def load_help(help_path, layout_path, fields):
+def load_help(help_path, fields):
     help = json.loads(help_path.read_text(encoding="utf-8"))
     descriptions = help.get("fields")
     surfaces = help.get("surfaces")
@@ -227,9 +140,6 @@ def load_help(help_path, layout_path, fields):
             raise SystemExit(f'control "{schema_id}" has ambiguous help descriptions')
         selected[schema_id] = candidates[0]
 
-    layout = layout_path.read_text(encoding="utf-8")
-    if not layout.strip():
-        raise SystemExit("editor layout has no captured labels")
     for schema_id, description in selected.items():
         related = description.get("related", [])
         if not isinstance(related, list) or any(
@@ -324,13 +234,10 @@ def dependency_initializer(field):
     ) + "}"
 
 
-def compile_controls(
-        schema_path, matrix_path, output_path, help_path, layout_path):
+def compile_controls(schema_path, groups_path, output_path, help_path):
     schema = json.loads(schema_path.read_text(encoding="utf-8"))
-    sections = parse_matrix(matrix_path)
-    matrix_fields = validate(schema, sections)
-    help_fields, help_surfaces = load_help(
-        help_path, layout_path, schema["fields"])
+    sections = load_groups(schema, groups_path)
+    help_fields, help_surfaces = load_help(help_path, schema["fields"])
     section_by_id = {
         schema_id: section
         for section, rows in sections
@@ -350,7 +257,7 @@ def compile_controls(
     for field in schema["fields"]:
         schema_id = field["id"]
         section = section_by_id[schema_id]
-        raw = matrix_fields[schema_id]
+        raw = field["rawDefault"]
         value = float(raw)
         kind, minimum, maximum, range_known = classify(schema_id)
         minimum, maximum, range_known, minimum_text, maximum_text = descriptor_range(
@@ -527,17 +434,15 @@ def compile_controls(
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--schema", type=Path, required=True)
-    parser.add_argument("--matrix", type=Path, required=True)
+    parser.add_argument("--groups", type=Path, required=True)
     parser.add_argument("--descriptions", type=Path, required=True)
-    parser.add_argument("--layout", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     arguments = parser.parse_args()
     compile_controls(
         arguments.schema,
-        arguments.matrix,
+        arguments.groups,
         arguments.output,
         arguments.descriptions,
-        arguments.layout,
     )
 
 

@@ -53,7 +53,7 @@ The report goes under `build/<preset>/host-acceptance/` with the test log. It li
 
 ## Keep generated files, assets, and prose in sync
 
-An edit to one generated schema view can leave the parser and UI with different facts. The native build already runs `solstice_verify_schema`, which uses `compile_schema.py --check` to regenerate both views in memory. CI builds that target as part of the normal build. The check fails if fresh output differs from `docs/specs/CONTROL_MATRIX.md` or `preset-schema/2.0.11.document.json`. The build also calls `compile_controls.py`, which compares the fields in both views before it produces the UI descriptors. CTest runs `schema_generator` for the generator tests. The workflow leaves generated source files in the build directory.
+An edit to one generated schema view can leave the parser and UI with different facts. The native build runs `solstice_verify_schema` to check `preset-schema/2.0.11.document.json` against the structured facts and evidence. Repository checks also compare the generated reference with `docs/specs/CONTROL_MATRIX.md`. The build calls `compile_controls.py`, which validates the schema and its structured control groups before it produces the UI descriptors. CTest runs `schema_generator` for the generator tests. The workflow leaves generated source files in the build directory.
 
 The contributor guide calls for SVG validation but gives no command. A small Python check parses the tracked SVGs in `assets/` and reports files with invalid XML or a missing SVG root. It also checks the 24 px icon view box for files in `assets/icons/`. This catches malformed source art. The gallery checks the effect of the assets on Solstice screens.
 

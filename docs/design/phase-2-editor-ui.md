@@ -20,7 +20,7 @@ The editor mocks showed a page at about 1024 x 683 logical pixels. The existing 
 
 The raw decimal defaults do not tell the UI which primitive to show. Ten fixture values are outside -1 to 1. They are `Source 3 Type`, `Source 6 Type`, `LFO 1` to `LFO 5 Wave Shape`, `Voice Count`, and `Multi-mod 1` and `2 Mode`. These values cannot use the same nominal range as a normalized knob.
 
-`tools/schema/compile_controls.py` reads the schema and `CONTROL_MATRIX.md` at build time. It writes `ControlCatalog.cpp` to the build directory. It takes section membership from the matrix because an ID prefix does not always identify the section. For example, `Effect Routing Type` belongs to `Global`. The generator fails if the IDs or raw values differ or a `Parameters: N` count does not match its rows.
+`tools/schema/compile_controls.py` reads the schema and structured control groups at build time. It writes `ControlCatalog.cpp` to the build directory. It takes section membership from `preset-schema/2.0.11.control-groups.json` because an ID prefix does not always identify the section. For example, `Effect Routing Type` belongs to `Global`. The generator rejects missing, unknown, or duplicate IDs.
 
 The generator uses a Python rule table that matches an exact ID or a suffix. The rules select the primitive and give it a range for the fixture:
 
@@ -163,7 +163,7 @@ Each slice uses `./tools/dev.ps1 all -Preset x64-debug` for the build and tests.
 
 ### Slice A: control catalog
 
-A coding agent built the catalog in `src/ui/schema` and `tools/schema`. The CMake custom command for `compile_controls.py` follows the pattern in `src/preset/CMakeLists.txt`. `solstice_ui` gets `ControlCatalog.h` and the generated `ControlCatalog.cpp`. The build fails when the matrix and schema differ.
+A coding agent built the catalog in `src/ui/schema` and `tools/schema`. The CMake custom command for `compile_controls.py` follows the pattern in `src/preset/CMakeLists.txt`. `solstice_ui` gets `ControlCatalog.h` and the generated `ControlCatalog.cpp`. Repository checks detect drift in the generated matrix.
 
 `tests/ui/ControlCatalogTests.cpp` checks the catalog inventory and rule boundaries:
 

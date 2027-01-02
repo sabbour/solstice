@@ -100,6 +100,24 @@ class WorkflowDecisionTests(unittest.TestCase):
         shared = self.commit("shared docs")
         self.assertFalse(decision.docs_only(self.repo, config, shared))
 
+    def test_spec_prose_skips_but_structured_and_mixed_changes_build(self):
+        self.write("docs/specs/example.md", "prose")
+        prose = self.commit("spec prose")
+        self.assertTrue(decision.docs_only(self.repo, self.base, prose))
+        self.assertEqual(self.run_dev(prose), "skip")
+        self.write("docs/specs/fixture.json", "{}")
+        structured = self.commit("structured")
+        self.assertFalse(decision.docs_only(self.repo, prose, structured))
+        self.assertEqual(self.run_dev(structured), "build")
+        self.write("docs/specs/example.md", "new prose")
+        self.write("src/example.cpp", "code")
+        mixed = self.commit("mixed")
+        self.assertFalse(decision.docs_only(self.repo, structured, mixed))
+        self.assertEqual(self.run_dev(mixed), "build")
+        self.write("docs/specs/.private.md", "hidden")
+        hidden = self.commit("hidden")
+        self.assertFalse(decision.docs_only(self.repo, mixed, hidden))
+
     def test_rename_from_site_to_code_requires_build(self):
         self.write("docs/site/new.md", "content")
         before = self.commit("page")

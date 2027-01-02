@@ -102,7 +102,7 @@ Each batch has a `confirmed.json` file with one record per confirmed fact. The r
 
 The generator reads the baseline inventory and takes field facts from the confirmed records. A record supplies the native ID, type, default, range or enum, unit, display transform, or dependency that the exports establish. The generator rejects a record with a missing export reference. It writes the confirming export paths to the field's `evidence` array in `preset-schema/2.0.11.document.json`. It also generates the tables in `CONTROL_MATRIX.md` from the same input, including section membership.
 
-`compile_controls.py` generates descriptors from the schema and checks the matrix for drift. The view and the edit path use these descriptors for display and validation. A field becomes editable after its required facts have export evidence and its writer passes the host round trip. Fields without confirmed evidence stay read-only and show the raw token.
+`compile_controls.py` generates descriptors from the schema and validates the structured control groups. Repository checks detect matrix drift. The view and the edit path use these descriptors for display and validation. A field becomes editable after its required facts have export evidence and its writer passes the host round trip. Fields without confirmed evidence stay read-only and show the raw token.
 
 ## Keep one document in the app
 

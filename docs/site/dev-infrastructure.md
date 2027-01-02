@@ -21,12 +21,13 @@ Solstice also verifies byte-identical no-op preset preservation. Opening and sav
 
 ## Single-source schema and drift checks
 
-Solstice generates its schema, documentation, and C++ control tables from a single source.
+Solstice generates its schema, documentation, and C++ control tables from structured data and evidence.
 
-- `compile_schema.py` generates `preset-schema/2.0.11.document.json` and `docs/specs/CONTROL_MATRIX.md`.
-- `compile_controls.py` generates `Baseline.cpp` and `ControlCatalog.cpp` from the schema definitions.
+- `compile_schema.py` generates `preset-schema/2.0.11.document.json` and the `docs/specs/CONTROL_MATRIX.md` reference from schema data, control groups, and evidence.
+- `compile_controls.py` generates `ControlCatalog.cpp` from the schema, control groups, and help descriptions. `compile_baseline.py` generates `Baseline.cpp` from the schema and baseline preset.
+- Layout and geometry test fixtures live under `tests/ui`. Update these fixtures when the editor or help layout contract changes.
 
-Two automated checks block mismatched builds when generated files drift from the source:
+Two automated checks catch mismatches:
 
-- The `solstice_verify_schema` build target runs during compilation and fails the build if generated files drift.
-- `tools/repo/checks.ps1` verifies generated schema files, structural fixtures, and route indexes before a pull request merges.
+- The `solstice_verify_schema` build target checks the schema during compilation.
+- `tools/repo/checks.ps1` also checks the control matrix and field value references, structural fixtures, and route indexes.

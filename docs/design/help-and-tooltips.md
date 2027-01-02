@@ -18,13 +18,13 @@ The architecture reserved a status bar at the bottom of the shell, and the first
 
 Equator2 already has a place for control help. The Info panel at `(4, 891, 247, 77)` shows `VOICE MODE` and `PRESET SLIDE MODE`. When the pointer is on a control, the panel shows the help text of that control. When the pointer leaves, the mode values come back ([CP09](../specs/EDITOR_UI.md#cross-panel-interactions)). `tokens::canvas::info` holds that rectangle. [#66 Slice G](equator2-replica.md#slice-g-lower-workspace) builds the Info panel with its mode readout. In the preset browser, the mode box at `(1109, 766, 351, 112)` shows the same two values.
 
-`compile_controls.py` builds `ControlCatalog.cpp` from the schema and the control matrix. Phase 4 connected the descriptors to real values and editability. `tools/ui/compile_layout_contract.py` reads the control tables of [`EDITOR_UI.md`](../specs/EDITOR_UI.md) into the layout fixture. The preset library (#57) owns play-only versions and its own controls.
+`compile_controls.py` builds `ControlCatalog.cpp` from the schema and structured control groups. Phase 4 connected the descriptors to real values and editability. `tools/ui/compile_layout_contract.py` reads the structured layout fixtures under `tests/ui`. The preset library (#57) owns play-only versions and its own controls.
 
 ## Keep control facts and descriptions together
 
-The editor and help must agree on such details as the switch from Hz to kHz. Copied numbers in prose give the same control two sources of truth. Extend `tools/schema/compile_controls.py` to produce a static help catalog in the existing generated source. The compiler joins the Phase 4 schema, captured labels, and `src/ui/schema/help-descriptions.json` by stable ID. Add the layout spec and description file to the existing CMake generator dependencies.
+The editor and help must agree on such details as the switch from Hz to kHz. Copied numbers in prose give the same control two sources of truth. `tools/schema/compile_controls.py` produces a static help catalog in the existing generated source. The compiler joins the schema and `src/ui/schema/help-descriptions.json` by stable ID.
 
-Help has two sources for Equator2 names. `EDITOR_UI.md` supplies the screen, section, and control labels. The compiler imports the table reader of `compile_layout_contract.py` for those labels, so one parser reads the spec. [`FIELD_VALUES.md`](../specs/FIELD_VALUES.md) supplies the choice labels and value formats through the Phase 4 schema.
+Help labels and descriptions live in `src/ui/schema/help-descriptions.json`. The schema supplies the choice labels and value formats; Repository checks compare field facts with the [`FIELD_VALUES.md`](../specs/FIELD_VALUES.md) reference.
 
 The editor and help use the same display label. Help resolves references to related controls by ID, so the description file cannot give a control a second name. Solstice actions use their existing labels.
 

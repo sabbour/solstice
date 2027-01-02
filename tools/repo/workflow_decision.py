@@ -31,7 +31,7 @@ def git(repo, *args):
 def is_docs_path(name):
     path = PurePosixPath(name)
     return name == "README.md" or (
-        path.suffix == ".md" and path.parts[:2] == ("docs", "site")
+        path.suffix == ".md" and path.parts[:2] in (("docs", "site"), ("docs", "specs"))
         and all(not part.startswith(".") for part in path.parts)
     )
 

@@ -8,13 +8,14 @@ import io
 import json
 from pathlib import Path
 
-from compile_controls import classify, parse_matrix
+from compile_controls import classify
+from control_groups import load_groups
 
 
 REPO = Path(__file__).resolve().parents[2]
 CAMPAIGN_MANIFEST_COMMIT = "f4edcbcb2e9746820daa246f0caae8ae354ae5e4"
 SCHEMA = REPO / "preset-schema/2.0.11.document.json"
-MATRIX = REPO / "docs/specs/CONTROL_MATRIX.md"
+GROUPS = REPO / "preset-schema/2.0.11.control-groups.json"
 HOST_PROOF = REPO / "test-data/equator2-2.0.11/evidence/host-vst3.json"
 DIFFERENTIAL_PROOF = (
     REPO
@@ -127,10 +128,10 @@ def load_json_rows(path):
     return data if isinstance(data, list) else [data]
 
 
-def load_inputs(schema_path=SCHEMA, matrix_path=MATRIX,
+def load_inputs(schema_path=SCHEMA, groups_path=GROUPS,
                 host_path=HOST_PROOF, differential_path=DIFFERENTIAL_PROOF):
     schema = json.loads(schema_path.read_text(encoding="utf-8"))
-    sections = parse_matrix(matrix_path)
+    sections = load_groups(schema, groups_path)
     host = json.loads(host_path.read_text(encoding="utf-8"))
     differential = json.loads(differential_path.read_text(encoding="utf-8"))
     return schema, sections, host, differential
@@ -512,11 +513,11 @@ def action_and_owner(field, host, differential):
     return "Add a field-isolated differential render.", "synthesis"
 
 
-def generate_ledger(schema_path=SCHEMA, matrix_path=MATRIX,
+def generate_ledger(schema_path=SCHEMA, groups_path=GROUPS,
                     host_path=HOST_PROOF,
                     differential_path=DIFFERENTIAL_PROOF, symmetric=None):
     schema, sections, host, differential = load_inputs(
-        schema_path, matrix_path, host_path, differential_path)
+        schema_path, groups_path, host_path, differential_path)
     fields = schema.get("fields")
     if not isinstance(fields, list):
         raise ValueError("schema fields must be a list")

@@ -1,0 +1,657 @@
+{
+  "sections": [
+    {
+      "name": "Global",
+      "fields": [
+        "FMEnabled",
+        "Pressure Mapping Coef",
+        "Strike Mapping Coef",
+        "Pitch Bend Mapping Coef",
+        "Octave Shift",
+        "Filter Routing Type",
+        "Modulation Legacy Mode",
+        "Preset Level",
+        "Slide Absolute To Relative Mode Enabled",
+        "Transpose",
+        "Fine Tune",
+        "Effect Modulation Mode",
+        "Voice Mode",
+        "Voice Count",
+        "Portamento Duration",
+        "Portamento Sync",
+        "Effect Routing Type",
+        "Effect Routing Feedback",
+        "Flip Flop 1",
+        "Effects Bypass"
+      ]
+    },
+    {
+      "name": "Macros",
+      "fields": [
+        "Macro 1",
+        "Macro 2",
+        "Macro 3",
+        "Macro 4",
+        "Macro 5",
+        "Randomise 1",
+        "Randomise 2",
+        "Randomise 3",
+        "Randomise 4"
+      ]
+    },
+    {
+      "name": "Routing",
+      "fields": [
+        "Input 1 to FX 1 Mixer Gain",
+        "Input 1 to FX 2 Mixer Gain",
+        "Input 1 to Dry Mixer Gain",
+        "Input 2 to FX 1 Mixer Gain",
+        "Input 2 to FX 2 Mixer Gain",
+        "Output to FX 1 Mixer Gain",
+        "Output to FX 2 Mixer Gain",
+        "Output to Dry Mixer Gain",
+        "Ring Mod to Filter 1 Mixer Gain",
+        "Ring Mod to Filter 2 Mixer Gain",
+        "Ring Mod to FX 1 Mixer Gain",
+        "Ring Mod to FX 2 Mixer Gain",
+        "Ring Mod to Dry Mixer Gain",
+        "Ring Mod Enabled",
+        "Input 2 to Dry Mixer Gain"
+      ]
+    },
+    {
+      "name": "Amp Envelope",
+      "fields": [
+        "Amp Envelope Repeat Type",
+        "Amp Envelope Level",
+        "Amp Envelope Attack",
+        "Amp Envelope Attack Slope",
+        "Amp Envelope Decay",
+        "Amp Envelope Decay Slope",
+        "Amp Envelope Sustain",
+        "Amp Envelope Release",
+        "Amp Envelope Release Slope",
+        "Amp Envelope Pluck Off Level",
+        "Amp Envelope Pluck Off Width",
+        "Amp Envelope BPM Sync Enabled"
+      ]
+    },
+    {
+      "name": "Source 1",
+      "fields": [
+        "Source 1 Type",
+        "Source 1 Enabled",
+        "Source 1 Level",
+        "Source 1 Pan",
+        "Source 1 Coarse",
+        "Source 1 Fine",
+        "Source 1 Wavetable Pulse Width",
+        "Source 1 to Filter 1 Mixer Gain",
+        "Source 1 to Filter 2 Mixer Gain",
+        "Source 1 to FX 1 Mixer Gain",
+        "Source 1 to FX 2 Mixer Gain",
+        "Source 1 to Dry Mixer Gain",
+        "Source 1 Wavetable Detune",
+        "Source 1 Wavetable Symmetry",
+        "Source 1 Wavetable Morph",
+        "Source 1 Wavetable Stereo Spread",
+        "Source 1 Wavetable Unison",
+        "Source 1 Filter Keytracking",
+        "Source 1 Filter Enabled",
+        "Source 1 Filter Type",
+        "Source 1 Filter Cutoff",
+        "Source 1 Filter Resonance",
+        "Source 1 Filter Drive",
+        "Source 1 Filter Comb Delay",
+        "Source 1 Filter Comb Mix",
+        "Source 1 Filter Comb Feedback",
+        "Source 1 Filter Waveshaper Bias",
+        "Source 1 Filter Waveshaper Level",
+        "Source 1 Filter Tone Enabled",
+        "Source 1 Filter Tone Post Mode Enabled",
+        "Source 1 Filter Tone HPF",
+        "Source 1 Filter Tone LPF",
+        "Source 1 Mute",
+        "Source 1 Solo",
+        "Source 1 Pitch Keytracking Enabled",
+        "Source 1 Wavetable Position",
+        "Source 1 FM Modulator 1",
+        "Source 1 FM Source Amount 1",
+        "Source 1 FM Modulator 2",
+        "Source 1 FM Source Amount 2",
+        "Source 1 Ring Mod Source",
+        "Source 1 Ring Mod Amount"
+      ]
+    },
+    {
+      "name": "Source 2",
+      "fields": [
+        "Source 2 Type",
+        "Source 2 Enabled",
+        "Source 2 Level",
+        "Source 2 Pan",
+        "Source 2 Coarse",
+        "Source 2 Fine",
+        "Source 2 Wavetable Pulse Width",
+        "Source 2 to Filter 1 Mixer Gain",
+        "Source 2 to Filter 2 Mixer Gain",
+        "Source 2 to FX 1 Mixer Gain",
+        "Source 2 to FX 2 Mixer Gain",
+        "Source 2 to Dry Mixer Gain",
+        "Source 2 Wavetable Detune",
+        "Source 2 Wavetable Symmetry",
+        "Source 2 Wavetable Morph",
+        "Source 2 Filter Enabled",
+        "Source 2 Wavetable Stereo Spread",
+        "Source 2 Wavetable Unison",
+        "Source 2 Filter Keytracking",
+        "Source 2 Filter Type",
+        "Source 2 Filter Cutoff",
+        "Source 2 Filter Resonance",
+        "Source 2 Filter Drive",
+        "Source 2 Filter Comb Delay",
+        "Source 2 Filter Comb Mix",
+        "Source 2 Filter Comb Feedback",
+        "Source 2 Filter Waveshaper Bias",
+        "Source 2 Filter Waveshaper Level",
+        "Source 2 Filter Tone Enabled",
+        "Source 2 Filter Tone Post Mode Enabled",
+        "Source 2 Filter Tone HPF",
+        "Source 2 Filter Tone LPF",
+        "Source 2 Mute",
+        "Source 2 Solo",
+        "Source 2 Pitch Keytracking Enabled",
+        "Source 2 Wavetable Position",
+        "Source 2 FM Modulator 1",
+        "Source 2 FM Source Amount 1",
+        "Source 2 FM Modulator 2",
+        "Source 2 FM Source Amount 2",
+        "Source 2 Ring Mod Source",
+        "Source 2 Ring Mod Amount"
+      ]
+    },
+    {
+      "name": "Source 3",
+      "fields": [
+        "Source 3 Type",
+        "Source 3 Enabled",
+        "Source 3 Level",
+        "Source 3 Pan",
+        "Source 3 Coarse",
+        "Source 3 Fine",
+        "Source 3 to Filter 1 Mixer Gain",
+        "Source 3 to Filter 2 Mixer Gain",
+        "Source 3 to FX 1 Mixer Gain",
+        "Source 3 to FX 2 Mixer Gain",
+        "Source 3 to Dry Mixer Gain",
+        "Source 3 Filter Enabled",
+        "Source 3 Filter Keytracking",
+        "Source 3 Filter Type",
+        "Source 3 Filter Cutoff",
+        "Source 3 Filter Resonance",
+        "Source 3 Filter Drive",
+        "Source 3 Filter Comb Delay",
+        "Source 3 Filter Comb Mix",
+        "Source 3 Filter Comb Feedback",
+        "Source 3 Filter Waveshaper Bias",
+        "Source 3 Filter Waveshaper Level",
+        "Source 3 Filter Tone Enabled",
+        "Source 3 Filter Tone Post Mode Enabled",
+        "Source 3 Filter Tone HPF",
+        "Source 3 Filter Tone LPF",
+        "Source 3 Mute",
+        "Source 3 Solo",
+        "Source 3 Pitch Keytracking Enabled",
+        "Source 3 Granular BPM Sync Enabled",
+        "Source 3 Granular Rate",
+        "Source 3 Granular Position",
+        "Source 3 Granular Grain Size",
+        "Source 3 Granular Grain Tilt",
+        "Source 3 Granular Grain Shape",
+        "Source 3 Granular Pitch Random Depth",
+        "Source 3 Granular Start Position Random Depth",
+        "Source 3 Granular Stereo Width",
+        "Source 3 Granular Sampler Index",
+        "Source 3 Granular Note or Index",
+        "Source 3 Granular Update Grain Pitch",
+        "Source 3 Granular Scan Rate",
+        "Source 3 Granular Grain Direction"
+      ]
+    },
+    {
+      "name": "Source 4",
+      "fields": [
+        "Source 4 Type",
+        "Source 4 Enabled",
+        "Source 4 Level",
+        "Source 4 Pan",
+        "Source 4 Coarse",
+        "Source 4 Fine",
+        "Source 4 Filter Type",
+        "Source 4 Filter Enabled",
+        "Source 4 Filter Cutoff",
+        "Source 4 Filter Resonance",
+        "Source 4 Filter Comb Delay",
+        "Source 4 Filter Comb Mix",
+        "Source 4 Filter Comb Feedback",
+        "Source 4 to Filter 1 Mixer Gain",
+        "Source 4 to Filter 2 Mixer Gain",
+        "Source 4 to FX 1 Mixer Gain",
+        "Source 4 to FX 2 Mixer Gain",
+        "Source 4 to Dry Mixer Gain",
+        "Source 4 Sampler Normalisation Gain",
+        "Source 4 Filter Keytracking",
+        "Source 4 Filter Drive",
+        "Source 4 Filter Waveshaper Bias",
+        "Source 4 Filter Waveshaper Level",
+        "Source 4 Filter Tone Enabled",
+        "Source 4 Filter Tone Post Mode Enabled",
+        "Source 4 Filter Tone HPF",
+        "Source 4 Filter Tone LPF",
+        "Source 4 Mute",
+        "Source 4 Solo",
+        "Source 4 Pitch Keytracking Enabled",
+        "Source 4 Sampler Start Offset"
+      ]
+    },
+    {
+      "name": "Source 5",
+      "fields": [
+        "Source 5 Type",
+        "Source 5 Enabled",
+        "Source 5 Level",
+        "Source 5 Pan",
+        "Source 5 Coarse",
+        "Source 5 Fine",
+        "Source 5 Filter Type",
+        "Source 5 Filter Enabled",
+        "Source 5 Filter Cutoff",
+        "Source 5 Filter Resonance",
+        "Source 5 Filter Comb Delay",
+        "Source 5 Filter Comb Mix",
+        "Source 5 Filter Comb Feedback",
+        "Source 5 to Filter 1 Mixer Gain",
+        "Source 5 to Filter 2 Mixer Gain",
+        "Source 5 to FX 1 Mixer Gain",
+        "Source 5 to FX 2 Mixer Gain",
+        "Source 5 to Dry Mixer Gain",
+        "Source 5 Sampler Normalisation Gain",
+        "Source 5 Filter Keytracking",
+        "Source 5 Filter Drive",
+        "Source 5 Filter Waveshaper Bias",
+        "Source 5 Filter Waveshaper Level",
+        "Source 5 Filter Tone Enabled",
+        "Source 5 Filter Tone Post Mode Enabled",
+        "Source 5 Filter Tone HPF",
+        "Source 5 Filter Tone LPF",
+        "Source 5 Mute",
+        "Source 5 Solo",
+        "Source 5 Pitch Keytracking Enabled",
+        "Source 5 Sampler Start Offset"
+      ]
+    },
+    {
+      "name": "Source 6",
+      "fields": [
+        "Source 6 Type",
+        "Source 6 Enabled",
+        "Source 6 Level",
+        "Source 6 Noise Type",
+        "Source 6 Noise Width",
+        "Source 6 Filter Type",
+        "Source 6 Filter Enabled",
+        "Source 6 Filter Cutoff",
+        "Source 6 Filter Resonance",
+        "Source 6 Filter Comb Delay",
+        "Source 6 Filter Comb Mix",
+        "Source 6 Filter Comb Feedback",
+        "Source 6 to Filter 1 Mixer Gain",
+        "Source 6 to Filter 2 Mixer Gain",
+        "Source 6 to FX 1 Mixer Gain",
+        "Source 6 to FX 2 Mixer Gain",
+        "Source 6 to Dry Mixer Gain",
+        "Source 6 Noise Density",
+        "Source 6 Filter Keytracking",
+        "Source 6 Filter Drive",
+        "Source 6 Filter Waveshaper Bias",
+        "Source 6 Filter Waveshaper Level",
+        "Source 6 Filter Tone Enabled",
+        "Source 6 Filter Tone Post Mode Enabled",
+        "Source 6 Filter Tone HPF",
+        "Source 6 Filter Tone LPF",
+        "Source 6 Mute",
+        "Source 6 Solo",
+        "Source 6 Pan",
+        "Source 6 Coarse",
+        "Source 6 Fine",
+        "Source 6 Pitch Keytracking Enabled"
+      ]
+    },
+    {
+      "name": "Filter 1",
+      "fields": [
+        "Filter 1 Type",
+        "Filter 1 Enabled",
+        "Filter 1 Cutoff",
+        "Filter 1 Resonance",
+        "Filter 1 Comb Delay",
+        "Filter 1 Comb Mix",
+        "Filter 1 Comb Feedback",
+        "Filter 1 Keytracking",
+        "Filter 1 Drive",
+        "Filter 1 Waveshaper Bias",
+        "Filter 1 Waveshaper Level",
+        "Filter 1 Tone Enabled",
+        "Filter 1 Tone Post Mode Enabled",
+        "Filter 1 Tone HPF",
+        "Filter 1 Tone LPF"
+      ]
+    },
+    {
+      "name": "Filter 2",
+      "fields": [
+        "Filter 2 Type",
+        "Filter 2 Enabled",
+        "Filter 2 Cutoff",
+        "Filter 2 Resonance",
+        "Filter 2 Comb Delay",
+        "Filter 2 Comb Mix",
+        "Filter 2 Comb Feedback",
+        "Filter 2 Keytracking",
+        "Filter 2 Drive",
+        "Filter 2 Waveshaper Bias",
+        "Filter 2 Waveshaper Level",
+        "Filter 2 Tone Enabled",
+        "Filter 2 Tone Post Mode Enabled",
+        "Filter 2 Tone HPF",
+        "Filter 2 Tone LPF"
+      ]
+    },
+    {
+      "name": "Envelope 2",
+      "fields": [
+        "Envelope 2 Repeat Type",
+        "Envelope 2 Level",
+        "Envelope 2 Attack",
+        "Envelope 2 Attack Slope",
+        "Envelope 2 Decay",
+        "Envelope 2 Decay Slope",
+        "Envelope 2 Sustain",
+        "Envelope 2 Release",
+        "Envelope 2 Release Slope",
+        "Envelope 2 Pluck Off Level",
+        "Envelope 2 Pluck Off Width",
+        "Envelope 2 BPM Sync Enabled"
+      ]
+    },
+    {
+      "name": "Envelope 3",
+      "fields": [
+        "Envelope 3 Repeat Type",
+        "Envelope 3 Level",
+        "Envelope 3 Attack",
+        "Envelope 3 Attack Slope",
+        "Envelope 3 Decay",
+        "Envelope 3 Decay Slope",
+        "Envelope 3 Sustain",
+        "Envelope 3 Release",
+        "Envelope 3 Release Slope",
+        "Envelope 3 Pluck Off Level",
+        "Envelope 3 Pluck Off Width",
+        "Envelope 3 BPM Sync Enabled"
+      ]
+    },
+    {
+      "name": "Envelope 4",
+      "fields": [
+        "Envelope 4 Repeat Type",
+        "Envelope 4 Level",
+        "Envelope 4 Attack",
+        "Envelope 4 Attack Slope",
+        "Envelope 4 Decay",
+        "Envelope 4 Decay Slope",
+        "Envelope 4 Sustain",
+        "Envelope 4 Release",
+        "Envelope 4 Release Slope",
+        "Envelope 4 Pluck Off Level",
+        "Envelope 4 Pluck Off Width",
+        "Envelope 4 BPM Sync Enabled"
+      ]
+    },
+    {
+      "name": "Envelope 5",
+      "fields": [
+        "Envelope 5 Repeat Type",
+        "Envelope 5 Level",
+        "Envelope 5 Attack",
+        "Envelope 5 Attack Slope",
+        "Envelope 5 Decay",
+        "Envelope 5 Decay Slope",
+        "Envelope 5 Sustain",
+        "Envelope 5 Release",
+        "Envelope 5 Release Slope",
+        "Envelope 5 Pluck Off Level",
+        "Envelope 5 Pluck Off Width",
+        "Envelope 5 BPM Sync Enabled"
+      ]
+    },
+    {
+      "name": "LFO 1",
+      "fields": [
+        "LFO 1 Polarity",
+        "LFO 1 Wave Shape",
+        "LFO 1 Level",
+        "LFO 1 Frequency",
+        "LFO 1 Trigger",
+        "LFO 1 Fade",
+        "LFO 1 BPM Sync Enabled"
+      ]
+    },
+    {
+      "name": "LFO 2",
+      "fields": [
+        "LFO 2 Polarity",
+        "LFO 2 Wave Shape",
+        "LFO 2 Level",
+        "LFO 2 Frequency",
+        "LFO 2 Trigger",
+        "LFO 2 Fade",
+        "LFO 2 BPM Sync Enabled"
+      ]
+    },
+    {
+      "name": "LFO 3",
+      "fields": [
+        "LFO 3 Frequency",
+        "LFO 3 Wave Shape",
+        "LFO 3 Level",
+        "LFO 3 Polarity",
+        "LFO 3 Trigger",
+        "LFO 3 Fade",
+        "LFO 3 BPM Sync Enabled"
+      ]
+    },
+    {
+      "name": "LFO 4",
+      "fields": [
+        "LFO 4 Frequency",
+        "LFO 4 Wave Shape",
+        "LFO 4 BPM Sync Enabled",
+        "LFO 4 Level",
+        "LFO 4 Polarity",
+        "LFO 4 Trigger",
+        "LFO 4 Fade"
+      ]
+    },
+    {
+      "name": "LFO 5",
+      "fields": [
+        "LFO 5 Frequency",
+        "LFO 5 Wave Shape",
+        "LFO 5 Polarity",
+        "LFO 5 Level",
+        "LFO 5 Trigger",
+        "LFO 5 Fade",
+        "LFO 5 BPM Sync Enabled"
+      ]
+    },
+    {
+      "name": "Math 1",
+      "fields": [
+        "Math 1 Quantise Resolution",
+        "Math 1 Mode",
+        "Math 1 Source 1 Amount",
+        "Math 1 Source 2 Amount",
+        "Math 1 Scale Factor",
+        "Math 1 Lag Amount"
+      ]
+    },
+    {
+      "name": "Math 2",
+      "fields": [
+        "Math 2 Quantise Resolution",
+        "Math 2 Mode",
+        "Math 2 Source 1 Amount",
+        "Math 2 Source 2 Amount",
+        "Math 2 Scale Factor",
+        "Math 2 Lag Amount"
+      ]
+    },
+    {
+      "name": "Math 3",
+      "fields": [
+        "Math 3 Quantise Resolution",
+        "Math 3 Mode",
+        "Math 3 Source 1 Amount",
+        "Math 3 Source 2 Amount",
+        "Math 3 Scale Factor",
+        "Math 3 Lag Amount"
+      ]
+    },
+    {
+      "name": "Math 4",
+      "fields": [
+        "Math 4 Quantise Resolution",
+        "Math 4 Mode",
+        "Math 4 Source 1 Amount",
+        "Math 4 Source 2 Amount",
+        "Math 4 Scale Factor",
+        "Math 4 Lag Amount"
+      ]
+    },
+    {
+      "name": "Multi-mod 1",
+      "fields": [
+        "Multi-mod 1 Mode",
+        "Multi-mod 1 Trigger Enabled",
+        "Multi-mod 1 Release Enabled",
+        "Multi-mod 1 Level",
+        "Multi-mod 1 BPM Sync Enabled",
+        "Multi-mod 1 Polarity",
+        "Multi-mod 1 Frequency",
+        "Multi-mod 1 Loop Start Position",
+        "Multi-mod 1 Loop End Position",
+        "Multi-mod 1 Sustain Position"
+      ]
+    },
+    {
+      "name": "Multi-mod 2",
+      "fields": [
+        "Multi-mod 2 Mode",
+        "Multi-mod 2 Trigger Enabled",
+        "Multi-mod 2 Release Enabled",
+        "Multi-mod 2 Level",
+        "Multi-mod 2 BPM Sync Enabled",
+        "Multi-mod 2 Polarity",
+        "Multi-mod 2 Frequency",
+        "Multi-mod 2 Loop Start Position",
+        "Multi-mod 2 Loop End Position",
+        "Multi-mod 2 Sustain Position"
+      ]
+    },
+    {
+      "name": "Effect 1",
+      "fields": [
+        "Effect 1 Type",
+        "Effect 1 Enabled"
+      ]
+    },
+    {
+      "name": "Effect 2",
+      "fields": [
+        "Effect 2 Type",
+        "Effect 2 Enabled"
+      ]
+    },
+    {
+      "name": "Effect 3",
+      "fields": [
+        "Effect 3 Type",
+        "Effect 3 Enabled"
+      ]
+    },
+    {
+      "name": "Effect 4",
+      "fields": [
+        "Effect 4 Type",
+        "Effect 4 Enabled"
+      ]
+    },
+    {
+      "name": "Effect 5",
+      "fields": [
+        "Effect 5 Type",
+        "Effect 5 Enabled"
+      ]
+    },
+    {
+      "name": "Effect 6",
+      "fields": [
+        "Effect 6 Type",
+        "Effect 6 Enabled"
+      ]
+    },
+    {
+      "name": "Effect 7",
+      "fields": [
+        "Effect 7 Type",
+        "Effect 7 Enabled"
+      ]
+    },
+    {
+      "name": "Effect 8",
+      "fields": [
+        "Effect 8 Type",
+        "Effect 8 Enabled"
+      ]
+    },
+    {
+      "name": "Effect 9",
+      "fields": [
+        "Effect 9 Type",
+        "Effect 9 Enabled"
+      ]
+    },
+    {
+      "name": "Effect 10",
+      "fields": [
+        "Effect 10 Type",
+        "Effect 10 Enabled"
+      ]
+    },
+    {
+      "name": "Effect 11",
+      "fields": [
+        "Effect 11 Type",
+        "Effect 11 Enabled"
+      ]
+    },
+    {
+      "name": "Effect 12",
+      "fields": [
+        "Effect 12 Type",
+        "Effect 12 Enabled"
+      ]
+    }
+  ]
+}

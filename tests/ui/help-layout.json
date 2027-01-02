@@ -1,0 +1,34 @@
+{
+  "controls": [
+    {
+      "page": "Preset browser",
+      "state": "Control help",
+      "region": "Info",
+      "side": "Right",
+      "occurrence": "—",
+      "label": "Control help",
+      "type": "Read-only text",
+      "row": 0
+    },
+    {
+      "page": "INSTALL",
+      "state": "All",
+      "region": "Help strip",
+      "side": "Bottom",
+      "occurrence": "—",
+      "label": "Help",
+      "type": "Read-only text",
+      "row": 1
+    },
+    {
+      "page": "Onboarding",
+      "state": "All",
+      "region": "Help strip",
+      "side": "Bottom",
+      "occurrence": "—",
+      "label": "Help",
+      "type": "Read-only text",
+      "row": 2
+    }
+  ]
+}

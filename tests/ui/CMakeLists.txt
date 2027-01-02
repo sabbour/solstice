@@ -11,20 +11,22 @@ target_compile_definitions(solstice_tests_ui_gallery
     PRIVATE SOLSTICE_SNAPSHOT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/snapshots")
 
 find_package(Python3 COMPONENTS Interpreter REQUIRED)
+add_test(NAME layout_fixture_generator
+    COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tools/ui/test_compile_layout_contract.py")
 set(layout_contract_dir "${CMAKE_CURRENT_BINARY_DIR}/generated")
 set(layout_contract_header "${layout_contract_dir}/GeneratedLayoutContract.h")
 add_custom_command(
     OUTPUT "${layout_contract_header}"
     COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tools/ui/compile_layout_contract.py"
-        --spec "${PROJECT_SOURCE_DIR}/docs/specs/EDITOR_UI.md"
-        --spec "${PROJECT_SOURCE_DIR}/docs/specs/HELP.md"
-        --spec "${PROJECT_SOURCE_DIR}/docs/specs/PRISM.md"
+        --controls "${CMAKE_CURRENT_SOURCE_DIR}/layout-controls.json"
+        --controls "${CMAKE_CURRENT_SOURCE_DIR}/help-layout.json"
+        --geometry "${CMAKE_CURRENT_SOURCE_DIR}/layout-geometry.json"
         --output "${layout_contract_header}"
     DEPENDS
         "${PROJECT_SOURCE_DIR}/tools/ui/compile_layout_contract.py"
-        "${PROJECT_SOURCE_DIR}/docs/specs/EDITOR_UI.md"
-        "${PROJECT_SOURCE_DIR}/docs/specs/HELP.md"
-        "${PROJECT_SOURCE_DIR}/docs/specs/PRISM.md"
+        "${CMAKE_CURRENT_SOURCE_DIR}/layout-controls.json"
+        "${CMAKE_CURRENT_SOURCE_DIR}/help-layout.json"
+        "${CMAKE_CURRENT_SOURCE_DIR}/layout-geometry.json"
     VERBATIM
 )
 

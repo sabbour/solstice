@@ -13,12 +13,18 @@ try {
 
     python tools/schema/compile_schema.py --check `
         --schema preset-schema/2.0.11.document.json `
+        --groups preset-schema/2.0.11.control-groups.json `
         --matrix docs/specs/CONTROL_MATRIX.md `
         --field-values preset-schema/2.0.11.field-values.json `
         --evidence test-data/equator2-2.0.11/evidence `
         --repo .
     if ($LASTEXITCODE -ne 0) {
         throw "The generated schema check failed."
+    }
+
+    python tools/schema/test_field_values.py
+    if ($LASTEXITCODE -ne 0) {
+        throw "The field value reference check failed."
     }
 
     python tools/schema/structural_fixtures.py --check `

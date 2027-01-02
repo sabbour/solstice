@@ -7,11 +7,25 @@ import json
 import re
 from pathlib import Path
 
+from control_groups import load_groups
 
-SECTION = re.compile(r"^## (.+)$")
-COUNT = re.compile(r"^Parameters: (\d+)$")
-ROW = re.compile(r"^\| `([^`]+)` \| `([^`]+)` \|")
 RAW_TOLERANCE = 1e-6
+MATRIX_INTRO = """# Solstice Control Matrix
+
+The control matrix lists the native ID and initial raw value of every `<PARAM>` in the preset format 2.0.11 `init MPE` fixture. The matrix and [`2.0.11.document.json`](../../preset-schema/2.0.11.document.json) are two generated views of the same source. The matrix groups the raw values for readers. The schema describes the fields and document structure for Solstice.
+
+Phase 2 generates one visible or advanced control for each schema-owned field. The modulation matrix, curves, slots, and Keytracking use separate controls in their own panels. [Preset editing](PRESET_EDITING.md) explains how the schema controls which fields you can edit."""
+MATRIX_STRUCTURAL = """## Structural controls
+
+- 5D modulation graph: Strike, Glide, Slide, Press, Lift
+- Four keytracking curves
+- Source wavetable slots
+- Effect chain slots 1-12
+- Modulation connections, weights, and curve nodes
+- Multi-mod instances 1-2
+- Macro descriptions, aliases, and values
+- Touch dimension configuration
+- Sampler block (read-only in V1)"""
 
 
 def file_hash(path):
@@ -570,34 +584,10 @@ def apply_field(field, field_value, proof, confirmed_fields, confirmed_facts, re
     field["dependencies"] = field_dependencies(field_value)
 
 
-def parse_sections(matrix_text):
-    sections = []
-    section = None
-    rows = []
-    for line in matrix_text.splitlines():
-        heading = SECTION.match(line)
-        if heading:
-            if section and section != "Structural controls":
-                sections.append((section, rows))
-            section = heading.group(1)
-            rows = []
-            continue
-        if section and section != "Structural controls":
-            match = ROW.match(line)
-            if match:
-                rows.append(match.groups())
-    if section and section != "Structural controls":
-        sections.append((section, rows))
-    return sections
-
-
-def update_matrix(matrix_text, schema):
-    start = matrix_text.index("**Observed numeric parameters:")
-    prefix = matrix_text[:start]
-    sections = parse_sections(matrix_text)
+def update_matrix(schema, sections):
     fields = {field["id"]: field for field in schema["fields"]}
     output = [
-        prefix.rstrip(),
+        MATRIX_INTRO,
         "",
         f"**Observed numeric parameters:** {schema['paramCount']}",
         "",
@@ -638,14 +628,13 @@ def update_matrix(matrix_text, schema):
                 f"{field.get('unit', '')} | {display} |"
             )
 
-    structural = matrix_text[matrix_text.index("## Structural controls") :]
-    output.extend(["", structural.rstrip(), ""])
+    output.extend(["", MATRIX_STRUCTURAL, ""])
     return "\n".join(output)
 
 
-def generate(schema_path, matrix_path, field_values_path, evidence_root, repo):
+def generate(schema_path, groups_path, field_values_path, evidence_root, repo):
     schema = json.loads(schema_path.read_text(encoding="utf-8"))
-    matrix_text = matrix_path.read_text(encoding="utf-8")
+    sections = load_groups(schema, groups_path)
     fields = {field["id"]: field for field in schema["fields"]}
     if len(fields) != len(schema["fields"]):
         raise SystemExit("schema contains a duplicate field ID")
@@ -659,16 +648,6 @@ def generate(schema_path, matrix_path, field_values_path, evidence_root, repo):
         raise SystemExit("field values contain a duplicate field ID")
     if set(field_values) != set(fields):
         raise SystemExit("field values and schema IDs differ")
-    fixture_values = {
-        field_id: raw
-        for _, rows in parse_sections(matrix_text)
-        for field_id, raw in rows
-    }
-    if set(fixture_values) != set(fields):
-        raise SystemExit("control matrix and schema IDs differ")
-    for field_id, raw in fixture_values.items():
-        fields[field_id]["rawDefault"] = raw
-
     confirmed_fields, confirmed_facts = load_evidence(
         repo, evidence_root, field_values
     )
@@ -697,14 +676,15 @@ def generate(schema_path, matrix_path, field_values_path, evidence_root, repo):
     schema["implementationState"]["outOfScopeFields"] = 0
 
     schema_text = json.dumps(schema, indent=2, ensure_ascii=False) + "\n"
-    matrix_text = update_matrix(matrix_text, schema)
+    matrix_text = update_matrix(schema, sections)
     return schema_text, matrix_text
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--schema", type=Path, required=True)
-    parser.add_argument("--matrix", type=Path, required=True)
+    parser.add_argument("--groups", type=Path, required=True)
+    parser.add_argument("--matrix", type=Path)
     parser.add_argument("--field-values", type=Path, required=True)
     parser.add_argument("--evidence", type=Path, required=True)
     parser.add_argument("--repo", type=Path)
@@ -714,7 +694,7 @@ def main():
 
     schema_text, matrix_text = generate(
         arguments.schema,
-        arguments.matrix,
+        arguments.groups,
         arguments.field_values,
         arguments.evidence,
         repo,
@@ -724,13 +704,14 @@ def main():
             raise SystemExit(
                 "schema is stale; run tools/schema/compile_schema.py"
             )
-        if arguments.matrix.read_text(encoding="utf-8") != matrix_text:
+        if arguments.matrix and arguments.matrix.read_text(encoding="utf-8") != matrix_text:
             raise SystemExit(
                 "control matrix is stale; run tools/schema/compile_schema.py"
             )
         return
     arguments.schema.write_text(schema_text, encoding="utf-8", newline="\n")
-    arguments.matrix.write_text(matrix_text, encoding="utf-8", newline="\n")
+    if arguments.matrix:
+        arguments.matrix.write_text(matrix_text, encoding="utf-8", newline="\n")
 
 
 if __name__ == "__main__":

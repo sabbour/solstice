@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate the Equator2 layout fixture from EDITOR_UI.md."""
+"""Generate the Equator2 layout fixture from structured test data."""
 
 import argparse
 import json
@@ -69,187 +69,50 @@ PENDING_REGIONS = (
 RECTANGLE = re.compile(
     r"\((-?\d+),\s*(-?\d+),\s*(-?\d+),\s*(-?\d+)\)"
 )
-RANGE = re.compile(r"^(\d+)[–-](\d+)$")
-CONTROL_HEADER = (
-    "Page",
-    "State",
-    "Region",
-    "Side",
-    "Occurrence",
-    "Label",
-    "Type",
-)
-GEOMETRY_HEADER = ("State", "Panel", "Canvas bounds", "Evidence")
+CONTROL_KEYS = ("page", "state", "region", "side", "occurrence", "label", "type", "row")
+GEOMETRY_KEYS = ("state", "panel", "bounds", "evidence")
 
 
-def cells(line):
-    if not line.startswith("|") or not line.endswith("|"):
-        return ()
-    return tuple(cell.strip() for cell in line[1:-1].split("|"))
-
-
-def text(value):
-    return value.replace("`", "").strip()
-
-
-def variants(value):
-    return tuple(text(item) for item in value.split(" + "))
-
-
-def occurrences(value):
-    value = text(value)
-    if value == "—":
-        return (value,)
-    match = RANGE.match(value)
-    if match:
-        return tuple(str(index) for index in range(int(match.group(1)), int(match.group(2)) + 1))
-    return (value,)
-
-
-def order_expansions(rows):
-    groups = {}
-    order = []
-    for row in rows:
-        key = (row[0], row[2], row[3])
-        if key not in groups:
-            order.append(key)
-            groups[key] = []
-        groups[key].append(row)
-
-    result = []
-    for key in order:
-        group = groups[key]
-        if any(row[4].isdigit() for row in group):
-            group = sorted(
-                group,
-                key=lambda row: (int(row[4]) if row[4].isdigit() else 10**9),
-            )
-        result.extend(group)
-    return result
-
-
-def expand_side(value, occurrence):
-    value = text(value)
-    choices = {}
-    for item in value.split(","):
-        parts = item.strip().split(" ", 1)
-        if len(parts) == 2 and parts[0].isdigit():
-            choices[parts[0]] = parts[1]
-    return choices.get(occurrence, value)
-
-
-def parse_controls(document):
-    if "## Layout contract" not in document:
-        return []
-    lines = document.splitlines()
-    result = []
-    inside = False
-    expected_header = None
-
-    for line in lines:
-        if line.startswith("## Layout contract"):
-            inside = True
-            continue
-        if inside and line.startswith("###"):
-            expected_header = None
-        if inside and line.startswith("## ") and not line.startswith("### "):
-            break
-        row = cells(line)
-        if row == CONTROL_HEADER:
-            expected_header = row
-            continue
-        if len(row) == 0 or expected_header is None:
-            continue
-        if len(row) != 7:
-            if all(cell and set(cell) <= {"-"} for cell in row):
-                continue
-            raise SystemExit(f"layout contract row has {len(row)} columns, expected 7: {line}")
-        if all(cell and set(cell) <= {"-"} for cell in row):
-            continue
-
-        page, state, region, side, occurrence, label, control_type = row
-        control_type = text(control_type)
-        if control_type not in CONTROL_TYPES:
-            raise SystemExit(f"unknown layout control type {control_type!r} in {line}")
-
-        for page_value in variants(page):
-            for state_value in variants(state):
-                for occurrence_value in occurrences(occurrence):
-                    result.append(
-                        (
-                            page_value,
-                            state_value,
-                            text(region),
-                            expand_side(side, occurrence_value),
-                            occurrence_value,
-                            text(label),
-                            control_type,
-                            len(result),
-                        )
-                    )
-
-    if not result:
-        raise SystemExit("EDITOR_UI.md has no layout contract controls")
-
-    seen = set()
-    for row in result:
-        key = row[:6]
-        if key in seen:
-            raise SystemExit(f"layout contract contains a duplicate entry: {row}")
-        seen.add(key)
-
-    return order_expansions(result)
-
-
-def parse_geometry(document):
-    if "## Equator2 geometry" not in document:
-        return [], []
-    lines = document.splitlines()
-    result = []
+def load_rows(path, name, keys):
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict) or not isinstance(data.get(name), list) or not data[name]:
+        raise SystemExit(f"{path} needs a non-empty {name} list")
     rows = []
-    inside = False
-    expected_header = None
+    for item in data[name]:
+        if not isinstance(item, dict) or set(item) != set(keys):
+            raise SystemExit(f"invalid {name} entry in {path}: {item!r}")
+        row = tuple(item[key] for key in keys)
+        for key, value in zip(keys, row):
+            if key == "row":
+                if type(value) is not int or value < 0:
+                    raise SystemExit(f"invalid row index in {path}: {value!r}")
+            elif not isinstance(value, str) or not value.strip():
+                raise SystemExit(f"invalid {key} in {path}: {value!r}")
+        rows.append(row)
+    return rows
 
-    for line in lines:
-        if line.startswith("## Equator2 geometry"):
-            inside = True
-            continue
-        if inside and re.match(r"^#{3,}\s", line):
-            expected_header = None
-        if inside and line.startswith("## "):
-            break
-        row = cells(line)
-        if row == GEOMETRY_HEADER:
-            expected_header = row
-            continue
-        if len(row) == 0 or expected_header is None:
-            continue
-        if len(row) != 4:
-            if all(cell and set(cell) <= {"-"} for cell in row):
-                continue
-            raise SystemExit(f"geometry row has {len(row)} columns, expected 4: {line}")
-        if all(cell and set(cell) <= {"-"} for cell in row):
-            continue
 
-        state, panel, bounds, evidence = map(text, row)
+def load_controls(path):
+    rows = load_rows(path, "controls", CONTROL_KEYS)
+    if any(row[6] not in CONTROL_TYPES for row in rows):
+        raise SystemExit(f"unknown layout control type in {path}")
+    if len({row[7] for row in rows}) != len(rows):
+        raise SystemExit(f"duplicate layout row index in {path}")
+    return rows
+
+
+def load_geometry(path):
+    rows = load_rows(path, "rules", GEOMETRY_KEYS)
+    if len(set(rows)) != len(rows):
+        raise SystemExit(f"duplicate geometry rule in {path}")
+    rectangles = []
+    for state, panel, bounds, evidence in rows:
         if not evidence.startswith("Bounds"):
-            continue
-        rows.append((state, panel, bounds, evidence))
-        rectangles = RECTANGLE.findall(bounds)
-        for index, rectangle in enumerate(rectangles, start=1):
-            result.append(
-                (
-                    state,
-                    panel,
-                    str(index),
-                    *(int(value) for value in rectangle),
-                    evidence,
-                )
-            )
-
-    if not result:
-        raise SystemExit("EDITOR_UI.md has no measured Bounds rectangles")
-    return result, rows
+            raise SystemExit(f"invalid geometry evidence in {path}")
+        matches = RECTANGLE.findall(bounds)
+        for index, rectangle in enumerate(matches, start=1):
+            rectangles.append((state, panel, str(index), *(int(value) for value in rectangle), evidence))
+    return rectangles, rows
 
 
 def cpp(value):
@@ -355,19 +218,15 @@ def emit(controls, geometry, geometry_rows, output):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--spec", type=Path, action="append", required=True)
+    parser.add_argument("--controls", type=Path, action="append", required=True)
+    parser.add_argument("--geometry", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     arguments = parser.parse_args()
 
     all_controls = []
-    all_geometry = []
-    all_geometry_rows = []
-    for spec in arguments.spec:
-        document = spec.read_text(encoding="utf-8")
-        all_controls.extend(parse_controls(document))
-        geometry, geometry_rows = parse_geometry(document)
-        all_geometry.extend(geometry)
-        all_geometry_rows.extend(geometry_rows)
+    for path in arguments.controls:
+        all_controls.extend(load_controls(path))
+    all_geometry, all_geometry_rows = load_geometry(arguments.geometry)
 
     seen = set()
     for row in all_controls:
@@ -376,9 +235,9 @@ def main():
             raise SystemExit(f"layout contracts contain a duplicate entry: {row}")
         seen.add(key)
     if not all_controls:
-        raise SystemExit("specs have no layout contract controls")
+        raise SystemExit("fixtures have no layout contract controls")
     if not all_geometry:
-        raise SystemExit("specs have no measured Bounds rectangles")
+        raise SystemExit("fixtures have no measured Bounds rectangles")
     emit(all_controls, all_geometry, all_geometry_rows, arguments.output)
 
 

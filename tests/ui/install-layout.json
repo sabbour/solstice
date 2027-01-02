@@ -1,0 +1,74 @@
+{
+  "controls": [
+    {
+      "group": "PACK DETAILS",
+      "control": "Name",
+      "type": "Text field"
+    },
+    {
+      "group": "PACK DETAILS",
+      "control": "Pack ID",
+      "type": "Text field"
+    },
+    {
+      "group": "PACK DETAILS",
+      "control": "Version",
+      "type": "Text field"
+    },
+    {
+      "group": "PACK DETAILS",
+      "control": "Author",
+      "type": "Text field"
+    },
+    {
+      "group": "PACK DETAILS",
+      "control": "Description",
+      "type": "Multiline text field"
+    },
+    {
+      "group": "PACK DETAILS",
+      "control": "COVER ART",
+      "type": "Preview"
+    },
+    {
+      "group": "PACK DETAILS",
+      "control": "Select Image",
+      "type": "Button"
+    },
+    {
+      "group": "PACK DETAILS",
+      "control": "Crop",
+      "type": "Button"
+    },
+    {
+      "group": "PACK DETAILS",
+      "control": "Save Pack",
+      "type": "Button"
+    },
+    {
+      "group": "INSTALL",
+      "control": "Target",
+      "type": "Read-only text"
+    },
+    {
+      "group": "INSTALL",
+      "control": "On Collision",
+      "type": "Selector"
+    },
+    {
+      "group": "INSTALL",
+      "control": "Install Selected",
+      "type": "Button"
+    },
+    {
+      "group": "INSTALL",
+      "control": "Open ROLI folder",
+      "type": "Button"
+    },
+    {
+      "group": "INSTALL",
+      "control": "ROLI Setup",
+      "type": "Button"
+    }
+  ]
+}

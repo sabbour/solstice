@@ -1,0 +1,796 @@
+{
+  "rules": [
+    {
+      "state": "All",
+      "panel": "Client canvas",
+      "bounds": "(0, 0, 1461, 972)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "All",
+      "panel": "Top bar",
+      "bounds": "(0, 0, 1461, 30)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "All",
+      "panel": "Reference tab group, preset group, monitor group",
+      "bounds": "(0, 0, 493, 30), (493, 0, 474, 30), (968, 0, 493, 30)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "Factory read-only",
+      "panel": "Preset banner, banner Save As",
+      "bounds": "(0, 30, 1461, 30), (1369, 34, 77, 22)",
+      "evidence": "Bounds from mock 46 at the horizontal mock scale"
+    },
+    {
+      "state": "Play-only",
+      "panel": "Preset banner",
+      "bounds": "(0, 30, 1461, 30)",
+      "evidence": "Bounds from mock 08 at the horizontal mock scale"
+    },
+    {
+      "state": "Analyzer",
+      "panel": "All six source rows and center",
+      "bounds": "(0, 30, 1461, 339)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "Analyzer",
+      "panel": "Sources 1–3 stack",
+      "bounds": "(0, 30, 493, 339)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "Analyzer",
+      "panel": "Source 1, Source 2, Source 3",
+      "bounds": "(0, 30, 492, 112), (0, 143, 492, 112), (0, 256, 492, 112)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "Analyzer",
+      "panel": "Sources 4–6 stack",
+      "bounds": "(968, 30, 493, 339)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "Analyzer",
+      "panel": "Source 4, Source 5, Source 6",
+      "bounds": "(968, 30, 492, 112), (968, 143, 492, 112), (968, 256, 492, 112)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "Analyzer",
+      "panel": "Center",
+      "bounds": "(493, 30, 474, 338)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "Analyzer",
+      "panel": "Analyzer tabs, WAVEFORM tab, SPECTRUM ANALYZER tab, graph well",
+      "bounds": "(493, 30, 474, 22), (493, 30, 237, 22), (730, 30, 237, 22), (493, 56, 474, 282)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "Source 1 expanded",
+      "panel": "Center",
+      "bounds": "(493, 30, 474, 338)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "Wavetable expanded",
+      "panel": "Wavetable group and its display",
+      "bounds": "(493, 33, 473, 121), (497, 37, 219, 113)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "Wavetable expanded",
+      "panel": "FM group, Ring Mod group, local Filter",
+      "bounds": "(497, 158, 290, 105), (795, 158, 167, 105), (493, 268, 473, 100)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "Analyzer",
+      "panel": "Filter 1",
+      "bounds": "(0, 369, 730, 114)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "Analyzer",
+      "panel": "Filter 2, its header, and its body",
+      "bounds": "(731, 369, 730, 113), (731, 369, 730, 20), (731, 389, 730, 93)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "Analyzer",
+      "panel": "Filter 2 response well and type label",
+      "bounds": "(737, 391, 142, 84), (741, 453, 112, 22)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "Analyzer",
+      "panel": "Filter 2 Cut, Res, Drive, Key with labels",
+      "bounds": "(900, 403, 46, 60), (973, 403, 46, 60), (1047, 403, 46, 60), (1121, 403, 46, 60)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "Analyzer",
+      "panel": "Filter 2 tone strip and its power",
+      "bounds": "(1187, 403, 266, 60), (1191, 408, 20, 20)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "Source 1 type selector open",
+      "panel": "SELECT ENGINE TYPE panel, tiles, close icon",
+      "bounds": "(123, 30, 363, 122), four 82 × 82 tiles at x 133, 220, 307, and 393, y 60, (465, 30, 20, 20)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "Source 1 content open",
+      "panel": "Minibrowser header, category list, wavetable list",
+      "bounds": "(396, 30, 450, 31), (396, 61, 220, 462), (617, 61, 229, 638)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "Source 1 content open",
+      "panel": "Category and wavetable rows",
+      "bounds": "26 px rows from the list top at y 61: the first category row is (396, 61, 220, 26). The wavetable list scrolls to show the loaded item, so its row origin moves with the scroll offset. In the capture its first row was (617, 49, 221, 26), 12 px under the header, and the header clips it. A test sets the scroll to the top and checks the first wavetable row at (617, 61, 221, 26).",
+      "evidence": "Bounds for the pitch and the top row, Image for the scrolled offset"
+    },
+    {
+      "state": "Routing",
+      "panel": "Top panel",
+      "bounds": "(0, 30, 1461, 452)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "Routing",
+      "panel": "Left stack, right stack",
+      "bounds": "(0, 30, 493, 339), (968, 30, 493, 339)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "Routing",
+      "panel": "Source rows",
+      "bounds": "Left (0, 30, 492, 112), (0, 143, 492, 112), (0, 256, 492, 112); right (968, 30, 492, 112), (968, 143, 492, 112), (968, 256, 492, 112)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "Routing",
+      "panel": "Send group of Source 1",
+      "bounds": "(4, 50, 484, 92)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "Routing",
+      "panel": "Source 1 send cells Filter 1, FX 1, FX 2, Dry",
+      "bounds": "(29, 66, 46, 59), (223, 66, 46, 59), (319, 66, 46, 59), (416, 66, 46, 59)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "Routing",
+      "panel": "Center",
+      "bounds": "(493, 30, 474, 334)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "Routing",
+      "panel": "Filter configuration area and tiles",
+      "bounds": "(493, 53, 473, 176); (497, 57, 110, 168), (616, 57, 110, 168), (733, 57, 110, 168), (852, 57, 111, 168)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "Routing",
+      "panel": "Ring Mod sends and their five cells",
+      "bounds": "(493, 254, 474, 110); (493, 254, 94, 110), (588, 254, 95, 110), (683, 254, 94, 110), (777, 254, 95, 110), (872, 254, 95, 110)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "Routing",
+      "panel": "Bottom row",
+      "bounds": "(0, 369, 1461, 113)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "Routing",
+      "panel": "Filter 1 output and its three cells",
+      "bounds": "(0, 369, 492, 114); (12, 393, 87, 85), (201, 393, 87, 85), (392, 393, 88, 85)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "Routing",
+      "panel": "OUTPUTS (VCAS) and its three cells",
+      "bounds": "(493, 369, 474, 113); (501, 390, 147, 84), (656, 390, 147, 84), (811, 390, 148, 84)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "Routing",
+      "panel": "Filter 2 output",
+      "bounds": "(968, 369, 493, 113)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "All slots empty",
+      "panel": "Top panel",
+      "bounds": "(0, 30, 1461, 452)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "All slots empty",
+      "panel": "Chain and lanes",
+      "bounds": "(0, 30, 1139, 452)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "All slots empty",
+      "panel": "Chain bypass, configuration selector, chain load, chain save",
+      "bounds": "(217, 59, 117, 22), (439, 59, 160, 22), (656, 59, 245, 22), (905, 60, 20, 20)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "All slots empty",
+      "panel": "Input rail and its three gain groups",
+      "bounds": "(12, 111, 86, 359); (12, 119, 86, 117), (12, 236, 86, 117), (12, 353, 86, 117)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "All slots empty",
+      "panel": "Input gain sliders",
+      "bounds": "(12, 156, 86, 46), (12, 273, 86, 46), (12, 390, 86, 46)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "All slots empty",
+      "panel": "Slots 1–6 lane",
+      "bounds": "(185, 126, 926, 124)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "All slots empty",
+      "panel": "Slots 7–12 lane",
+      "bounds": "(185, 282, 926, 124)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "All slots empty",
+      "panel": "Slot cards in each lane",
+      "bounds": "x 191, 344, 497, 651, 804, and 957; widths 147, 147, 148, 147, 147, and 148; y 126 or 282; height 124",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "All slots empty",
+      "panel": "Slot toggle in each card",
+      "bounds": "20 × 16 at y 234 or 390, x 253, 407, 561, 713, 867, and 1021",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "All slots empty",
+      "panel": "Inspector and inspector header",
+      "bounds": "(1140, 30, 321, 452), (1140, 30, 321, 22)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "All slots empty",
+      "panel": "Inspector power and type selector",
+      "bounds": "(1140, 30, 20, 22), (1160, 30, 101, 22)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "Loaded slot",
+      "panel": "Card header: power and type selector",
+      "bounds": "Power 20 × 20 at (x, y + 1) and type selector 127 × 22 at (x + 20, y) for each card origin (x, y)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "Loaded slot",
+      "panel": "Inspector header: power, type selector, effect preset selector, preset save",
+      "bounds": "(1140, 30, 20, 22), (1160, 30, 101, 22), (1261, 30, 176, 22), (1437, 31, 20, 20)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "Loaded slot",
+      "panel": "Inspector body",
+      "bounds": "(1140, 52, 321, 430). The [effect inspector table](#effect-inspector-layouts) gives the control positions for each type.",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "MPE with dials",
+      "panel": "Macros, header, body",
+      "bounds": "(4, 486, 350, 205), (4, 486, 350, 28), (4, 514, 350, 177)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "MPE with dials",
+      "panel": "Macro 1–3 cells, Macro X and Y cells",
+      "bounds": "(8, 520, 110, 80), (123, 520, 111, 80), (239, 520, 110, 80); (8, 604, 110, 81), (239, 604, 110, 81)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "MPE with dials",
+      "panel": "X/Y pad track",
+      "bounds": "(140, 606, 77, 77)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "MPE with dials",
+      "panel": "Mod Panels tabs and body",
+      "bounds": "(581, 484, 298, 22), (357, 508, 745, 183)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "MPE with dials",
+      "panel": "Strike, Glide, Slide, Press, Lift panels",
+      "bounds": "(361, 534, 144, 153), (509, 534, 144, 153), (657, 534, 144, 153), (805, 534, 144, 153), (953, 534, 145, 153)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "MPE with dials",
+      "panel": "Curve graphs",
+      "bounds": "140 × 131 at y 554, x 364, 512, 660, 808, and 956 (the last is 141 wide)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "Math 1",
+      "panel": "Math and Random panel, tabs, body",
+      "bounds": "(1107, 486, 350, 205), (1107, 486, 350, 22), (1111, 512, 342, 175)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "AMP ENV, LFO 1",
+      "panel": "Envelope and LFO groups",
+      "bounds": "(4, 695, 724, 192), (732, 695, 725, 192)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "AMP ENV, LFO 1",
+      "panel": "Envelope graph and LFO graph",
+      "bounds": "(332, 719, 394, 166), (1059, 728, 384, 148)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "Shared",
+      "panel": "Info and Keytracking panels",
+      "bounds": "(4, 891, 247, 77), (255, 891, 1198, 77)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "Shared",
+      "panel": "Keytracking note strip",
+      "bounds": "(369, 896, 1079, 67)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "Shared",
+      "panel": "Browser audition piano",
+      "bounds": "Panel (5, 884, 1449, 82). 128 notes from C-2 to G8, about 11.3 px for each note. The C-2 label sits at x 15 and the C8 label at x 1383.",
+      "evidence": "Bounds for the panel, Image for the notes"
+    },
+    {
+      "state": "Faders",
+      "panel": "Macro 1–3 faders",
+      "bounds": "(16, 529, 24, 116), (72, 529, 24, 116), (129, 529, 24, 116)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "Faders",
+      "panel": "X/Y pad and its label strip",
+      "bounds": "(171, 520, 135, 134), (171, 660, 135, 25)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "Standard",
+      "panel": "Expression panels and graphs",
+      "bounds": "The MPE rectangles",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "Random",
+      "panel": "Five rows and their UNI/BI toggles",
+      "bounds": "(1111, 512 + 35n, 342, 35) and (1387, 520 + 35n, 58, 19) for n = 0 to 4",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "Mod Matrix",
+      "panel": "Rows",
+      "bounds": "22 px high at y 541, 571, 601, and 631",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "Mod Matrix",
+      "panel": "Source, transfer function, destination, amount, DELETE columns",
+      "bounds": "x 8–343, x 351–680, (691, y, 331, 22), slider (1037, y + 1, 280, 18) with the value to its right, x 1370–1441",
+      "evidence": "Bounds for destination and amount, Image for the rest"
+    },
+    {
+      "state": "Expanded expression",
+      "panel": "Panel over both lower rows",
+      "bounds": "(4, 508, 1449, 379)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "Expanded expression",
+      "panel": "Five curve panels and graphs",
+      "bounds": "281 × 345 at y 536, x 9, 299, 588, 877, and 1165; graphs 281 × 263 at y 554",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "ENV 2",
+      "panel": "Envelope controls and graph",
+      "bounds": "The AMP ENV rectangles",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "LFO 2",
+      "panel": "LFO controls and graph",
+      "bounds": "The LFO 1 rectangles",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "Multi-mod 1",
+      "panel": "Preset load and save",
+      "bounds": "(736, 729, 331, 22), (1071, 730, 20, 20)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "Multi-mod 1",
+      "panel": "Rate and Level knobs",
+      "bounds": "(1029, 769, 61, 32), (1029, 831, 61, 32)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "Multi-mod 1",
+      "panel": "Mode, grid style, and grid size selectors, snap toggle",
+      "bounds": "(736, 850, 86, 22), (837, 850, 65, 22), (919, 850, 48, 22), (981, 852, 32, 19)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "Multi-mod 1",
+      "panel": "Graph area",
+      "bounds": "(1095, 717, 362, 170)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "Expanded envelopes",
+      "panel": "Row over the second lower row",
+      "bounds": "(4, 695, 1453, 192)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "Expanded envelopes or LFOs",
+      "panel": "Five panels and graphs",
+      "bounds": "(5, 719, 286, 166), (296, 719, 287, 166), (587, 719, 286, 166), (877, 719, 287, 166), (1168, 719, 287, 166); graphs about 280 × 138 at y 744",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "Expanded LFOs",
+      "panel": "LFOS 1-5, MULTI-MOD 1, MULTI-MOD 2 tabs, collapse icon",
+      "bounds": "(4, 695, 452, 22), (456, 695, 490, 22), (945, 695, 491, 22), (1437, 695, 20, 20)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "ENV 3–5, LFO 3–5, Multi-mod 2",
+      "panel": "Instance controls and graph bounds",
+      "bounds": "The AMP ENV, LFO 1, and Multi-mod 1 rectangles",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "GLOBAL Poly",
+      "panel": "Visible card and title strip",
+      "bounds": "(493, 30, 474, 338), (493, 30, 474, 20)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "GLOBAL Poly",
+      "panel": "Close icon",
+      "bounds": "(947, 30, 20, 20)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "GLOBAL Poly",
+      "panel": "Clock and tempo row",
+      "bounds": "(493, 51, 474, 66)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "GLOBAL Poly",
+      "panel": "Tempo field and arrows, TAP",
+      "bounds": "(753, 84, 104, 20), (759, 89, 10, 10), (843, 89, 10, 10), (907, 57, 54, 54)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "GLOBAL Poly",
+      "panel": "Octave and preset adjustments row",
+      "bounds": "(493, 118, 474, 66)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "GLOBAL Poly",
+      "panel": "Octave stepper and arrows; fine, coarse, gain knobs",
+      "bounds": "(515, 151, 81, 20), (520, 156, 10, 10), (581, 156, 10, 10); (777, 128, 39, 32), (844, 128, 39, 32), (909, 128, 39, 32)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "GLOBAL Poly",
+      "panel": "Mode row and portamento row",
+      "bounds": "(493, 185, 474, 116), (493, 302, 474, 66)",
+      "evidence": "Bounds for modes, Image for portamento"
+    },
+    {
+      "state": "GLOBAL Poly",
+      "panel": "Voice mode, effects mode, slide mode, voice count selectors",
+      "bounds": "(497, 222, 151, 22), (657, 222, 165, 22), (829, 222, 133, 22), (497, 262, 151, 22)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "GLOBAL mono",
+      "panel": "Portamento row and groups",
+      "bounds": "(493, 302, 473, 66); (497, 306, 230, 58), (732, 306, 231, 58)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "GLOBAL mono",
+      "panel": "Portamento time knob and sync toggle; no voice count",
+      "bounds": "(664, 312, 32, 32), (860, 325, 32, 19)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "Note configuration",
+      "panel": "Card and close icon",
+      "bounds": "(739, 492, 340, 247), (1031, 512, 20, 20)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "Note configuration",
+      "panel": "MPE and Standard choices",
+      "bounds": "(771, 540, 138, 20), (909, 540, 138, 20)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "Note configuration",
+      "panel": "Global channel, note channels, per-note bend, global bend selectors",
+      "bounds": "(993, 568, 49, 22), (993, 598, 49, 22), (993, 628, 49, 22), (993, 658, 49, 22)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "Note configuration",
+      "panel": "Set default and reset buttons",
+      "bounds": "(812, 694, 86, 20), (905, 694, 99, 20)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "Modulation pop-up",
+      "panel": "Card, title row, close icon",
+      "bounds": "(329, 443, 800, 86), (329, 443, 800, 28), (1105, 447, 20, 20)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "Modulation pop-up",
+      "panel": "Column header, connection row, source selector",
+      "bounds": "(329, 473, 800, 26), (329, 499, 800, 30), (333, 504, 229, 22)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "About",
+      "panel": "Visible card",
+      "bounds": "(489, 316, 480, 340)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "App menu",
+      "panel": "Menu body",
+      "bounds": "(1259, 24, 197, 328)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "App menu",
+      "panel": "Menu items",
+      "bounds": "197 × 32 at y 28, 60, 92, 124, 156, 188, 220, 252, 284, and 316",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "Preferences",
+      "panel": "Menu body",
+      "bounds": "(1276, 24, 180, 372)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "Preferences",
+      "panel": "Zoom selector and its open list",
+      "bounds": "(1379, 316, 65, 22); a list of 11 rows, each 65 × 22",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "Audio and MIDI Settings",
+      "panel": "Menu page, audio section, MIDI section",
+      "bounds": "(1035, 24, 420, 418), (1035, 53, 420, 243), (1035, 297, 420, 145)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "Audio and MIDI Settings",
+      "panel": "Device type, output with TEST, sample rate, buffer size",
+      "bounds": "(1043, 104, 404, 22), (1043, 155, 359, 22) with (1410, 155, 37, 22), (1043, 207, 404, 22), (1043, 259, 404, 22)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "Audio and MIDI Settings",
+      "panel": "MIDI input list, ROLI auto connect toggle",
+      "bounds": "(1043, 326, 404, 81), (1415, 415, 32, 19)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "NEW menu",
+      "panel": "Menu with three rows",
+      "bounds": "125 × 66, rows 125 × 22, at the NEW button",
+      "evidence": "Bounds for the size"
+    },
+    {
+      "state": "Solstice app menu",
+      "panel": "Menu body with nine rows",
+      "bounds": "(1259, 30, 197, 296), rows 197 × 32 from y 34. The Solstice menu has no header row, so it starts under the top bar. The plug-in menu has no ROLI Setup or engine rows, so its body is 197 × 168. The menu has no Animation row. The Windows Show animations setting controls the motion of the Seaboard gesture feedback.",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "Preset browser",
+      "panel": "Header row: library icon, search, reload",
+      "bounds": "(11, 38, 43, 21), (87, 38, 162, 22), (282, 39, 25, 20)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "Preset browser",
+      "panel": "Soundpack tiles and promotion panel",
+      "bounds": "(7, 69, 312, 712), (39, 787, 240, 65)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "Preset browser",
+      "panel": "Filters column",
+      "bounds": "(321, 69, 423, 809)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "Preset browser",
+      "panel": "TYPE, ENGINE, LOCATION, SOURCE, INSTRUMENT, ARTICULATION, TIMBRE groups",
+      "bounds": "(321, 93, 240, 52), (561, 93, 181, 52), (321, 187, 422, 52), (321, 280, 422, 76), (321, 398, 422, 124), (321, 563, 422, 100), (321, 705, 422, 148)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "Preset browser",
+      "panel": "PRESETS, PLAYLISTS, EDIT PLAYLIST tabs",
+      "bounds": "(753, 39, 57, 20), (817, 39, 64, 20), (889, 39, 84, 20)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "Preset browser",
+      "panel": "List search, sort, favorites, random",
+      "bounds": "(781, 77, 191, 22), (1005, 78, 25, 20), (1038, 78, 25, 20), (1071, 78, 25, 20)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "Preset browser",
+      "panel": "Preset list",
+      "bounds": "(745, 108, 364, 770)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "Preset browser",
+      "panel": "Preset info, macros, mode box",
+      "bounds": "(1109, 69, 351, 243), (1109, 549, 351, 216), (1109, 766, 351, 112)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "Preset browser",
+      "panel": "Audition piano",
+      "bounds": "(3, 882, 1453, 86)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "Playlists",
+      "panel": "Playlist list and rows",
+      "bounds": "(745, 108, 356, 736); rows (755, 118 + 24n, 336, 20)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "Save As",
+      "panel": "Tag column and its header",
+      "bounds": "(0, 68, 493, 810), (0, 30, 492, 37)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "Save As",
+      "panel": "TYPE, SOURCE, INSTRUMENT, ARTICULATION, TIMBRE groups",
+      "bounds": "(0, 109, 279, 52), (0, 236, 492, 52), (0, 363, 492, 100), (0, 537, 492, 100), (0, 712, 492, 124)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "Save As",
+      "panel": "Name field, description, macros row",
+      "bounds": "(672, 231, 610, 22), (647, 340, 660, 229), (501, 627, 952, 113)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "Save As",
+      "panel": "Cancel and save buttons",
+      "bounds": "(877, 799, 95, 20), (981, 799, 95, 20)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "Solstice unsaved dialog",
+      "panel": "Card and body",
+      "bounds": "The Equator2 card and body: (583, 396, 295, 180), (603, 416, 255, 140)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "Solstice unsaved dialog",
+      "panel": "Title row, close icon, message",
+      "bounds": "(603, 416, 255, 30), (837, 416, 20, 20), (613, 458, 235, 33)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "Solstice unsaved dialog",
+      "panel": "Save, Discard, Cancel",
+      "bounds": "75 × 20 each at y 503: (614, 503, 75, 20), (693, 503, 75, 20), (772, 503, 75, 20)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "Filter type panel",
+      "panel": "Card, body, close icon",
+      "bounds": "(129, 371, 412, 470), (149, 391, 372, 430), (501, 391, 20, 20)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "Filter type panel",
+      "panel": "Tiles",
+      "bounds": "114 × 74 at x 159, 277, and 397 and y 421, 500, 579, 658, and 737",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "Modulation pop-up with one connection",
+      "panel": "Card, connection row, amount slider, DELETE, new source row",
+      "bounds": "(329, 425, 800, 122), (329, 481, 800, 36), (816, 490, 175, 18), (1043, 489, 72, 20), (333, 522, 229, 22)",
+      "evidence": "Bounds"
+    },
+    {
+      "state": "Seaboard",
+      "panel": "Stage",
+      "bounds": "(0, 30, 1461, 942)",
+      "evidence": "Bounds of the Solstice target"
+    },
+    {
+      "state": "Seaboard",
+      "panel": "Preset selector",
+      "bounds": "(562, 121, 336, 24)",
+      "evidence": "Bounds of the Solstice target"
+    },
+    {
+      "state": "Seaboard",
+      "panel": "Keys selector",
+      "bounds": "(1257, 42, 192, 44)",
+      "evidence": "Bounds of the Solstice target"
+    },
+    {
+      "state": "Seaboard",
+      "panel": "Instrument body",
+      "bounds": "(98, 177, 1264, 632)",
+      "evidence": "Bounds of the Solstice target"
+    },
+    {
+      "state": "Seaboard",
+      "panel": "Playing surface",
+      "bounds": "(130, 189, 1200, 588)",
+      "evidence": "Bounds of the Solstice target"
+    },
+    {
+      "state": "Seaboard",
+      "panel": "Octave chevrons",
+      "bounds": "(102, 205, 24, 24), (1334, 205, 24, 24)",
+      "evidence": "Bounds of the Solstice target"
+    },
+    {
+      "state": "Seaboard, Quarter tones on",
+      "panel": "+50¢ strip",
+      "bounds": "(98, 833, 1264, 56)",
+      "evidence": "Bounds of the Solstice target. It sits under the body, so the body and the surface keep their bounds."
+    }
+  ]
+}

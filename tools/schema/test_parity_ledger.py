@@ -7,7 +7,7 @@ import math
 import unittest
 
 from parity_ledger import (
-    MATRIX,
+    GROUPS,
     MODULATION_DIFFERENTIAL_PROOF,
     OUTPUT,
     ROUTING_DIFFERENTIAL_PROOF,
@@ -24,14 +24,14 @@ from parity_ledger import (
     symmetric_record,
     validate_ledger,
 )
-from compile_controls import parse_matrix
+from control_groups import load_groups
 
 
 class ParityLedgerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.schema = json.loads(SCHEMA.read_text(encoding="utf-8"))
-        sections = parse_matrix(MATRIX)
+        sections = load_groups(cls.schema, GROUPS)
         cls.section_by_id = index_matrix(sections)
         cls.rows = generate_ledger()
 
