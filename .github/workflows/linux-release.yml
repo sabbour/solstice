@@ -1,0 +1,194 @@
+name: Linux release
+
+on:
+  release:
+    types:
+      - published
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: GitHub release tag to update or create. Leave empty to use v<version>.
+        required: false
+        default: ""
+        type: string
+      prerelease:
+        description: Mark a newly created release as a prerelease
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  build-linux:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      label: ${{ steps.meta.outputs.label }}
+      prerelease: ${{ steps.meta.outputs.prerelease }}
+    steps:
+      - name: Check out release tag
+        if: github.event_name == 'release'
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.release.tag_name }}
+
+      - name: Check out source
+        if: github.event_name != 'release'
+        uses: actions/checkout@v5
+
+      - name: Resolve release metadata
+        id: meta
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_TAG: ${{ github.event.release.tag_name }}
+          EVENT_PRERELEASE: ${{ github.event.release.prerelease }}
+          INPUT_TAG: ${{ inputs.release_tag }}
+          INPUT_PRERELEASE: ${{ inputs.prerelease }}
+        run: |
+          if [[ "${EVENT_NAME}" == "release" ]]; then
+            tag="${EVENT_TAG}"
+            prerelease="${EVENT_PRERELEASE}"
+          else
+            if [[ -n "${INPUT_TAG}" ]]; then
+              tag="${INPUT_TAG}"
+            else
+              version="$(python3 -c 'import json; print(json.load(open("package.json"))["version"])')"
+              tag="v${version}"
+            fi
+            prerelease="${INPUT_PRERELEASE}"
+          fi
+          label="${tag#v}"
+          if [[ "${tag}" == "dev" || "${prerelease}" == "true" ]]; then
+            channel="Dev"
+          else
+            channel="Stable"
+          fi
+          {
+            echo "tag=${tag}"
+            echo "label=${label}"
+            echo "prerelease=${prerelease}"
+            echo "channel=${channel}"
+          } >> "${GITHUB_OUTPUT}"
+
+      - name: Install Linux build and test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            ninja-build \
+            pkg-config \
+            libasound2-dev \
+            libfreetype6-dev \
+            libfontconfig1-dev \
+            libgl1-mesa-dev \
+            libx11-dev \
+            libxext-dev \
+            libxrandr-dev \
+            libxinerama-dev \
+            libxcursor-dev \
+            libxcomposite-dev \
+            libjpeg-dev \
+            libpng-dev \
+            xvfb
+
+      - name: Restore dependency sources
+        id: dependency-cache
+        uses: actions/cache@v5
+        with:
+          path: |
+            build/linux-x64-release/_deps/juce-src
+            build/linux-x64-release/_deps/doctest-src
+          key: ubuntu-latest-x64-${{ hashFiles('CMakeLists.txt') }}
+
+      - name: Configure with cached dependency sources
+        if: steps.dependency-cache.outputs.cache-hit == 'true'
+        env:
+          SOLSTICE_BUILD_CHANNEL: ${{ steps.meta.outputs.channel }}
+        run: |
+          cmake --preset linux-x64-release \
+            -DFETCHCONTENT_SOURCE_DIR_JUCE="${{ github.workspace }}/build/linux-x64-release/_deps/juce-src" \
+            -DFETCHCONTENT_SOURCE_DIR_DOCTEST="${{ github.workspace }}/build/linux-x64-release/_deps/doctest-src"
+
+      - name: Configure and fetch dependency sources
+        if: steps.dependency-cache.outputs.cache-hit != 'true'
+        env:
+          SOLSTICE_BUILD_CHANNEL: ${{ steps.meta.outputs.channel }}
+        run: cmake --preset linux-x64-release
+
+      - name: Build verified Linux targets
+        env:
+          SOLSTICE_BUILD_CHANNEL: ${{ steps.meta.outputs.channel }}
+        run: |
+          cmake --build --preset linux-x64-release \
+            --target \
+              Solstice \
+              SolsticeVST3_VST3 \
+              solstice-component-gallery \
+              solstice_tests_preset \
+              solstice_tests_prism \
+              solstice_tests_synth \
+              solstice_tests_plugin \
+              solstice_tests_plugin_host \
+              solstice_tests_host \
+              solstice_tests_ui \
+            -- -j "$(nproc)"
+
+      - name: Run headless tests
+        run: |
+          xvfb-run -a ctest --preset linux-x64-release \
+            -R "solstice_tests_(preset|prism|synth|plugin|plugin_host|host|ui)$" \
+            --output-on-failure
+
+      - name: Package Linux x64 release artifacts
+        run: |
+          ./tools/release/package-linux.sh \
+            --build-dir build/linux-x64-release \
+            --output-dir release \
+            --label "${{ steps.meta.outputs.label }}"
+
+      - name: Upload Linux x64 release artifacts
+        uses: actions/upload-artifact@v5
+        with:
+          name: solstice-${{ steps.meta.outputs.label }}-linux-x64
+          path: release
+          if-no-files-found: error
+
+  append-release:
+    needs: build-linux
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download Linux x64 release artifacts
+        uses: actions/download-artifact@v5
+        with:
+          name: solstice-${{ needs.build-linux.outputs.label }}-linux-x64
+          path: release
+
+      - name: Append artifacts to GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.build-linux.outputs.tag }}
+          RELEASE_LABEL: ${{ needs.build-linux.outputs.label }}
+          PRERELEASE: ${{ needs.build-linux.outputs.prerelease }}
+        run: |
+          archive="release/Solstice-${RELEASE_LABEL}-linux-x64.tar.gz"
+          checksum="${archive}.sha256"
+          [[ -f "${archive}" ]] || { echo "Missing archive: ${archive}" >&2; exit 1; }
+          [[ -f "${checksum}" ]] || { echo "Missing checksum: ${checksum}" >&2; exit 1; }
+          if gh release view "${RELEASE_TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            gh release upload "${RELEASE_TAG}" release/* --repo "${GITHUB_REPOSITORY}" --clobber
+          else
+            args=(
+              "${RELEASE_TAG}"
+              release/*
+              --repo "${GITHUB_REPOSITORY}"
+              --title "Solstice ${RELEASE_LABEL}"
+              --generate-notes
+            )
+            if [[ "${PRERELEASE}" == "true" ]]; then
+              args+=(--prerelease)
+            fi
+            gh release create "${args[@]}"
+          fi
