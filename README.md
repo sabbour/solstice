@@ -72,7 +72,7 @@ Run `npm run changeset` for each user-visible change. Run `npm run version:plan`
 
 ## Build
 
-- Windows 10/11 x64
+- Windows 10/11
 - Git and Python 3 on `PATH`
 - Visual Studio 2022 Build Tools with MSVC x64, the Windows SDK, CMake, and Ninja
 
