@@ -93,12 +93,16 @@ try {
     Write-DevText (Join-Path $dev 'extra.txt') 'extra'
     Assert-Rejected { & $artifacts Verify Dev $dev } 'Unexpected'
     Remove-Item -LiteralPath (Join-Path $dev 'extra.txt')
-    Write-DevText (Join-Path $dev 'Solstice-dev-source.zip') 'different'
+    $legacySource = Join-Path $dev 'Solstice-dev-source.zip'
+    Write-DevText $legacySource 'old'
+    Assert-Rejected { & $artifacts Verify Dev $dev } 'Unexpected'
+    Remove-Item -LiteralPath $legacySource
+    Write-DevText (Join-Path $dev 'Solstice-dev-windows-x64-setup.exe') 'different'
     Assert-Rejected { & $artifacts Verify Dev $dev } 'manifest'
     & $artifacts Stage Dev $dev
     Assert-Rejected { & $artifacts Verify Dev $dev } 'manifest'
-    if (@(Get-ChildItem $dev).Count -ne 4 -or (Get-ChildItem $dev -Filter '*.sha256')) {
-        throw 'Dev must contain just the installer, source, notes and manifest.'
+    if (@(Get-ChildItem $dev).Count -ne 3 -or (Get-ChildItem $dev -Filter '*.sha256')) {
+        throw 'Dev must contain just the installer, notes and manifest.'
     }
 
     $stable = New-Stage $version

@@ -66,7 +66,6 @@ try {
     $digest = "sha256:$(Get-Sha256File -Path $installerPath)"
     $notesPath = Join-Path $outputDirectory 'Solstice-dev-release-notes.md'
     Set-Content -LiteralPath $notesPath -Value 'Rolling development build from main.'
-    Set-Content -LiteralPath (Join-Path $outputDirectory 'Solstice-dev-source.zip') -Value 'fixture'
     $assets = @(
         [ordered] @{
             id = 1
@@ -144,9 +143,8 @@ try {
             'The publisher staged notes outside the selected output.'
         $uploads = @($log | Where-Object { $_ -match '^release upload dev ' } |
             ForEach-Object { $_ -replace '^release upload dev ', '' })
-        $zipName = "Solstice-dev-source-$commit.zip"
-        if (@($uploads | Where-Object { (Split-Path -Leaf $_) -ceq $zipName }).Count -ne 1) {
-            throw 'The publisher did not upload the commit-qualified ZIP.'
+        if ($uploads.Count -ne 0) {
+            throw 'The publisher did not reuse the matching installer.'
         }
         foreach ($upload in $uploads) {
             if (-not [IO.Path]::IsPathRooted($upload)) {
@@ -172,11 +170,8 @@ try {
         if ($release.draft -or -not $release.prerelease) {
             throw 'The durable release did not publish as a prerelease.'
         }
-        $zip = @($release.assets | Where-Object { $_.name -ceq 'Solstice-dev-source.zip' }) |
-            Select-Object -First 1
-        if ($null -eq $zip -or -not (Test-ReleaseAssetMatchesFile -Asset $zip `
-                -Path (Join-Path $outputDirectory 'Solstice-dev-source.zip'))) {
-            throw 'The durable release did not bind the selected-worktree ZIP.'
+        if (@($release.assets).Count -ne 1 -or $record.PSObject.Properties['source']) {
+            throw 'The durable release contains an unexpected asset or source record.'
         }
         foreach ($name in $sentinelPaths) {
             Assert-Equal "sentinel $name" ([IO.File]::ReadAllText((Join-Path $outputDirectory $name))) `

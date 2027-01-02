@@ -25,14 +25,12 @@ function git {
     Invoke-MockGit -Arguments @($args)
 }
 
-$names = @(
-    'Solstice-dev-windows-x64-setup.exe',
-    'Solstice-dev-source.zip'
-)
+$names = @('Solstice-dev-windows-x64-setup.exe')
+$legacySource = 'Solstice-dev-source.zip'
+$oldNames = $names + $legacySource
 $oldCommit = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
 $commit = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'
 $priorCommit = 'cccccccccccccccccccccccccccccccccccccccc'
-$oldRecord = 'Previous dev record'
 $oldName = 'Previous Dev release name'
 $output = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory)
 New-Item -ItemType Directory -Path $output -Force | Out-Null
@@ -61,10 +59,10 @@ function New-Fixture([string] $Case, [switch] $First) {
     if (-not $First) {
         $release = [pscustomobject] @{
             id = 1234; tag_name = 'dev'; target_commitish = $oldCommit; prerelease = $true
-            draft = $false; name = $oldName; body = $oldRecord; assets = @()
+            draft = $false; name = $oldName; body = ''; assets = @()
         }
         $id = 100
-        foreach ($name in $names) {
+        foreach ($name in $oldNames) {
             $text = "old $name"
             $hash = [Security.Cryptography.SHA256]::Create()
             try {
@@ -76,6 +74,14 @@ function New-Fixture([string] $Case, [switch] $First) {
                 id = $id; name = $name; size = $bytes.Length; digest = $digest; state = 'uploaded'
             }
         }
+        $record = [ordered] @{ schema = 1; version = '0.1.0'; commit = $oldCommit }
+        foreach ($index in 0..1) {
+            $asset = $release.assets[$index]
+            $key = @('installer', 'source')[$index]
+            $record[$key] = @{ name = $asset.name; assetId = $asset.id; size = $asset.size; digest = $asset.digest }
+        }
+        $script:oldRecord = "<!-- solstice-dev-record`n$($record | ConvertTo-Json -Depth 4 -Compress)`n-->"
+        $release.body = $script:oldRecord
         $release.assets += [pscustomobject] @{
             id = 200; name = 'unrelated.txt'; size = 8; digest = 'sha256:unrelated'; state = 'uploaded'
         }
@@ -142,7 +148,7 @@ function Assert-Previous {
     $tag = Get-Content -Raw -LiteralPath $env:MOCK_GIT_STATE_FILE | ConvertFrom-Json
     if ($tag.tag -cne $oldCommit) { throw 'Previous tag changed.' }
     $id = 100
-    foreach ($name in $names) {
+    foreach ($name in $oldNames) {
         ++$id
         $item = @($state.release.assets | Where-Object { $_.name -ceq $name }) | Select-Object -First 1
         $hash = [Security.Cryptography.SHA256]::Create()
@@ -175,11 +181,10 @@ function Assert-New([string] $Target = $commit) {
                 -or $record.installer.digest -cne $item.digest -or $record.installer.size -ne $item.size)) {
             throw 'Installer record does not identify the canonical asset.'
         }
-        if ($name -ceq $names[1] -and ($record.source.name -cne $name `
-                -or $record.source.assetId -ne $item.id -or $record.source.digest -cne $item.digest `
-                -or $record.source.size -ne $item.size)) {
-            throw 'Source record does not identify the canonical asset.'
-        }
+    }
+    if ($record.PSObject.Properties['source'] -or
+            ($state.release.assets | Where-Object name -CEQ $legacySource)) {
+        throw 'Publication left the old source asset or metadata.'
     }
     if (@($state.release.assets | Where-Object { $_.name -like 'Solstice-dev-transaction-*' }).Count -ne 0) {
         throw 'Publication journal was not removed.'
@@ -231,6 +236,13 @@ function Get-ReadsAfterRename {
 }
 
 try {
+    $sourceNotes = Get-DevSourceNotes $commit $oldCommit $priorCommit
+    if (-not $sourceNotes.Contains("https://github.com/sabbour/solstice/archive/$commit.zip") `
+            -or -not $sourceNotes.Contains("https://github.com/juce-framework/JUCE/archive/$oldCommit.zip") `
+            -or -not $sourceNotes.Contains("https://github.com/doctest/doctest/archive/$priorCommit.zip") `
+            -or -not $sourceNotes.Contains("https://github.com/sabbour/solstice/blob/$commit/docs/VERSIONING.md#build-from-dev-source")) {
+        throw 'Dev source links do not identify the exact build inputs.'
+    }
     $workflow = Get-Content -Raw -LiteralPath (Join-Path $SourceDirectory '.github\workflows\dev-release.yml')
     if ($workflow -notmatch '(?ms)^on:\s*\r?\n  push:\s*\r?\n    branches:\s*\r?\n      - main\s*\r?\n  workflow_dispatch:' `
             -or $workflow -notmatch '(?ms)^concurrency:\s*\r?\n  group: dev-release\s*\r?\n  cancel-in-progress: false') {
@@ -341,7 +353,7 @@ try {
         if ($operation -eq 'upload') { Assert-Previous } else { Assert-Interrupted }
         Assert-Sentinels
     }
-    foreach ($operation in @("delete:$($names[0])", "rename:$($names[1])", 'edit:final', 'push')) {
+    foreach ($operation in @("delete:$($names[0])", "delete:$legacySource", "rename:$($names[0])", 'edit:final', 'push')) {
         New-Fixture ($operation.Replace(':','-'))
         if ($operation -ceq 'push') { $env:MOCK_GIT_FAILURE = $operation } else { $env:MOCK_GH_FAILURE = $operation }
         $failed = $false
@@ -350,7 +362,7 @@ try {
         Assert-Interrupted
         Invoke-Publish
         Assert-New
-        if ((Get-LogCount '^release upload dev ') -ne 2) { throw 'Retry did not reuse staged uploads.' }
+        if ((Get-LogCount '^release upload dev ') -ne 1) { throw 'Retry did not reuse the staged installer.' }
     }
     New-Fixture 'first' -First
     $env:MOCK_GH_FAILURE = "rename:$($names[0])"
@@ -358,9 +370,9 @@ try {
     if (-not (Read-Fixture).release.draft) { throw 'An incomplete first release was public.' }
     Invoke-Publish
     Assert-New
-    if ((Read-Fixture).release.assets.Count -ne 2) { throw 'First Dev release has unexpected files.' }
+    if (@((Read-Fixture).release.assets).Count -ne 1) { throw 'First Dev release has unexpected files.' }
     New-Fixture 'bad-digest'
-    $env:MOCK_GH_BAD_DIGEST = "Solstice-dev-source-$commit.zip"
+    $env:MOCK_GH_BAD_DIGEST = "Solstice-dev-windows-x64-setup-$commit.exe"
     $failed = $false
     try { Invoke-Publish } catch { $failed = $_.Exception.Message -match 'does not match' }
     if (-not $failed) { throw 'Incorrect GitHub digest was accepted.' }
@@ -378,13 +390,13 @@ try {
     Invoke-Publish
     Assert-New
     Invoke-Publish
-    if ((Get-LogCount '^release upload dev ') -ne 2) { throw 'Unchanged run uploaded duplicate assets.' }
+    if ((Get-LogCount '^release upload dev ') -ne 1) { throw 'Unchanged run uploaded another installer.' }
     Set-LocalArtifacts $priorCommit
     [IO.File]::WriteAllText($env:MOCK_GIT_STATE_FILE, (@{ main = $priorCommit; tag = $commit } | ConvertTo-Json))
     Invoke-Publish $priorCommit
     Assert-New $priorCommit
     $remaining = (Read-Fixture).release.assets
-    if ($remaining.Count -ne 104 -or (Compare-Object @($backlog.name + $names + 'unrelated.txt') $remaining.name)) {
+    if ($remaining.Count -ne 103 -or (Compare-Object @($backlog.name + $names + 'unrelated.txt') $remaining.name)) {
         throw 'Successive releases changed the backlog or left new backups.'
     }
     Write-Host "Passed $script:caseCount Dev publication fixture cases."

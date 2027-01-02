@@ -118,7 +118,6 @@ jobs:
         with:
           subject-path: |
             release/*.exe
-            release/Solstice-dev-source.zip
             release/manifest.json
 
   publish-dev:

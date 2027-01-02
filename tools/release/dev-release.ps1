@@ -599,6 +599,22 @@ function Get-DevInstallerRecord {
     }
 }
 
+function Get-DevSourceNotes([string] $Commit, [string] $JuceCommit, [string] $DoctestCommit) {
+    foreach ($revision in @($Commit, $JuceCommit, $DoctestCommit)) {
+        if ($revision -cnotmatch '^[0-9a-f]{40}$') {
+            throw 'Dev source links require full commit IDs.'
+        }
+    }
+    return @"
+[Solstice source for this installer](https://github.com/sabbour/solstice/archive/$Commit.zip)
+
+[JUCE source](https://github.com/juce-framework/JUCE/archive/$JuceCommit.zip) includes the VST3 SDK.
+[doctest source](https://github.com/doctest/doctest/archive/$DoctestCommit.zip) provides the test framework.
+
+[Windows build instructions](https://github.com/sabbour/solstice/blob/$Commit/docs/VERSIONING.md#build-from-dev-source)
+"@
+}
+
 function Add-FinalDevRecord {
     param(
         [Parameter(Mandatory)]
@@ -611,9 +627,7 @@ function Add-FinalDevRecord {
         [string] $Commit,
 
         [Parameter(Mandatory)]
-        [pscustomobject] $Installer,
-
-        [pscustomobject] $Source
+        [pscustomobject] $Installer
     )
 
     $record = [ordered] @{
@@ -625,14 +639,6 @@ function Add-FinalDevRecord {
             assetId = $Installer.assetId
             size = $Installer.size
             digest = $Installer.digest
-        }
-    }
-    if ($null -ne $Source) {
-        $record.source = [ordered] @{
-            name = $Source.name
-            assetId = $Source.assetId
-            size = $Source.size
-            digest = $Source.digest
         }
     }
     $recordJson = $record | ConvertTo-Json -Compress -Depth 4
@@ -664,8 +670,8 @@ function Get-ReleaseNames([string] $Version) {
         "Solstice-$Version-windows-x64-setup.exe.sha256"
         "Solstice-$Version-windows-x64.zip"
         "Solstice-$Version-windows-x64.zip.sha256"
+        "Solstice-$Version-source.zip"
     }
-    "Solstice-$Version-source.zip"
 }
 
 function Publish-DevRelease {
@@ -714,7 +720,7 @@ function Publish-DevRelease {
     $canonicalNames = @(Get-ReleaseNames dev)
     $artifacts = @(
         foreach ($name in $canonicalNames) {
-            $staged = $name -replace '(\.exe|\.zip)$', "-$Commit`$1"
+            $staged = $name -replace '\.exe$', "-$Commit.exe"
             $path = Join-Path $OutputDirectory $name
             $existing = Get-DevAsset -Release $release -Name $staged
             if ($null -ne $existing -and -not (Test-ReleaseAssetMatchesFile $existing $path)) {
@@ -745,11 +751,6 @@ function Publish-DevRelease {
             assetId = $installer.id
             size = $installer.size
             digest = $installer.digest
-        }) -Source ([pscustomobject] @{
-            name = $artifacts[1].canonical
-            assetId = $artifacts[1].new.id
-            size = $artifacts[1].new.size
-            digest = $artifacts[1].new.digest
         })
     $finalNotesPath = Join-Path $stage 'Solstice-dev-release-notes-final.md'
     Write-DevText -Path $finalNotesPath -Text $finalNotes
@@ -762,8 +763,10 @@ function Publish-DevRelease {
     }
     $release = Get-DevReleaseById -ReleaseId $releaseId
     $tag = Get-DevTag -RepositoryRoot $RepositoryRoot
+    $legacySourceName = 'Solstice-dev-source.zip'
     $ready = (Test-DevRecord -Release $release -State $finalState) `
-        -and $tag.ref -ceq $Commit
+        -and $tag.ref -ceq $Commit `
+        -and $null -eq (Get-DevAsset -Release $release -Name $legacySourceName)
     foreach ($entry in $artifacts) {
         $current = Get-DevAsset -Release $release -Name $entry.canonical
         if ($null -eq $current -or [int64] $current.id -ne [int64] $entry.new.id `
@@ -788,6 +791,12 @@ function Publish-DevRelease {
             }
         } else {
             $pending = $initial
+        }
+        $release = Get-DevReleaseById -ReleaseId $releaseId
+        if (-not (Test-DevRecord $release $pending)) { throw 'The Dev record changed during replacement.' }
+        $legacySource = Get-DevAsset -Release $release -Name $legacySourceName
+        if ($null -ne $legacySource) {
+            Remove-UnreferencedReleaseAsset -Release $release -Asset $legacySource
         }
         foreach ($entry in $artifacts) {
             $release = Get-DevReleaseById -ReleaseId $releaseId
@@ -820,6 +829,9 @@ function Publish-DevRelease {
             }
         }
         $release = Get-DevReleaseById -ReleaseId $releaseId
+        if ($null -ne (Get-DevAsset -Release $release -Name $legacySourceName)) {
+            throw 'The obsolete Dev source archive is still present.'
+        }
         foreach ($entry in $artifacts) {
             $current = Get-DevAsset -Release $release -Name $entry.canonical
             Assert-DevAssetIdentity -Asset $current -Expected $entry.new

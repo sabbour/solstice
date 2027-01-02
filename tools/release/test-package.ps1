@@ -64,6 +64,15 @@ if ($DevBuild) {
     if ($notes -notmatch "Commit: $commit") {
         throw 'The dev release notes do not identify the packaged commit.'
     }
+    if (-not $notes.Contains('[Download the source code (ZIP)](https://github.com/sabbour/solstice/archive/refs/tags/dev.zip)')) {
+        throw 'The dev release notes do not link to the GitHub tag archive.'
+    }
+    if (-not $notes.Contains("https://github.com/sabbour/solstice/archive/$commit.zip") `
+            -or $notes -cnotmatch 'https://github\.com/juce-framework/JUCE/archive/[0-9a-f]{40}\.zip' `
+            -or $notes -cnotmatch 'https://github\.com/doctest/doctest/archive/[0-9a-f]{40}\.zip' `
+            -or $notes.Contains('Solstice-dev-source.zip')) {
+        throw 'The dev release notes do not identify the exact installer source and dependency revisions.'
+    }
 }
 
 foreach ($checksum in ($expectedArtifacts | Where-Object { $_.EndsWith('.sha256') })) {

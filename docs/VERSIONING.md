@@ -101,9 +101,35 @@ The local publisher signs the app, helpers, VST3 binary, and installer. It verif
 
 The GitHub `dev` prerelease tracks the latest built commit on `main`. The Dev workflow runs a decision on every push to `main` inside the publication queue. It builds `x64-release` and runs its tests when changes need a build. A manual run from `main` always builds and stages that commit without publication.
 
-The decision skips a build only when the public release, Dev tag, updater record, installer and source identities agree. It compares the published commit with the push commit. It skips for the root README and Markdown pages under `docs/site`. It builds for site configuration, unknown history, incomplete releases, missing source identity, or any other change. It skips an older queued push when Git proves that the push is an ancestor of current `main`. The publisher still checks the latest `main` before it changes the release.
+The decision skips a build when the public release, Dev tag, updater record and installer identity agree. It compares the published commit with the push commit. It skips for the root README and Markdown pages under `docs/site`. It builds for site configuration, unknown history, incomplete releases, or any other change. It skips an older queued push when Git proves that the push is an ancestor of current `main`. The publisher still checks the latest `main` before it changes the release.
 
-Dev publishes only `Solstice-dev-windows-x64-setup.exe` and `Solstice-dev-source.zip`. Dev packaging creates no portable ZIP or checksum file. The updater checks the GitHub installer ID, size and digest against the release record. The record also binds the source archive ID, size and digest to the packaged commit. Older records without source identity cause a build. The release notes name the packaged commit. The package and app keep their version from `package.json`. Dev builds use commit-based notes instead of a changelog section.
+Dev uploads only `Solstice-dev-windows-x64-setup.exe`. GitHub creates the source downloads for the rolling `dev` tag. Dev packaging creates no portable ZIP or checksum file. The updater checks the GitHub installer ID, size and digest against the release record. The build decision ignores legacy source metadata. The package and app keep their version from `package.json`. Dev builds use commit-based notes instead of a changelog section.
+
+### Build from Dev source
+
+Use the commit-specific links in the release notes or in the installed `THIRD_PARTY_NOTICES.md`. The rolling tag can move after you download an installer. The links identify the Solstice, JUCE and doctest revisions for that installer. JUCE contains the VST3 SDK.
+
+Install Git, Visual Studio 2022 Build Tools with the C++ workload, and Python 3 on `PATH`. Extract the Solstice archive. Extract JUCE and doctest into `_deps\juce-src` and `_deps\doctest-src` inside the extracted Solstice folder. Run these commands from that folder:
+
+```powershell
+$root = (Get-Location).Path
+.\tools\dev.ps1 configure -Preset x64-release -ConfigureArgs @(
+    "-DFETCHCONTENT_SOURCE_DIR_JUCE=$root\_deps\juce-src",
+    "-DFETCHCONTENT_SOURCE_DIR_DOCTEST=$root\_deps\doctest-src"
+)
+.\tools\dev.ps1 build -Preset x64-release
+.\tools\dev.ps1 test -Preset x64-release
+```
+
+The commit's `CMakeLists.txt` pins the ONNX Runtime and WebView2 packages by version and hash. The build downloads those packages. The repository contains the Windows installer recipe in `tools/release/solstice.iss`.
+
+The Windows packaging scripts stamp the build from Git. To recreate an installer, check out the linked Solstice commit in Git. Check out the linked JUCE and doctest commits in the dependency directories instead of extracting their ZIP files. Install Inno Setup 6 and set `SOLSTICE_BUILD_CHANNEL` to `Dev` before configure. After the build, run this command to package without publishing:
+
+```powershell
+.\tools\release\test-package.ps1 -BuildDirectory build\x64-release -ReleaseTag dev -DevBuild -OutputDirectory release
+```
+
+The former Dev ZIP bundled Solstice, JUCE, doctest, and build instructions. The separate links depend on the upstream projects keeping those revisions available. Before enabling the new publication, confirm that this source delivery meets the corresponding-source requirements for the distributed binaries.
 
 The pull request workflow is named `Build and test Solstice` and uses `.github/workflows/build-and-test.yml`. Its `PR build gate` runs for each pull request. A verified documentation-only change skips the Windows build and passes the gate. A failed or cancelled required build fails the gate.
 
@@ -124,9 +150,9 @@ Release builds stamp the standalone executable with `Stable`, `Dev`, or `Local`,
 
 The local publisher signs and verifies the app, helpers, VST3 binary, and installer before it reads the remote release. `-SkipBuild` still packages and signs. A signing or verification error stops publication.
 
-The first Dev release stays a draft until both files and the tag agree. The publisher stages the installer and source under commit-qualified names and checks their GitHub IDs, sizes and digests. It rechecks `origin/main` and removes the old update offer before it replaces a file. It deletes only the old canonical IDs that need replacement, renames the staged files, moves the tag and writes the final record. It leaves historical uploads alone. A legacy transaction marker stops publication for inspection.
+The first Dev release stays a draft until the installer and tag agree. The publisher stages the installer under a commit-qualified name and checks its GitHub ID, size and digest. It rechecks `origin/main` and removes the old update offer before it replaces the installer. The next eligible publication also removes the old canonical Dev source ZIP. The publisher moves the tag and writes the final record. It leaves historical uploads alone. A legacy transaction marker stops publication for inspection.
 
-There are no backups, transaction journals or rollback. A failed replacement can leave a missing link or incomplete release. Do not install from it. Inspect the failed run, the `dev` tag and both asset IDs. Retry the failed job while its commit is the tip of `main`, or publish the next eligible push. The publisher reuses matching files and finishes the update. Review abandoned staging files separately. Never delete uploads by name pattern.
+There are no backups, transaction journals or rollback. A failed replacement can leave a missing link or incomplete release. Do not install from it. Inspect the failed run, the `dev` tag and the installer ID. Retry the failed job while its commit is the tip of `main`, or publish the next eligible push. The publisher reuses a matching installer and finishes the update. Review abandoned staging files separately. Never delete uploads by name pattern.
 
 The publisher retries explicit transport failures for release reads and asset renames, up to three attempts each.
 After an ambiguous rename, it reads the exact asset ID and target name before it repeats the rename.
