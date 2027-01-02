@@ -10,6 +10,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: repository-checks-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   generated-views:
     name: Generated views
