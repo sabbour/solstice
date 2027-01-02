@@ -12,6 +12,10 @@ on:
 permissions:
   contents: read
 
+env:
+  SOLSTICE_SIGNING: unsigned
+  SOLSTICE_WINDOWS_PUBLISH: ${{ vars.SOLSTICE_WINDOWS_PUBLISH }}
+
 concurrency:
   group: dev-release
   cancel-in-progress: false
@@ -20,27 +24,17 @@ jobs:
   build-dev:
     if: github.ref == 'refs/heads/main'
     runs-on: windows-2022
+    outputs:
+      manifest: ${{ steps.stage.outputs.manifest }}
+      artifact: ${{ steps.upload.outputs.artifact-id }}
     steps:
       - name: Check out source
         uses: actions/checkout@v5
         with:
           fetch-depth: 0
+          persist-credentials: false
 
-      - name: Install Inno Setup if needed
-        shell: pwsh
-        run: |
-          $paths = @(
-            "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
-            "${env:ProgramFiles}\Inno Setup 6\ISCC.exe"
-            "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe"
-          )
-          if (-not (Get-Command iscc -ErrorAction SilentlyContinue) `
-              -and -not ($paths | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf })) {
-            choco install innosetup -y --no-progress
-            if ($LASTEXITCODE -ne 0) {
-              throw "Inno Setup installation failed with exit code $LASTEXITCODE."
-            }
-          }
+      - uses: ./.github/actions/inno-setup
 
       - name: Check SVG assets
         shell: pwsh
@@ -62,9 +56,71 @@ jobs:
             -DevBuild `
             -OutputDirectory release
 
+      - id: stage
+        shell: pwsh
+        run: ./tools/release/windows-artifacts.ps1 Stage Dev
+
       - name: Upload staged dev artifacts
+        id: upload
         uses: actions/upload-artifact@v5
         with:
-          name: solstice-dev
+          name: solstice-dev-${{ github.run_attempt }}
           path: release
           if-no-files-found: error
+          compression-level: 0
+
+  attest-dev:
+    needs: build-dev
+    if: >-
+      github.repository == 'sabbour/solstice' && github.event_name == 'push' &&
+      github.ref == 'refs/heads/main' && !github.event.deleted &&
+      vars.SOLSTICE_WINDOWS_PUBLISH == 'enabled'
+    runs-on: windows-2022
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v5
+        with:
+          artifact-ids: ${{ needs.build-dev.outputs.artifact }}
+          merge-multiple: true
+          path: release
+      - shell: pwsh
+        env:
+          EXPECTED_MANIFEST: ${{ needs.build-dev.outputs.manifest }}
+        run: ./tools/release/windows-artifacts.ps1 Verify Dev
+      - uses: actions/attest-build-provenance@v3
+        with:
+          subject-path: |
+            release/*.exe
+            release/Solstice-dev-source.zip
+            release/manifest.json
+
+  publish-dev:
+    needs: [build-dev, attest-dev]
+    if: >-
+      github.repository == 'sabbour/solstice' && github.event_name == 'push' &&
+      github.ref == 'refs/heads/main' && !github.event.deleted &&
+      vars.SOLSTICE_WINDOWS_PUBLISH == 'enabled'
+    environment: windows-dev
+    runs-on: windows-2022
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v5
+        with:
+          artifact-ids: ${{ needs.build-dev.outputs.artifact }}
+          merge-multiple: true
+          path: release
+      - shell: pwsh
+        env:
+          EXPECTED_MANIFEST: ${{ needs.build-dev.outputs.manifest }}
+          GH_TOKEN: ${{ github.token }}
+        run: ./tools/release/windows-artifacts.ps1 Publish Dev

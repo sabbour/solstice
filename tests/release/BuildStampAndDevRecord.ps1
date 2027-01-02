@@ -71,8 +71,6 @@ $installerPath = Join-Path $OutputDirectory 'Solstice-dev-windows-x64-setup.exe'
 $digest = "sha256:$(Get-Sha256File -Path $installerPath)"
 $size = (Get-Item -LiteralPath $installerPath).Length
 $stagedInstallerName = "Solstice-dev-windows-x64-setup-$commit.exe"
-$stagedChecksumName = "$stagedInstallerName.sha256"
-$stagedChecksumContent = "$(Get-Sha256File -Path $installerPath)  Solstice-dev-windows-x64-setup.exe"
 $asset = [ordered] @{
     id = 906588174
     name = $stagedInstallerName
@@ -81,23 +79,13 @@ $asset = [ordered] @{
     digest = $digest
     state = 'uploaded'
 }
-$mockChecksumPath = Join-Path $OutputDirectory 'mock-staged-checksum.sha256'
-Set-Content -LiteralPath $mockChecksumPath `
-    -Value $stagedChecksumContent -Encoding ascii
-$checksumAsset = [ordered] @{
-    id = 906588175
-    name = $stagedChecksumName
-    size = (Get-Item -LiteralPath $mockChecksumPath).Length
-    digest = "sha256:$(Get-Sha256File -Path $mockChecksumPath)"
-    state = 'uploaded'
-}
 $release = [ordered] @{
     id = 1234
     tag_name = 'dev'
     target_commitish = $commit
     prerelease = $true
     draft = $true
-    assets = @($asset, $checksumAsset)
+    assets = @($asset)
 }
 
 $fixtureDirectory = Join-Path $SourceDirectory 'tests\release\fixtures'
@@ -179,6 +167,7 @@ try {
         }
     )
     foreach ($case in $badCases) {
+        $case.release.id = 1234
         $env:MOCK_GH_RELEASE_JSON = $case.release | ConvertTo-Json -Compress -Depth 5
         $rejected = $false
         try {
@@ -220,262 +209,6 @@ try {
     }
     $env:SOLSTICE_BUILD_CHANNEL = $oldChannel
 
-    $notesPath = Join-Path $OutputDirectory 'Solstice-dev-release-notes.md'
-    Set-Content -LiteralPath $notesPath -Value 'Rolling development build from main.'
-    foreach ($artifactName in @(
-        'Solstice-dev-windows-x64.zip'
-        'Solstice-dev-windows-x64.zip.sha256'
-        'Solstice-dev-source.zip'
-    )) {
-        Set-Content -LiteralPath (Join-Path $OutputDirectory $artifactName) `
-            -Value 'fixture'
-    }
-    Set-Content -LiteralPath (Join-Path $OutputDirectory 'Solstice-dev-windows-x64-setup.exe.sha256') `
-        -Value $stagedChecksumContent -Encoding ascii
-    $env:MOCK_GIT_COMMIT = $commit
-    $ghLog = Join-Path $OutputDirectory 'gh.log'
-    $gitLog = Join-Path $OutputDirectory 'git.log'
-    $env:MOCK_GH_LOG = $ghLog
-    $env:MOCK_GIT_LOG = $gitLog
-    $env:MOCK_GIT_DEV_COMMIT = $commit
-    $env:MOCK_GH_UPLOAD_FAIL = '0'
-
-    $env:MOCK_GH_RELEASE_EXISTS = '0'
-    $releaseCreateState = Join-Path $OutputDirectory 'release-created.state'
-    Remove-Item -LiteralPath $releaseCreateState -Force -ErrorAction SilentlyContinue
-    $env:MOCK_GH_RELEASE_CREATE_STATE = $releaseCreateState
-    $firstRelease = $release | ConvertTo-Json -Compress -Depth 5 |
-        ConvertFrom-Json
-    $firstRelease.draft = $true
-    $env:MOCK_GH_RELEASE_JSON = $firstRelease | ConvertTo-Json -Compress -Depth 5
-    Remove-Item -LiteralPath $ghLog -Force -ErrorAction SilentlyContinue
-    Publish-DevRelease `
-        -RepositoryRoot $SourceDirectory `
-        -OutputDirectory $OutputDirectory `
-        -Commit $commit
-    $firstLog = @(Get-Content -LiteralPath $ghLog)
-    $createIndex = [Array]::FindIndex(
-        $firstLog, [Predicate[string]] {
-            param($Line) $Line -match '^release create .* --draft$'
-        })
-    $uploadIndex = [Array]::IndexOf($firstLog, (
-        $firstLog | Where-Object { $_ -match '^release upload ' } |
-            Select-Object -First 1))
-    $publishIndex = [Array]::FindIndex(
-        $firstLog, [Predicate[string]] {
-            param($Line) $Line -match '^release edit .* --draft=false$'
-        })
-    if ($createIndex -lt 0 -or $uploadIndex -le $createIndex `
-            -or $publishIndex -le $uploadIndex) {
-        throw 'The first dev release was not bound as a draft before publication.'
-    }
-    if (@($firstLog | Where-Object {
-        $_ -match 'api repos/sabbour/solstice/releases/1234'
-    }).Count -eq 0) {
-        throw 'The first draft release was not verified by release ID.'
-    }
-
-    $env:MOCK_GH_RELEASE_EXISTS = '1'
-    $existingRelease = $release | ConvertTo-Json -Compress -Depth 5 |
-        ConvertFrom-Json
-    $existingRelease.draft = $false
-    $existingRelease.assets = @(
-        [ordered] @{
-            id = 900000001
-            name = 'Solstice-dev-windows-x64-setup.exe'
-            size = $asset.size
-            digest = 'sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'
-            state = 'uploaded'
-        }
-        [ordered] @{
-            id = 900000002
-            name = 'Solstice-dev-windows-x64-setup.exe.sha256'
-            size = 10
-            digest = 'sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc'
-            state = 'uploaded'
-        }
-        $asset
-        $checksumAsset
-    )
-    $env:MOCK_GH_RELEASE_JSON = $existingRelease |
-        ConvertTo-Json -Compress -Depth 5
-    Remove-Item -LiteralPath $ghLog -Force -ErrorAction SilentlyContinue
-    Publish-DevRelease `
-        -RepositoryRoot $SourceDirectory `
-        -OutputDirectory $OutputDirectory `
-        -Commit $commit
-    $existingLog = @(Get-Content -LiteralPath $ghLog)
-    if (@($existingLog | Where-Object {
-        $_ -match '(?<![=])--draft(?![=])'
-    }).Count -ne 0) {
-        throw 'The existing dev release was made into a draft.'
-    }
-    if (@($existingLog | Where-Object {
-        $_ -match '^release edit .*--draft=false'
-    }).Count -ne 1) {
-        throw 'The published dev release did not confirm --draft=false.'
-    }
-    $uploadIndex = [Array]::IndexOf($existingLog, (
-        $existingLog | Where-Object { $_ -match '^release upload ' } |
-            Select-Object -First 1))
-    $finalEditIndex = [Array]::FindIndex(
-        $existingLog,
-        [Predicate[string]] {
-            param($Line) $Line -match '^release edit .*--notes-file'
-        })
-    if ($uploadIndex -lt 0 -or $finalEditIndex -le $uploadIndex) {
-        throw 'The existing dev record was not replaced after asset binding.'
-    }
-    $oldRenameIndex = [Array]::FindIndex(
-        $existingLog,
-        [Predicate[string]] {
-            param($Line) $Line -match 'api --method PATCH .*releases/assets/900000001 .*name=.*previous-900000001'
-        })
-    $newRenameIndex = [Array]::FindIndex(
-        $existingLog,
-        [Predicate[string]] {
-            param($Line) $Line -match 'api --method PATCH .*releases/assets/906588174 .*name=Solstice-dev-windows-x64-setup\.exe'
-        })
-    $oldChecksumRenameIndex = [Array]::FindIndex(
-        $existingLog,
-        [Predicate[string]] {
-            param($Line) $Line -match 'api --method PATCH .*releases/assets/900000002 .*previous-900000002'
-        })
-    $newChecksumRenameIndex = [Array]::FindIndex(
-        $existingLog,
-        [Predicate[string]] {
-            param($Line) $Line -match 'api --method PATCH .*releases/assets/906588175 .*name=Solstice-dev-windows-x64-setup\.exe\.sha256'
-        })
-    $canonicalEditIndex = [Array]::FindLastIndex(
-        $existingLog,
-        [Predicate[string]] {
-            param($Line) $Line -match '^release edit .*--notes-file'
-        })
-    $finalEditCount = @($existingLog |
-        Where-Object { $_ -match '^release edit .*--notes-file' }).Count
-    if ($finalEditCount -ne 1 `
-            -or $oldRenameIndex -lt $uploadIndex `
-            -or $newRenameIndex -le $oldRenameIndex `
-            -or $oldChecksumRenameIndex -le $newRenameIndex `
-            -or $newChecksumRenameIndex -le $oldChecksumRenameIndex `
-            -or $canonicalEditIndex -le $newChecksumRenameIndex) {
-        throw 'The Dev installer transition did not use one final metadata edit.'
-    }
-
-    $existingRelease.assets = @(
-        [ordered] @{
-            id = 900000001
-            name = 'Solstice-dev-windows-x64-setup.exe'
-            size = $asset.size
-            digest = 'sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'
-            state = 'uploaded'
-        }
-        [ordered] @{
-            id = 900000002
-            name = 'Solstice-dev-windows-x64-setup.exe.sha256'
-            size = 10
-            digest = 'sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc'
-            state = 'uploaded'
-        }
-    )
-    $env:MOCK_GH_RELEASE_JSON = $existingRelease |
-        ConvertTo-Json -Compress -Depth 5
-    $env:MOCK_GH_INSTALLER_UPLOAD_FAIL = '1'
-    $env:MOCK_GIT_DEV_COMMIT = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
-    Remove-Item -LiteralPath $ghLog -Force -ErrorAction SilentlyContinue
-    Remove-Item -LiteralPath $gitLog -Force -ErrorAction SilentlyContinue
-    $uploadFailed = $false
-    try {
-        Publish-DevRelease `
-            -RepositoryRoot $SourceDirectory `
-            -OutputDirectory $OutputDirectory `
-            -Commit $commit
-    } catch {
-        $uploadFailed = $_.Exception.Message -match 'Cannot upload'
-    }
-    $failureLog = @(Get-Content -LiteralPath $ghLog)
-    $failureGitLog = if (Test-Path -LiteralPath $gitLog) {
-        @(Get-Content -LiteralPath $gitLog)
-    } else {
-        @()
-    }
-    if (-not $uploadFailed `
-            -or @($failureLog | Where-Object {
-                $_ -match '^release edit .*Solstice-dev-release-notes-final\.md'
-            }).Count -ne 0 `
-            -or @($failureGitLog | Where-Object {
-                $_ -match '\spush\s'
-            }).Count -ne 0) {
-        throw 'A failed upload published a final dev record.'
-    }
-    if (@($failureLog | Where-Object {
-        $_ -match 'release upload dev .*Solstice-dev-windows-x64-setup\.exe(?:\s|$)'
-    }).Count -ne 0 `
-            -or @($failureLog | Where-Object {
-                $_ -match 'release upload dev .*Solstice-dev-windows-x64-setup-' `
-                    -and $_ -match '--clobber'
-            }).Count -ne 0) {
-        throw 'The staged dev installer replaced the current installer.'
-    }
-
-    $existingRelease.draft = $true
-    $env:MOCK_GH_RELEASE_JSON = $existingRelease |
-        ConvertTo-Json -Compress -Depth 5
-    $env:MOCK_GH_INSTALLER_UPLOAD_FAIL = '0'
-    $env:MOCK_GH_VERIFY_AFTER_UPLOAD_FAIL = '1'
-    $stagedState = Join-Path $OutputDirectory 'staged-upload.state'
-    Remove-Item -LiteralPath $stagedState -Force -ErrorAction SilentlyContinue
-    Remove-Item -LiteralPath "$stagedState.verify-failed" `
-        -Force -ErrorAction SilentlyContinue
-    $env:MOCK_GH_STAGED_STATE_FILE = $stagedState
-    $env:MOCK_GH_STAGED_NAME = $stagedInstallerName
-    $env:MOCK_GH_STAGED_SIZE = [string] $size
-    $env:MOCK_GH_STAGED_DIGEST = $digest
-    $env:MOCK_GH_STAGED_CHECKSUM_SIZE = [string] $checksumAsset.size
-    $env:MOCK_GH_STAGED_CHECKSUM_DIGEST = $checksumAsset.digest
-    Remove-Item -LiteralPath $ghLog -Force -ErrorAction SilentlyContinue
-    Remove-Item -LiteralPath $gitLog -Force -ErrorAction SilentlyContinue
-    $interrupted = $false
-    try {
-        Publish-DevRelease `
-            -RepositoryRoot $SourceDirectory `
-            -OutputDirectory $OutputDirectory `
-            -Commit $commit
-    } catch {
-        $interrupted = $_.Exception.Message -match 'Cannot read dev release|uploaded dev release'
-    }
-    $interruptedLog = @(Get-Content -LiteralPath $ghLog)
-    $interruptedGitLog = if (Test-Path -LiteralPath $gitLog) {
-        @(Get-Content -LiteralPath $gitLog)
-    } else {
-        @()
-    }
-    if (-not $interrupted `
-            -or @($interruptedLog |
-                Where-Object { $_ -match '^release edit ' }).Count -ne 0 `
-            -or @($interruptedGitLog |
-                Where-Object { $_ -match '\spush\s' }).Count -ne 0) {
-        throw 'A failure after staged upload mutated release metadata.'
-    }
-
-    Remove-Item -LiteralPath $ghLog -Force -ErrorAction SilentlyContinue
-    Remove-Item -LiteralPath $gitLog -Force -ErrorAction SilentlyContinue
-    Publish-DevRelease `
-        -RepositoryRoot $SourceDirectory `
-        -OutputDirectory $OutputDirectory `
-        -Commit $commit
-    $retryLog = @(Get-Content -LiteralPath $ghLog)
-    $retryStagedUploads = @($retryLog |
-        Where-Object {
-            $_ -match 'release upload dev .*Solstice-dev-windows-x64-setup-' `
-                -and $_ -notmatch '--clobber'
-        })
-    if ($retryStagedUploads.Count -ne 0 `
-            -or @($retryLog |
-                Where-Object { $_ -match '^release edit .*--draft=false' }).Count -ne 1) {
-        throw 'A retry did not reuse the staged Dev installer.'
-    }
-
     $publishDev = Get-Content -Raw -LiteralPath (
         Join-Path $SourceDirectory 'tools\release\publish-dev.ps1')
     $publishStable = Get-Content -Raw -LiteralPath (
@@ -486,9 +219,18 @@ try {
         Join-Path $SourceDirectory '.github\workflows\release.yml')
     if ($publishDev -notmatch '(?m)^\s*-Sign\s*$' `
             -or $publishStable -notmatch '(?m)^\s*-Sign\s*$' `
-            -or $devWorkflow -match 'contents:\s*write|publish-dev\.ps1' `
-            -or $stableWorkflow -match 'gh release (create|edit|upload)') {
-        throw 'Hosted workflows can publish unsigned release artifacts.'
+            -or $devWorkflow -match 'publish-dev\.ps1' `
+            -or $stableWorkflow -match 'publish-release\.ps1') {
+        throw 'Keep the signed local publishers separate from hosted promotion.'
+    }
+    foreach ($workflow in @($devWorkflow, $stableWorkflow)) {
+        if ($workflow -match 'pull_request|release:\s*\n\s*types:' `
+                -or [regex]::Matches($workflow, 'contents:\s*write').Count -ne 1 `
+                -or $workflow -notmatch '(?s)  publish-(dev|stable):.*?needs: \[build-\w+, attest-\1\].*?github.repository == ''sabbour/solstice'' && github.event_name == ''push''.*?vars.SOLSTICE_WINDOWS_PUBLISH == ''enabled''.*?environment: windows-\1.*?contents: write' `
+                -or $workflow -notmatch 'SOLSTICE_SIGNING: unsigned' `
+                -or $workflow -notmatch 'actions/attest-build-provenance@') {
+            throw 'Unexpected Windows publication trigger, signing policy or permissions.'
+        }
     }
 
     $env:MOCK_GIT_STABLE_TAG = 'v9.8.7'
@@ -523,21 +265,6 @@ try {
     } else {
         $env:MOCK_GH_RELEASE_JSON = $oldResponse
     }
-    Remove-Item Env:MOCK_GH_LOG -ErrorAction SilentlyContinue
-    Remove-Item Env:MOCK_GIT_LOG -ErrorAction SilentlyContinue
-    Remove-Item Env:MOCK_GH_RELEASE_EXISTS -ErrorAction SilentlyContinue
-    Remove-Item Env:MOCK_GH_RELEASE_CREATE_STATE -ErrorAction SilentlyContinue
-    Remove-Item Env:MOCK_GH_UPLOAD_FAIL -ErrorAction SilentlyContinue
-    Remove-Item Env:MOCK_GH_INSTALLER_UPLOAD_FAIL -ErrorAction SilentlyContinue
-    Remove-Item Env:MOCK_GH_VERIFY_AFTER_UPLOAD_FAIL -ErrorAction SilentlyContinue
-    Remove-Item Env:MOCK_GH_STAGED_STATE_FILE -ErrorAction SilentlyContinue
-    Remove-Item Env:MOCK_GH_STAGED_NAME -ErrorAction SilentlyContinue
-    Remove-Item Env:MOCK_GH_STAGED_SIZE -ErrorAction SilentlyContinue
-    Remove-Item Env:MOCK_GH_STAGED_DIGEST -ErrorAction SilentlyContinue
-    Remove-Item Env:MOCK_GH_STAGED_CHECKSUM_SIZE -ErrorAction SilentlyContinue
-    Remove-Item Env:MOCK_GH_STAGED_CHECKSUM_DIGEST -ErrorAction SilentlyContinue
-    Remove-Item Env:MOCK_GIT_COMMIT -ErrorAction SilentlyContinue
-    Remove-Item Env:MOCK_GIT_DEV_COMMIT -ErrorAction SilentlyContinue
     Remove-Item Env:MOCK_GIT_STABLE_TAG -ErrorAction SilentlyContinue
     Remove-Item Env:MOCK_GIT_STABLE_TAG_COMMIT -ErrorAction SilentlyContinue
     Remove-Item Env:MOCK_GIT_STABLE_TAG_ANNOTATED -ErrorAction SilentlyContinue

@@ -7,6 +7,17 @@ function Invoke-MockGh {
     if ($env:MOCK_GH_LOG) {
         Add-Content -LiteralPath $env:MOCK_GH_LOG -Value ($Arguments -join ' ')
     }
+    if ($Arguments[0] -ceq 'api' -and $Arguments[1] -match 'releases/(\d+)/assets\?per_page=100(?:&page=(\d+))?$') {
+        $page = if ($Matches[2]) { [int] $Matches[2] } else { 1 }
+        $id = $Matches[1]
+        if ($env:MOCK_GH_STATE_FILE) {
+            $release = (Get-Content -Raw -LiteralPath $env:MOCK_GH_STATE_FILE | ConvertFrom-Json).release
+        } else {
+            $release = Invoke-MockGh -Arguments @('api', "repos/sabbour/solstice/releases/$id") | ConvertFrom-Json
+        }
+        ConvertTo-Json -InputObject @($release.assets | Select-Object -Skip (($page - 1) * 100) -First 100) -Compress -Depth 7
+        return
+    }
 
     if ($env:MOCK_GH_STATE_FILE) {
         $statePath = $env:MOCK_GH_STATE_FILE
@@ -86,12 +97,6 @@ function Invoke-MockGh {
             Write-Output ($state.release | ConvertTo-Json -Depth 12 -Compress)
             return
         }
-        if ($Arguments.Count -ge 3 -and $Arguments[0] -ceq 'api' `
-                -and $Arguments[1] -ceq '-H' -and $Arguments[2] -ceq 'Accept: application/octet-stream') {
-            $id = ($Arguments[3] -split '/')[-1]
-            Write-Output $state.contents.$id
-            return
-        }
         if ($Arguments.Count -ge 4 -and $Arguments[0] -ceq 'api' `
                 -and $Arguments[1] -ceq '--method' -and $Arguments[3] -match 'releases/assets/\d+$') {
             $id = [int64] (($Arguments[3] -split '/')[-1])
@@ -160,7 +165,7 @@ function Invoke-MockGh {
         if ($Arguments.Count -ge 3 -and $Arguments[0] -ceq 'release' `
                 -and $Arguments[1] -ceq 'edit') {
             $notes = $Arguments[[Array]::IndexOf($Arguments, '--notes-file') + 1]
-            $key = if ($notes -match 'restore') { 'restore' } else { 'final' }
+            $key = if ((Split-Path -Leaf $notes) -ceq 'pending.md') { 'pending' } else { 'final' }
             $fail = & $failure 'edit' $key
             $rule = & $transport 'edit' $key
             if ($null -ne $rule -and $rule.when -ceq 'before') { & $transportError $rule; return }
@@ -184,11 +189,6 @@ function Invoke-MockGh {
     }
 
     function Write-MockRelease {
-        if ($env:MOCK_GH_RELEASE_EXISTS -ceq '0' `
-                -and (-not $env:MOCK_GH_RELEASE_CREATE_STATE `
-                    -or -not (Test-Path -LiteralPath $env:MOCK_GH_RELEASE_CREATE_STATE))) {
-            return
-        }
         if ([string]::IsNullOrEmpty($env:MOCK_GH_RELEASE_JSON)) {
             throw 'MOCK_GH_RELEASE_JSON is not set.'
         }
@@ -202,167 +202,12 @@ function Invoke-MockGh {
                 $release | Add-Member -NotePropertyName $field -NotePropertyValue $value
             }
         }
-        if ($env:MOCK_GH_STAGED_STATE_FILE `
-                -and (Test-Path -LiteralPath $env:MOCK_GH_STAGED_STATE_FILE)) {
-            $failureMarker = "$env:MOCK_GH_STAGED_STATE_FILE.verify-failed"
-            if ($env:MOCK_GH_VERIFY_AFTER_UPLOAD_FAIL -ceq '1' `
-                    -and -not (Test-Path -LiteralPath $failureMarker)) {
-                Set-Content -LiteralPath $failureMarker -Value 'failed' -Encoding ascii
-                Write-Output 'verification lookup failed'
-                $global:LASTEXITCODE = 13
-                return
-            }
-            $staged = [ordered] @{
-                id = 906588174
-                name = $env:MOCK_GH_STAGED_NAME
-                size = [int64] $env:MOCK_GH_STAGED_SIZE
-                digest = $env:MOCK_GH_STAGED_DIGEST
-                state = 'uploaded'
-            }
-            $stagedChecksum = [ordered] @{
-                id = 906588175
-                name = "$env:MOCK_GH_STAGED_NAME.sha256"
-                size = [int64] $env:MOCK_GH_STAGED_CHECKSUM_SIZE
-                digest = $env:MOCK_GH_STAGED_CHECKSUM_DIGEST
-                state = 'uploaded'
-            }
-            if (@($release.assets | Where-Object { $_.name -ceq $staged.name }).Count -eq 0) {
-                $release.assets = @($release.assets) + @($staged)
-            }
-            if (@($release.assets | Where-Object { $_.name -ceq $stagedChecksum.name }).Count -eq 0) {
-                $release.assets = @($release.assets) + @($stagedChecksum)
-            }
-        }
-        if ($env:MOCK_GH_LOG -and (Test-Path -LiteralPath $env:MOCK_GH_LOG)) {
-            $id = 906588180
-            foreach ($line in Get-Content -LiteralPath $env:MOCK_GH_LOG) {
-                if ($line -match '^release upload dev (.+?)(?: --clobber)?$') {
-                    $path = $Matches[1]
-                    if (-not (Test-Path -LiteralPath $path)) { continue }
-                    $name = Split-Path -Leaf $path
-                    if ($name -match 'Solstice-dev-windows-x64-setup-[0-9a-f]{40}\.exe(?:\.sha256)?$' `
-                            -and ($env:MOCK_GH_INSTALLER_UPLOAD_FAIL -ceq '1' `
-                                -or ($env:MOCK_GH_STAGED_STATE_FILE `
-                                    -and (Test-Path -LiteralPath $env:MOCK_GH_STAGED_STATE_FILE)))) {
-                        continue
-                    }
-                    if (@($release.assets | Where-Object { $_.name -ceq $name }).Count) { continue }
-                    $hash = [Security.Cryptography.SHA256]::Create()
-                    try {
-                        $bytes = [IO.File]::ReadAllBytes($path)
-                        $digest = 'sha256:' + [BitConverter]::ToString($hash.ComputeHash($bytes)).Replace('-', '').ToLowerInvariant()
-                    } finally { $hash.Dispose() }
-                    $release.assets = @($release.assets) + @([pscustomobject] @{
-                        id = $id; name = $name; size = $bytes.Length; digest = $digest; state = 'uploaded'
-                    })
-                    ++$id
-                } elseif ($line -match '^api --method PATCH repos/sabbour/solstice/releases/assets/(\d+) -f name=(.+)$') {
-                    $assetId = [int64] $Matches[1]
-                    $name = $Matches[2]
-                    $item = @($release.assets | Where-Object { [int64] $_.id -eq $assetId }) |
-                        Select-Object -First 1
-                    if ($null -ne $item) { $item.name = $name }
-                } elseif ($line -match '^api --method DELETE repos/sabbour/solstice/releases/assets/(\d+)$') {
-                    $assetId = [int64] $Matches[1]
-                    $release.assets = @($release.assets | Where-Object { [int64] $_.id -ne $assetId })
-                } elseif ($line -match '^release edit dev .*--notes-file (\S+) .*--draft=(true|false)') {
-                    $notes = $Matches[1]
-                    $draft = $Matches[2]
-                    if ($line -match '--title (.+?) --notes-file ') {
-                        $release.name = $Matches[1]
-                    }
-                    $release.body = [IO.File]::ReadAllText($notes)
-                    $release.draft = $draft -ceq 'true'
-                    $release.target_commitish = $env:MOCK_GIT_COMMIT
-                }
-            }
-        }
         Write-Output ($release | ConvertTo-Json -Compress -Depth 7)
-    }
-
-    if ($Arguments.Count -eq 2 -and $Arguments[0] -ceq 'api' `
-            -and $Arguments[1] -ceq 'repos/sabbour/solstice/releases?per_page=100') {
-        "[$(& Write-MockRelease)]"
-        return
     }
 
     if ($Arguments.Count -eq 2 -and $Arguments[0] -ceq 'api' `
             -and $Arguments[1] -match 'repos/sabbour/solstice/releases/\d+$') {
         Write-MockRelease
-        return
-    }
-
-    if ($Arguments.Count -ge 3 -and $Arguments[0] -ceq 'api' `
-            -and $Arguments[1] -ceq '-H' -and $Arguments[2] -ceq 'Accept: application/octet-stream') {
-        $id = ($Arguments[3] -split '/')[-1]
-        $lines = @(Get-Content -LiteralPath $env:MOCK_GH_LOG)
-        $upload = @($lines | Where-Object { $_ -match 'release upload dev .*Solstice-dev-transaction-.*\.json$' }) |
-            Select-Object -Last 1
-        if ($upload) {
-            $path = ($upload -split 'release upload dev ', 2)[1]
-            Write-Output ([IO.File]::ReadAllText($path))
-            return
-        }
-        throw "Missing static fake journal $id."
-    }
-
-    if ($Arguments.Count -ge 4 -and $Arguments[0] -ceq 'api' `
-            -and $Arguments[1] -ceq '--method' -and $Arguments[2] -ceq 'DELETE') {
-        return
-    }
-
-    if ($Arguments.Count -ge 3 -and $Arguments[0] -ceq 'api' `
-            -and $Arguments[1] -ceq '--method' -and $Arguments[2] -ceq 'PATCH' `
-            -and $Arguments[3] -match 'releases/assets/\d+$') {
-        $nameArgument = @($Arguments | Where-Object { $_ -like 'name=*' }) |
-            Select-Object -First 1
-        $name = if ($nameArgument) {
-            [string] $nameArgument -replace '^name=', ''
-        } else {
-            ''
-        }
-        Write-Output ([ordered] @{
-            id = [int64] (($Arguments[3] -split '/')[-1])
-            name = $name
-        } | ConvertTo-Json -Compress)
-        return
-    }
-
-    if ($Arguments.Count -ge 3 -and $Arguments[0] -ceq 'release' `
-            -and $Arguments[1] -ceq 'view' -and $Arguments[2] -ceq 'dev') {
-        if ($env:MOCK_GH_RELEASE_EXISTS -ceq '0') {
-            Write-Output 'release not found'
-            $global:LASTEXITCODE = 1
-            return
-        }
-        Write-Output '{"tagName":"dev"}'
-        return
-    }
-
-    if ($Arguments.Count -ge 3 -and $Arguments[0] -ceq 'release' `
-            -and $Arguments[1] -ceq 'upload' -and $Arguments[2] -ceq 'dev') {
-        $installerUpload = @($Arguments | Where-Object {
-            $_ -match 'Solstice-dev-windows-x64-setup-[0-9a-f]{40}\.exe$'
-        }).Count -gt 0
-        if ($env:MOCK_GH_UPLOAD_FAIL -ceq '1' `
-                -or ($env:MOCK_GH_INSTALLER_UPLOAD_FAIL -ceq '1' -and $installerUpload)) {
-            Write-Output 'upload failed'
-            $global:LASTEXITCODE = 9
-            return
-        }
-        if ($installerUpload -and $env:MOCK_GH_STAGED_STATE_FILE) {
-            Set-Content -LiteralPath $env:MOCK_GH_STAGED_STATE_FILE `
-                -Value 'uploaded' -Encoding ascii
-        }
-        return
-    }
-
-    if ($Arguments.Count -ge 3 -and $Arguments[0] -ceq 'release' `
-            -and ($Arguments[1] -ceq 'create' -or $Arguments[1] -ceq 'edit')) {
-        if ($Arguments[1] -ceq 'create' -and $env:MOCK_GH_RELEASE_CREATE_STATE) {
-            Set-Content -LiteralPath $env:MOCK_GH_RELEASE_CREATE_STATE `
-                -Value 'created' -Encoding ascii
-        }
         return
     }
 

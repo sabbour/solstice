@@ -366,7 +366,7 @@ if ($fileDifference) {
     throw "Package file list changed:`n$($differenceText -join "`n")"
 }
 
-# Sign staged binaries before archiving so both the ZIP and installer ship signed executables.
+# Sign the staged binaries before creating either package.
 if ($Sign) {
     $signScript = Join-Path $PSScriptRoot 'sign.ps1'
     & $signScript -Path @(
@@ -384,6 +384,7 @@ if ($Sign) {
     -Commit $commit `
     -OutputDirectory $OutputDirectory
 
+if (-not $DevBuild) {
 $binaryArchiveName = "Solstice-$version-windows-x64.zip"
 $binaryArchivePath = Join-Path $OutputDirectory $binaryArchiveName
 [IO.Compression.ZipFile]::CreateFromDirectory(
@@ -409,26 +410,14 @@ if ($InjectExtraFile) {
     }
 }
 
-$archive = [IO.Compression.ZipFile]::OpenRead($binaryArchivePath)
-try {
-    $archiveFiles = @($archive.Entries |
-        Where-Object { -not [string]::IsNullOrEmpty($_.Name) } |
-        Select-Object -ExpandProperty FullName |
-        Sort-Object)
-} finally {
-    $archive.Dispose()
-}
-$archiveDifference = Compare-Object -ReferenceObject $expectedFiles `
-    -DifferenceObject $archiveFiles
-if ($archiveDifference) {
-    throw "ZIP contents do not match the release allowlist."
-}
+Assert-ReleaseZip $binaryArchivePath $expectedFiles
 
 $hash = (Get-FileHash -LiteralPath $binaryArchivePath `
     -Algorithm SHA256).Hash.ToLowerInvariant()
 $checksumPath = "$binaryArchivePath.sha256"
 Set-Content -LiteralPath $checksumPath `
     -Value "$hash  $binaryArchiveName" -Encoding ascii
+}
 
 $installerName = $null
 $installerChecksumPath = $null
@@ -474,12 +463,14 @@ if (-not $SkipInstaller) {
         $signScript = Join-Path $PSScriptRoot 'sign.ps1'
         & $signScript -Path @($installerPath)
     }
-    $installerHash = (Get-FileHash -LiteralPath $installerPath -Algorithm SHA256).Hash.ToLowerInvariant()
-    $installerChecksumPath = "$installerPath.sha256"
-    Set-Content -LiteralPath $installerChecksumPath `
-        -Value "$installerHash  $installerName" -Encoding ascii
+    if (-not $DevBuild) {
+        $installerHash = (Get-FileHash -LiteralPath $installerPath -Algorithm SHA256).Hash.ToLowerInvariant()
+        $installerChecksumPath = "$installerPath.sha256"
+        Set-Content -LiteralPath $installerChecksumPath `
+            -Value "$installerHash  $installerName" -Encoding ascii
+    }
 
-    if ($Sign) {
+    if ($Sign -and -not $DevBuild) {
         $verificationStagePath = Join-Path $OutputDirectory '.signature-verification'
         Remove-Item -LiteralPath $verificationStagePath -Recurse -Force `
             -ErrorAction SilentlyContinue
@@ -597,23 +588,32 @@ Commit: $solsticeCommit
     }
     $releaseNotes = $changelogLines[$sectionStart..($sectionEnd - 1)] -join "`n"
 }
+if (-not $Sign) {
+    $releaseNotes = "**Unsigned Windows build.** SmartScreen can warn you. Verify the GitHub asset digest and build provenance before installation.`n`n$releaseNotes"
+}
 $releaseNotesPath = Join-Path $OutputDirectory `
     "Solstice-$version-release-notes.md"
 Set-Content -LiteralPath $releaseNotesPath -Value $releaseNotes -Encoding utf8
 
-$artifactNames = @($binaryArchiveName, (Split-Path -Leaf $checksumPath), $sourceArchiveName)
+$artifactNames = @($sourceArchiveName)
+if (-not $DevBuild) {
+    $artifactNames += @($binaryArchiveName, (Split-Path -Leaf $checksumPath))
+}
 if ($installerName) {
-    $artifactNames += @($installerName, (Split-Path -Leaf $installerChecksumPath))
+    $artifactNames += $installerName
+    if (-not $DevBuild) { $artifactNames += (Split-Path -Leaf $installerChecksumPath) }
 }
 $artifactNames += (Split-Path -Leaf $releaseNotesPath)
 Publish-ReleaseArtifacts -StageDirectory $OutputDirectory `
     -OutputDirectory $finalOutputDirectory -Names $artifactNames
 
-Write-Output $binaryArchiveName
-Write-Output (Split-Path -Leaf $checksumPath)
+if (-not $DevBuild) {
+    Write-Output $binaryArchiveName
+    Write-Output (Split-Path -Leaf $checksumPath)
+}
 if ($installerName) {
     Write-Output $installerName
-    Write-Output (Split-Path -Leaf $installerChecksumPath)
+    if (-not $DevBuild) { Write-Output (Split-Path -Leaf $installerChecksumPath) }
 }
 Write-Output $sourceArchiveName
 } finally {

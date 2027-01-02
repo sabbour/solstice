@@ -18,7 +18,7 @@ The landing page introduces Solstice and shows the sound design tour beside the 
 
 The page shows what each part of the instrument does. Visitors can select a synth or performance feature to see its controls without leaving the page. Each screenshot opens at full size. Separate sections explain how PRISM matches a recording and how the library organizes presets and Soundpacks. Tutorials and audio comparisons stay in the guide.
 
-Until a signed 0.1.0 release is published on GitHub Releases, the landing page hides all download links and shows a release status notice that links to the releases page. After the signed 0.1.0 release is published, a follow-up update enables the Windows installer download button and links the checksum and portable archive.
+The landing page links the Windows Dev installer and the installation guide. The guide explains unsigned builds and shows how to check the GitHub asset digest and build provenance. Dev does not offer a checksum file or portable archive.
 
 ### End-user guide
 
