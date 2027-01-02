@@ -87,7 +87,7 @@ Before activation, protect `main`, restrict `v*` creation to maintainers, and bl
 
 After rehearsal and separate approval of the settings, set `SOLSTICE_WINDOWS_PUBLISH` to `enabled` for future eligible pushes in `sabbour/solstice`. Do not replay historical runs. Each Windows build runs desktop tests with read access. It stages the channel's files, notes and a manifest with the run ID, commit, channel, package version, signing mode, names, sizes and SHA-256 hashes. A separate job verifies the same artifact ID and manifest digest and attests the installer, archives and manifest. Only the publication job gets release write access. It verifies the files again without running them.
 
-Both workflows set `SOLSTICE_SIGNING: unsigned`. Missing or unsupported modes, including `signed` without a hosted provider, stop promotion. The [installation guide](site/guide/get-started.md#install-solstice) explains SmartScreen, checksums and GitHub provenance. Attestations do not sign Windows executables. To stop automatic publication, unset the variable and inspect any active run before recovery. Staging stays available.
+Both workflows set `SOLSTICE_SIGNING: unsigned`. Missing or unsupported modes, including `signed` without a hosted provider, stop promotion. [Verify your download](site/guide/verify-download.md) explains SmartScreen, checksums and GitHub provenance. Attestations do not sign Windows executables. To stop automatic publication, unset the variable and inspect any active run before recovery. Staging stays available.
 
 For a separate signed local release, keep automatic publication off. Authenticate Azure CLI and GitHub CLI on the release computer. Publish from the tagged checkout:
 

@@ -7,19 +7,12 @@ Solstice runs on Windows 10 or 11 x64. It makes sound on its own. You can play y
 Automated Windows builds are **unsigned**. Windows SmartScreen can show an unknown publisher warning. Check the [Dev release](https://github.com/sabbour/solstice/releases/tag/dev) before installation.
 
 1. Download the [Windows x64 Dev installer](https://github.com/sabbour/solstice/releases/download/dev/Solstice-dev-windows-x64-setup.exe).
-2. Compare the SHA-256 hash of the installer with the digest beside that file on GitHub or in **View Release** in Solstice.
-3. Verify the build source. Run the installer only if the checks pass and you trust the source. Open **Solstice** from the Start menu.
+2. [Verify your download](/guide/verify-download). Run the installer only if the checks pass and you trust the source.
+3. Open **Solstice** from the Start menu.
 
-In PowerShell, run these commands in the download folder. The first shows the SHA-256 hash. The second uses GitHub CLI to check that the Solstice workflow built the file. A GitHub attestation does not provide an Authenticode signature or Windows publisher trust.
+Download the [Dev source code ZIP](https://github.com/sabbour/solstice/archive/refs/tags/dev.zip) to browse the code at the Dev tag. The ZIP does not include JUCE. CMake fetches the pinned JUCE revision listed in the [Dev build configuration](https://github.com/sabbour/solstice/blob/dev/CMakeLists.txt).
 
-```powershell
-Get-FileHash .\Solstice-dev-windows-x64-setup.exe -Algorithm SHA256
-gh attestation verify .\Solstice-dev-windows-x64-setup.exe --repo sabbour/solstice --signer-workflow sabbour/solstice/.github/workflows/dev-release.yml
-```
-
-The [Dev source archive](https://github.com/sabbour/solstice/releases/download/dev/Solstice-dev-source.zip) contains the code for this build. You do not need it to install Solstice.
-
-For Stable, use the numbered installer and `release.yml` instead of `dev-release.yml`. Stable also offers a portable ZIP and checksum files. Earlier builds can lack attestations. Stop if a check fails or the release says publication is incomplete.
+For Stable, use the numbered installer from the [releases page](https://github.com/sabbour/solstice/releases).
 
 ## Hear your first note
 
