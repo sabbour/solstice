@@ -48,14 +48,7 @@ $version = & (Join-Path $PSScriptRoot 'validate.ps1') `
     -ChangelogPath $ChangelogPath `
     -DevBuild:$DevBuild
 
-$expectedArtifacts = @(
-    "Solstice-$version-windows-x64.zip"
-    "Solstice-$version-windows-x64.zip.sha256"
-    "Solstice-$version-windows-x64-setup.exe"
-    "Solstice-$version-windows-x64-setup.exe.sha256"
-    "Solstice-$version-source.zip"
-    "Solstice-$version-release-notes.md"
-)
+$expectedArtifacts = @(Get-ReleaseNames $version) + "Solstice-$version-release-notes.md"
 foreach ($artifact in $expectedArtifacts) {
     if (-not (Test-Path -LiteralPath (Join-Path $OutputDirectory $artifact) -PathType Leaf)) {
         throw "Expected release artifact was not produced: $artifact"
@@ -73,10 +66,8 @@ if ($DevBuild) {
     }
 }
 
-foreach ($file in @(
-    "Solstice-$version-windows-x64.zip"
-    "Solstice-$version-windows-x64-setup.exe"
-)) {
+foreach ($checksum in ($expectedArtifacts | Where-Object { $_.EndsWith('.sha256') })) {
+    $file = $checksum.Replace('.sha256','')
     $path = Join-Path $OutputDirectory $file
     $hash = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
     if ((Get-Content -Raw -LiteralPath "$path.sha256").Trim() -cne "$hash  $file") {
@@ -119,6 +110,12 @@ foreach ($requirement in $installerRequirements) {
             }
         }
     }
+}
+
+if ($DevBuild) {
+    # Dev ships the checked VST3 bundle through the installer only.
+    Write-Output $artifacts
+    return
 }
 
 $pluginSourceRoot = Join-Path $BuildDirectory 'src\plugin'

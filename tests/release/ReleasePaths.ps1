@@ -59,39 +59,20 @@ $originalProcessDirectory = [Environment]::CurrentDirectory
 
 try {
     $installerName = 'Solstice-dev-windows-x64-setup.exe'
-    $checksumName = "$installerName.sha256"
     $installerPath = Join-Path $outputDirectory $installerName
     [IO.File]::WriteAllText($installerPath, 'selected worktree installer')
     $decoyInstaller = Join-Path $decoyOutput $installerName
     [IO.File]::WriteAllText($decoyInstaller, 'different main checkout installer')
     $digest = "sha256:$(Get-Sha256File -Path $installerPath)"
-    $checksumPath = Join-Path $outputDirectory $checksumName
-    Set-Content -LiteralPath $checksumPath -Encoding ascii `
-        -Value "$($digest.Substring(7))  $installerName"
-    $checksumDigest = "sha256:$(Get-Sha256File -Path $checksumPath)"
-    $checksumSize = (Get-Item -LiteralPath $checksumPath).Length
     $notesPath = Join-Path $outputDirectory 'Solstice-dev-release-notes.md'
     Set-Content -LiteralPath $notesPath -Value 'Rolling development build from main.'
-    foreach ($name in @(
-        'Solstice-dev-windows-x64.zip'
-        'Solstice-dev-windows-x64.zip.sha256'
-        'Solstice-dev-source.zip'
-    )) {
-        Set-Content -LiteralPath (Join-Path $outputDirectory $name) -Value 'fixture'
-    }
+    Set-Content -LiteralPath (Join-Path $outputDirectory 'Solstice-dev-source.zip') -Value 'fixture'
     $assets = @(
         [ordered] @{
             id = 1
             name = $installerName
             size = (Get-Item -LiteralPath $installerPath).Length
             digest = $digest
-            state = 'uploaded'
-        }
-        [ordered] @{
-            id = 2
-            name = $checksumName
-            size = $checksumSize
-            digest = $checksumDigest
             state = 'uploaded'
         }
     )
@@ -148,7 +129,7 @@ try {
             Pop-Location
         }
         $log = @(Get-Content -LiteralPath $ghLog)
-        $notesCall = @($log | Where-Object { $_ -match '^release edit dev .*--notes-file ' })
+        $notesCall = @($log | Where-Object { $_ -match '^release edit dev .*--notes-file .*notes-final\.md' })
         if ($notesCall.Count -ne 1 -or $notesCall[0] -notmatch '--notes-file (.+?)(?: --|$)') {
             throw 'The publisher did not send an absolute selected-worktree notes path to GitHub.'
         }
@@ -163,7 +144,7 @@ try {
             'The publisher staged notes outside the selected output.'
         $uploads = @($log | Where-Object { $_ -match '^release upload dev ' } |
             ForEach-Object { $_ -replace '^release upload dev ', '' })
-        $zipName = "Solstice-dev-windows-x64-$commit.zip"
+        $zipName = "Solstice-dev-source-$commit.zip"
         if (@($uploads | Where-Object { (Split-Path -Leaf $_) -ceq $zipName }).Count -ne 1) {
             throw 'The publisher did not upload the commit-qualified ZIP.'
         }
@@ -191,10 +172,10 @@ try {
         if ($release.draft -or -not $release.prerelease) {
             throw 'The durable release did not publish as a prerelease.'
         }
-        $zip = @($release.assets | Where-Object { $_.name -ceq 'Solstice-dev-windows-x64.zip' }) |
+        $zip = @($release.assets | Where-Object { $_.name -ceq 'Solstice-dev-source.zip' }) |
             Select-Object -First 1
         if ($null -eq $zip -or -not (Test-ReleaseAssetMatchesFile -Asset $zip `
-                -Path (Join-Path $outputDirectory 'Solstice-dev-windows-x64.zip'))) {
+                -Path (Join-Path $outputDirectory 'Solstice-dev-source.zip'))) {
             throw 'The durable release did not bind the selected-worktree ZIP.'
         }
         foreach ($name in $sentinelPaths) {

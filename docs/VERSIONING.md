@@ -77,9 +77,19 @@ git tag -a v<major>.<minor>.<patch> -m "Solstice <major>.<minor>.<patch>"
 git push origin v<major>.<minor>.<patch>
 ```
 
-The release workflow stops when the tag, package version, changelog, or ZIP contents do not match. The workflow stages the artifacts for a local publisher.
+The release workflow stops when the tag, package version, changelog, or ZIP contents do not match. Only a new maintainer tag on a commit reachable from `main` can publish Stable. The publisher checks the remote tag before draft creation and again before publication. It checks the five uploaded names, sizes and SHA-256 digests and the draft notes before it makes the release public. It refuses an existing draft or release. After an interruption, inspect the draft and its run. Keep the tag. Remove only a confirmed incomplete draft before retrying that run. Never replace a public Stable release.
 
-Authenticate Azure CLI and GitHub CLI on the release computer. Publish the signed release from the tagged checkout:
+## Windows Actions controls
+
+Leave the repository variable `SOLSTICE_WINDOWS_PUBLISH` unset to stage only. A manual run or `release-test-*` tag never publishes. Use manual runs on `main` for both channels. For Stable, keep `dry_run` on. Run `none` for a complete package and `tag-mismatch`, `missing-changelog` and `extra-file` for three expected stops. Check a clean Windows installation, portable ZIP and x64 VST3 in a host. Rehearse draft and Dev recovery with the local release fixtures, not production tags.
+
+Before activation, protect `main`, restrict `v*` creation to maintainers, and block version tag changes and deletion. Restrict the `windows-stable` environment to `v*` tags and `windows-dev` to the `main` branch. Neither needs a reviewer. Test the Dev publisher's access to move `dev`. Deny that access to other actors. Do not assume the workflow token can bypass a tag rule. Keep publication off if the token lacks access. Check that the repository permits Actions attestations and artifact storage.
+
+After rehearsal and separate approval of the settings, set `SOLSTICE_WINDOWS_PUBLISH` to `enabled` for future eligible pushes in `sabbour/solstice`. Do not replay historical runs. Each Windows build runs desktop tests with read access. It stages the channel's files, notes and a manifest with the run ID, commit, channel, package version, signing mode, names, sizes and SHA-256 hashes. A separate job verifies the same artifact ID and manifest digest and attests the installer, archives and manifest. Only the publication job gets release write access. It verifies the files again without running them.
+
+Both workflows set `SOLSTICE_SIGNING: unsigned`. Missing or unsupported modes, including `signed` without a hosted provider, stop promotion. The [installation guide](site/guide/get-started.md#install-solstice) explains SmartScreen, checksums and GitHub provenance. Attestations do not sign Windows executables. To stop automatic publication, unset the variable and inspect any active run before recovery. Staging stays available.
+
+For a separate signed local release, keep automatic publication off. Authenticate Azure CLI and GitHub CLI on the release computer. Publish from the tagged checkout:
 
 ```powershell
 ./tools/release/publish-release.ps1 -ReleaseTag v<major>.<minor>.<patch>
@@ -91,9 +101,9 @@ The local publisher signs the app, helpers, VST3 binary, and installer. It verif
 
 The GitHub `dev` prerelease tracks the latest commit on `main`. The dev workflow builds `x64-release` and runs its tests before publication. It runs on code and workflow changes on `main` and supports manual runs from `main`. It skips Markdown and `docs/` changes.
 
-The release contains `Solstice-dev-windows-x64-setup.exe`, `Solstice-dev-windows-x64.zip`, their `.sha256` files, and `Solstice-dev-source.zip`. Earlier installer assets remain under commit-qualified and backup names. The installer stays outside the ZIP. The release notes name the packaged commit. The package and app keep their version from `package.json`. Dev builds use commit-based notes instead of a changelog section.
+Dev publishes only `Solstice-dev-windows-x64-setup.exe` and `Solstice-dev-source.zip`. Dev packaging creates no portable ZIP or checksum file. The updater checks the GitHub installer ID, size and digest against the release record. The release notes name the packaged commit. The package and app keep their version from `package.json`. Dev builds use commit-based notes instead of a changelog section.
 
-To build and publish the same artifacts locally, install Inno Setup 6. Authenticate Azure CLI and GitHub CLI. Run from the latest `main` checkout:
+To publish a signed Dev build locally, stop automatic publication first. Install Inno Setup 6. Authenticate Azure CLI and GitHub CLI. Run from the latest `main` checkout:
 
 ```powershell
 ./tools/release/publish-dev.ps1
@@ -106,22 +116,15 @@ Packaging rejects the checkout, its ancestors, and filesystem roots as output. I
 
 Release builds stamp the standalone executable with `Stable`, `Dev`, or `Local`, its full version, and its full commit. Packaging checks the executable in the staged package, including when publication uses `-SkipBuild`.
 
-The publisher signs and verifies the app, helpers, VST3 binary, and installer before it reads the remote release. The checksums use the final signed ZIP and installer bytes.
+The local publisher signs and verifies the app, helpers, VST3 binary, and installer before it reads the remote release. `-SkipBuild` still packages and signs. A signing or verification error stops publication.
 
-The first Dev release stays a draft until all five assets, the tag, and the release record agree.
-The publisher stages the installer, ZIP, source archive, and both checksums under commit-qualified names without replacing canonical assets.
-It verifies each staged asset by its GitHub ID, size, and SHA-256 digest. A retry reuses exact matching staged assets.
-The publisher stores the prior asset IDs, tag, and release record in a temporary journal asset for recovery.
-It recovers any interrupted publication before it stages a newer commit. It keeps temporary files in its own directory and preserves unrelated output files.
-It renames previous assets to permanent backup names and restores the canonical names before it moves the tag and writes one final record.
-If a mutation fails, the publisher reads GitHub and Git again. It finishes a verified publication or restores the prior assets, tag, and record.
-The previous asset IDs and bytes remain available. The publisher removes the journal after it verifies the result.
-If journal cleanup fails after publication, a retry keeps the completed release and removes the journal before it starts a newer commit.
+The first Dev release stays a draft until both files and the tag agree. The publisher stages the installer and source under commit-qualified names and checks their GitHub IDs, sizes and digests. It rechecks `origin/main` and removes the old update offer before it replaces a file. It deletes only the old canonical IDs that need replacement, renames the staged files, moves the tag and writes the final record. It leaves historical uploads alone. A legacy transaction marker stops publication for inspection.
+
+There are no backups, transaction journals or rollback. A failed replacement can leave a missing link or incomplete release. Do not install from it. Inspect the failed run, the `dev` tag and both asset IDs. Retry the failed job while its commit is the tip of `main`, or publish the next eligible push. The publisher reuses matching files and finishes the update. Review abandoned staging files separately. Never delete uploads by name pattern.
 
 The publisher retries explicit transport failures for release reads and asset renames, up to three attempts each.
 After an ambiguous rename, it reads the exact asset ID and target name before it repeats the rename.
 It accepts an exact committed name and stops on conflicts, unknown names, or nontransport errors. It keeps the original rename error if the read fails.
-If rollback cannot recover, it keeps the journal for the next run. The five canonical names change in separate GitHub requests, so a short transition remains unavoidable.
 
 ## Prerelease versions
 

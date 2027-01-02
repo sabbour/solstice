@@ -77,7 +77,7 @@ const performance = [
       </a>
       <a href="./guide/get-started">Get started</a>
     </div>
-    <p class="release"><a href="./release-notes#public-dev-build">Signed Dev preview</a> · Windows 10 or 11 x64</p>
+    <p class="release"><a href="./release-notes#public-dev-build">Dev preview</a> · Windows 10 or 11 x64</p>
   </div>
   <div class="tour">
     <GuideVideo clip="Meet-Solstice" title="Meet Solstice (14:45)" poster="/images/hero-synth.png" />
@@ -114,7 +114,7 @@ const performance = [
     <details>
       <summary>What do I need to play?</summary>
       <p>Use a 1280 × 720 display or larger. Play with a mouse, MIDI keyboard, or MPE controller.</p>
-      <p><a href="./guide/get-started#install-solstice">Get the portable ZIP and checksums</a></p>
+      <p><a href="./guide/get-started#install-solstice">Verify the Windows installer</a></p>
     </details>
     <details>
       <summary>Do I need ROLI Studio Player?</summary>

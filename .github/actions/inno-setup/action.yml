@@ -1,0 +1,17 @@
+name: Install Inno Setup
+description: Provide the Windows installer compiler when the runner lacks it.
+runs:
+  using: composite
+  steps:
+    - shell: pwsh
+      run: |
+        $paths = @(
+          "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          "${env:ProgramFiles}\Inno Setup 6\ISCC.exe"
+          "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe"
+        )
+        if (-not (Get-Command iscc -ErrorAction SilentlyContinue) `
+            -and -not ($paths | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf })) {
+          choco install innosetup -y --no-progress
+          if ($LASTEXITCODE -ne 0) { throw 'Inno Setup installation failed.' }
+        }

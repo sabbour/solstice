@@ -15,7 +15,7 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
-. (Join-Path $PSScriptRoot 'dev-release.ps1')
+. (Join-Path $PSScriptRoot 'promotion.ps1')
 
 $RepositoryRoot = (Resolve-Path -LiteralPath $RepositoryRoot).Path
 $OutputDirectory = Resolve-ReleasePath -RepositoryRoot $RepositoryRoot -Path $OutputDirectory
@@ -60,41 +60,12 @@ try {
         throw "The signed stable package failed with exit code $LASTEXITCODE."
     }
 
-    $version = & (Join-Path $PSScriptRoot 'validate.ps1') `
-        -ReleaseTag $ReleaseTag -RepositoryRoot $RepositoryRoot
-    $notesPath = Join-Path $OutputDirectory `
-        "Solstice-$version-release-notes.md"
-    $artifacts = @(
-        "Solstice-$version-windows-x64.zip"
-        "Solstice-$version-windows-x64.zip.sha256"
-        "Solstice-$version-windows-x64-setup.exe"
-        "Solstice-$version-windows-x64-setup.exe.sha256"
-        "Solstice-$version-source.zip"
-    ) | ForEach-Object { Join-Path $OutputDirectory $_ }
-
     & gh auth status
     if ($LASTEXITCODE -ne 0) {
         throw 'GitHub CLI is not authenticated.'
     }
 
-    Assert-RemoteTagCommit `
-        -RepositoryRoot $RepositoryRoot `
-        -ReleaseTag $ReleaseTag `
-        -Commit $commit
-
-    & gh release create $ReleaseTag --repo sabbour/solstice --verify-tag `
-        --title "Solstice $version" --notes-file $notesPath --draft
-    if ($LASTEXITCODE -ne 0) {
-        throw "Cannot create the draft stable release (exit code $LASTEXITCODE)."
-    }
-    & gh release upload $ReleaseTag @artifacts --repo sabbour/solstice
-    if ($LASTEXITCODE -ne 0) {
-        throw "Cannot upload the stable release assets (exit code $LASTEXITCODE)."
-    }
-    & gh release edit $ReleaseTag --repo sabbour/solstice --draft=false
-    if ($LASTEXITCODE -ne 0) {
-        throw "Cannot publish the stable release (exit code $LASTEXITCODE)."
-    }
+    Publish-StableRelease $RepositoryRoot $OutputDirectory $ReleaseTag $commit
 } finally {
     Pop-Location
 }

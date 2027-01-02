@@ -26,17 +26,26 @@ on:
 permissions:
   contents: read
 
+env:
+  SOLSTICE_SIGNING: unsigned
+  SOLSTICE_WINDOWS_PUBLISH: ${{ vars.SOLSTICE_WINDOWS_PUBLISH }}
+
 jobs:
   build-release:
     runs-on: windows-2022
     outputs:
       version: ${{ steps.release.outputs.version }}
       tag: ${{ steps.release.outputs.tag }}
+      manifest: ${{ steps.stage.outputs.manifest }}
+      artifact: ${{ steps.upload.outputs.artifact-id }}
     steps:
       - name: Check out source
         uses: actions/checkout@v5
         with:
           fetch-depth: 0
+          persist-credentials: false
+
+      - uses: ./.github/actions/inno-setup
 
       - name: Set up Node.js
         uses: actions/setup-node@v5
@@ -111,7 +120,8 @@ jobs:
         shell: pwsh
         run: |
           git fetch origin main
-          git merge-base --is-ancestor "$env:GITHUB_SHA" origin/main
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot read main.' }
+          git merge-base --is-ancestor "$env:GITHUB_SHA" FETCH_HEAD
           if ($LASTEXITCODE -ne 0) {
             throw "The release tag does not point to a commit on main."
           }
@@ -145,9 +155,75 @@ jobs:
             -OutputDirectory release `
             @extraFile
 
+      - id: stage
+        shell: pwsh
+        run: ./tools/release/windows-artifacts.ps1 Stage Stable
+
       - name: Upload release artifacts
+        id: upload
         uses: actions/upload-artifact@v5
         with:
-          name: solstice-${{ steps.release.outputs.version }}
+          name: solstice-${{ steps.release.outputs.version }}-${{ github.run_attempt }}
           path: release
           if-no-files-found: error
+          compression-level: 0
+
+  attest-stable:
+    needs: build-release
+    if: >-
+      github.repository == 'sabbour/solstice' && github.event_name == 'push' &&
+      github.event.created && !github.event.deleted &&
+      github.ref == format('refs/tags/v{0}', needs.build-release.outputs.version) &&
+      vars.SOLSTICE_WINDOWS_PUBLISH == 'enabled'
+    runs-on: windows-2022
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v5
+        with:
+          artifact-ids: ${{ needs.build-release.outputs.artifact }}
+          merge-multiple: true
+          path: release
+      - shell: pwsh
+        env:
+          EXPECTED_MANIFEST: ${{ needs.build-release.outputs.manifest }}
+        run: ./tools/release/windows-artifacts.ps1 Verify Stable
+      - uses: actions/attest-build-provenance@v3
+        with:
+          subject-path: |
+            release/*.exe
+            release/*.zip
+            release/manifest.json
+
+  publish-stable:
+    needs: [build-release, attest-stable]
+    if: >-
+      github.repository == 'sabbour/solstice' && github.event_name == 'push' &&
+      github.event.created && !github.event.deleted &&
+      github.ref == format('refs/tags/v{0}', needs.build-release.outputs.version) &&
+      vars.SOLSTICE_WINDOWS_PUBLISH == 'enabled'
+    environment: windows-stable
+    concurrency: stable-${{ github.ref }}
+    runs-on: windows-2022
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@v5
+        with:
+          artifact-ids: ${{ needs.build-release.outputs.artifact }}
+          merge-multiple: true
+          path: release
+      - shell: pwsh
+        env:
+          EXPECTED_MANIFEST: ${{ needs.build-release.outputs.manifest }}
+          GH_TOKEN: ${{ github.token }}
+        run: ./tools/release/windows-artifacts.ps1 Publish Stable

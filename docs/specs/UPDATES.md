@@ -26,14 +26,9 @@ Solstice does not download or run the installer. Save your work and close Solsti
 
 The Solstice VST3 does not check for updates. Leave the optional VST3 task off to update only the standalone app. If you choose to update the VST3, close the DAW before you run the installer.
 
-Release publication signs the app, both helpers, the VST3 binary, and the installer. The publisher verifies each signature before upload. It calculates the release checksums from the final signed files.
+Automated Windows releases identify unsigned builds in the release notes. GitHub provenance identifies the workflow, not a Windows publisher. The signed local publisher verifies the app, both helpers, VST3 binary, and installer. Stable provides checksum files. Dev uses the installer digest from GitHub and the release record.
 
-Dev stages the installer, ZIP, source archive, and both checksums under commit-qualified names.
-A retry reuses matching staged assets. The publisher keeps the previous assets under backup names and restores all five canonical names.
-It verifies each asset by ID, size, and SHA-256 digest. It writes the final release record after the tag and assets agree.
-If publication fails, it restores the previous assets, tag, and record or finishes the new release.
-It recovers an interrupted publication even when `main` advances to another commit.
-If journal cleanup fails after publication, a retry keeps the completed release.
+Dev stages the installer and corresponding source under commit-qualified names. It verifies each asset by ID, size, and SHA-256 digest. It removes the update offer while it replaces the files. It writes the final record after the tag and assets agree. A retry reuses matching assets and finishes the update. There are no backups or rollback.
 
 ## Acceptance
 

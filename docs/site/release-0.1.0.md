@@ -1,6 +1,6 @@
 # 0.1.0 preview overview
 
-Solstice 0.1.0 is a development preview. It edits MPE presets, plays them with the Solstice synth engine, and installs Soundpacks. The [release notes](/release-notes#public-dev-build) list the features in the signed Dev installer.
+Solstice 0.1.0 is a development preview. It edits MPE presets, plays them with the Solstice synth engine, and installs Soundpacks. The [release notes](/release-notes#public-dev-build) list the features in the Dev installer.
 
 ## Setup
 

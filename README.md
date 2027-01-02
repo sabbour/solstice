@@ -6,7 +6,7 @@ Solstice is an open-source synthesizer and Equator2 preset editor for Windows. P
 
 Start with a sound you hear in a song. **PRISM** separates the instruments and finds the notes in the part you select. It plays those notes with different synth settings and compares each result with the recording. Open a match, change the sound and save it as a playable preset.
 
-Download the [signed Windows x64 Dev installer](https://github.com/sabbour/solstice/releases/download/dev/Solstice-dev-windows-x64-setup.exe). The [user guide](https://sabbour.me/solstice/guide/) covers setup and sound design. The [release notes](https://sabbour.me/solstice/release-notes) describe the Dev download.
+Download the [Windows x64 Dev installer](https://github.com/sabbour/solstice/releases/download/dev/Solstice-dev-windows-x64-setup.exe). Automated Windows builds are **unsigned**. Check the [release notes](https://github.com/sabbour/solstice/releases/tag/dev) and [verify the download](https://sabbour.me/solstice/guide/get-started#install-solstice) before you run it.
 
 ## Meet Solstice
 
