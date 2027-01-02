@@ -18,7 +18,17 @@
 #include <thread>
 #include <vector>
 
+#ifdef _WIN32
 #include <windows.h>
+#else
+#include <cstdlib>
+#include <sys/stat.h>
+#include <unistd.h>
+#ifdef __APPLE__
+#include <mach/mach.h>
+#include <sys/sysctl.h>
+#endif
+#endif
 
 namespace solstice::app {
 namespace {
@@ -99,10 +109,14 @@ std::optional<RuntimePins> parsePins(const std::filesystem::path& path, bool not
     };
     const auto checkpoint = json.getProperty("checkpoint", {});
     pins.checkpoint = pin(checkpoint, "checkpoint", text(checkpoint, "fileName"));
+#ifdef _WIN32
     // An x64 Solstice process on ARM64 still needs the native CPU worker.
     USHORT processMachine = 0, nativeMachine = 0;
     const bool arm = notes && IsWow64Process2(GetCurrentProcess(), &processMachine, &nativeMachine)
         && nativeMachine == IMAGE_FILE_MACHINE_ARM64;
+#else
+    const bool arm = false;
+#endif
     const auto native = arm ? json.getProperty("arm64", {}) : json;
     if (notes && pins.id != "muscriptor-small-cpu-x64-1")
         return std::nullopt;
@@ -190,7 +204,11 @@ std::filesystem::path activeRuntime(const std::filesystem::path& folder, const R
         return {};
     std::error_code error;
     const auto runtime = folder / name;
+#ifdef _WIN32
     return std::filesystem::is_regular_file(runtime / "python" / "python.exe", error) ? runtime : std::filesystem::path();
+#else
+    return std::filesystem::is_regular_file(runtime / "python" / "python3", error) ? runtime : std::filesystem::path();
+#endif
 }
 
 PrismSeparationResult installFailure(PrismModelInstallResult result, const PrismModelPin& pin, const std::string& model)
@@ -248,8 +266,84 @@ std::string lastLines(const std::string& value)
 
 std::filesystem::path python(const std::filesystem::path& runtime)
 {
+#ifdef _WIN32
     return runtime / "python" / "python.exe";
+#else
+    return runtime / "python" / "python3";
+#endif
 }
+
+#ifndef _WIN32
+std::filesystem::path findLinuxPython()
+{
+    auto usable = [](const std::filesystem::path& candidate) {
+        return !candidate.empty() && ::access(candidate.c_str(), X_OK) == 0;
+    };
+    if (const char* envPy = std::getenv("SOLSTICE_PRISM_PYTHON"); envPy != nullptr && *envPy != '\0') {
+        std::filesystem::path candidate(envPy);
+        if (usable(candidate))
+            return candidate;
+    }
+    if (const char* home = std::getenv("HOME"); home != nullptr && *home != '\0') {
+        for (const char* rel : { "miniconda3/bin/python3", "anaconda3/bin/python3" }) {
+            std::filesystem::path candidate = std::filesystem::path(home) / rel;
+            if (usable(candidate))
+                return candidate;
+        }
+    }
+    for (const char* abs : { "/usr/bin/python3", "/usr/local/bin/python3" }) {
+        std::filesystem::path candidate(abs);
+        if (usable(candidate))
+            return candidate;
+    }
+    return {};
+}
+
+std::string shellQuote(const std::string& text)
+{
+    std::string out = "'";
+    for (char ch : text) {
+        if (ch == '\'')
+            out += "'\\''";
+        else
+            out.push_back(ch);
+    }
+    out.push_back('\'');
+    return out;
+}
+
+std::uint64_t linuxAvailableMemoryBytes()
+{
+#ifdef __APPLE__
+    mach_port_t host = mach_host_self();
+    vm_size_t pageSize = 0;
+    if (host_page_size(host, &pageSize) == KERN_SUCCESS && pageSize > 0) {
+        vm_statistics64_data_t vmStats {};
+        mach_msg_type_number_t count = HOST_VM_INFO64_COUNT;
+        if (host_statistics64(host, HOST_VM_INFO64, reinterpret_cast<host_info64_t>(&vmStats), &count) == KERN_SUCCESS) {
+            const std::uint64_t availablePages = static_cast<std::uint64_t>(vmStats.free_count)
+                + static_cast<std::uint64_t>(vmStats.inactive_count);
+            return availablePages * static_cast<std::uint64_t>(pageSize);
+        }
+    }
+    std::uint64_t memSize = 0;
+    std::size_t size = sizeof(memSize);
+    if (::sysctlbyname("hw.memsize", &memSize, &size, nullptr, 0) == 0)
+        return memSize;
+    return 0;
+#else
+    std::ifstream meminfo("/proc/meminfo");
+    std::string key;
+    std::uint64_t value = 0;
+    std::string unit;
+    while (meminfo >> key >> value >> unit) {
+        if (key == "MemAvailable:")
+            return value * 1024ULL;
+    }
+    return 0;
+#endif
+}
+#endif
 
 } // namespace
 
@@ -313,6 +407,125 @@ static PrismSeparationResult installRuntime(
         return failure(PrismSeparationStatus::ModelUnavailable,
                        model + " is not in the cache, and the download is refused.");
 
+#ifndef _WIN32
+    const auto systemPython = findLinuxPython();
+    if (systemPython.empty())
+        return failure(PrismSeparationStatus::ModelUnavailable,
+                       "Set SOLSTICE_PRISM_PYTHON to a Python 3 executable with torch, numpy, scipy, safetensors, einops, mido, yaml, and huggingface_hub.");
+
+    std::vector<std::filesystem::path> archivePaths;
+    if (notes) {
+        for (const auto& pin : pins->wheels) {
+            if (pin.fileName != "muscriptor.zip")
+                continue;
+            auto installed = ensurePrismModel(cache, pin, cancellation, download, {}, progress,
+                                              model + " " + pin.fileName);
+            if (installed.status != PrismModelInstallStatus::Ready)
+                return installFailure(std::move(installed), pin, model);
+            archivePaths.push_back(installed.path);
+        }
+        if (archivePaths.empty())
+            return failure(PrismSeparationStatus::InvalidManifest,
+                           "The MuScriptor runtime manifest is missing muscriptor.zip.");
+    }
+
+    std::vector<std::pair<std::string, std::filesystem::path>> sources;
+    for (const auto& [relative, pin] : pins->sources) {
+        auto installed = ensurePrismModel(cache, pin, cancellation, download, {}, progress,
+                                          model + " " + pin.fileName);
+        if (installed.status != PrismModelInstallStatus::Ready)
+            return installFailure(std::move(installed), pin, model);
+        sources.emplace_back(relative, installed.path);
+    }
+    if (!notes) {
+        auto installed = ensurePrismModel(cache, pins->checkpoint, cancellation, download, {}, progress, model);
+        if (installed.status != PrismModelInstallStatus::Ready)
+            return installFailure(std::move(installed), pins->checkpoint, model);
+    }
+    if (progress)
+        progress({ "Installing " + model });
+
+    std::error_code error;
+    const auto name = juce::Uuid().toString().substring(0, 8).toStdString();
+    const auto staging = folder / name;
+    const auto sitePackages = staging / "site-packages";
+    const auto sourceDir = staging / "source";
+    std::filesystem::create_directories(staging / "python", error);
+    std::filesystem::create_directories(sitePackages, error);
+    std::filesystem::create_directories(sourceDir, error);
+    if (error)
+        return failure(PrismSeparationStatus::IoError, "The " + model + " staging folder cannot be created.");
+    const auto stagingFailure = [&](std::string message) {
+        std::error_code ignored;
+        std::filesystem::remove_all(staging, ignored);
+        if (cancelled(cancellation))
+            return failure(PrismSeparationStatus::Cancelled);
+        return failure(PrismSeparationStatus::IoError, std::move(message));
+    };
+    if (notes) {
+        if (const auto unpacked = unzip(archivePaths.front(), sitePackages, cancellation); !unpacked.empty())
+            return stagingFailure("The MuScriptor source archive cannot be unpacked. " + unpacked);
+        const auto extracted = sitePackages / "muscriptor-7f213afecf23bd6a1b8672aa223690ee9807cefb";
+        std::filesystem::rename(extracted / "muscriptor", sitePackages / "muscriptor", error);
+        if (error)
+            return stagingFailure("The MuScriptor source files cannot be installed.");
+        std::filesystem::remove_all(extracted, error);
+    }
+    for (const auto& [relative, path] : sources) {
+        const auto target = sourceDir / std::filesystem::u8path(relative);
+        std::filesystem::create_directories(target.parent_path(), error);
+        if (error || !std::filesystem::copy_file(path, target, std::filesystem::copy_options::overwrite_existing, error))
+            return stagingFailure("The DeFormer source files cannot be copied.");
+    }
+    const auto wrapper = staging / "python" / "python3";
+    {
+        std::ofstream script(wrapper, std::ios::binary | std::ios::trunc);
+        const std::string pyPath = sitePackages.string() + ":" + sourceDir.string();
+        script << "#!/bin/sh\n"
+               << "export PYTHONPATH=" << shellQuote(pyPath) << "${PYTHONPATH:+:$PYTHONPATH}\n"
+               << "exec " << shellQuote(systemPython.string()) << " \"$@\"\n";
+        if (!script.good())
+            return stagingFailure("The " + model + " Python wrapper cannot be written.");
+    }
+    if (::chmod(wrapper.c_str(), 0755) != 0)
+        return stagingFailure("The " + model + " Python wrapper cannot be marked executable.");
+
+    win::ProcessRequest smoke;
+    smoke.executable = wrapper;
+    smoke.arguments = { L"-B", L"-c", notes ? L"from muscriptor import TranscriptionModel; import scipy.signal"
+                                            : L"import torch, numpy, deformer" };
+    smoke.timeout = std::chrono::minutes(5);
+    const auto started = run(runner, smoke, cancellation);
+    if (started.status == win::ProcessStatus::Cancelled) {
+        stagingFailure({});
+        return failure(PrismSeparationStatus::Cancelled);
+    }
+    if (started.status != win::ProcessStatus::Completed || started.exitCode != 0) {
+        std::error_code ignored;
+        std::filesystem::remove_all(staging, ignored);
+        return failure(PrismSeparationStatus::RuntimeError,
+                       "The " + model + " Python runtime does not start. " + lastLines(started.errorOutput));
+    }
+    {
+        std::ofstream marker(folder / "active.json.partial", std::ios::binary | std::ios::trunc);
+        marker << name << '\n' << pins->text;
+        if (!marker.good())
+            return stagingFailure("The " + model + " runtime marker cannot be written.");
+    }
+    std::filesystem::rename(folder / "active.json.partial", folder / "active.json", error);
+    if (error)
+        return stagingFailure("The " + model + " runtime cannot be activated. " + error.message());
+    for (const auto& entry : std::filesystem::directory_iterator(folder, error)) {
+        if (entry.is_directory() && entry.path().filename() != name
+            && (!notes || std::filesystem::is_regular_file(entry.path() / "python" / "python3", error))) {
+            std::error_code ignored;
+            std::filesystem::remove_all(entry.path(), ignored);
+        }
+    }
+    for (const auto& archive : archivePaths)
+        std::filesystem::remove(archive, error);
+    return { PrismSeparationStatus::Ready, {}, staging, {} };
+#else
     std::vector<PrismModelPin> archives { pins->python };
     archives.insert(archives.end(), pins->wheels.begin(), pins->wheels.end());
     const auto fetch = [&](const PrismModelPin& pin) {
@@ -431,6 +644,7 @@ static PrismSeparationResult installRuntime(
     for (const auto& archive : archivePaths)
         std::filesystem::remove(archive, error);
     return { PrismSeparationStatus::Ready, {}, staging, {} };
+#endif
 }
 
 PrismSeparationResult ensurePrismDeFormerRuntime(
@@ -469,6 +683,7 @@ PrismSeparationResult separatePrismClipWithDeFormer(
                            const std::function<bool()>& cancel) -> PrismSeparationResult {
         // A test runner starts no process, so the test needs no free memory.
         if (! runner) {
+#ifdef _WIN32
             MEMORYSTATUSEX memory {};
             memory.dwLength = sizeof(memory);
             if (GlobalMemoryStatusEx(&memory) && memory.ullAvailPhys < kRequiredAvailableMemory)
@@ -476,6 +691,14 @@ PrismSeparationResult separatePrismClipWithDeFormer(
                                "DeFormer needs 18 GB of free memory, and this computer has "
                                    + std::to_string(memory.ullAvailPhys / kGiB)
                                    + " GB free. Close other apps or use HTDemucs.");
+#else
+            const auto available = linuxAvailableMemoryBytes();
+            if (available > 0 && available < kRequiredAvailableMemory)
+                return failure(PrismSeparationStatus::RuntimeError,
+                               "DeFormer needs 18 GB of free memory, and this computer has "
+                                   + std::to_string(available / kGiB)
+                                   + " GB free. Close other apps or use HTDemucs.");
+#endif
         }
         const auto frames = static_cast<std::uint64_t>(input.audio.getNumSamples());
         const auto start = prismDeFormerWindowStart(frames, input.clipStartFrame, input.clipEndFrame);
@@ -502,7 +725,10 @@ PrismSeparationResult separatePrismClipWithDeFormer(
         win::ProcessRequest request;
         request.executable = python(runtime);
         request.arguments = {
-            L"-I", L"-B", workerScript.wstring(),
+#ifdef _WIN32
+            L"-I",
+#endif
+            L"-B", workerScript.wstring(),
             L"--checkpoint", cache.path(std::filesystem::path("models") / pins->checkpoint.id / pins->checkpoint.version
                                         / pins->checkpoint.fileName).wstring(),
             L"--input", (work / "input.f32").wstring(),

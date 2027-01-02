@@ -15,7 +15,11 @@
 #include <utility>
 #include <vector>
 
+#ifdef _WIN32
 #include <windows.h>
+#else
+#include <cstdio>
+#endif
 
 namespace solstice::app
 {
@@ -588,13 +592,14 @@ int publishPrismHeadless(const PrismHeadlessResult& result, const std::filesyste
             Object::Ptr object = new Object();
             set(*object, "ok", false);
             set(*object, "stage", "output");
-            const bool exists = written.error == ERROR_FILE_EXISTS || written.error == ERROR_ALREADY_EXISTS;
+            const bool exists = written.exists();
             set(*object, "status", exists ? "output_exists" : "io_error");
             set(*object, "error", exists ? "The PRISM output file exists. Choose a new path."
                                          : "The PRISM output file cannot be written.");
             json = encode(*object);
         }
     }
+#ifdef _WIN32
     auto* handle = GetStdHandle(STD_OUTPUT_HANDLE);
     if (handle == nullptr || handle == INVALID_HANDLE_VALUE) {
         if (AttachConsole(ATTACH_PARENT_PROCESS))
@@ -606,6 +611,11 @@ int publishPrismHeadless(const PrismHeadlessResult& result, const std::filesyste
         if ((!WriteFile(handle, json.data(), bytes, &written, nullptr) || written != bytes) && output.empty())
             return 1;
     }
+#else
+    if ((std::fwrite(json.data(), 1, json.size(), stdout) != json.size() || std::fflush(stdout) != 0)
+        && output.empty())
+        return 1;
+#endif
     return code;
 }
 

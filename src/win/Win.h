@@ -29,6 +29,9 @@ struct WinResult {
     // Reads this result only. Code on any thread can call it. It has no failure state
     // and it leaves disk state unchanged.
     [[nodiscard]] bool busy() const;
+    // Reads this result only. Code on any thread can call it. It has no failure state
+    // and it leaves disk state unchanged. Returns true when the target already existed.
+    [[nodiscard]] bool exists() const;
 };
 
 // The caller owns the string. Code on any thread can read it. Failure returns an

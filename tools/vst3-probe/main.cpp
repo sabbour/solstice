@@ -6,8 +6,15 @@
 
 #include <juce_events/juce_events.h>
 
+#ifdef _WIN32
 #include <windows.h>
 #include <psapi.h>
+#elif defined(__APPLE__)
+#include <mach/mach.h>
+#else
+#include <fstream>
+#include <unistd.h>
+#endif
 
 #include <algorithm>
 #include <charconv>
@@ -442,11 +449,29 @@ struct Memory
 
 Memory processMemory()
 {
+#ifdef _WIN32
     PROCESS_MEMORY_COUNTERS counters {};
     counters.cb = sizeof (counters);
     if (GetProcessMemoryInfo (GetCurrentProcess(), &counters, sizeof (counters)) == 0)
         return {};
     return {counters.WorkingSetSize, counters.PeakWorkingSetSize};
+#elif defined(__APPLE__)
+    mach_task_basic_info info {};
+    mach_msg_type_number_t count = MACH_TASK_BASIC_INFO_COUNT;
+    if (task_info (mach_task_self(), MACH_TASK_BASIC_INFO,
+                   reinterpret_cast<task_info_t> (&info), &count) != KERN_SUCCESS)
+        return {};
+    return {info.resident_size, info.resident_size_max};
+#else
+    std::ifstream statm ("/proc/self/statm");
+    std::size_t sizePages = 0;
+    std::size_t rssPages = 0;
+    if (! (statm >> sizePages >> rssPages))
+        return {};
+    const auto pageSize = static_cast<std::size_t> (::sysconf (_SC_PAGESIZE));
+    const auto rss = rssPages * pageSize;
+    return {rss, rss};
+#endif
 }
 
 juce::var stringArray (const std::vector<std::string>& values)

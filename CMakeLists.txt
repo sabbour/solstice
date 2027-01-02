@@ -66,7 +66,7 @@ set_property(CACHE SOLSTICE_BUILD_CHANNEL PROPERTY STRINGS Stable Dev Local)
 
 # CMP0141 sets the MSVC debug format from CMAKE_MSVC_DEBUG_INFORMATION_FORMAT.
 # CMake 3.22 to 3.24 do not have this policy and build without sccache.
-if (POLICY CMP0141)
+if (WIN32 AND POLICY CMP0141)
     cmake_policy(SET CMP0141 NEW)
     set(CMAKE_POLICY_DEFAULT_CMP0141 NEW)
 
@@ -94,21 +94,26 @@ if (POLICY CMP0141)
 endif()
 
 project(Solstice VERSION "${SOLSTICE_NUMERIC_VERSION}" LANGUAGES C CXX)
-
-# A build directory from before CMP0141 keeps /Zi in its cached flags.
-# CMAKE_MSVC_DEBUG_INFORMATION_FORMAT now sets the debug format.
-if (POLICY CMP0141)
-    foreach (lang IN ITEMS C CXX)
-        foreach (config IN ITEMS DEBUG RELWITHDEBINFO)
-            string(REGEX REPLACE "(^| )[/-]Z[iI7]( |$)" " "
-                CMAKE_${lang}_FLAGS_${config} "${CMAKE_${lang}_FLAGS_${config}}")
-        endforeach()
-    endforeach()
+if (APPLE)
+    enable_language(OBJC OBJCXX)
 endif()
 
-# A new Windows installation has no Visual C++ runtime. Static linking lets the app, the helpers, and the VST3 start
-# without it.
-set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+if (WIN32)
+    # A build directory from before CMP0141 keeps /Zi in its cached flags.
+    # CMAKE_MSVC_DEBUG_INFORMATION_FORMAT now sets the debug format.
+    if (POLICY CMP0141)
+        foreach (lang IN ITEMS C CXX)
+            foreach (config IN ITEMS DEBUG RELWITHDEBINFO)
+                string(REGEX REPLACE "(^| )[/-]Z[iI7]( |$)" " "
+                    CMAKE_${lang}_FLAGS_${config} "${CMAKE_${lang}_FLAGS_${config}}")
+            endforeach()
+        endforeach()
+    endif()
+
+    # A new Windows installation has no Visual C++ runtime. Static linking lets the app, the helpers, and the VST3 start
+    # without it.
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+endif()
 
 set(SOLSTICE_GENERATED_INCLUDE_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated")
 configure_file(
@@ -133,15 +138,21 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+if (NOT WIN32 AND NOT UNIX)
+    message(FATAL_ERROR "Solstice supports Windows, Linux, and macOS.")
+endif()
+
 if (NOT WIN32)
-    message(FATAL_ERROR "Solstice supports Windows only.")
+    set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 endif()
 
 if (MSVC)
     add_compile_options(/W4 /permissive- /utf-8 /EHsc)
 endif()
 
-add_compile_definitions(UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+if (WIN32)
+    add_compile_definitions(UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+endif()
 
 include(FetchContent)
 
@@ -164,6 +175,10 @@ FetchContent_Declare(
     GIT_SHALLOW TRUE
 )
 
+if (CMAKE_VERSION VERSION_GREATER_EQUAL 4.0 AND NOT DEFINED CMAKE_POLICY_VERSION_MINIMUM)
+    set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
+endif()
+
 FetchContent_MakeAvailable(JUCE doctest)
 
 include(cmake/SolsticeArchitecture.cmake)
@@ -172,72 +187,142 @@ solstice_select_architecture(
     "${SOLSTICE_ARCH}"
     "${CMAKE_CXX_COMPILER_ARCHITECTURE_ID}"
     "${CMAKE_SYSTEM_PROCESSOR}")
-if (SOLSTICE_ARCH STREQUAL "arm64")
+if (WIN32)
+    if (SOLSTICE_ARCH STREQUAL "arm64")
+        set(SOLSTICE_NATIVE_ARCH arm64)
+        set(SOLSTICE_ONNX_ARCH arm64)
+        set(SOLSTICE_ONNX_HASH 5eacf4eb3bee0cc99e280ddef563c90c561de61b1e08809fe648922326e3ce50)
+    else()
+        set(SOLSTICE_NATIVE_ARCH x64)
+        set(SOLSTICE_ONNX_ARCH x64)
+        set(SOLSTICE_ONNX_HASH aaa1d04fcf86bd31e84b90bc0cbde80e632bd0720dcc5d8ba05c4fe45c09d127)
+    endif()
+    FetchContent_Declare(
+        onnxruntime
+        URL https://github.com/microsoft/onnxruntime/releases/download/v1.32.0/onnxruntime-win-${SOLSTICE_ONNX_ARCH}-1.32.0.zip
+        URL_HASH SHA256=${SOLSTICE_ONNX_HASH}
+        DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+    )
+    FetchContent_GetProperties(onnxruntime)
+    if (NOT onnxruntime_POPULATED)
+        FetchContent_Populate(onnxruntime)
+    endif()
+
+    set(SOLSTICE_ONNXRUNTIME_DIR "${onnxruntime_SOURCE_DIR}")
+    add_library(solstice_onnxruntime SHARED IMPORTED GLOBAL)
+    set_target_properties(solstice_onnxruntime PROPERTIES
+        IMPORTED_IMPLIB "${SOLSTICE_ONNXRUNTIME_DIR}/lib/onnxruntime.lib"
+        IMPORTED_LOCATION "${SOLSTICE_ONNXRUNTIME_DIR}/lib/onnxruntime.dll"
+        INTERFACE_INCLUDE_DIRECTORIES "${SOLSTICE_ONNXRUNTIME_DIR}/include")
+
+    # The YouTube sign-in page of PRISM hosts the Microsoft Edge WebView2 runtime of Windows.
+    # The static loader finds that runtime, so Solstice ships no WebView2 DLL.
+    FetchContent_Declare(
+        webview2
+        URL https://www.nuget.org/api/v2/package/Microsoft.Web.WebView2/1.0.4191.47
+        URL_HASH SHA256=f492bbf547d0da329553b6727435b677579b1e9f91cc9e4a1ad029366d5f23d0
+        DOWNLOAD_NAME microsoft.web.webview2.1.0.4191.47.zip
+        DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+    )
+    FetchContent_GetProperties(webview2)
+    if (NOT webview2_POPULATED)
+        FetchContent_Populate(webview2)
+    endif()
+    add_library(solstice_webview2 STATIC IMPORTED GLOBAL)
+    set_target_properties(solstice_webview2 PROPERTIES
+        IMPORTED_LOCATION "${webview2_SOURCE_DIR}/build/native/${SOLSTICE_NATIVE_ARCH}/WebView2LoaderStatic.lib"
+        INTERFACE_INCLUDE_DIRECTORIES "${webview2_SOURCE_DIR}/build/native/include")
+    if (DEFINED ENV{VCToolsRedistDir} AND NOT "$ENV{VCToolsRedistDir}" STREQUAL "")
+        set(SOLSTICE_VC_RUNTIME_DIR "$ENV{VCToolsRedistDir}${SOLSTICE_NATIVE_ARCH}/Microsoft.VC143.CRT")
+    else()
+        get_filename_component(SOLSTICE_VC_ROOT "${CMAKE_CXX_COMPILER}" DIRECTORY)
+        get_filename_component(SOLSTICE_VC_ROOT "${SOLSTICE_VC_ROOT}/../../../../../../" ABSOLUTE)
+        file(GLOB SOLSTICE_VC_RUNTIME_DIRS
+            "${SOLSTICE_VC_ROOT}/Redist/MSVC/*/${SOLSTICE_NATIVE_ARCH}/Microsoft.VC143.CRT")
+        if (SOLSTICE_VC_RUNTIME_DIRS)
+            list(GET SOLSTICE_VC_RUNTIME_DIRS -1 SOLSTICE_VC_RUNTIME_DIR)
+        endif()
+    endif()
+    set(SOLSTICE_VC_RUNTIME_FILES
+        "${SOLSTICE_VC_RUNTIME_DIR}/msvcp140.dll"
+        "${SOLSTICE_VC_RUNTIME_DIR}/msvcp140_1.dll"
+        "${SOLSTICE_VC_RUNTIME_DIR}/vcruntime140.dll"
+        "${SOLSTICE_VC_RUNTIME_DIR}/vcruntime140_1.dll")
+    foreach(runtime_file IN LISTS SOLSTICE_VC_RUNTIME_FILES)
+        if (NOT EXISTS "${runtime_file}")
+            message(FATAL_ERROR
+                "ONNX Runtime requires the Visual C++ redistributable: ${runtime_file}")
+        endif()
+    endforeach()
+elseif (APPLE)
+    if (NOT SOLSTICE_ARCH STREQUAL "arm64")
+        message(FATAL_ERROR "Solstice macOS builds support arm64 only.")
+    endif()
     set(SOLSTICE_NATIVE_ARCH arm64)
     set(SOLSTICE_ONNX_ARCH arm64)
-    set(SOLSTICE_ONNX_HASH 5eacf4eb3bee0cc99e280ddef563c90c561de61b1e08809fe648922326e3ce50)
-else()
-    set(SOLSTICE_NATIVE_ARCH x64)
-    set(SOLSTICE_ONNX_ARCH x64)
-    set(SOLSTICE_ONNX_HASH aaa1d04fcf86bd31e84b90bc0cbde80e632bd0720dcc5d8ba05c4fe45c09d127)
-endif()
-FetchContent_Declare(
-    onnxruntime
-    URL https://github.com/microsoft/onnxruntime/releases/download/v1.32.0/onnxruntime-win-${SOLSTICE_ONNX_ARCH}-1.32.0.zip
-    URL_HASH SHA256=${SOLSTICE_ONNX_HASH}
-    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
-)
-FetchContent_GetProperties(onnxruntime)
-if (NOT onnxruntime_POPULATED)
-    FetchContent_Populate(onnxruntime)
-endif()
-
-set(SOLSTICE_ONNXRUNTIME_DIR "${onnxruntime_SOURCE_DIR}")
-add_library(solstice_onnxruntime SHARED IMPORTED GLOBAL)
-set_target_properties(solstice_onnxruntime PROPERTIES
-    IMPORTED_IMPLIB "${SOLSTICE_ONNXRUNTIME_DIR}/lib/onnxruntime.lib"
-    IMPORTED_LOCATION "${SOLSTICE_ONNXRUNTIME_DIR}/lib/onnxruntime.dll"
-    INTERFACE_INCLUDE_DIRECTORIES "${SOLSTICE_ONNXRUNTIME_DIR}/include")
-
-# The YouTube sign-in page of PRISM hosts the Microsoft Edge WebView2 runtime of Windows.
-# The static loader finds that runtime, so Solstice ships no WebView2 DLL.
-FetchContent_Declare(
-    webview2
-    URL https://www.nuget.org/api/v2/package/Microsoft.Web.WebView2/1.0.4191.47
-    URL_HASH SHA256=f492bbf547d0da329553b6727435b677579b1e9f91cc9e4a1ad029366d5f23d0
-    DOWNLOAD_NAME microsoft.web.webview2.1.0.4191.47.zip
-    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
-)
-FetchContent_GetProperties(webview2)
-if (NOT webview2_POPULATED)
-    FetchContent_Populate(webview2)
-endif()
-add_library(solstice_webview2 STATIC IMPORTED GLOBAL)
-set_target_properties(solstice_webview2 PROPERTIES
-    IMPORTED_LOCATION "${webview2_SOURCE_DIR}/build/native/${SOLSTICE_NATIVE_ARCH}/WebView2LoaderStatic.lib"
-    INTERFACE_INCLUDE_DIRECTORIES "${webview2_SOURCE_DIR}/build/native/include")
-if (DEFINED ENV{VCToolsRedistDir} AND NOT "$ENV{VCToolsRedistDir}" STREQUAL "")
-    set(SOLSTICE_VC_RUNTIME_DIR "$ENV{VCToolsRedistDir}${SOLSTICE_NATIVE_ARCH}/Microsoft.VC143.CRT")
-else()
-    get_filename_component(SOLSTICE_VC_ROOT "${CMAKE_CXX_COMPILER}" DIRECTORY)
-    get_filename_component(SOLSTICE_VC_ROOT "${SOLSTICE_VC_ROOT}/../../../../../../" ABSOLUTE)
-    file(GLOB SOLSTICE_VC_RUNTIME_DIRS
-        "${SOLSTICE_VC_ROOT}/Redist/MSVC/*/${SOLSTICE_NATIVE_ARCH}/Microsoft.VC143.CRT")
-    if (SOLSTICE_VC_RUNTIME_DIRS)
-        list(GET SOLSTICE_VC_RUNTIME_DIRS -1 SOLSTICE_VC_RUNTIME_DIR)
+    set(SOLSTICE_ONNX_HASH 8ddca23f532b9d4fbb279ba9b08dab6c0ac94fdc9aec2eb44a1db7049216c043)
+    FetchContent_Declare(
+        onnxruntime
+        URL https://github.com/microsoft/onnxruntime/releases/download/v1.32.0/onnxruntime-osx-${SOLSTICE_ONNX_ARCH}-1.32.0.tgz
+        URL_HASH SHA256=${SOLSTICE_ONNX_HASH}
+        DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+    )
+    FetchContent_GetProperties(onnxruntime)
+    if (NOT onnxruntime_POPULATED)
+        FetchContent_Populate(onnxruntime)
     endif()
-endif()
-set(SOLSTICE_VC_RUNTIME_FILES
-    "${SOLSTICE_VC_RUNTIME_DIR}/msvcp140.dll"
-    "${SOLSTICE_VC_RUNTIME_DIR}/msvcp140_1.dll"
-    "${SOLSTICE_VC_RUNTIME_DIR}/vcruntime140.dll"
-    "${SOLSTICE_VC_RUNTIME_DIR}/vcruntime140_1.dll")
-foreach(runtime_file IN LISTS SOLSTICE_VC_RUNTIME_FILES)
-    if (NOT EXISTS "${runtime_file}")
-        message(FATAL_ERROR
-            "ONNX Runtime requires the Visual C++ redistributable: ${runtime_file}")
+
+    set(SOLSTICE_ONNXRUNTIME_DIR "${onnxruntime_SOURCE_DIR}")
+    set(SOLSTICE_ONNXRUNTIME_DYLIB "${SOLSTICE_ONNXRUNTIME_DIR}/lib/libonnxruntime.1.32.0.dylib")
+    add_library(solstice_onnxruntime SHARED IMPORTED GLOBAL)
+    set_target_properties(solstice_onnxruntime PROPERTIES
+        IMPORTED_LOCATION "${SOLSTICE_ONNXRUNTIME_DYLIB}"
+        INTERFACE_INCLUDE_DIRECTORIES "${SOLSTICE_ONNXRUNTIME_DIR}/include")
+
+    find_package(Threads REQUIRED)
+else()
+    if (SOLSTICE_ARCH STREQUAL "arm64")
+        set(SOLSTICE_NATIVE_ARCH arm64)
+        set(SOLSTICE_ONNX_ARCH aarch64)
+        set(SOLSTICE_ONNX_HASH 81a46251dd90da4122f4b9ceb4433f836fbc79ee1eddffca7c09033af81a1939)
+    else()
+        set(SOLSTICE_NATIVE_ARCH x64)
+        set(SOLSTICE_ONNX_ARCH x64)
+        set(SOLSTICE_ONNX_HASH bb169b7e374731730d2ae406fb39de7be4b315f413a9132efe896261c31bb503)
     endif()
-endforeach()
+    FetchContent_Declare(
+        onnxruntime
+        URL https://github.com/microsoft/onnxruntime/releases/download/v1.32.0/onnxruntime-linux-${SOLSTICE_ONNX_ARCH}-1.32.0.tgz
+        URL_HASH SHA256=${SOLSTICE_ONNX_HASH}
+        DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+    )
+    FetchContent_GetProperties(onnxruntime)
+    if (NOT onnxruntime_POPULATED)
+        FetchContent_Populate(onnxruntime)
+    endif()
+
+    set(SOLSTICE_ONNXRUNTIME_DIR "${onnxruntime_SOURCE_DIR}")
+    set(SOLSTICE_ONNXRUNTIME_SO "${SOLSTICE_ONNXRUNTIME_DIR}/lib/libonnxruntime.so.1.32.0")
+    add_library(solstice_onnxruntime SHARED IMPORTED GLOBAL)
+    set_target_properties(solstice_onnxruntime PROPERTIES
+        IMPORTED_LOCATION "${SOLSTICE_ONNXRUNTIME_SO}"
+        IMPORTED_SONAME "libonnxruntime.so.1"
+        INTERFACE_INCLUDE_DIRECTORIES "${SOLSTICE_ONNXRUNTIME_DIR}/include")
+
+    find_package(PkgConfig REQUIRED)
+    find_package(Threads REQUIRED)
+    pkg_check_modules(SOLSTICE_LINUX_DEPS REQUIRED IMPORTED_TARGET
+        alsa
+        freetype2
+        fontconfig
+        x11
+        xext
+        xrandr
+        xinerama
+        xcursor
+        xcomposite
+    )
+endif()
 
 # Compile JUCE modules once. Host and UI libraries expose this object library
 # through their interface, so each final executable links the same JUCE objects.
@@ -277,11 +362,48 @@ target_compile_definitions(solstice_juce_headers
         JUCE_USE_OGGVORBIS=0
         JUCE_PLUGINHOST_VST3=1
 )
-target_compile_options(solstice_juce_headers INTERFACE /bigobj)
-target_link_libraries(solstice_juce_headers
-    INTERFACE
-        kernel32 user32 gdi32 winspool shell32 ole32 oleaut32 uuid comdlg32 advapi32
-)
+if (WIN32)
+    target_compile_options(solstice_juce_headers INTERFACE /bigobj)
+    target_link_libraries(solstice_juce_headers
+        INTERFACE
+            kernel32 user32 gdi32 winspool shell32 ole32 oleaut32 uuid comdlg32 advapi32
+    )
+elseif (APPLE)
+    target_link_libraries(solstice_juce_headers
+        INTERFACE
+            "-framework Accelerate"
+            "-framework AudioToolbox"
+            "-framework Carbon"
+            "-framework Cocoa"
+            "-framework CoreAudio"
+            "-framework CoreFoundation"
+            "-framework CoreGraphics"
+            "-framework CoreMIDI"
+            "-framework CoreServices"
+            "-framework Foundation"
+            "-framework IOKit"
+            "-framework Metal"
+            "-framework MetalKit"
+            "-framework QuartzCore"
+            "-framework Security"
+            "-framework UniformTypeIdentifiers"
+            Threads::Threads
+    )
+else()
+    target_compile_definitions(solstice_juce_headers
+        INTERFACE
+            JUCE_ALSA=1
+            JUCE_JACK=1
+            JUCE_DISPLAY_SPLASH_SCREEN=0
+    )
+    target_link_libraries(solstice_juce_headers
+        INTERFACE
+            PkgConfig::SOLSTICE_LINUX_DEPS
+            Threads::Threads
+            ${CMAKE_DL_LIBS}
+            rt
+    )
+endif()
 
 add_library(solstice_juce OBJECT cmake/SolsticeJuce.cpp)
 target_link_libraries(solstice_juce
@@ -312,17 +434,19 @@ add_subdirectory(src/app)
 add_subdirectory(tools)
 add_subdirectory(tests)
 
-# JUCE does not recreate a resource file that already exists after the app version changes.
-foreach (target IN ITEMS Solstice solstice-component-gallery)
-    get_target_property(juce_library_code "${target}" JUCE_GENERATED_SOURCES_DIRECTORY)
-    set(resource_file "${juce_library_code}/${target}_resources.rc")
-    set(version_stamp "${juce_library_code}/${target}_resources.version")
-    set(resource_version "")
-    if (EXISTS "${version_stamp}")
-        file(READ "${version_stamp}" resource_version)
-    endif()
-    if (NOT resource_version STREQUAL SOLSTICE_PACKAGE_VERSION)
-        file(REMOVE "${resource_file}")
-    endif()
-    file(WRITE "${version_stamp}" "${SOLSTICE_PACKAGE_VERSION}")
-endforeach()
+if (WIN32)
+    # JUCE does not recreate a resource file that already exists after the app version changes.
+    foreach (target IN ITEMS Solstice solstice-component-gallery)
+        get_target_property(juce_library_code "${target}" JUCE_GENERATED_SOURCES_DIRECTORY)
+        set(resource_file "${juce_library_code}/${target}_resources.rc")
+        set(version_stamp "${juce_library_code}/${target}_resources.version")
+        set(resource_version "")
+        if (EXISTS "${version_stamp}")
+            file(READ "${version_stamp}" resource_version)
+        endif()
+        if (NOT resource_version STREQUAL SOLSTICE_PACKAGE_VERSION)
+            file(REMOVE "${resource_file}")
+        endif()
+        file(WRITE "${version_stamp}" "${SOLSTICE_PACKAGE_VERSION}")
+    endforeach()
+endif()

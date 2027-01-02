@@ -4,17 +4,28 @@
 #include "Preset.h"
 #include "Win.h"
 
+#ifdef _WIN32
 #include <Windows.h>
 #include <objidl.h>
 #include <ole2.h>
 #include <bcrypt.h>
 #include <gdiplus.h>
 #include <wrl/client.h>
+#else
+#include <csetjmp>
+#include <cstdio>
+#include <cstring>
+#include <jpeglib.h>
+#include <png.h>
+#include <sys/stat.h>
+#endif
 
 #include <algorithm>
 #include <array>
 #include <chrono>
 #include <cctype>
+#include <cmath>
+#include <cstdlib>
 #include <cwctype>
 #include <filesystem>
 #include <fstream>
@@ -29,8 +40,10 @@
 #include <string_view>
 #include <utility>
 
+#ifdef _WIN32
 #pragma comment(lib, "bcrypt.lib")
 #pragma comment(lib, "gdiplus.lib")
+#endif
 
 namespace solstice::soundpacks {
 namespace {
@@ -69,6 +82,7 @@ std::vector<std::byte> readFileBytes(const path& file)
     return bytes;
 }
 
+#ifdef _WIN32
 std::string wideToUtf8(std::wstring_view text)
 {
     if (text.empty())
@@ -109,6 +123,107 @@ std::string decodeXmlBytes(const std::vector<std::byte>& input)
         throw std::runtime_error("The XML is not valid UTF-8.");
     return text;
 }
+#else
+void appendUtf8(std::string& out, std::uint32_t cp)
+{
+    if (cp < 0x80u) {
+        out.push_back(static_cast<char>(cp));
+    } else if (cp < 0x800u) {
+        out.push_back(static_cast<char>(0xc0u | (cp >> 6)));
+        out.push_back(static_cast<char>(0x80u | (cp & 0x3fu)));
+    } else if (cp < 0x10000u) {
+        out.push_back(static_cast<char>(0xe0u | (cp >> 12)));
+        out.push_back(static_cast<char>(0x80u | ((cp >> 6) & 0x3fu)));
+        out.push_back(static_cast<char>(0x80u | (cp & 0x3fu)));
+    } else {
+        out.push_back(static_cast<char>(0xf0u | (cp >> 18)));
+        out.push_back(static_cast<char>(0x80u | ((cp >> 12) & 0x3fu)));
+        out.push_back(static_cast<char>(0x80u | ((cp >> 6) & 0x3fu)));
+        out.push_back(static_cast<char>(0x80u | (cp & 0x3fu)));
+    }
+}
+
+bool isValidUtf8(std::string_view text)
+{
+    std::size_t i = 0;
+    const std::size_t n = text.size();
+    while (i < n) {
+        const auto b0 = static_cast<unsigned char>(text[i]);
+        if (b0 < 0x80u) {
+            ++i;
+        } else if (b0 >= 0xc2u && b0 <= 0xdfu) {
+            if (i + 1 >= n || (static_cast<unsigned char>(text[i + 1]) & 0xc0u) != 0x80u)
+                return false;
+            i += 2;
+        } else if (b0 >= 0xe0u && b0 <= 0xefu) {
+            if (i + 2 >= n)
+                return false;
+            const auto b1 = static_cast<unsigned char>(text[i + 1]);
+            const auto b2 = static_cast<unsigned char>(text[i + 2]);
+            if ((b1 & 0xc0u) != 0x80u || (b2 & 0xc0u) != 0x80u)
+                return false;
+            if ((b0 == 0xe0u && b1 < 0xa0u) || (b0 == 0xedu && b1 >= 0xa0u))
+                return false;
+            i += 3;
+        } else if (b0 >= 0xf0u && b0 <= 0xf4u) {
+            if (i + 3 >= n)
+                return false;
+            const auto b1 = static_cast<unsigned char>(text[i + 1]);
+            const auto b2 = static_cast<unsigned char>(text[i + 2]);
+            const auto b3 = static_cast<unsigned char>(text[i + 3]);
+            if ((b1 & 0xc0u) != 0x80u || (b2 & 0xc0u) != 0x80u || (b3 & 0xc0u) != 0x80u)
+                return false;
+            if ((b0 == 0xf0u && b1 < 0x90u) || (b0 == 0xf4u && b1 >= 0x90u))
+                return false;
+            i += 4;
+        } else {
+            return false;
+        }
+    }
+    return true;
+}
+
+std::string decodeXmlBytes(const std::vector<std::byte>& input)
+{
+    if (input.size() >= 2
+        && input[0] == std::byte { 0xff } && input[1] == std::byte { 0xfe }) {
+        if ((input.size() - 2) % 2 != 0)
+            throw std::runtime_error("The UTF-16 XML ends inside one character.");
+        std::string out;
+        const std::size_t units = (input.size() - 2) / 2;
+        out.reserve(units);
+        const auto* raw = reinterpret_cast<const unsigned char*>(input.data() + 2);
+        for (std::size_t i = 0; i < units; ++i) {
+            const std::uint32_t u = static_cast<std::uint32_t>(raw[i * 2])
+                | (static_cast<std::uint32_t>(raw[i * 2 + 1]) << 8);
+            if (u >= 0xd800u && u <= 0xdbffu) {
+                if (i + 1 >= units)
+                    throw std::runtime_error("The XML text has invalid Unicode.");
+                const std::uint32_t lo = static_cast<std::uint32_t>(raw[(i + 1) * 2])
+                    | (static_cast<std::uint32_t>(raw[(i + 1) * 2 + 1]) << 8);
+                if (lo < 0xdc00u || lo > 0xdfffu)
+                    throw std::runtime_error("The XML text has invalid Unicode.");
+                ++i;
+                appendUtf8(out, 0x10000u + (((u - 0xd800u) << 10) | (lo - 0xdc00u)));
+            } else if (u >= 0xdc00u && u <= 0xdfffu) {
+                throw std::runtime_error("The XML text has invalid Unicode.");
+            } else {
+                appendUtf8(out, u);
+            }
+        }
+        return out;
+    }
+    std::size_t start = 0;
+    if (input.size() >= 3 && input[0] == std::byte { 0xef }
+        && input[1] == std::byte { 0xbb } && input[2] == std::byte { 0xbf })
+        start = 3;
+    const auto text = std::string(reinterpret_cast<const char*>(input.data() + start),
+                                  input.size() - start);
+    if (!isValidUtf8(text))
+        throw std::runtime_error("The XML is not valid UTF-8.");
+    return text;
+}
+#endif
 
 std::string xmlEscape(std::string_view text, bool attribute)
 {
@@ -244,6 +359,7 @@ std::string safeFileStem(std::string_view input)
 
 std::optional<std::string> sha256Bytes(const std::vector<std::byte>& bytes)
 {
+#ifdef _WIN32
     BCRYPT_ALG_HANDLE algorithm = nullptr;
     BCRYPT_HASH_HANDLE hash = nullptr;
     std::array<unsigned char, 32> digest {};
@@ -273,10 +389,18 @@ std::optional<std::string> sha256Bytes(const std::vector<std::byte>& bytes)
         output.push_back(hex[value & 0xf]);
     }
     return output;
+#else
+    const auto result = win::sha256Bytes(
+        { reinterpret_cast<const char*>(bytes.data()), bytes.size() });
+    if (!result.status.ok)
+        return std::nullopt;
+    return result.sha256;
+#endif
 }
 
 std::optional<std::string> directoryFileId(const path& directory)
 {
+#ifdef _WIN32
     const HANDLE handle = CreateFileW(directory.c_str(), FILE_READ_ATTRIBUTES,
         FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
         FILE_FLAG_BACKUP_SEMANTICS, nullptr);
@@ -293,6 +417,16 @@ std::optional<std::string> directoryFileId(const path& directory)
     for (const BYTE byte : id.FileId.Identifier)
         output << std::setw(2) << static_cast<unsigned>(byte);
     return output.str();
+#else
+    struct stat st {};
+    if (::stat(directory.c_str(), &st) != 0)
+        return std::nullopt;
+    std::ostringstream output;
+    output << std::hex << std::uppercase << std::setw(16) << std::setfill('0')
+           << static_cast<unsigned long long>(st.st_dev) << ':'
+           << std::setw(16) << static_cast<unsigned long long>(st.st_ino);
+    return output.str();
+#endif
 }
 
 std::string readFileText(const path& file)
@@ -610,6 +744,7 @@ std::vector<PackErrorDetail> errorsForPack(
     return output;
 }
 
+#ifdef _WIN32
 struct GdiPlus {
     Gdiplus::GdiplusStartupInput input;
     ULONG_PTR token = 0;
@@ -678,6 +813,205 @@ std::vector<std::byte> encodeJpeg(Gdiplus::Bitmap& source, Gdiplus::Rect region,
         throw std::runtime_error("The cover JPEG could not be read.");
     return bytes;
 }
+#else
+struct RgbImage {
+    int width = 0;
+    int height = 0;
+    std::vector<unsigned char> pixels; // RGB24
+};
+
+struct JpegErrorMgr {
+    jpeg_error_mgr pub;
+    std::jmp_buf jump;
+};
+
+void jpegErrorExit(j_common_ptr info)
+{
+    auto* mgr = reinterpret_cast<JpegErrorMgr*>(info->err);
+    std::longjmp(mgr->jump, 1);
+}
+
+bool decodePng(const path& file, RgbImage& out)
+{
+    FILE* fp = std::fopen(file.c_str(), "rb");
+    if (fp == nullptr)
+        return false;
+    unsigned char sig[8] {};
+    if (std::fread(sig, 1, 8, fp) != 8 || png_sig_cmp(sig, 0, 8) != 0) {
+        std::fclose(fp);
+        return false;
+    }
+    png_structp png = png_create_read_struct(PNG_LIBPNG_VER_STRING, nullptr, nullptr, nullptr);
+    if (png == nullptr) {
+        std::fclose(fp);
+        return false;
+    }
+    png_infop info = png_create_info_struct(png);
+    if (info == nullptr) {
+        png_destroy_read_struct(&png, nullptr, nullptr);
+        std::fclose(fp);
+        return false;
+    }
+    if (setjmp(png_jmpbuf(png))) {
+        png_destroy_read_struct(&png, &info, nullptr);
+        std::fclose(fp);
+        return false;
+    }
+    png_init_io(png, fp);
+    png_set_sig_bytes(png, 8);
+    png_read_info(png, info);
+    const auto width = png_get_image_width(png, info);
+    const auto height = png_get_image_height(png, info);
+    if (width == 0 || height == 0 || width > 10000 || height > 10000) {
+        png_destroy_read_struct(&png, &info, nullptr);
+        std::fclose(fp);
+        return false;
+    }
+    const auto colorType = png_get_color_type(png, info);
+    const auto bitDepth = png_get_bit_depth(png, info);
+    if (bitDepth == 16)
+        png_set_strip_16(png);
+    if (colorType == PNG_COLOR_TYPE_PALETTE)
+        png_set_palette_to_rgb(png);
+    if (colorType == PNG_COLOR_TYPE_GRAY && bitDepth < 8)
+        png_set_expand_gray_1_2_4_to_8(png);
+    if (png_get_valid(png, info, PNG_INFO_tRNS))
+        png_set_tRNS_to_alpha(png);
+    if (colorType == PNG_COLOR_TYPE_GRAY || colorType == PNG_COLOR_TYPE_GRAY_ALPHA)
+        png_set_gray_to_rgb(png);
+    if (colorType & PNG_COLOR_MASK_ALPHA)
+        png_set_strip_alpha(png);
+    png_set_filler(png, 0xff, PNG_FILLER_AFTER);
+    png_read_update_info(png, info);
+
+    out.width = static_cast<int>(width);
+    out.height = static_cast<int>(height);
+    std::vector<unsigned char> rgba(static_cast<std::size_t>(width) * height * 4);
+    std::vector<png_bytep> rows(height);
+    for (png_uint_32 y = 0; y < height; ++y)
+        rows[y] = rgba.data() + static_cast<std::size_t>(y) * width * 4;
+    png_read_image(png, rows.data());
+    png_destroy_read_struct(&png, &info, nullptr);
+    std::fclose(fp);
+
+    out.pixels.resize(static_cast<std::size_t>(width) * height * 3);
+    for (std::size_t i = 0, n = static_cast<std::size_t>(width) * height; i < n; ++i) {
+        out.pixels[i * 3 + 0] = rgba[i * 4 + 0];
+        out.pixels[i * 3 + 1] = rgba[i * 4 + 1];
+        out.pixels[i * 3 + 2] = rgba[i * 4 + 2];
+    }
+    return true;
+}
+
+bool decodeJpeg(const path& file, RgbImage& out)
+{
+    FILE* fp = std::fopen(file.c_str(), "rb");
+    if (fp == nullptr)
+        return false;
+    jpeg_decompress_struct cinfo {};
+    JpegErrorMgr jerr {};
+    cinfo.err = jpeg_std_error(&jerr.pub);
+    jerr.pub.error_exit = jpegErrorExit;
+    if (setjmp(jerr.jump)) {
+        jpeg_destroy_decompress(&cinfo);
+        std::fclose(fp);
+        return false;
+    }
+    jpeg_create_decompress(&cinfo);
+    jpeg_stdio_src(&cinfo, fp);
+    jpeg_read_header(&cinfo, TRUE);
+    cinfo.out_color_space = JCS_RGB;
+    jpeg_start_decompress(&cinfo);
+    if (cinfo.output_width == 0 || cinfo.output_height == 0
+        || cinfo.output_width > 10000 || cinfo.output_height > 10000) {
+        jpeg_destroy_decompress(&cinfo);
+        std::fclose(fp);
+        return false;
+    }
+    out.width = static_cast<int>(cinfo.output_width);
+    out.height = static_cast<int>(cinfo.output_height);
+    out.pixels.resize(static_cast<std::size_t>(out.width) * out.height * 3);
+    while (cinfo.output_scanline < cinfo.output_height) {
+        unsigned char* row = out.pixels.data()
+            + static_cast<std::size_t>(cinfo.output_scanline) * out.width * 3;
+        jpeg_read_scanlines(&cinfo, &row, 1);
+    }
+    jpeg_finish_decompress(&cinfo);
+    jpeg_destroy_decompress(&cinfo);
+    std::fclose(fp);
+    return true;
+}
+
+RgbImage cropAndResizeBilinear(const RgbImage& src, int rx, int ry, int rw, int rh,
+                               int outW, int outH)
+{
+    RgbImage dst;
+    dst.width = outW;
+    dst.height = outH;
+    dst.pixels.resize(static_cast<std::size_t>(outW) * outH * 3);
+    for (int y = 0; y < outH; ++y) {
+        const double sy = ry + (static_cast<double>(y) + 0.5) * rh / outH - 0.5;
+        const int y0 = std::clamp(static_cast<int>(std::floor(sy)), ry, ry + rh - 1);
+        const int y1 = std::min(y0 + 1, ry + rh - 1);
+        const double fy = std::clamp(sy - y0, 0.0, 1.0);
+        for (int x = 0; x < outW; ++x) {
+            const double sx = rx + (static_cast<double>(x) + 0.5) * rw / outW - 0.5;
+            const int x0 = std::clamp(static_cast<int>(std::floor(sx)), rx, rx + rw - 1);
+            const int x1 = std::min(x0 + 1, rx + rw - 1);
+            const double fx = std::clamp(sx - x0, 0.0, 1.0);
+            for (int c = 0; c < 3; ++c) {
+                const double p00 = src.pixels[(static_cast<std::size_t>(y0) * src.width + x0) * 3 + c];
+                const double p10 = src.pixels[(static_cast<std::size_t>(y0) * src.width + x1) * 3 + c];
+                const double p01 = src.pixels[(static_cast<std::size_t>(y1) * src.width + x0) * 3 + c];
+                const double p11 = src.pixels[(static_cast<std::size_t>(y1) * src.width + x1) * 3 + c];
+                const double top = p00 + (p10 - p00) * fx;
+                const double bot = p01 + (p11 - p01) * fx;
+                const double val = top + (bot - top) * fy;
+                dst.pixels[(static_cast<std::size_t>(y) * outW + x) * 3 + c] =
+                    static_cast<unsigned char>(std::clamp(static_cast<int>(std::lround(val)), 0, 255));
+            }
+        }
+    }
+    return dst;
+}
+
+std::vector<std::byte> encodeRgbJpeg(const RgbImage& img, int quality = 92)
+{
+    jpeg_compress_struct cinfo {};
+    JpegErrorMgr jerr {};
+    unsigned char* mem = nullptr;
+    unsigned long memSize = 0;
+    cinfo.err = jpeg_std_error(&jerr.pub);
+    jerr.pub.error_exit = jpegErrorExit;
+    if (setjmp(jerr.jump)) {
+        jpeg_destroy_compress(&cinfo);
+        if (mem != nullptr)
+            std::free(mem);
+        throw std::runtime_error("The cover JPEG did not save.");
+    }
+    jpeg_create_compress(&cinfo);
+    jpeg_mem_dest(&cinfo, &mem, &memSize);
+    cinfo.image_width = static_cast<JDIMENSION>(img.width);
+    cinfo.image_height = static_cast<JDIMENSION>(img.height);
+    cinfo.input_components = 3;
+    cinfo.in_color_space = JCS_RGB;
+    jpeg_set_defaults(&cinfo);
+    jpeg_set_quality(&cinfo, quality, TRUE);
+    jpeg_start_compress(&cinfo, TRUE);
+    while (cinfo.next_scanline < cinfo.image_height) {
+        auto* row = const_cast<unsigned char*>(img.pixels.data()
+            + static_cast<std::size_t>(cinfo.next_scanline) * img.width * 3);
+        jpeg_write_scanlines(&cinfo, &row, 1);
+    }
+    jpeg_finish_compress(&cinfo);
+    jpeg_destroy_compress(&cinfo);
+    std::vector<std::byte> bytes(memSize);
+    if (memSize > 0)
+        std::memcpy(bytes.data(), mem, memSize);
+    std::free(mem);
+    return bytes;
+}
+#endif
 
 } // namespace
 
@@ -749,6 +1083,7 @@ CoverOutput renderCover(const path& source, std::optional<CoverCrop> crop)
             return { false, reparse.status.ok
                          ? "The cover source uses a reparse point."
                          : reparse.status.message, {}, {} };
+#ifdef _WIN32
         GdiPlus gdiplus;
         Gdiplus::Bitmap input(source.c_str());
         if (input.GetLastStatus() != Gdiplus::Ok)
@@ -778,6 +1113,29 @@ CoverOutput renderCover(const path& source, std::optional<CoverCrop> crop)
         const Gdiplus::Rect square(0, (crop->height - crop->width) / 2, crop->width, crop->width);
         return { true, {}, encodeJpeg(cropped, all, coverMainWidth, coverMainHeight, encoder),
                  encodeJpeg(cropped, square, coverThumbnailSize, coverThumbnailSize, encoder) };
+#else
+        RgbImage input;
+        if (!decodePng(source, input) && !decodeJpeg(source, input))
+            return { false, "The cover source is not a supported image.", {}, {} };
+        const int width = input.width;
+        const int height = input.height;
+        if (width <= 0 || height <= 0 || width > 10000 || height > 10000)
+            return { false, "The cover dimensions are invalid.", {}, {} };
+        if (!crop)
+            crop = largestCoverCrop(width, height);
+        if (!coverCropShape(*crop))
+            return { false, "The cover crop does not have the 13:20 cover shape.", {}, {} };
+        if (crop->x < 0 || crop->y < 0
+            || crop->x > width - crop->width || crop->y > height - crop->height)
+            return { false, "The cover crop is outside the source image.", {}, {} };
+        const auto mainImg = cropAndResizeBilinear(
+            input, crop->x, crop->y, crop->width, crop->height,
+            coverMainWidth, coverMainHeight);
+        const auto thumbImg = cropAndResizeBilinear(
+            input, crop->x, crop->y + (crop->height - crop->width) / 2,
+            crop->width, crop->width, coverThumbnailSize, coverThumbnailSize);
+        return { true, {}, encodeRgbJpeg(mainImg, 92), encodeRgbJpeg(thumbImg, 92) };
+#endif
     } catch (const std::exception& exception) {
         return { false, exception.what(), {}, {} };
     }

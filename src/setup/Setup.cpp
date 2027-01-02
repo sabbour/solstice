@@ -2,9 +2,17 @@
 
 #include "Win.h"
 
+#ifdef _WIN32
 #include <Windows.h>
 #include <AclAPI.h>
 #include <Sddl.h>
+#else
+#include <cerrno>
+#include <fcntl.h>
+#include <sys/file.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 
 #include <algorithm>
 #include <cstring>
@@ -21,10 +29,19 @@ namespace {
 
 using std::filesystem::path;
 
+#ifdef _WIN32
 struct FileHandle {
     HANDLE value = nullptr;
     ~FileHandle() { if (value != nullptr && value != INVALID_HANDLE_VALUE) CloseHandle(value); }
+    [[nodiscard]] bool valid() const noexcept { return value != nullptr && value != INVALID_HANDLE_VALUE; }
 };
+#else
+struct FileHandle {
+    int value = -1;
+    ~FileHandle() { if (value >= 0) ::close(value); }
+    [[nodiscard]] bool valid() const noexcept { return value >= 0; }
+};
+#endif
 
 std::uint16_t uint16(const std::vector<std::byte>& bytes, std::size_t offset)
 {
@@ -82,6 +99,7 @@ std::string utf8Path(const path& value)
     return value.lexically_normal().u8string();
 }
 
+#ifdef _WIN32
 bool isSharingError(DWORD error)
 {
     return error == ERROR_SHARING_VIOLATION || error == ERROR_LOCK_VIOLATION;
@@ -259,6 +277,162 @@ FileHandle acquireLock(const path& directory)
     return { CreateFileW(lockPath.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr,
                          OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr) };
 }
+#else
+bool isSharingError(unsigned long error)
+{
+    return error == EAGAIN || error == EWOULDBLOCK || error == EBUSY || error == ETXTBSY;
+}
+
+unsigned long writeProbe(const path& file)
+{
+    FileHandle handle { ::open(file.c_str(), O_WRONLY | O_CLOEXEC) };
+    if (!handle.valid())
+        return static_cast<unsigned long>(errno);
+    if (::flock(handle.value, LOCK_EX | LOCK_NB) != 0)
+        return static_cast<unsigned long>(errno);
+    return 0;
+}
+
+bool pathExistsOrMissing(const path& target, bool& isDir, int& errOut)
+{
+    struct stat st {};
+    if (::lstat(target.c_str(), &st) != 0) {
+        errOut = errno;
+        return false;
+    }
+    isDir = S_ISDIR(st.st_mode);
+    errOut = 0;
+    return true;
+}
+
+FolderReport inspectFolderState(const path& folder)
+{
+    if (folder.empty())
+        return { folder, FolderState::Unreadable };
+    const auto reparse = win::hasReparsePoint(folder);
+    if (!reparse.status.ok)
+        return { folder, FolderState::Unreadable };
+    if (reparse.present)
+        return { folder, FolderState::ReparsePoint };
+
+    bool isDir = false;
+    int err = 0;
+    if (!pathExistsOrMissing(folder, isDir, err))
+        return { folder, (err == ENOENT || err == ENOTDIR) ? FolderState::Missing : FolderState::Unreadable };
+    return { folder, isDir ? FolderState::Ready : FolderState::NotDirectory };
+}
+
+BackupState inspectBackup(const path& backup, std::string_view originalHash)
+{
+    bool isDir = false;
+    int err = 0;
+    if (!pathExistsOrMissing(backup, isDir, err))
+        return (err == ENOENT || err == ENOTDIR) ? BackupState::None : BackupState::Mismatch;
+    const auto reparse = win::hasReparsePoint(backup);
+    if (!reparse.status.ok || reparse.present)
+        return BackupState::Mismatch;
+    const auto hash = win::sha256File(backup);
+    if (!hash.status.ok || hash.sha256 != originalHash)
+        return BackupState::Mismatch;
+    return BackupState::ValidOriginal;
+}
+
+TargetReport inspectTarget(const path& target, const TargetSpec& spec)
+{
+    TargetReport report;
+    report.path = target;
+    report.backupPath = backupPath(target);
+    report.backup = inspectBackup(report.backupPath, spec.originalHash);
+
+    bool isDir = false;
+    int err = 0;
+    if (!pathExistsOrMissing(target, isDir, err)) {
+        report.state = (err == ENOENT || err == ENOTDIR) ? TargetState::Missing : TargetState::Unsupported;
+        return report;
+    }
+    if (isDir) {
+        report.state = TargetState::Unsupported;
+        return report;
+    }
+    const auto reparse = win::hasReparsePoint(target);
+    if (!reparse.status.ok || reparse.present) {
+        report.state = TargetState::Unsupported;
+        return report;
+    }
+    const auto hash = win::sha256File(target);
+    if (!hash.status.ok) {
+        if (isSharingError(hash.status.error))
+            report.state = TargetState::Busy;
+        else if (hash.status.error == EACCES)
+            report.state = TargetState::Unreadable;
+        else
+            report.state = TargetState::Unsupported;
+        return report;
+    }
+    report.sha256 = hash.sha256;
+    if (report.sha256 == spec.originalHash)
+        report.state = TargetState::Original;
+    else if (report.sha256 == spec.patchedHash)
+        report.state = TargetState::Patched;
+    else
+        report.state = TargetState::Unsupported;
+    return report;
+}
+
+SetupResult makeResult(SetupError error, std::string message)
+{
+    return { error == SetupError::None, error, std::move(message) };
+}
+
+SetupResult unreadableResult()
+{
+    return makeResult(SetupError::Io,
+                      "Solstice cannot read a ROLI Studio Player file. Check the file permissions.");
+}
+
+SetupResult requireWritable(const path& target)
+{
+    const auto error = writeProbe(target);
+    if (error == 0)
+        return makeResult(SetupError::None, {});
+    if (isSharingError(error))
+        return makeResult(SetupError::Busy, "ROLI Studio Player is in use. Close it and retry.");
+    return makeResult(SetupError::Io, "Solstice cannot write a ROLI Studio Player file.");
+}
+
+bool removeFile(const path& file)
+{
+    return ::unlink(file.c_str()) == 0 || errno == ENOENT;
+}
+
+bool removeTemp(const path& file)
+{
+    return file.empty() || win::removeCreatedTemp(file).ok;
+}
+
+bool createSecureJournalDirectory(const path& directory, bool secure)
+{
+    std::error_code error;
+    if (!std::filesystem::create_directories(directory, error) && error)
+        return false;
+    if (!secure)
+        return true;
+    return ::chmod(directory.c_str(), 0755) == 0;
+}
+
+FileHandle acquireLock(const path& directory)
+{
+    const path lockPath = directory / "pair.lock";
+    const int fd = ::open(lockPath.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0644);
+    if (fd < 0)
+        return { -1 };
+    if (::flock(fd, LOCK_EX | LOCK_NB) != 0) {
+        ::close(fd);
+        return { -1 };
+    }
+    return { fd };
+}
+#endif
 
 std::string journalText(const SetupPaths& paths, std::string_view phase)
 {
@@ -399,7 +573,9 @@ SetupResult restoreTarget(const path& target, const TargetSpec& spec)
     if (backupHash != BackupState::ValidOriginal)
         return makeResult(SetupError::BackupMismatch, "The original backup is missing or invalid.");
 
-    if (GetFileAttributesW(target.c_str()) != INVALID_FILE_ATTRIBUTES) {
+    std::error_code existsError;
+    if (std::filesystem::exists(std::filesystem::symlink_status(target, existsError))
+        && !existsError) {
         const auto current = win::sha256File(target);
         if (!current.status.ok)
             return makeResult(current.status.busy() ? SetupError::Busy : SetupError::Io,
@@ -574,6 +750,7 @@ PairJournalReport inspectPairJournal(const path& journal)
 {
     PairJournalReport report;
     report.path = journal;
+#ifdef _WIN32
     const DWORD attributes = GetFileAttributesW(journal.c_str());
     if (attributes != INVALID_FILE_ATTRIBUTES) {
         report.state = PairJournalState::Present;
@@ -604,6 +781,34 @@ PairJournalReport inspectPairJournal(const path& journal)
     }
     report.state = PairJournalState::Missing;
     return report;
+#else
+    bool isDir = false;
+    int err = 0;
+    if (pathExistsOrMissing(journal, isDir, err)) {
+        report.state = PairJournalState::Present;
+        return report;
+    }
+    if (err != ENOENT && err != ENOTDIR) {
+        report.message = "Solstice cannot inspect the setup recovery journal.";
+        return report;
+    }
+    for (auto parent = journal.parent_path(); !parent.empty(); parent = parent.parent_path()) {
+        if (!pathExistsOrMissing(parent, isDir, err)) {
+            if (err == ENOENT || err == ENOTDIR)
+                continue;
+            report.message = "Solstice cannot inspect the setup recovery journal.";
+            return report;
+        }
+        if (!isDir) {
+            report.message = "The setup recovery journal path is not a folder.";
+            return report;
+        }
+        report.state = PairJournalState::Missing;
+        return report;
+    }
+    report.state = PairJournalState::Missing;
+    return report;
+#endif
 }
 
 PairJournalReport inspectPairJournal()
@@ -700,7 +905,7 @@ SetupResult applyPair(const SetupPaths& paths,
         if (!createSecureJournalDirectory(paths.journalDirectory, options.secureJournalDirectory))
             return makeResult(SetupError::Io, "Solstice did not create the setup directory.");
         auto lock = acquireLock(paths.journalDirectory);
-        if (lock.value == INVALID_HANDLE_VALUE)
+        if (!lock.valid())
             return makeResult(SetupError::Locked, "Another setup operation holds the setup lock.");
         if (fault(faultHook, Step::LockAcquired))
             return makeResult(SetupError::FaultInjected, "The patch stopped.");
@@ -811,7 +1016,7 @@ SetupResult recoverPair(const SetupPaths& paths, const CompatibilityTable& table
         if (journalState.state == PairJournalState::Error)
             return makeResult(SetupError::Io, journalState.message);
         auto lock = acquireLock(paths.journalDirectory);
-        if (lock.value == INVALID_HANDLE_VALUE)
+        if (!lock.valid())
             return makeResult(SetupError::Locked,
                               "Another setup operation holds the setup lock.");
         std::string phase;

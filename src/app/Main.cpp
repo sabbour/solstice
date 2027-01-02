@@ -46,7 +46,11 @@
 #include <thread>
 #include <utility>
 
+#ifdef _WIN32
 #include <windows.h>
+#else
+#include <csignal>
+#endif
 
 namespace
 {
@@ -61,6 +65,7 @@ namespace ui = solstice::ui;
 
 std::atomic<bool> headlessCancelled { false };
 
+#ifdef _WIN32
 BOOL WINAPI headlessConsoleControl(DWORD control)
 {
     if (control != CTRL_C_EVENT && control != CTRL_BREAK_EVENT && control != CTRL_CLOSE_EVENT
@@ -69,6 +74,12 @@ BOOL WINAPI headlessConsoleControl(DWORD control)
     headlessCancelled.store(true);
     return TRUE;
 }
+#else
+void headlessSignalHandler(int) noexcept
+{
+    headlessCancelled.store(true);
+}
+#endif
 
 // PRISM keeps its local source cache in LocalAppData\Solstice\prism. An unknown folder gives an empty root.
 std::filesystem::path prismCacheRoot()
@@ -1206,7 +1217,13 @@ public:
                 systemRequestedQuit();
                 return;
             }
+#ifdef _WIN32
             headlessConsole_ = SetConsoleCtrlHandler(headlessConsoleControl, TRUE) != 0;
+#else
+            std::signal(SIGINT, headlessSignalHandler);
+            std::signal(SIGTERM, headlessSignalHandler);
+            headlessConsole_ = true;
+#endif
             const auto services = prismHeadlessServices(command);
             headlessWorker_ = std::thread([this, command, services] {
                 const auto result = app::runPrismHeadless(command, headlessCache_, services,
@@ -1291,7 +1308,14 @@ public:
         if (headlessWorker_.joinable())
             headlessWorker_.join();
         if (headlessConsole_)
+#ifdef _WIN32
             SetConsoleCtrlHandler(headlessConsoleControl, FALSE);
+#else
+        {
+            std::signal(SIGINT, SIG_DFL);
+            std::signal(SIGTERM, SIG_DFL);
+        }
+#endif
         window_.reset();
         if (crashMonitor_ != nullptr)
             crashMonitor_->stop();

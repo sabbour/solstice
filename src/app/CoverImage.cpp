@@ -1,7 +1,9 @@
+#ifdef _WIN32
 #include <Windows.h>
 #include <objidl.h>
 #include <gdiplus.h>
 #include <shlwapi.h>
+#endif
 
 #include "CoverImage.h"
 
@@ -11,8 +13,10 @@
 #include <limits>
 #include <memory>
 
+#ifdef _WIN32
 #pragma comment(lib, "gdiplus.lib")
 #pragma comment(lib, "shlwapi.lib")
+#endif
 
 namespace solstice::app
 {
@@ -27,6 +31,7 @@ CoverImageResult failure(std::string message)
     return result;
 }
 
+#ifdef _WIN32
 // GDI+ must be started before openSource makes the bitmap, and the bitmap must go before GDI+ shuts down.
 template <typename OpenSource>
 CoverImageResult decodeWith(OpenSource openSource,
@@ -121,6 +126,47 @@ CoverImageResult decodeWith(OpenSource openSource,
     }
     return result;
 }
+#else
+CoverImageResult decodeJuceImage(const juce::Image& source,
+                                 int maxEdge,
+                                 std::optional<soundpacks::CoverCrop> crop,
+                                 bool portrait)
+{
+    if (!source.isValid())
+        return failure("The image is not a supported format.");
+    const auto width = source.getWidth();
+    const auto height = source.getHeight();
+    if (width <= 0 || height <= 0)
+        return failure("The image has no pixels.");
+    if (width > maxSourceEdge || height > maxSourceEdge)
+        return failure("The image is larger than 10000 pixels.");
+
+    juce::Rectangle<int> region(0, 0, width, height);
+    if (!crop && portrait)
+        crop = soundpacks::largestCoverCrop(width, height);
+    if (crop)
+    {
+        if (crop->width <= 0 || crop->height <= 0 || crop->x < 0 || crop->y < 0
+            || crop->x > width - crop->width || crop->y > height - crop->height)
+            return failure("The crop is outside the image.");
+        region = { crop->x, crop->y, crop->width, crop->height };
+    }
+
+    const auto scale = std::min(1.0, static_cast<double>(std::max(1, maxEdge))
+                                         / static_cast<double>(std::max(region.getWidth(), region.getHeight())));
+    const auto outputWidth = std::max(1, static_cast<int>(std::lround(region.getWidth() * scale)));
+    const auto outputHeight = std::max(1, static_cast<int>(std::lround(region.getHeight() * scale)));
+    const auto clipped = source.getClippedImage(region);
+    const auto scaled = clipped.rescaled(outputWidth, outputHeight, juce::Graphics::highResamplingQuality);
+
+    CoverImageResult result;
+    result.ok = true;
+    result.sourceWidth = width;
+    result.sourceHeight = height;
+    result.image = juce::SoftwareImageType().convert(scaled);
+    return result;
+}
+#endif
 } // namespace
 
 CoverImageResult decodeCoverImage(const std::filesystem::path& file,
@@ -128,11 +174,18 @@ CoverImageResult decodeCoverImage(const std::filesystem::path& file,
                                   std::optional<soundpacks::CoverCrop> crop,
                                   bool portrait)
 {
+#ifdef _WIN32
     return decodeWith([&file] { return std::make_unique<Gdiplus::Bitmap>(file.c_str()); }, maxEdge, crop, portrait);
+#else
+    return decodeJuceImage(
+        juce::ImageFileFormat::loadFrom(juce::File(juce::String::fromUTF8(file.u8string().c_str()))),
+        maxEdge, crop, portrait);
+#endif
 }
 
 CoverImageResult decodeImageBytes(std::string_view bytes, int maxEdge)
 {
+#ifdef _WIN32
     if (bytes.empty() || bytes.size() > static_cast<std::size_t>(std::numeric_limits<UINT>::max()))
         return failure("The image has no data.");
     struct Stream
@@ -148,5 +201,11 @@ CoverImageResult decodeImageBytes(std::string_view bytes, int maxEdge)
         return failure("The image could not be read.");
     return decodeWith([&stream] { return std::make_unique<Gdiplus::Bitmap>(stream.stream); }, maxEdge, std::nullopt,
                       false);
+#else
+    if (bytes.empty())
+        return failure("The image has no data.");
+    return decodeJuceImage(juce::ImageFileFormat::loadFrom(bytes.data(), bytes.size()),
+                           maxEdge, std::nullopt, false);
+#endif
 }
 } // namespace solstice::app

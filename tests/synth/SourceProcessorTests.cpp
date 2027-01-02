@@ -21,7 +21,9 @@
 #include <initializer_list>
 #include <iterator>
 #include <limits>
+#ifdef _WIN32
 #include <malloc.h>
+#endif
 #include <new>
 #include <string_view>
 #include <tuple>
@@ -53,9 +55,17 @@ void* operator new (std::size_t size, std::align_val_t alignment)
 {
     if (countAllocations)
         ++allocationCount;
+#ifdef _WIN32
     if (auto* memory = _aligned_malloc (std::max (size, std::size_t {1}),
                                        static_cast<std::size_t> (alignment)))
         return memory;
+#else
+    void* memory = nullptr;
+    if (::posix_memalign (&memory,
+                          std::max (static_cast<std::size_t> (alignment), sizeof (void*)),
+                          std::max (size, std::size_t {1})) == 0)
+        return memory;
+#endif
     throw std::bad_alloc {};
 }
 
@@ -64,10 +74,17 @@ void* operator new[] (std::size_t size, std::align_val_t alignment)
     return ::operator new (size, alignment);
 }
 
+#ifdef _WIN32
 void operator delete (void* memory, std::align_val_t) noexcept { _aligned_free (memory); }
 void operator delete[] (void* memory, std::align_val_t) noexcept { _aligned_free (memory); }
 void operator delete (void* memory, std::size_t, std::align_val_t) noexcept { _aligned_free (memory); }
 void operator delete[] (void* memory, std::size_t, std::align_val_t) noexcept { _aligned_free (memory); }
+#else
+void operator delete (void* memory, std::align_val_t) noexcept { std::free (memory); }
+void operator delete[] (void* memory, std::align_val_t) noexcept { std::free (memory); }
+void operator delete (void* memory, std::size_t, std::align_val_t) noexcept { std::free (memory); }
+void operator delete[] (void* memory, std::size_t, std::align_val_t) noexcept { std::free (memory); }
+#endif
 
 namespace
 {
@@ -6587,8 +6604,9 @@ TEST_CASE("the compiler reads descending Keytracking curves without changing byt
     const auto parsed = preset::parse (std::move (bytes));
     REQUIRE(parsed.valid());
     const auto original = *parsed.document->bytes();
+    const GeneratedAssets assets;
     const auto compiled = compileRuntimePreset (
-        *parsed.document, GeneratedAssets {});
+        *parsed.document, assets);
     REQUIRE_MESSAGE(compiled.preset, compiled.errorMessage (*parsed.document));
     CHECK(compiled.preset->modulationRouteCount == 1);
     CHECK(*parsed.document->bytes() == original);
@@ -12974,7 +12992,8 @@ TEST_CASE("a bypassed effect rack ignores unsupported effect settings and routin
 TEST_CASE("the delay graph changes tempo and resets without audio allocations")
 {
     using solstice::synth::EffectType;
-    auto runtime = compileRuntimePreset (*graphDocument(), GeneratedAssets {});
+    const GeneratedAssets assets;
+    auto runtime = compileRuntimePreset (*graphDocument(), assets);
     REQUIRE(runtime.preset);
     constexpr std::array types {
         EffectType::SimpleDelay, EffectType::ModelDelay,

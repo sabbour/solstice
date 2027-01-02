@@ -1,6 +1,8 @@
 #include "Win.h"
 #include "FileWrite.h"
 
+#ifdef _WIN32
+
 #include <Windows.h>
 #include <bcrypt.h>
 #include <dpapi.h>
@@ -178,6 +180,11 @@ bool WinResult::busy() const
     // A loaded PE can return access denied. Open handles can return sharing or lock violations.
     return error == ERROR_SHARING_VIOLATION || error == ERROR_LOCK_VIOLATION ||
            (error == ERROR_ACCESS_DENIED);
+}
+
+bool WinResult::exists() const
+{
+    return error == ERROR_FILE_EXISTS || error == ERROR_ALREADY_EXISTS;
 }
 
 PathResult knownFolder(KnownFolder folder)
@@ -636,3 +643,772 @@ WinResult openTouchSettings()
 }
 
 } // namespace solstice::win
+
+#else // !_WIN32
+
+#include <fcntl.h>
+#include <sys/file.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+#include <algorithm>
+#include <array>
+#include <cerrno>
+#include <cstdint>
+#include <cstdlib>
+#include <cstring>
+#include <limits>
+#include <optional>
+#include <string_view>
+#include <system_error>
+#include <utility>
+
+namespace solstice::win {
+namespace {
+
+WinResult errnoResult(int code)
+{
+    if (code == 0)
+        return { true, 0, {} };
+    return { false, static_cast<unsigned long>(code), std::generic_category().message(code) };
+}
+
+WinResult failedMessage(int code, std::string message)
+{
+    if (!message.empty())
+        return { false, static_cast<unsigned long>(code), std::move(message) };
+    return errnoResult(code);
+}
+
+WinResult tempFileFailure(std::string_view operation, const std::filesystem::path& path, int code)
+{
+    auto result = errnoResult(code);
+    result.message = std::string(operation) + " failed (POSIX " + std::to_string(code) + "): "
+        + result.message + " Path (" + std::to_string(path.native().size()) + "): " + path.u8string();
+    return result;
+}
+
+// Pure C++ FIPS 180-4 SHA-256 implementation.
+struct Sha256Context {
+    static constexpr std::array<std::uint32_t, 64> k {
+        0x428a2f98u, 0x71374491u, 0xb5c0fbcfu, 0xe9b5dba5u, 0x3956c25bu, 0x59f111f1u, 0x923f82a4u, 0xab1c5ed5u,
+        0xd807aa98u, 0x12835b01u, 0x243185beu, 0x550c7dc3u, 0x72be5d74u, 0x80deb1feu, 0x9bdc06a7u, 0xc19bf174u,
+        0xe49b69c1u, 0xefbe4786u, 0x0fc19dc6u, 0x240ca1ccu, 0x2de92c6fu, 0x4a7484aau, 0x5cb0a9dcu, 0x76f988dau,
+        0x983e5152u, 0xa831c66du, 0xb00327c8u, 0xbf597fc7u, 0xc6e00bf3u, 0xd5a79147u, 0x06ca6351u, 0x14292967u,
+        0x27b70a85u, 0x2e1b2138u, 0x4d2c6dfcu, 0x53380d13u, 0x650a7354u, 0x766a0abbu, 0x81c2c92eu, 0x92722c85u,
+        0xa2bfe8a1u, 0xa81a664bu, 0xc24b8b70u, 0xc76c51a3u, 0xd192e819u, 0xd6990624u, 0xf40e3585u, 0x106aa070u,
+        0x19a4c116u, 0x1e376c08u, 0x2748774cu, 0x34b0bcb5u, 0x391c0cb3u, 0x4ed8aa4au, 0x5b9cca4fu, 0x682e6ff3u,
+        0x748f82eeu, 0x78a5636fu, 0x84c87814u, 0x8cc70208u, 0x90befffau, 0xa4506cebu, 0xbef9a3f7u, 0xc67178f2u
+    };
+
+    std::array<std::uint32_t, 8> state {
+        0x6a09e667u, 0xbb67ae85u, 0x3c6ef372u, 0xa54ff53au,
+        0x510e527fu, 0x9b05688cu, 0x1f83d9abu, 0x5be0cd19u
+    };
+    std::array<std::uint8_t, 64> block {};
+    std::size_t blockLen = 0;
+    std::uint64_t totalBits = 0;
+
+    static std::uint32_t rotr(std::uint32_t x, unsigned n) noexcept
+    {
+        return (x >> n) | (x << (32u - n));
+    }
+
+    void compress(const std::uint8_t* data) noexcept
+    {
+        std::uint32_t w[64] {};
+        for (int i = 0; i < 16; ++i) {
+            w[i] = (static_cast<std::uint32_t>(data[i * 4]) << 24)
+                 | (static_cast<std::uint32_t>(data[i * 4 + 1]) << 16)
+                 | (static_cast<std::uint32_t>(data[i * 4 + 2]) << 8)
+                 | (static_cast<std::uint32_t>(data[i * 4 + 3]));
+        }
+        for (int i = 16; i < 64; ++i) {
+            const std::uint32_t s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >> 3);
+            const std::uint32_t s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >> 10);
+            w[i] = w[i - 16] + s0 + w[i - 7] + s1;
+        }
+        auto a = state[0], b = state[1], c = state[2], d = state[3];
+        auto e = state[4], f = state[5], g = state[6], h = state[7];
+        for (int i = 0; i < 64; ++i) {
+            const std::uint32_t S1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
+            const std::uint32_t ch = (e & f) ^ ((~e) & g);
+            const std::uint32_t t1 = h + S1 + ch + k[static_cast<std::size_t>(i)] + w[i];
+            const std::uint32_t S0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
+            const std::uint32_t maj = (a & b) ^ (a & c) ^ (b & c);
+            const std::uint32_t t2 = S0 + maj;
+            h = g; g = f; f = e; e = d + t1;
+            d = c; c = b; b = a; a = t1 + t2;
+        }
+        state[0] += a; state[1] += b; state[2] += c; state[3] += d;
+        state[4] += e; state[5] += f; state[6] += g; state[7] += h;
+    }
+
+    void update(const void* data, std::size_t len) noexcept
+    {
+        const auto* bytes = static_cast<const std::uint8_t*>(data);
+        totalBits += static_cast<std::uint64_t>(len) * 8u;
+        while (len > 0) {
+            const std::size_t take = std::min(len, 64 - blockLen);
+            std::memcpy(block.data() + blockLen, bytes, take);
+            blockLen += take;
+            bytes += take;
+            len -= take;
+            if (blockLen == 64) {
+                compress(block.data());
+                blockLen = 0;
+            }
+        }
+    }
+
+    std::array<std::uint8_t, 32> finish() noexcept
+    {
+        block[blockLen++] = 0x80u;
+        if (blockLen > 56) {
+            while (blockLen < 64)
+                block[blockLen++] = 0;
+            compress(block.data());
+            blockLen = 0;
+        }
+        while (blockLen < 56)
+            block[blockLen++] = 0;
+        for (int i = 7; i >= 0; --i)
+            block[blockLen++] = static_cast<std::uint8_t>((totalBits >> (i * 8)) & 0xffu);
+        compress(block.data());
+        std::array<std::uint8_t, 32> digest {};
+        for (std::size_t i = 0; i < 8; ++i) {
+            digest[i * 4] = static_cast<std::uint8_t>((state[i] >> 24) & 0xffu);
+            digest[i * 4 + 1] = static_cast<std::uint8_t>((state[i] >> 16) & 0xffu);
+            digest[i * 4 + 2] = static_cast<std::uint8_t>((state[i] >> 8) & 0xffu);
+            digest[i * 4 + 3] = static_cast<std::uint8_t>(state[i] & 0xffu);
+        }
+        return digest;
+    }
+};
+
+std::string digestHexUpper(const std::array<std::uint8_t, 32>& digest)
+{
+    static constexpr char hex[] = "0123456789ABCDEF";
+    std::string value;
+    value.reserve(digest.size() * 2);
+    for (const auto byte : digest) {
+        value.push_back(hex[byte >> 4]);
+        value.push_back(hex[byte & 0x0f]);
+    }
+    return value;
+}
+
+std::array<std::uint8_t, 32> sha256Raw(const void* data, std::size_t len) noexcept
+{
+    Sha256Context ctx;
+    if (len > 0)
+        ctx.update(data, len);
+    return ctx.finish();
+}
+
+std::array<std::uint8_t, 32> hmacSha256(const std::array<std::uint8_t, 32>& key,
+                                        const void* data, std::size_t len) noexcept
+{
+    std::array<std::uint8_t, 64> ipad {};
+    std::array<std::uint8_t, 64> opad {};
+    for (std::size_t i = 0; i < 64; ++i) {
+        const std::uint8_t kb = i < key.size() ? key[i] : 0u;
+        ipad[i] = kb ^ 0x36u;
+        opad[i] = kb ^ 0x5cu;
+    }
+    Sha256Context inner;
+    inner.update(ipad.data(), ipad.size());
+    if (len > 0)
+        inner.update(data, len);
+    const auto innerDigest = inner.finish();
+
+    Sha256Context outer;
+    outer.update(opad.data(), opad.size());
+    outer.update(innerDigest.data(), innerDigest.size());
+    return outer.finish();
+}
+
+bool readRandomBytes(std::uint8_t* out, std::size_t count) noexcept
+{
+    const int fd = ::open("/dev/urandom", O_RDONLY | O_CLOEXEC);
+    if (fd < 0)
+        return false;
+    std::size_t done = 0;
+    while (done < count) {
+        const ssize_t n = ::read(fd, out + done, count - done);
+        if (n < 0) {
+            if (errno == EINTR)
+                continue;
+            ::close(fd);
+            return false;
+        }
+        if (n == 0) {
+            ::close(fd);
+            return false;
+        }
+        done += static_cast<std::size_t>(n);
+    }
+    ::close(fd);
+    return true;
+}
+
+bool writeAllFd(int fd, const void* data, std::size_t size, int& errOut) noexcept
+{
+    const auto* bytes = static_cast<const std::uint8_t*>(data);
+    std::size_t written = 0;
+    while (written < size) {
+        const ssize_t n = ::write(fd, bytes + written, size - written);
+        if (n < 0) {
+            if (errno == EINTR)
+                continue;
+            errOut = errno;
+            return false;
+        }
+        if (n == 0) {
+            errOut = EIO;
+            return false;
+        }
+        written += static_cast<std::size_t>(n);
+    }
+    return true;
+}
+
+void fsyncParentDir(const std::filesystem::path& path) noexcept
+{
+    const auto parent = path.parent_path();
+    const std::string dir = parent.empty() ? "." : parent.string();
+    const int dfd = ::open(dir.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (dfd >= 0) {
+        ::fsync(dfd);
+        ::close(dfd);
+    }
+}
+
+HashResult hashFd(int fd)
+{
+    Sha256Context ctx;
+    std::array<std::uint8_t, 64 * 1024> buffer {};
+    for (;;) {
+        const ssize_t n = ::read(fd, buffer.data(), buffer.size());
+        if (n < 0) {
+            if (errno == EINTR)
+                continue;
+            return { errnoResult(errno), {} };
+        }
+        if (n == 0)
+            break;
+        ctx.update(buffer.data(), static_cast<std::size_t>(n));
+    }
+    return { { true, 0, {} }, digestHexUpper(ctx.finish()) };
+}
+
+PathResult newTempPath(const std::filesystem::path& target)
+{
+    std::array<std::uint8_t, 8> rnd {};
+    if (!readRandomBytes(rnd.data(), rnd.size()))
+        return { tempFileFailure("urandom", target, errno ? errno : EIO), {} };
+    static constexpr char hex[] = "0123456789abcdef";
+    std::string suffix;
+    suffix.reserve(rnd.size() * 2);
+    for (const auto b : rnd) {
+        suffix.push_back(hex[b >> 4]);
+        suffix.push_back(hex[b & 0x0f]);
+    }
+    const auto temp = target.parent_path() / (".solstice-" + suffix + ".tmp");
+    return { { true, 0, {} }, temp };
+}
+
+std::filesystem::path envAbsoluteDir(const char* name)
+{
+    const char* value = std::getenv(name);
+    if (value == nullptr || *value == '\0')
+        return {};
+    std::filesystem::path p(value);
+    return p.is_absolute() ? p : std::filesystem::path {};
+}
+
+std::filesystem::path userHomeDir()
+{
+    return envAbsoluteDir("HOME");
+}
+
+std::optional<std::array<std::uint8_t, 32>> loadOrCreateUserKey(WinResult& status)
+{
+    const auto local = knownFolder(KnownFolder::LocalAppData);
+    if (!local.status.ok) {
+        status = local.status;
+        return std::nullopt;
+    }
+    const auto keyDir = local.path / "Solstice";
+    std::error_code ec;
+    std::filesystem::create_directories(keyDir, ec);
+    if (ec) {
+        status = errnoResult(ec.value());
+        return std::nullopt;
+    }
+    const auto keyPath = keyDir / ".user-key";
+    std::array<std::uint8_t, 32> key {};
+    const int rfd = ::open(keyPath.c_str(), O_RDONLY | O_CLOEXEC);
+    if (rfd >= 0) {
+        std::size_t got = 0;
+        while (got < key.size()) {
+            const ssize_t n = ::read(rfd, key.data() + got, key.size() - got);
+            if (n <= 0) {
+                if (n < 0 && errno == EINTR)
+                    continue;
+                break;
+            }
+            got += static_cast<std::size_t>(n);
+        }
+        ::close(rfd);
+        if (got == key.size())
+            return key;
+        status = failedMessage(EIO, "The user key file is invalid.");
+        return std::nullopt;
+    }
+    if (!readRandomBytes(key.data(), key.size())) {
+        status = errnoResult(errno ? errno : EIO);
+        return std::nullopt;
+    }
+    const int wfd = ::open(keyPath.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+    if (wfd < 0) {
+        if (errno == EEXIST)
+            return loadOrCreateUserKey(status);
+        status = errnoResult(errno);
+        return std::nullopt;
+    }
+    int writeErr = 0;
+    const bool ok = writeAllFd(wfd, key.data(), key.size(), writeErr) && (::fsync(wfd) == 0 || (writeErr = errno, false));
+    ::close(wfd);
+    if (!ok) {
+        ::unlink(keyPath.c_str());
+        status = errnoResult(writeErr ? writeErr : EIO);
+        return std::nullopt;
+    }
+    return key;
+}
+
+void xorKeystream(const std::array<std::uint8_t, 32>& key,
+                  const std::array<std::uint8_t, 16>& nonce,
+                  std::uint8_t* data, std::size_t len) noexcept
+{
+    std::size_t offset = 0;
+    std::uint64_t counter = 0;
+    while (offset < len) {
+        std::array<std::uint8_t, 56> block {};
+        std::memcpy(block.data(), key.data(), 32);
+        std::memcpy(block.data() + 32, nonce.data(), 16);
+        for (int i = 0; i < 8; ++i)
+            block[48 + i] = static_cast<std::uint8_t>((counter >> (i * 8)) & 0xffu);
+        const auto pad = sha256Raw(block.data(), block.size());
+        const std::size_t take = std::min<std::size_t>(pad.size(), len - offset);
+        for (std::size_t i = 0; i < take; ++i)
+            data[offset + i] ^= pad[i];
+        offset += take;
+        ++counter;
+    }
+}
+
+WinResult spawnXdgOpen(const std::filesystem::path& target)
+{
+    const std::string arg = target.string();
+    if (arg.empty())
+        return { false, EINVAL, "The path is empty." };
+    const pid_t pid = ::fork();
+    if (pid < 0)
+        return errnoResult(errno);
+    if (pid == 0) {
+#ifdef __APPLE__
+        constexpr const char* opener = "open";
+#else
+        constexpr const char* opener = "xdg-open";
+#endif
+        char* const argv[] = { const_cast<char*>(opener), const_cast<char*>(arg.c_str()), nullptr };
+        const int devnull = ::open("/dev/null", O_RDWR);
+        if (devnull >= 0) {
+            ::dup2(devnull, STDIN_FILENO);
+            ::dup2(devnull, STDOUT_FILENO);
+            ::dup2(devnull, STDERR_FILENO);
+            if (devnull > STDERR_FILENO)
+                ::close(devnull);
+        }
+        ::execvp(opener, argv);
+        ::_exit(127);
+    }
+    return { true, 0, {} };
+}
+
+int fdFromHandle(void* handle) noexcept
+{
+    return handle == nullptr ? -1 : static_cast<int>(reinterpret_cast<intptr_t>(handle) - 1);
+}
+
+void* handleFromFd(int fd) noexcept
+{
+    return reinterpret_cast<void*>(static_cast<intptr_t>(fd + 1));
+}
+
+} // namespace
+
+std::filesystem::path extendedPath(const std::filesystem::path& path, bool)
+{
+    return path;
+}
+
+bool WinResult::busy() const
+{
+    return error == EAGAIN || error == EWOULDBLOCK || error == EBUSY
+        || error == ETXTBSY || error == EACCES;
+}
+
+bool WinResult::exists() const
+{
+    return error == EEXIST;
+}
+
+PathResult knownFolder(KnownFolder folder)
+{
+    const auto home = userHomeDir();
+    auto localAppData = envAbsoluteDir("XDG_DATA_HOME");
+    if (localAppData.empty() && !home.empty())
+        localAppData = home / ".local" / "share";
+
+    auto programData = envAbsoluteDir("XDG_STATE_HOME");
+    if (programData.empty() && !home.empty())
+        programData = home / ".local" / "state";
+
+    std::filesystem::path result;
+    switch (folder) {
+    case KnownFolder::LocalAppData:
+        result = localAppData;
+        break;
+    case KnownFolder::Documents:
+        if (!home.empty())
+            result = home / "Documents";
+        break;
+    case KnownFolder::PublicDocuments:
+        if (!localAppData.empty())
+            result = localAppData / "Solstice" / "Public";
+        break;
+    case KnownFolder::ProgramData:
+        result = programData;
+        break;
+    case KnownFolder::ProgramFiles:
+        if (!localAppData.empty())
+            result = localAppData / "Solstice" / "ProgramFiles";
+        break;
+    case KnownFolder::ProgramFilesCommon:
+        if (!localAppData.empty())
+            result = localAppData / "Solstice" / "CommonFiles";
+        break;
+    }
+    if (result.empty())
+        return { failedMessage(ENOENT, "The system did not resolve the known folder."), {} };
+    return { { true, 0, {} }, std::move(result) };
+}
+
+HashResult sha256File(const std::filesystem::path& path)
+{
+    const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
+    if (fd < 0)
+        return { errnoResult(errno), {} };
+    auto result = hashFd(fd);
+    ::close(fd);
+    return result;
+}
+
+HeldReadFile::HeldReadFile(const std::filesystem::path& path)
+{
+    const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
+    if (fd < 0) {
+        status_ = errnoResult(errno);
+        return;
+    }
+    if (::flock(fd, LOCK_SH | LOCK_NB) != 0) {
+        const int err = errno;
+        ::close(fd);
+        status_ = errnoResult(err);
+        return;
+    }
+    handle_ = handleFromFd(fd);
+    status_ = { true, 0, {} };
+}
+
+HeldReadFile::~HeldReadFile()
+{
+    const int fd = fdFromHandle(handle_);
+    if (fd >= 0)
+        ::close(fd);
+}
+
+HashResult HeldReadFile::sha256() const
+{
+    const int fd = fdFromHandle(handle_);
+    if (fd < 0)
+        return { status_, {} };
+    if (::lseek(fd, 0, SEEK_SET) < 0)
+        return { errnoResult(errno), {} };
+    return hashFd(fd);
+}
+
+HashResult sha256Bytes(std::string_view bytes)
+{
+    return { { true, 0, {} }, digestHexUpper(sha256Raw(bytes.data(), bytes.size())) };
+}
+
+BytesResult protectForUser(std::string_view bytes)
+{
+    WinResult status;
+    const auto key = loadOrCreateUserKey(status);
+    if (!key)
+        return { status, {} };
+    std::array<std::uint8_t, 16> nonce {};
+    if (!readRandomBytes(nonce.data(), nonce.size()))
+        return { errnoResult(errno ? errno : EIO), {} };
+    std::vector<std::uint8_t> buf;
+    buf.reserve(16 + bytes.size() + 32);
+    buf.insert(buf.end(), nonce.begin(), nonce.end());
+    const auto* src = reinterpret_cast<const std::uint8_t*>(bytes.data());
+    buf.insert(buf.end(), src, src + bytes.size());
+    if (!bytes.empty())
+        xorKeystream(*key, nonce, buf.data() + 16, bytes.size());
+    const auto tag = hmacSha256(*key, buf.data(), 16 + bytes.size());
+    buf.insert(buf.end(), tag.begin(), tag.end());
+    BytesResult result;
+    result.status.ok = true;
+    result.bytes.resize(buf.size());
+    std::memcpy(result.bytes.data(), buf.data(), buf.size());
+    return result;
+}
+
+BytesResult unprotectForUser(const std::vector<std::byte>& bytes)
+{
+    if (bytes.size() < 48)
+        return { failedMessage(EINVAL, "The protected data is incomplete."), {} };
+    WinResult status;
+    const auto key = loadOrCreateUserKey(status);
+    if (!key)
+        return { status, {} };
+    const std::size_t payloadLen = bytes.size() - 48;
+    const auto* raw = reinterpret_cast<const std::uint8_t*>(bytes.data());
+    const auto expectedTag = hmacSha256(*key, raw, 16 + payloadLen);
+    std::uint8_t diff = 0;
+    for (std::size_t i = 0; i < 32; ++i)
+        diff |= static_cast<std::uint8_t>(expectedTag[i] ^ raw[16 + payloadLen + i]);
+    if (diff != 0)
+        return { failedMessage(EACCES, "The protected data is invalid."), {} };
+    std::array<std::uint8_t, 16> nonce {};
+    std::memcpy(nonce.data(), raw, 16);
+    std::vector<std::uint8_t> plain(payloadLen);
+    if (payloadLen > 0) {
+        std::memcpy(plain.data(), raw + 16, payloadLen);
+        xorKeystream(*key, nonce, plain.data(), payloadLen);
+    }
+    BytesResult result;
+    result.status.ok = true;
+    result.bytes.resize(payloadLen);
+    if (payloadLen > 0)
+        std::memcpy(result.bytes.data(), plain.data(), payloadLen);
+    return result;
+}
+
+std::vector<std::string> processesUsing(const std::vector<std::filesystem::path>&)
+{
+    return {};
+}
+
+ReparseResult hasReparsePoint(const std::filesystem::path& path)
+{
+    std::error_code error;
+    const auto absolute = std::filesystem::absolute(path, error);
+    if (error)
+        return { errnoResult(error.value()), false };
+    std::filesystem::path prefix;
+    bool first = true;
+    for (const auto& part : absolute) {
+        if (first) {
+            prefix = part;
+            first = false;
+        } else {
+            prefix /= part;
+        }
+        const auto st = std::filesystem::symlink_status(prefix, error);
+        if (error) {
+            if (error == std::errc::no_such_file_or_directory || error == std::errc::not_a_directory)
+                return { { true, 0, {} }, false };
+            return { errnoResult(error.value()), false };
+        }
+        if (std::filesystem::is_symlink(st)) {
+#ifdef __APPLE__
+            // /var, /tmp, and /etc are system symlinks to /private/* on macOS.
+            if (prefix == "/var" || prefix == "/tmp" || prefix == "/etc")
+                continue;
+#endif
+            return { { true, 0, {} }, true };
+        }
+    }
+    return { { true, 0, {} }, false };
+}
+
+PathResult resolveFinalPath(const std::filesystem::path& path)
+{
+    std::error_code error;
+    const auto resolved = std::filesystem::canonical(path, error);
+    if (error)
+        return { errnoResult(error.value()), {} };
+    return { { true, 0, {} }, resolved };
+}
+
+PathResult writeTempFile(const std::filesystem::path& target,
+                         const std::vector<std::byte>& bytes)
+{
+    auto pathResult = newTempPath(target);
+    if (!pathResult.status.ok)
+        return pathResult;
+    const int fd = ::open(pathResult.path.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0644);
+    if (fd < 0)
+        return { tempFileFailure("open", pathResult.path, errno), {} };
+    int err = 0;
+    bool ok = writeAllFd(fd, bytes.data(), bytes.size(), err);
+    if (ok && ::fsync(fd) != 0) {
+        err = errno;
+        ok = false;
+    }
+    if (::close(fd) != 0 && ok) {
+        err = errno;
+        ok = false;
+    }
+    if (!ok) {
+        ::unlink(pathResult.path.c_str());
+        return { tempFileFailure("write", pathResult.path, err ? err : EIO), {} };
+    }
+    return pathResult;
+}
+
+PathResult copyFileToTemp(const std::filesystem::path& source,
+                          const std::filesystem::path& target)
+{
+    const int inFd = ::open(source.c_str(), O_RDONLY | O_CLOEXEC);
+    if (inFd < 0)
+        return { errnoResult(errno), {} };
+    auto pathResult = newTempPath(target);
+    if (!pathResult.status.ok) {
+        ::close(inFd);
+        return pathResult;
+    }
+    const int outFd = ::open(pathResult.path.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0644);
+    if (outFd < 0) {
+        const int err = errno;
+        ::close(inFd);
+        return { tempFileFailure("open", pathResult.path, err), {} };
+    }
+    std::array<std::uint8_t, 64 * 1024> buffer {};
+    int err = 0;
+    bool ok = true;
+    for (;;) {
+        const ssize_t n = ::read(inFd, buffer.data(), buffer.size());
+        if (n < 0) {
+            if (errno == EINTR)
+                continue;
+            err = errno;
+            ok = false;
+            break;
+        }
+        if (n == 0)
+            break;
+        if (!writeAllFd(outFd, buffer.data(), static_cast<std::size_t>(n), err)) {
+            ok = false;
+            break;
+        }
+    }
+    ::close(inFd);
+    if (ok && ::fsync(outFd) != 0) {
+        err = errno;
+        ok = false;
+    }
+    if (::close(outFd) != 0 && ok) {
+        err = errno;
+        ok = false;
+    }
+    if (!ok) {
+        ::unlink(pathResult.path.c_str());
+        return { tempFileFailure("copy", pathResult.path, err ? err : EIO), {} };
+    }
+    return pathResult;
+}
+
+WinResult replaceFile(const std::filesystem::path& temp, const std::filesystem::path& target)
+{
+    if (::rename(temp.c_str(), target.c_str()) != 0)
+        return errnoResult(errno);
+    fsyncParentDir(target);
+    return { true, 0, {} };
+}
+
+WinResult publishNewFile(const std::filesystem::path& temp, const std::filesystem::path& target)
+{
+    if (::link(temp.c_str(), target.c_str()) != 0)
+        return errnoResult(errno);
+    ::unlink(temp.c_str());
+    fsyncParentDir(target);
+    return { true, 0, {} };
+}
+
+WinResult writeFileDurable(const std::filesystem::path& target,
+                           const std::vector<std::byte>& bytes)
+{
+    auto temp = writeTempFile(target, bytes);
+    if (!temp.status.ok)
+        return temp.status;
+    const auto status = replaceFile(temp.path, target);
+    if (!status.ok)
+        ::unlink(temp.path.c_str());
+    return status;
+}
+
+WinResult copyFileDurable(const std::filesystem::path& source,
+                          const std::filesystem::path& target)
+{
+    auto temp = copyFileToTemp(source, target);
+    if (!temp.status.ok)
+        return temp.status;
+    const auto status = replaceFile(temp.path, target);
+    if (!status.ok)
+        ::unlink(temp.path.c_str());
+    return status;
+}
+
+WinResult revealInFileManager(const std::filesystem::path& path)
+{
+    std::error_code ec;
+    const auto target = std::filesystem::is_directory(path, ec) ? path : path.parent_path();
+    return spawnXdgOpen(target.empty() ? std::filesystem::path(".") : target);
+}
+
+WinResult openFolderInFileManager(const std::filesystem::path& folder)
+{
+    return spawnXdgOpen(folder);
+}
+
+WinResult removeCreatedTemp(const std::filesystem::path& temp)
+{
+    if (temp.empty())
+        return { true, 0, {} };
+    if (::unlink(temp.c_str()) == 0 || errno == ENOENT)
+        return { true, 0, {} };
+    return errnoResult(errno);
+}
+
+bool reducedMotion() noexcept { return false; }
+
+bool touchScreen() noexcept { return false; }
+
+WinResult openTouchSettings()
+{
+    return { false, ENOTSUP, "Touch settings are available on Windows only." };
+}
+
+} // namespace solstice::win
+
+#endif // _WIN32

@@ -10,7 +10,9 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#ifdef _WIN32
 #include <malloc.h>
+#endif
 #include <memory>
 #include <new>
 #include <string>
@@ -92,10 +94,19 @@ void* operator new (std::size_t size, std::align_val_t alignment)
 {
     if (countAllocations)
         ++allocationCount;
+#ifdef _WIN32
     if (auto* memory = _aligned_malloc (
             std::max (size, std::size_t {1}),
             static_cast<std::size_t> (alignment)))
         return memory;
+#else
+    void* memory = nullptr;
+    if (::posix_memalign (
+            &memory,
+            std::max (static_cast<std::size_t> (alignment), sizeof (void*)),
+            std::max (size, std::size_t {1})) == 0)
+        return memory;
+#endif
     throw std::bad_alloc {};
 }
 
@@ -106,22 +117,38 @@ void* operator new[] (std::size_t size, std::align_val_t alignment)
 
 void operator delete (void* memory, std::align_val_t) noexcept
 {
+#ifdef _WIN32
     _aligned_free (memory);
+#else
+    std::free (memory);
+#endif
 }
 
 void operator delete[] (void* memory, std::align_val_t) noexcept
 {
+#ifdef _WIN32
     _aligned_free (memory);
+#else
+    std::free (memory);
+#endif
 }
 
 void operator delete (void* memory, std::size_t, std::align_val_t) noexcept
 {
+#ifdef _WIN32
     _aligned_free (memory);
+#else
+    std::free (memory);
+#endif
 }
 
 void operator delete[] (void* memory, std::size_t, std::align_val_t) noexcept
 {
+#ifdef _WIN32
     _aligned_free (memory);
+#else
+    std::free (memory);
+#endif
 }
 
 namespace

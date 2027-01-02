@@ -24,7 +24,11 @@
 #include <mutex>
 #include <optional>
 #include <stdexcept>
+#ifdef __APPLE__
+#include <pthread.h>
+#else
 #include <thread>
+#endif
 #include <utility>
 
 namespace solstice::plugin
@@ -289,7 +293,25 @@ public:
         if (active == nullptr)
             throw std::runtime_error (compileMessage);
         activePointer.store (active.get(), std::memory_order_release);
+#ifdef __APPLE__
+        // macOS defaults std::thread to a 512 KB stack; PresetProcessor compilation needs Linux-sized headroom.
+        pthread_attr_t attr;
+        pthread_attr_init (&attr);
+        pthread_attr_setstacksize (&attr, 8U * 1024U * 1024U);
+        const int rc = pthread_create (
+            &worker_, &attr,
+            [] (void* self) -> void* {
+                static_cast<Impl*> (self)->workerLoop();
+                return nullptr;
+            },
+            this);
+        pthread_attr_destroy (&attr);
+        if (rc != 0)
+            throw std::runtime_error ("Cannot start preset compiler thread.");
+        workerStarted_ = true;
+#else
         worker_ = std::thread (&Impl::workerLoop, this);
+#endif
     }
 
     ~Impl()
@@ -303,7 +325,12 @@ public:
                 requestedRevisionValue_, std::memory_order_release);
         }
         workerWake_.notify_all();
+#ifdef __APPLE__
+        if (workerStarted_)
+            pthread_join (worker_, nullptr);
+#else
         worker_.join();
+#endif
         reclaimCandidate (
             readyPointer_.exchange (
                 nullptr, std::memory_order_acq_rel));
@@ -1259,7 +1286,12 @@ public:
     std::function<void (std::uint64_t)> beforePublishForTesting_;
     std::function<void (std::uint64_t)> afterDocumentCommitForTesting_;
     std::function<void()> afterLocalCollectionHookForTesting_;
+#ifdef __APPLE__
+    pthread_t worker_ {};
+    bool workerStarted_ = false;
+#else
     std::thread worker_;
+#endif
 };
 
 SolsticeAudioProcessor::SolsticeAudioProcessor()

@@ -29,6 +29,22 @@ MODELS = {
 
 
 def read_token():
+    if sys.platform != "win32":
+        data_home = Path(os.environ.get("XDG_DATA_HOME") or (Path.home() / ".local" / "share"))
+        candidates = [
+            data_home / "Solstice" / "prism" / "hf-token",
+            Path.home() / ".cache" / "huggingface" / "token",
+        ]
+        for path in candidates:
+            try:
+                if path.is_file():
+                    token = path.read_text(encoding="ascii").strip()
+                    if token:
+                        return token
+            except OSError:
+                pass
+        return os.environ.get("HF_TOKEN", "").strip()
+
     # The credential never crosses a process boundary in arguments or the environment.
     class Credential(ctypes.Structure):
         _fields_ = [("flags", ctypes.c_ulong), ("type", ctypes.c_ulong),

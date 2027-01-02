@@ -13,6 +13,7 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
+#ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
@@ -20,6 +21,14 @@
 #define NOGDI
 #endif
 #include <windows.h>
+#elif defined(__APPLE__)
+#include <CoreFoundation/CoreFoundation.h>
+#else
+namespace juce::detail
+{
+bool dispatchNextMessageOnSystemQueue (bool returnIfNoPendingMessages);
+} // namespace juce::detail
+#endif
 
 namespace
 {
@@ -32,12 +41,19 @@ constexpr double canvasHeight { tokens::canvas::height };
 // dispatches them here.
 void dispatchPostedMessages()
 {
+#ifdef _WIN32
     MSG message;
     while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE) != 0)
     {
         TranslateMessage(&message);
         DispatchMessageW(&message);
     }
+#elif defined(__APPLE__)
+    while (CFRunLoopRunInMode (kCFRunLoopDefaultMode, 0.0, true) == kCFRunLoopRunHandledSource) {}
+    CFRunLoopRunInMode (kCFRunLoopDefaultMode, 0.001, false);
+#else
+    while (juce::detail::dispatchNextMessageOnSystemQueue(true)) {}
+#endif
 }
 
 juce::Point<int> clientSize(double scale)
