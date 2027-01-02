@@ -4,7 +4,7 @@ Read the [CHANGELOG](https://github.com/sabbour/solstice/blob/main/CHANGELOG.md)
 
 ## Public Dev build
 
-The [Windows x64 installer](https://github.com/sabbour/solstice/releases/download/dev/Solstice-dev-windows-x64-setup.exe) contains the 0.1.0 development preview. The [Dev release](https://github.com/sabbour/solstice/releases/tag/dev) lists the source commit and includes the [corresponding source archive](https://github.com/sabbour/solstice/releases/download/dev/Solstice-dev-source.zip). Automated builds are **unsigned**. [Verify the download](/guide/get-started#install-solstice) before installation.
+The [Windows x64 installer](https://github.com/sabbour/solstice/releases/download/dev/Solstice-dev-windows-x64-setup.exe) contains the 0.1.0 development preview. The [Dev release](https://github.com/sabbour/solstice/releases/tag/dev) lists the source commit. GitHub generates the [Dev source code ZIP](https://github.com/sabbour/solstice/archive/refs/tags/dev.zip) from the Dev tag. The ZIP does not include JUCE. Automated builds are **unsigned**. [Verify the download](/guide/get-started#install-solstice) before installation.
 
 Read the [0.1.0 preview overview](/release-0.1.0) for the core features.
 
