@@ -67,6 +67,7 @@ jobs:
             ninja-build \
             pkg-config \
             libasound2-dev \
+            libjack-jackd2-dev \
             libfreetype6-dev \
             libfontconfig1-dev \
             libgl1-mesa-dev \

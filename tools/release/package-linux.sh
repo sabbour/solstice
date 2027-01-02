@@ -53,6 +53,7 @@ fi
 APP_DIR="${BUILD_DIR}/src/app/Solstice_artefacts/Release"
 APP_BIN="${APP_DIR}/Solstice"
 ONNX_SO="${APP_DIR}/libonnxruntime.so.1.32.0"
+ONNX_SONAME="${APP_DIR}/libonnxruntime.so.1"
 ONNX_LINK="${APP_DIR}/libonnxruntime.so"
 PRISM_DIR="${APP_DIR}/prism"
 VST3_BUNDLE="${BUILD_DIR}/src/plugin/SolsticeVST3_artefacts/Release/VST3/Solstice.vst3"
@@ -61,6 +62,7 @@ LICENSE_FILE="${REPO_ROOT}/LICENSE"
 
 [[ -f "${APP_BIN}" ]] || { echo "Missing Solstice binary: ${APP_BIN}" >&2; exit 1; }
 [[ -f "${ONNX_SO}" ]] || { echo "Missing ONNX Runtime library: ${ONNX_SO}" >&2; exit 1; }
+[[ -e "${ONNX_SONAME}" ]] || { echo "Missing ONNX Runtime SONAME symlink: ${ONNX_SONAME}" >&2; exit 1; }
 [[ -e "${ONNX_LINK}" ]] || { echo "Missing ONNX Runtime symlink: ${ONNX_LINK}" >&2; exit 1; }
 [[ -d "${PRISM_DIR}" ]] || { echo "Missing PRISM directory: ${PRISM_DIR}" >&2; exit 1; }
 [[ -f "${PRISM_DIR}/model.onnx" ]] || { echo "Missing PRISM model: ${PRISM_DIR}/model.onnx" >&2; exit 1; }
@@ -84,10 +86,19 @@ mkdir -p "${STAGE_DIR}"
 
 cp -a "${APP_BIN}" "${STAGE_DIR}/Solstice"
 cp -a "${ONNX_SO}" "${STAGE_DIR}/libonnxruntime.so.1.32.0"
+cp -a "${ONNX_SONAME}" "${STAGE_DIR}/libonnxruntime.so.1"
 cp -a "${ONNX_LINK}" "${STAGE_DIR}/libonnxruntime.so"
 cp -a "${PRISM_DIR}" "${STAGE_DIR}/prism"
 cp -a "${VST3_BUNDLE}" "${STAGE_DIR}/Solstice.vst3"
 cp -a "${LICENSE_FILE}" "${STAGE_DIR}/LICENSE"
+
+LDD_OUTPUT="$(ldd "${STAGE_DIR}/Solstice")"
+ONNX_RESOLVED="$(printf '%s\n' "${LDD_OUTPUT}" | awk '/libonnxruntime\.so\.1 / { print $3 }')"
+if [[ -z "${ONNX_RESOLVED}" || "${ONNX_RESOLVED}" == "not" || "${ONNX_RESOLVED}" != "${STAGE_DIR}/"* ]]; then
+    echo "libonnxruntime.so.1 must resolve inside ${STAGE_DIR}, got: ${ONNX_RESOLVED:-<missing>}" >&2
+    printf '%s\n' "${LDD_OUTPUT}" >&2
+    exit 1
+fi
 
 SMOKE_PREFIX=()
 if [[ -z "${DISPLAY:-}" ]] && command -v xvfb-run >/dev/null 2>&1; then

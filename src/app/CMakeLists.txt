@@ -124,7 +124,8 @@ if (WIN32)
 else()
     set_target_properties(Solstice PROPERTIES
         BUILD_RPATH "$ORIGIN"
-        INSTALL_RPATH "$ORIGIN")
+        INSTALL_RPATH "$ORIGIN"
+        BUILD_WITH_INSTALL_RPATH ON)
 endif()
 add_custom_command(TARGET Solstice POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:Solstice>/prism
@@ -171,6 +172,9 @@ else()
             $<TARGET_FILE_DIR:Solstice>/libonnxruntime.so.1.32.0
         COMMAND ${CMAKE_COMMAND} -E create_symlink
             libonnxruntime.so.1.32.0
+            $<TARGET_FILE_DIR:Solstice>/libonnxruntime.so.1
+        COMMAND ${CMAKE_COMMAND} -E create_symlink
+            libonnxruntime.so.1
             $<TARGET_FILE_DIR:Solstice>/libonnxruntime.so)
 endif()
 

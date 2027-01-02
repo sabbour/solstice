@@ -277,7 +277,7 @@ else()
     add_library(solstice_onnxruntime SHARED IMPORTED GLOBAL)
     set_target_properties(solstice_onnxruntime PROPERTIES
         IMPORTED_LOCATION "${SOLSTICE_ONNXRUNTIME_SO}"
-        IMPORTED_SONAME "libonnxruntime.so.1.32.0"
+        IMPORTED_SONAME "libonnxruntime.so.1"
         INTERFACE_INCLUDE_DIRECTORIES "${SOLSTICE_ONNXRUNTIME_DIR}/include")
 
     find_package(PkgConfig REQUIRED)
