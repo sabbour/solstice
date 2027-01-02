@@ -12,7 +12,7 @@ namespace differential
 inline std::vector<DifferentialCase> sourceCases (const juce::File& root)
 {
     const auto frozen = juce::JSON::parse (root.getChildFile (
-        R"(test-data\equator2-2.0.11\evidence\equator2-source-differential.json)"));
+        "test-data/equator2-2.0.11/evidence/equator2-source-differential.json"));
     const auto* rows = frozen["cases"].getArray();
     if (! rows || rows->size() != 124)
         throw std::runtime_error ("The frozen source sweep needs 124 cases.");
@@ -138,7 +138,7 @@ inline std::vector<DifferentialCase> sourceCases (const juce::File& root)
         result.push_back (item);
     }
     const auto slots = juce::JSON::parse (root.getChildFile (
-        R"(test-data\equator2-2.0.11\evidence\equator2-source-slots.json)"));
+        "test-data/equator2-2.0.11/evidence/equator2-source-slots.json"));
     const auto appendSlot = [&] (DifferentialCase item)
     {
         const auto hash = slots[juce::Identifier (juce::String (item.id))].toString();

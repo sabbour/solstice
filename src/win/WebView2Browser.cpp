@@ -1,5 +1,7 @@
 #include "WebView2Browser.h"
 
+#ifdef _WIN32
+
 #include <windows.h>
 #include <wrl.h>
 
@@ -297,3 +299,36 @@ void WebView2Browser::deleteAllCookies()
 }
 
 } // namespace solstice::win
+
+#else // !_WIN32
+
+namespace solstice::win {
+
+struct WebView2BrowserState {};
+
+WebView2Browser::WebView2Browser(std::filesystem::path, Callbacks)
+    : state_(std::make_shared<WebView2BrowserState>())
+{
+}
+
+WebView2Browser::~WebView2Browser() = default;
+
+void* WebView2Browser::window() const noexcept
+{
+    return nullptr;
+}
+
+void WebView2Browser::navigate(const std::wstring&) {}
+
+void WebView2Browser::cookies(const std::vector<std::wstring>&,
+                              std::function<void(std::vector<BrowserCookie>)> done)
+{
+    if (done)
+        done({});
+}
+
+void WebView2Browser::deleteAllCookies() {}
+
+} // namespace solstice::win
+
+#endif // _WIN32

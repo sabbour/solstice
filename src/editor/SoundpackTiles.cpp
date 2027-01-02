@@ -1,10 +1,15 @@
+#ifdef _WIN32
 #include <Windows.h>
 #include <objidl.h>
 #include <gdiplus.h>
+#endif
 
 #include "SoundpackTiles.h"
 
 #include <juce_core/juce_core.h>
+#ifndef _WIN32
+#include <juce_graphics/juce_graphics.h>
+#endif
 
 #include <algorithm>
 #include <cmath>
@@ -16,7 +21,9 @@
 #include <string>
 #include <system_error>
 
+#ifdef _WIN32
 #pragma comment(lib, "gdiplus.lib")
+#endif
 
 namespace solstice::editor
 {
@@ -81,6 +88,7 @@ juce::Image decodeArt(const std::filesystem::path& file, std::optional<SquareCro
     if (!std::filesystem::is_regular_file(file, error))
         return {};
 
+#ifdef _WIN32
     Gdiplus::GdiplusStartupInput input;
     ULONG_PTR token = 0;
     if (Gdiplus::GdiplusStartup(&token, &input, nullptr) != Gdiplus::Ok)
@@ -136,6 +144,25 @@ juce::Image decodeArt(const std::filesystem::path& file, std::optional<SquareCro
     }
     scaled.UnlockBits(&data);
     return image;
+#else
+    const auto source = juce::ImageFileFormat::loadFrom(
+        juce::File(juce::String::fromUTF8(file.u8string().c_str())));
+    if (!source.isValid())
+        return {};
+    const auto width = source.getWidth();
+    const auto height = source.getHeight();
+    if (width <= 0 || height <= 0 || width > maxSourceEdge || height > maxSourceEdge)
+        return {};
+    if (!crop || crop->x < 0 || crop->y < 0 || crop->x > width - crop->edge || crop->y > height - crop->edge)
+    {
+        const auto edge = std::min(width, height);
+        crop = SquareCrop { (width - edge) / 2, (height - edge) / 2, edge };
+    }
+    const auto output = std::min(artEdge, crop->edge);
+    const auto clipped = source.getClippedImage({ crop->x, crop->y, crop->edge, crop->edge });
+    const auto scaled = clipped.rescaled(output, output, juce::Graphics::highResamplingQuality);
+    return juce::SoftwareImageType().convert(scaled);
+#endif
 }
 
 std::optional<std::filesystem::path> manifestIn(const std::filesystem::path& pack)

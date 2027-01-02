@@ -19,8 +19,15 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#ifdef _WIN32
 #include <windows.h>
 #include <wincred.h>
+#else
+#include <cstdlib>
+#include <fstream>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 
 namespace solstice::app {
 namespace {
@@ -221,6 +228,7 @@ std::string prismNoteTerms(PrismNoteModel model)
     return std::string("https://huggingface.co/MuScriptor/muscriptor-") + notePin(model).variant;
 }
 
+#ifdef _WIN32
 bool PrismTokenStore::present() const
 {
     PCREDENTIALW record = nullptr;
@@ -250,6 +258,65 @@ bool PrismTokenStore::remove() const
 {
     return CredDeleteW(target.c_str(), CRED_TYPE_GENERIC, 0) || GetLastError() == ERROR_NOT_FOUND;
 }
+#else
+namespace {
+std::filesystem::path linuxTokenFile()
+{
+    const auto local = win::knownFolder(win::KnownFolder::LocalAppData);
+    return local.status.ok ? local.path / "Solstice" / "prism" / "hf-token" : std::filesystem::path {};
+}
+
+bool fileHasToken(const std::filesystem::path& path)
+{
+    if (path.empty())
+        return false;
+    std::ifstream in(path);
+    std::string value;
+    if (!std::getline(in, value))
+        return false;
+    return value.find_first_not_of(" \t\r\n") != std::string::npos;
+}
+} // namespace
+
+bool PrismTokenStore::present() const
+{
+    if (fileHasToken(linuxTokenFile()))
+        return true;
+    if (const char* env = std::getenv("HF_TOKEN"); env != nullptr && *env != '\0')
+        return true;
+    if (const char* home = std::getenv("HOME"); home != nullptr && *home != '\0')
+        return fileHasToken(std::filesystem::path(home) / ".cache" / "huggingface" / "token");
+    return false;
+}
+
+bool PrismTokenStore::save(std::string_view token) const
+{
+    if (token.empty() || token.size() > 4096
+        || !std::all_of(token.begin(), token.end(), [](unsigned char c) { return c > 32 && c < 127; }))
+        return false;
+    const auto file = linuxTokenFile();
+    if (file.empty())
+        return false;
+    std::error_code ec;
+    std::filesystem::create_directories(file.parent_path(), ec);
+    if (ec)
+        return false;
+    std::ofstream out(file, std::ios::binary | std::ios::trunc);
+    if (!out)
+        return false;
+    out.write(token.data(), static_cast<std::streamsize>(token.size()));
+    out.close();
+    return out.good() && ::chmod(file.c_str(), 0600) == 0;
+}
+
+bool PrismTokenStore::remove() const
+{
+    const auto file = linuxTokenFile();
+    if (file.empty())
+        return true;
+    return ::unlink(file.c_str()) == 0 || errno == ENOENT;
+}
+#endif
 
 bool PrismTokenStore::needed(const PrismCache& cache, PrismNoteModel model) const
 {
@@ -333,11 +400,19 @@ PrismNoteAnalysisResult analyzePrismStem(
         return failure(PrismNoteAnalysisStatus::ModelUnavailable, runtime.error);
 
     win::ProcessRequest request;
+#ifdef _WIN32
     request.executable = runtime.modelPath / "python" / "python.exe";
     request.arguments = { L"-I", L"-B", (manifestPath.parent_path() / "muscriptor_worker.py").wstring(),
                           weights.wstring(), input.stemPath.wstring(),
                           download == PrismModelDownload::Allowed ? L"download" : L"offline",
                           juce::String(pin.variant).toWideCharPointer() };
+#else
+    request.executable = runtime.modelPath / "python" / "python3";
+    request.arguments = { L"-B", (manifestPath.parent_path() / "muscriptor_worker.py").wstring(),
+                          weights.wstring(), input.stemPath.wstring(),
+                          download == PrismModelDownload::Allowed ? L"download" : L"offline",
+                          juce::String(pin.variant).toWideCharPointer() };
+#endif
     request.belowNormalPriority = true;
     request.memoryLimitBytes = pin.memoryLimit;
     request.timeout = std::chrono::minutes(60);

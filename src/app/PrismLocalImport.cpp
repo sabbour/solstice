@@ -5,8 +5,6 @@
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <juce_data_structures/juce_data_structures.h>
 
-#include <windows.h>
-
 #include <algorithm>
 #include <atomic>
 #include <cctype>
@@ -145,7 +143,7 @@ PrismLocalImportResult readSourceRecord(
 
     const auto sampleRate = static_cast<double>(value["sampleRate"]);
     const auto channels = static_cast<int>(value["channels"]);
-    const auto frameCount = static_cast<std::int64_t>(value["frameCount"]);
+    const auto frameCount = static_cast<std::int64_t>(static_cast<juce::int64>(value["frameCount"]));
     if (! std::isfinite(sampleRate) || sampleRate <= 0.0
         || channels < 1 || channels > static_cast<int>(kMaxChannels)
         || frameCount <= 0) {
@@ -356,8 +354,7 @@ PrismLocalImportResult importSource(
     const auto publishedAudio = win::publishNewFile(staged.path(), targetAudio);
     if (publishedAudio.ok) {
         staged.release();
-    } else if (publishedAudio.error == ERROR_FILE_EXISTS
-               || publishedAudio.error == ERROR_ALREADY_EXISTS) {
+    } else if (publishedAudio.exists()) {
         const auto winnerHash = win::sha256File(targetAudio);
         if (! winnerHash.status.ok || winnerHash.sha256 != sourceId)
             return { 0, PrismLocalImportStatus::IoError,

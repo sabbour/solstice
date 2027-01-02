@@ -5,8 +5,6 @@
 #include <cstring>
 #include <stdexcept>
 
-#include <Windows.h>
-
 namespace solstice::plugin
 {
 namespace
@@ -23,19 +21,64 @@ constexpr std::size_t patternRoutesSize = 3 * synth::arpRouteLimits.size() * 3;
 constexpr std::uint64_t maximumPresetBytes = 64ULL * 1024ULL * 1024ULL;
 constexpr std::uint32_t maximumPathBytes = 32U * 1024U;
 
-// std::filesystem::u8path uses this strict conversion and throws when it fails.
-// It rejects overlong forms, surrogates, truncated sequences, and bad continuation bytes.
+// Strict RFC 3629 UTF-8 validator: rejects NUL, overlong forms, surrogates,
+// code points above U+10FFFF, truncated sequences, and bad continuation bytes.
 bool validPathText (const std::uint8_t* const text, const std::uint32_t size)
 {
     if (size == 0)
         return true;
-    if (std::find (text, text + size, std::uint8_t {0}) != text + size)
-        return false;
-    return MultiByteToWideChar (
-               CP_UTF8, MB_ERR_INVALID_CHARS,
-               reinterpret_cast<const char*> (text), static_cast<int> (size),
-               nullptr, 0)
-        > 0;
+    std::uint32_t i = 0;
+    while (i < size)
+    {
+        const std::uint8_t b0 = text[i];
+        if (b0 == 0)
+            return false;
+        if (b0 < 0x80u)
+        {
+            ++i;
+            continue;
+        }
+        if (b0 >= 0xc2u && b0 <= 0xdfu)
+        {
+            if (i + 1 >= size || (text[i + 1] & 0xc0u) != 0x80u)
+                return false;
+            i += 2;
+        }
+        else if (b0 >= 0xe0u && b0 <= 0xefu)
+        {
+            if (i + 2 >= size)
+                return false;
+            const std::uint8_t b1 = text[i + 1];
+            const std::uint8_t b2 = text[i + 2];
+            if ((b1 & 0xc0u) != 0x80u || (b2 & 0xc0u) != 0x80u)
+                return false;
+            if (b0 == 0xe0u && b1 < 0xa0u)
+                return false;
+            if (b0 == 0xedu && b1 >= 0xa0u)
+                return false;
+            i += 3;
+        }
+        else if (b0 >= 0xf0u && b0 <= 0xf4u)
+        {
+            if (i + 3 >= size)
+                return false;
+            const std::uint8_t b1 = text[i + 1];
+            const std::uint8_t b2 = text[i + 2];
+            const std::uint8_t b3 = text[i + 3];
+            if ((b1 & 0xc0u) != 0x80u || (b2 & 0xc0u) != 0x80u || (b3 & 0xc0u) != 0x80u)
+                return false;
+            if (b0 == 0xf0u && b1 < 0x90u)
+                return false;
+            if (b0 == 0xf4u && b1 >= 0x90u)
+                return false;
+            i += 4;
+        }
+        else
+        {
+            return false;
+        }
+    }
+    return true;
 }
 
 void appendUint32 (

@@ -103,8 +103,13 @@ std::string displayDate(const std::filesystem::file_time_type& fileTime)
         - (std::filesystem::file_time_type::clock::now() - fileTime);
     const auto systemTime = system_clock::to_time_t(converted);
     std::tm local {};
+#ifdef _WIN32
     if (localtime_s(&local, &systemTime) != 0)
         return {};
+#else
+    if (localtime_r(&systemTime, &local) == nullptr)
+        return {};
+#endif
     char text[32] {};
     if (std::strftime(text, sizeof(text), "%d %b %Y", &local) == 0)
         return {};

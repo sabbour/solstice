@@ -7,7 +7,13 @@
 #include <cstdlib>
 #include <utility>
 
+#ifdef _WIN32
 #include <windows.h>
+#else
+#include <juce_events/juce_events.h>
+#include <chrono>
+#include <thread>
+#endif
 
 namespace solstice::host
 {
@@ -65,6 +71,7 @@ bool versionMatches (
 
 void pumpMessages (const int milliseconds)
 {
+#ifdef _WIN32
     const auto end =
         GetTickCount64() + static_cast<ULONGLONG> (std::max (0, milliseconds));
     while (GetTickCount64() < end)
@@ -77,6 +84,10 @@ void pumpMessages (const int milliseconds)
         }
         Sleep (5);
     }
+#else
+    const auto duration = std::max (0, milliseconds);
+    std::this_thread::sleep_for (std::chrono::milliseconds (duration));
+#endif
 }
 
 PresetReloadAction PresetReload::start (

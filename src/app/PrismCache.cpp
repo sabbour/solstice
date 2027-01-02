@@ -12,8 +12,6 @@
 #include <system_error>
 #include <utility>
 
-#include <windows.h>
-
 namespace solstice::app {
 namespace {
 
@@ -87,7 +85,7 @@ PrismCacheWriteResult PrismCache::publish(
     const auto removed = win::removeCreatedTemp(staged.path);
     const auto publishError = pathFailure("MoveFileExW", target, static_cast<int>(published.error), published.message)
         + " Staged (" + std::to_string(staged.path.native().size()) + "): " + staged.path.u8string();
-    if (published.error == ERROR_FILE_EXISTS || published.error == ERROR_ALREADY_EXISTS)
+    if (published.exists())
         return { PrismCacheWrite::Existing, target, removed.ok ? std::string {}
             : pathFailure("DeleteFileW", staged.path, static_cast<int>(removed.error), removed.message),
             removed.ok ? 0UL : removed.error };

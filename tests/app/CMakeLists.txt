@@ -6,10 +6,25 @@ target_compile_definitions(solstice_tests_app PRIVATE
     SOLSTICE_JUCE_EXCEPTION_PROBE=L"$<TARGET_FILE:solstice_app_exception_probe>"
 )
 # The PRISM retry test calls separatePrismClip, so the test loads the pinned runtime and never the system copy.
-add_custom_command(TARGET solstice_tests_app POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        $<TARGET_FILE:solstice_onnxruntime>
-        $<TARGET_FILE_DIR:solstice_tests_app>/onnxruntime.dll)
+function(solstice_stage_onnxruntime target)
+    if (WIN32)
+        add_custom_command(TARGET ${target} POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                $<TARGET_FILE:solstice_onnxruntime>
+                $<TARGET_FILE_DIR:${target}>/onnxruntime.dll)
+    else()
+        set_target_properties(${target} PROPERTIES BUILD_RPATH "$ORIGIN")
+        add_custom_command(TARGET ${target} POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "${SOLSTICE_ONNXRUNTIME_DIR}/lib/libonnxruntime.so.1.32.0"
+                $<TARGET_FILE_DIR:${target}>/libonnxruntime.so.1.32.0
+            COMMAND ${CMAKE_COMMAND} -E create_symlink
+                libonnxruntime.so.1.32.0
+                $<TARGET_FILE_DIR:${target}>/libonnxruntime.so)
+    endif()
+endfunction()
+
+solstice_stage_onnxruntime(solstice_tests_app)
 
 solstice_add_test(
     app
@@ -19,13 +34,13 @@ solstice_add_test(
 target_link_libraries(solstice_tests_prism_separation_smoke PRIVATE solstice_juce)
 target_compile_definitions(solstice_tests_prism_separation_smoke PRIVATE
     SOLSTICE_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
-add_custom_command(TARGET solstice_tests_prism_separation_smoke POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        $<TARGET_FILE:solstice_onnxruntime>
-        $<TARGET_FILE_DIR:solstice_tests_prism_separation_smoke>/onnxruntime.dll
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        ${SOLSTICE_VC_RUNTIME_FILES}
-        $<TARGET_FILE_DIR:solstice_tests_prism_separation_smoke>)
+solstice_stage_onnxruntime(solstice_tests_prism_separation_smoke)
+if (WIN32)
+    add_custom_command(TARGET solstice_tests_prism_separation_smoke POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            ${SOLSTICE_VC_RUNTIME_FILES}
+            $<TARGET_FILE_DIR:solstice_tests_prism_separation_smoke>)
+endif()
 
 solstice_add_test(
     app
@@ -35,31 +50,28 @@ solstice_add_test(
 target_link_libraries(solstice_tests_prism_note_analysis_smoke PRIVATE solstice_juce)
 target_compile_definitions(solstice_tests_prism_note_analysis_smoke PRIVATE
     SOLSTICE_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
-add_custom_command(TARGET solstice_tests_prism_note_analysis_smoke POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        $<TARGET_FILE:solstice_onnxruntime>
-        $<TARGET_FILE_DIR:solstice_tests_prism_note_analysis_smoke>/onnxruntime.dll
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        ${SOLSTICE_VC_RUNTIME_FILES}
-        $<TARGET_FILE_DIR:solstice_tests_prism_note_analysis_smoke>)
+solstice_stage_onnxruntime(solstice_tests_prism_note_analysis_smoke)
+if (WIN32)
+    add_custom_command(TARGET solstice_tests_prism_note_analysis_smoke POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            ${SOLSTICE_VC_RUNTIME_FILES}
+            $<TARGET_FILE_DIR:solstice_tests_prism_note_analysis_smoke>)
+endif()
 
 add_executable(solstice_app_exception_probe WIN32 JuceExceptionProbe.cpp)
 target_link_libraries(solstice_app_exception_probe PRIVATE solstice_app solstice_juce)
 add_dependencies(solstice_tests_app solstice_app_exception_probe)
+if (NOT WIN32)
+    solstice_stage_onnxruntime(solstice_app_exception_probe)
+endif()
 
 add_executable(solstice_prism_synth_probe PrismSynthProbe.cpp)
 target_link_libraries(solstice_prism_synth_probe PRIVATE solstice_app solstice_juce)
-add_custom_command(TARGET solstice_prism_synth_probe POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        $<TARGET_FILE:solstice_onnxruntime>
-        $<TARGET_FILE_DIR:solstice_prism_synth_probe>/onnxruntime.dll)
+solstice_stage_onnxruntime(solstice_prism_synth_probe)
 
 add_executable(solstice_prism_factory_probe PrismSynthProbe.cpp)
 target_link_libraries(solstice_prism_factory_probe PRIVATE solstice_app solstice_juce)
-add_custom_command(TARGET solstice_prism_factory_probe POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        $<TARGET_FILE:solstice_onnxruntime>
-        $<TARGET_FILE_DIR:solstice_prism_factory_probe>/onnxruntime.dll)
+solstice_stage_onnxruntime(solstice_prism_factory_probe)
 
 add_executable(solstice_prism_render_probe PrismSynthProbe.cpp ${PROJECT_SOURCE_DIR}/src/app/PrismMatch.cpp)
 target_compile_definitions(solstice_prism_render_probe PRIVATE SOLSTICE_PRISM_RENDER_ONLY=1)

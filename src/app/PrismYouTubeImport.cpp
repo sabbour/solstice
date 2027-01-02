@@ -22,8 +22,17 @@
 #include <unordered_map>
 #include <utility>
 
+#ifdef _WIN32
 #include <windows.h>
 #include <winhttp.h>
+#else
+#include <cerrno>
+#include <fcntl.h>
+#include <poll.h>
+#include <signal.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
 
 namespace solstice::app {
 namespace {
@@ -178,6 +187,7 @@ bool httpsUrl(std::string_view value)
     return value.rfind("https://", 0) == 0 && value.size() > 8;
 }
 
+#ifdef _WIN32
 struct ParsedHttpsUrl {
     std::wstring host;
     INTERNET_PORT port = INTERNET_DEFAULT_HTTPS_PORT;
@@ -239,7 +249,43 @@ bool trustedHttpsUrl(std::string_view value)
         || parsed->host == L"objects.githubusercontent.com"
         || parsed->host == L"release-assets.githubusercontent.com";
 }
+#else
+std::optional<std::string> parseHttpsHost(std::string_view value)
+{
+    if (value.rfind("https://", 0) != 0)
+        return std::nullopt;
+    const auto rest = value.substr(8);
+    const auto end = rest.find_first_of("/?#");
+    const auto authority = rest.substr(0, end);
+    if (authority.empty() || authority.find('@') != std::string_view::npos)
+        return std::nullopt;
+    const auto colon = authority.rfind(':');
+    if (colon != std::string_view::npos) {
+        if (authority.substr(colon + 1) != "443")
+            return std::nullopt;
+        auto host = std::string(authority.substr(0, colon));
+        std::transform(host.begin(), host.end(), host.begin(),
+                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        return host.empty() ? std::nullopt : std::optional<std::string>(std::move(host));
+    }
+    auto host = std::string(authority);
+    std::transform(host.begin(), host.end(), host.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return host.empty() ? std::nullopt : std::optional<std::string>(std::move(host));
+}
 
+bool trustedHttpsUrl(std::string_view value)
+{
+    const auto host = parseHttpsHost(value);
+    if (! host)
+        return false;
+    return *host == "github.com"
+        || *host == "objects.githubusercontent.com"
+        || *host == "release-assets.githubusercontent.com";
+}
+#endif
+
+#ifdef _WIN32
 std::string winHttpHeader(
     HINTERNET request,
     DWORD header,
@@ -434,6 +480,210 @@ PrismYouTubeHttpsResult winHttpDownload(
     return { PrismYouTubeHttpsStatus::Ready,
              static_cast<unsigned int>(status), {}, {} };
 }
+#else
+PrismYouTubeHttpsResult winHttpDownload(
+    const PrismYouTubeHttpsRequest& request,
+    const std::function<bool(std::string_view)>& sink,
+    const std::function<bool()>& cancellation)
+{
+    if (! parseHttpsHost(request.url) || request.maximumBytes == 0)
+        return { PrismYouTubeHttpsStatus::InvalidUrl, 0, {},
+                 "The PRISM tool download URL is invalid." };
+    if (cancelled(cancellation))
+        return { PrismYouTubeHttpsStatus::Cancelled, 0, {}, {} };
+    if (std::chrono::steady_clock::now() >= request.deadline)
+        return { PrismYouTubeHttpsStatus::TimedOut, 0, {}, {} };
+
+    int pipefd[2] { -1, -1 };
+    if (::pipe(pipefd) != 0)
+        return { PrismYouTubeHttpsStatus::NetworkError, 0, {},
+                 "The PRISM HTTPS pipe cannot start." };
+    ::fcntl(pipefd[0], F_SETFD, FD_CLOEXEC);
+    const pid_t pid = ::fork();
+    if (pid < 0) {
+        ::close(pipefd[0]);
+        ::close(pipefd[1]);
+        return { PrismYouTubeHttpsStatus::NetworkError, 0, {},
+                 "The PRISM HTTPS request cannot start." };
+    }
+    if (pid == 0) {
+        ::setpgid(0, 0);
+        const int devnull = ::open("/dev/null", O_RDWR);
+        if (devnull >= 0) {
+            ::dup2(devnull, STDIN_FILENO);
+            ::dup2(devnull, STDERR_FILENO);
+            if (devnull > STDERR_FILENO)
+                ::close(devnull);
+        }
+        ::dup2(pipefd[1], STDOUT_FILENO);
+        ::close(pipefd[0]);
+        ::close(pipefd[1]);
+        char* const argv[] = {
+            const_cast<char*>("curl"),
+            const_cast<char*>("-sS"),
+            const_cast<char*>("-i"),
+            const_cast<char*>("--http1.1"),
+            const_cast<char*>("--max-redirs"), const_cast<char*>("0"),
+            const_cast<char*>("--proto"), const_cast<char*>("=https"),
+            const_cast<char*>("--connect-timeout"), const_cast<char*>("30"),
+            const_cast<char*>("--user-agent"), const_cast<char*>("Solstice PRISM"),
+            const_cast<char*>("--"),
+            const_cast<char*>(request.url.c_str()),
+            nullptr
+        };
+        ::execv("/usr/bin/curl", argv);
+        ::_exit(127);
+    }
+    ::close(pipefd[1]);
+    ::fcntl(pipefd[0], F_SETFL, O_NONBLOCK);
+
+    auto cleanup = [&] {
+        ::kill(-pid, SIGKILL);
+        ::waitpid(pid, nullptr, 0);
+        ::close(pipefd[0]);
+    };
+
+    std::string headerBuf;
+    bool headersDone = false;
+    unsigned int status = 0;
+    std::string location;
+    std::uintmax_t total = 0;
+    std::array<char, 64 * 1024> buffer {};
+    auto emitBody = [&](std::string_view chunk) -> std::optional<PrismYouTubeHttpsResult> {
+        if (chunk.empty())
+            return std::nullopt;
+        if (chunk.size() > request.maximumBytes - total) {
+            cleanup();
+            return PrismYouTubeHttpsResult { PrismYouTubeHttpsStatus::SizeLimit, status, {}, {} };
+        }
+        if (! sink(chunk)) {
+            cleanup();
+            auto s = PrismYouTubeHttpsStatus::SizeLimit;
+            if (cancelled(cancellation))
+                s = PrismYouTubeHttpsStatus::Cancelled;
+            else if (std::chrono::steady_clock::now() >= request.deadline)
+                s = PrismYouTubeHttpsStatus::TimedOut;
+            return PrismYouTubeHttpsResult { s, status, {}, {} };
+        }
+        total += chunk.size();
+        return std::nullopt;
+    };
+
+    for (;;) {
+        if (cancelled(cancellation)) {
+            cleanup();
+            return { PrismYouTubeHttpsStatus::Cancelled, status, {}, {} };
+        }
+        if (std::chrono::steady_clock::now() >= request.deadline) {
+            cleanup();
+            return { PrismYouTubeHttpsStatus::TimedOut, status, {}, {} };
+        }
+        struct pollfd pfd { pipefd[0], POLLIN, 0 };
+        const int ready = ::poll(&pfd, 1, 50);
+        if (ready < 0) {
+            if (errno == EINTR)
+                continue;
+            break;
+        }
+        if (ready == 0)
+            continue;
+        const ssize_t n = ::read(pipefd[0], buffer.data(), buffer.size());
+        if (n < 0) {
+            if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)
+                continue;
+            break;
+        }
+        if (n == 0)
+            break;
+        std::string_view chunk(buffer.data(), static_cast<std::size_t>(n));
+        if (! headersDone) {
+            headerBuf.append(chunk);
+            if (headerBuf.size() > 64 * 1024) {
+                cleanup();
+                return { PrismYouTubeHttpsStatus::NetworkError, 0, {}, "The PRISM HTTPS headers are too large." };
+            }
+            const auto sep = headerBuf.find("\r\n\r\n");
+            if (sep == std::string::npos)
+                continue;
+            headersDone = true;
+            const auto headerBlock = headerBuf.substr(0, sep);
+            const auto bodyStart = headerBuf.substr(sep + 4);
+            const auto firstEnd = headerBlock.find("\r\n");
+            const auto statusLine = headerBlock.substr(0, firstEnd);
+            const auto sp = statusLine.find(' ');
+            if (sp != std::string::npos) {
+                try {
+                    status = static_cast<unsigned int>(std::stoul(statusLine.substr(sp + 1)));
+                } catch (...) {
+                    status = 0;
+                }
+            }
+            if (status == 0) {
+                cleanup();
+                return { PrismYouTubeHttpsStatus::NetworkError, 0, {}, "The PRISM HTTPS status cannot be read." };
+            }
+            std::size_t pos = firstEnd == std::string::npos ? headerBlock.size() : firstEnd + 2;
+            std::string contentLength;
+            while (pos < headerBlock.size()) {
+                const auto eol = headerBlock.find("\r\n", pos);
+                const auto line = headerBlock.substr(pos, eol == std::string::npos ? std::string::npos : eol - pos);
+                pos = eol == std::string::npos ? headerBlock.size() : eol + 2;
+                const auto colon = line.find(':');
+                if (colon == std::string::npos)
+                    continue;
+                auto key = line.substr(0, colon);
+                std::transform(key.begin(), key.end(), key.begin(),
+                               [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                auto val = line.substr(colon + 1);
+                const auto trimStart = val.find_first_not_of(" \t");
+                if (trimStart != std::string::npos)
+                    val.erase(0, trimStart);
+                if (key == "location")
+                    location = std::move(val);
+                else if (key == "content-length")
+                    contentLength = std::move(val);
+            }
+            if (status >= 300 && status < 400) {
+                cleanup();
+                if (location.empty())
+                    return { PrismYouTubeHttpsStatus::NetworkError, status, {},
+                             "The PRISM HTTPS redirect has no location." };
+                return { PrismYouTubeHttpsStatus::Redirect, status, std::move(location), {} };
+            }
+            if (status != 200) {
+                cleanup();
+                return { PrismYouTubeHttpsStatus::Ready, status, {}, {} };
+            }
+            if (! contentLength.empty()) {
+                try {
+                    const auto length = std::stoull(contentLength);
+                    if (length > request.maximumBytes) {
+                        cleanup();
+                        return { PrismYouTubeHttpsStatus::SizeLimit, status, {}, {} };
+                    }
+                    if (request.contentLength)
+                        request.contentLength(length);
+                } catch (...) {
+                    cleanup();
+                    return { PrismYouTubeHttpsStatus::NetworkError, status, {},
+                             "The PRISM HTTPS content length is invalid." };
+                }
+            }
+            if (auto err = emitBody(bodyStart))
+                return *err;
+        } else {
+            if (auto err = emitBody(chunk))
+                return *err;
+        }
+    }
+    ::close(pipefd[0]);
+    int wstatus = 0;
+    ::waitpid(pid, &wstatus, 0);
+    if (! headersDone)
+        return { PrismYouTubeHttpsStatus::NetworkError, 0, {}, "The PRISM HTTPS request cannot complete." };
+    return { PrismYouTubeHttpsStatus::Ready, status, {}, {} };
+}
+#endif
 
 bool safeLeaf(std::string_view value)
 {
@@ -998,6 +1248,7 @@ bool allowedThumbnailUrl(std::string_view value)
                return part <= 0x20 || part >= 0x7F;
            }))
         return false;
+#ifdef _WIN32
     const auto parsed = parseHttpsUrl(value);
     if (! parsed || parsed->host != L"i.ytimg.com"
         || parsed->path.rfind(L"/vi/", 0) != 0)
@@ -1011,6 +1262,26 @@ bool allowedThumbnailUrl(std::string_view value)
             && file.compare(file.size() - suffix.size(), suffix.size(), suffix) == 0;
     };
     return endsWith(L".jpg") || endsWith(L".jpeg");
+#else
+    const auto host = parseHttpsHost(value);
+    if (! host || *host != "i.ytimg.com")
+        return false;
+    const auto pathStart = value.find('/', 8);
+    if (pathStart == std::string_view::npos)
+        return false;
+    const auto path = value.substr(pathStart);
+    if (path.rfind("/vi/", 0) != 0)
+        return false;
+    auto file = std::string(path.substr(0, path.find_first_of("?#")));
+    std::transform(file.begin(), file.end(), file.begin(), [](unsigned char part) {
+        return static_cast<char>(std::tolower(part));
+    });
+    const auto endsWith = [&file](std::string_view suffix) {
+        return file.size() > suffix.size()
+            && file.compare(file.size() - suffix.size(), suffix.size(), suffix) == 0;
+    };
+    return endsWith(".jpg") || endsWith(".jpeg");
+#endif
 }
 
 // Picks the largest allowed yt-dlp thumbnail. yt-dlp lists them from small to large.

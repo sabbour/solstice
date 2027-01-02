@@ -23,7 +23,14 @@
 
 #include <juce_data_structures/juce_data_structures.h>
 #include <juce_events/juce_events.h>
+#ifdef _WIN32
 #include <Windows.h>
+#else
+namespace juce::detail
+{
+bool dispatchNextMessageOnSystemQueue (bool returnIfNoPendingMessages);
+} // namespace juce::detail
+#endif
 
 #include <array>
 #include <cmath>
@@ -76,12 +83,16 @@ void pumpMessages()
     const auto end = juce::Time::getMillisecondCounter() + 20;
     do
     {
+#ifdef _WIN32
         MSG message;
         while (PeekMessageW (&message, nullptr, 0, 0, PM_REMOVE) != 0)
         {
             TranslateMessage (&message);
             DispatchMessageW (&message);
         }
+#else
+        while (juce::detail::dispatchNextMessageOnSystemQueue (true)) {}
+#endif
         juce::Thread::sleep (1);
     } while (juce::Time::getMillisecondCounter() < end);
 }
@@ -154,10 +165,19 @@ void* operator new (std::size_t size, std::align_val_t alignment)
 {
     if (countAllocations)
         ++allocationCount;
+#ifdef _WIN32
     if (auto* memory = _aligned_malloc (
             std::max (size, std::size_t {1}),
             static_cast<std::size_t> (alignment)))
         return memory;
+#else
+    void* memory = nullptr;
+    if (::posix_memalign (
+            &memory,
+            std::max (static_cast<std::size_t> (alignment), sizeof (void*)),
+            std::max (size, std::size_t {1})) == 0)
+        return memory;
+#endif
     throw std::bad_alloc {};
 }
 
@@ -168,12 +188,20 @@ void* operator new[] (std::size_t size, std::align_val_t alignment)
 
 void operator delete (void* memory, std::align_val_t) noexcept
 {
+#ifdef _WIN32
     _aligned_free (memory);
+#else
+    std::free (memory);
+#endif
 }
 
 void operator delete[] (void* memory, std::align_val_t) noexcept
 {
+#ifdef _WIN32
     _aligned_free (memory);
+#else
+    std::free (memory);
+#endif
 }
 
 TEST_CASE ("The plug-in window shows the shared editor and keeps its document after the window closes")

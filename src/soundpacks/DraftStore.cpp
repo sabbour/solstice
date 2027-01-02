@@ -5,7 +5,14 @@
 #include "Preset.h"
 #include "Win.h"
 
+#ifdef _WIN32
 #include <Windows.h>
+#else
+#include <cerrno>
+#include <fcntl.h>
+#include <sys/file.h>
+#include <unistd.h>
+#endif
 
 #include <algorithm>
 #include <atomic>
@@ -29,10 +36,12 @@ using std::filesystem::path;
 
 constexpr int recordFormatVersion = 1;
 
+#ifdef _WIN32
 struct Handle {
     HANDLE value = nullptr;
     ~Handle() { if (value != nullptr && value != INVALID_HANDLE_VALUE) CloseHandle(value); }
 };
+#endif
 
 struct Json {
     enum class Type { Null, Bool, Integer, String, Array, Object };
@@ -648,14 +657,23 @@ bool errorIsMissing(const std::error_code& error)
 struct DraftStore::Impl {
     path root;
     path packs;
+#ifdef _WIN32
     HANDLE lock = INVALID_HANDLE_VALUE;
+#else
+    int lock = -1;
+#endif
     WorkspaceFaultHook faultHook;
     std::map<WorkspaceId, std::weak_ptr<PinLifetime>> pinLifetimes;
 
     ~Impl()
     {
+#ifdef _WIN32
         if (lock != INVALID_HANDLE_VALUE)
             CloseHandle(lock);
+#else
+        if (lock >= 0)
+            ::close(lock);
+#endif
     }
 
     path packDirectory(const WorkspaceId& workspaceId) const
@@ -871,6 +889,7 @@ DraftStoreOpenResult DraftStore::open(const path& root, WorkspaceFaultHook fault
         impl->root = root;
         impl->packs = root / "packs";
         impl->faultHook = std::move(faultHook);
+#ifdef _WIN32
         impl->lock = CreateFileW((root / "workspace.lock").c_str(),
             GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
         if (impl->lock == INVALID_HANDLE_VALUE) {
@@ -878,6 +897,20 @@ DraftStoreOpenResult DraftStore::open(const path& root, WorkspaceFaultHook fault
             return { {}, code == ERROR_SHARING_VIOLATION ? WorkspaceError::Busy : WorkspaceError::Io,
                 std::system_category().message(static_cast<int>(code)) };
         }
+#else
+        impl->lock = ::open((root / "workspace.lock").c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0644);
+        if (impl->lock < 0) {
+            const int code = errno;
+            return { {}, WorkspaceError::Io, std::generic_category().message(code) };
+        }
+        if (::flock(impl->lock, LOCK_EX | LOCK_NB) != 0) {
+            const int code = errno;
+            ::close(impl->lock);
+            impl->lock = -1;
+            return { {}, (code == EWOULDBLOCK || code == EAGAIN) ? WorkspaceError::Busy : WorkspaceError::Io,
+                std::generic_category().message(code) };
+        }
+#endif
         return { std::unique_ptr<DraftStore>(new DraftStore(std::move(impl))), WorkspaceError::None, {} };
     } catch (const std::exception& exception) {
         return { {}, WorkspaceError::Io, exception.what() };
@@ -1260,12 +1293,18 @@ WorkspaceResult<PackDraft> DraftStore::remove(const WorkspaceId& workspaceId)
     if (!loaded.ok())
         return loaded;
     const path directory = impl_->packDirectory(workspaceId);
+#ifdef _WIN32
     if (!MoveFileExW(impl_->recordPath(workspaceId).c_str(), (directory / "deleted.json").c_str(),
                      MOVEFILE_WRITE_THROUGH)) {
         const DWORD code = GetLastError();
         return failed<PackDraft>(WorkspaceError::Io,
                                  std::system_category().message(static_cast<int>(code)));
     }
+#else
+    const auto moved = win::publishNewFile(impl_->recordPath(workspaceId), directory / "deleted.json");
+    if (!moved.ok)
+        return failed<PackDraft>(WorkspaceError::Io, moved.message);
+#endif
     const auto pinned = impl_->pinLifetimes.find(workspaceId);
     if (pinned != impl_->pinLifetimes.end()) {
         if (auto lifetime = pinned->second.lock()) {
