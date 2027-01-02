@@ -611,7 +611,9 @@ function Add-FinalDevRecord {
         [string] $Commit,
 
         [Parameter(Mandatory)]
-        [pscustomobject] $Installer
+        [pscustomobject] $Installer,
+
+        [pscustomobject] $Source
     )
 
     $record = [ordered] @{
@@ -623,6 +625,14 @@ function Add-FinalDevRecord {
             assetId = $Installer.assetId
             size = $Installer.size
             digest = $Installer.digest
+        }
+    }
+    if ($null -ne $Source) {
+        $record.source = [ordered] @{
+            name = $Source.name
+            assetId = $Source.assetId
+            size = $Source.size
+            digest = $Source.digest
         }
     }
     $recordJson = $record | ConvertTo-Json -Compress -Depth 4
@@ -735,6 +745,11 @@ function Publish-DevRelease {
             assetId = $installer.id
             size = $installer.size
             digest = $installer.digest
+        }) -Source ([pscustomobject] @{
+            name = $artifacts[1].canonical
+            assetId = $artifacts[1].new.id
+            size = $artifacts[1].new.size
+            digest = $artifacts[1].new.digest
         })
     $finalNotesPath = Join-Path $stage 'Solstice-dev-release-notes-final.md'
     Write-DevText -Path $finalNotesPath -Text $finalNotes

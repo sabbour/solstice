@@ -99,9 +99,15 @@ The local publisher signs the app, helpers, VST3 binary, and installer. It verif
 
 ## Rolling dev prerelease
 
-The GitHub `dev` prerelease tracks the latest commit on `main`. The dev workflow builds `x64-release` and runs its tests before publication. It runs on every push to `main`, including documentation changes, and supports manual runs from `main`. Every push needs a run because a newer commit can interrupt an in-progress publication after it removes the update offer.
+The GitHub `dev` prerelease tracks the latest built commit on `main`. The Dev workflow runs a decision on every push to `main` inside the publication queue. It builds `x64-release` and runs its tests when changes need a build. A manual run from `main` always builds and stages that commit without publication.
 
-Dev publishes only `Solstice-dev-windows-x64-setup.exe` and `Solstice-dev-source.zip`. Dev packaging creates no portable ZIP or checksum file. The updater checks the GitHub installer ID, size and digest against the release record. The release notes name the packaged commit. The package and app keep their version from `package.json`. Dev builds use commit-based notes instead of a changelog section.
+The decision skips a build only when the public release, Dev tag, updater record, installer and source identities agree. It compares the published commit with the push commit. It skips for the root README and Markdown pages under `docs/site`. It builds for site configuration, unknown history, incomplete releases, missing source identity, or any other change. It skips an older queued push when Git proves that the push is an ancestor of current `main`. The publisher still checks the latest `main` before it changes the release.
+
+Dev publishes only `Solstice-dev-windows-x64-setup.exe` and `Solstice-dev-source.zip`. Dev packaging creates no portable ZIP or checksum file. The updater checks the GitHub installer ID, size and digest against the release record. The record also binds the source archive ID, size and digest to the packaged commit. Older records without source identity cause a build. The release notes name the packaged commit. The package and app keep their version from `package.json`. Dev builds use commit-based notes instead of a changelog section.
+
+The pull request workflow is named `Build and test Solstice` and uses `.github/workflows/build-and-test.yml`. Its `PR build gate` runs for each pull request. A verified documentation-only change skips the Windows build and passes the gate. A failed or cancelled required build fails the gate.
+
+Before rollout, inspect the renamed workflow state. A new workflow path can have a different enabled state from the disabled `native-ci.yml`. Update required status checks to use `PR build gate` after confirming its reported name. Port branches that change `native-ci.yml` must move their jobs into `build-and-test.yml` when they rebase. Do not restore the old workflow.
 
 To publish a signed Dev build locally, stop automatic publication first. Install Inno Setup 6. Authenticate Azure CLI and GitHub CLI. Run from the latest `main` checkout:
 

@@ -2,20 +2,49 @@ name: Build and test Solstice
 
 on:
   pull_request:
-  push:
-    branches:
-      - main
 
 permissions:
   contents: read
 
 jobs:
+  decide:
+    runs-on: ubuntu-latest
+    outputs:
+      decision: ${{ steps.scope.outputs.decision }}
+    steps:
+      - name: Check out pull request merge
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check out trusted base decision
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: .ci-control
+          persist-credentials: false
+      - name: Decide whether to build
+        id: scope
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          MERGE_SHA: ${{ github.sha }}
+        run: |
+          if [ -f .ci-control/tools/repo/workflow_decision.py ]; then
+            python3 .ci-control/tools/repo/workflow_decision.py pr "$GITHUB_WORKSPACE" "$BASE_SHA" "$MERGE_SHA"
+          else
+            echo "decision=build" >> "$GITHUB_OUTPUT"
+          fi
+
   windows-x64:
+    needs: decide
+    if: needs.decide.outputs.decision == 'build'
     runs-on: windows-2022
 
     steps:
       - name: Check out source
         uses: actions/checkout@v5
+        with:
+          persist-credentials: false
 
       - name: Restore dependency sources
         id: dependency-cache
@@ -51,3 +80,20 @@ jobs:
         run: |
           Remove-Item Env:SOLSTICE_REAL_HOST -ErrorAction SilentlyContinue
           ./tools/dev.ps1 test -Preset x64-debug
+
+  build-gate:
+    name: PR build gate
+    needs: [decide, windows-x64]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check decision and build
+        env:
+          DECIDE_RESULT: ${{ needs.decide.result }}
+          DECISION: ${{ needs.decide.outputs.decision }}
+          BUILD_RESULT: ${{ needs.windows-x64.result }}
+        run: |
+          case "$DECIDE_RESULT:$DECISION:$BUILD_RESULT" in
+            success:skip:skipped|success:build:success) exit 0 ;;
+            *) echo "Build gate failed: decision=$DECISION decision-result=$DECIDE_RESULT build-result=$BUILD_RESULT"; exit 1 ;;
+          esac

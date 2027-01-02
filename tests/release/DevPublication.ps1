@@ -175,6 +175,11 @@ function Assert-New([string] $Target = $commit) {
                 -or $record.installer.digest -cne $item.digest -or $record.installer.size -ne $item.size)) {
             throw 'Installer record does not identify the canonical asset.'
         }
+        if ($name -ceq $names[1] -and ($record.source.name -cne $name `
+                -or $record.source.assetId -ne $item.id -or $record.source.digest -cne $item.digest `
+                -or $record.source.size -ne $item.size)) {
+            throw 'Source record does not identify the canonical asset.'
+        }
     }
     if (@($state.release.assets | Where-Object { $_.name -like 'Solstice-dev-transaction-*' }).Count -ne 0) {
         throw 'Publication journal was not removed.'

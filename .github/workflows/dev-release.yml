@@ -18,8 +18,31 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build-dev:
+  decide:
     if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      decision: ${{ steps.scope.outputs.decision }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Decide whether to build
+        id: scope
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$GITHUB_REPOSITORY" != sabbour/solstice ]; then
+            echo "decision=build" >> "$GITHUB_OUTPUT"
+          else
+            python3 tools/repo/workflow_decision.py dev "$GITHUB_WORKSPACE"
+          fi
+
+  build-dev:
+    needs: decide
+    if: needs.decide.outputs.decision == 'build'
     runs-on: windows-2022
     outputs:
       manifest: ${{ steps.stage.outputs.manifest }}
@@ -28,6 +51,7 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v5
         with:
+          ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
 
