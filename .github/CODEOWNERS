@@ -1,0 +1,16 @@
+/.github/CODEOWNERS @sabbour
+/.github/workflows/ @sabbour
+/.github/actions/ @sabbour
+
+CMakeLists.txt @sabbour
+/CMakePresets.json @sabbour
+/cmake/ @sabbour
+/tools/dev.ps1 @sabbour
+/tools/repo/ @sabbour
+/tools/release/ @sabbour
+/tests/NativeVersion.ps1 @sabbour
+/tests/release/ @sabbour
+
+/.changeset/config.json @sabbour
+/package.json @sabbour
+/package-lock.json @sabbour
