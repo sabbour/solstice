@@ -252,3 +252,82 @@ jobs:
           name: solstice-${{ steps.release.outputs.version }}-linux-x64
           path: release
           if-no-files-found: error
+
+  build-macos-release:
+    runs-on: macos-15
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Read package version
+        id: release
+        run: |
+          version="$(python3 -c 'import json; print(json.load(open("package.json"))["version"])')"
+          echo "version=${version}" >> "${GITHUB_OUTPUT}"
+
+      - name: Install macOS build dependencies
+        run: brew install ninja libpng jpeg-turbo
+
+      - name: Restore dependency sources
+        id: dependency-cache
+        uses: actions/cache@v5
+        with:
+          path: |
+            build/macos-arm64-release/_deps/juce-src
+            build/macos-arm64-release/_deps/doctest-src
+          key: macos-15-arm64-${{ hashFiles('CMakeLists.txt') }}
+
+      - name: Configure with cached dependency sources
+        if: steps.dependency-cache.outputs.cache-hit == 'true'
+        env:
+          SOLSTICE_BUILD_CHANNEL: Stable
+        run: |
+          cmake --preset macos-arm64-release \
+            -DFETCHCONTENT_SOURCE_DIR_JUCE="${{ github.workspace }}/build/macos-arm64-release/_deps/juce-src" \
+            -DFETCHCONTENT_SOURCE_DIR_DOCTEST="${{ github.workspace }}/build/macos-arm64-release/_deps/doctest-src"
+
+      - name: Configure and fetch dependency sources
+        if: steps.dependency-cache.outputs.cache-hit != 'true'
+        env:
+          SOLSTICE_BUILD_CHANNEL: Stable
+        run: cmake --preset macos-arm64-release
+
+      - name: Build verified macOS targets
+        env:
+          SOLSTICE_BUILD_CHANNEL: Stable
+        run: |
+          cmake --build --preset macos-arm64-release \
+            --target \
+              Solstice \
+              SolsticeVST3_VST3 \
+              solstice-component-gallery \
+              solstice_tests_preset \
+              solstice_tests_prism \
+              solstice_tests_synth \
+              solstice_tests_plugin \
+              solstice_tests_plugin_host \
+              solstice_tests_host \
+              solstice_tests_ui \
+            -- -j "$(sysctl -n hw.ncpu)"
+
+      - name: Run macOS tests
+        run: |
+          ctest --preset macos-arm64-release \
+            -R "solstice_tests_(preset|prism|synth|plugin|plugin_host|host|ui)$" \
+            --output-on-failure
+
+      - name: Package macOS arm64 release artifacts
+        run: |
+          ./tools/release/package-macos.sh \
+            --build-dir build/macos-arm64-release \
+            --output-dir release \
+            --label "${{ steps.release.outputs.version }}"
+
+      - name: Upload macOS arm64 release artifacts
+        uses: actions/upload-artifact@v5
+        with:
+          name: solstice-${{ steps.release.outputs.version }}-macos-arm64
+          path: release
+          if-no-files-found: error

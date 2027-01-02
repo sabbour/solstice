@@ -1019,7 +1019,12 @@ WinResult spawnXdgOpen(const std::filesystem::path& target)
     if (pid < 0)
         return errnoResult(errno);
     if (pid == 0) {
-        char* const argv[] = { const_cast<char*>("xdg-open"), const_cast<char*>(arg.c_str()), nullptr };
+#ifdef __APPLE__
+        constexpr const char* opener = "open";
+#else
+        constexpr const char* opener = "xdg-open";
+#endif
+        char* const argv[] = { const_cast<char*>(opener), const_cast<char*>(arg.c_str()), nullptr };
         const int devnull = ::open("/dev/null", O_RDWR);
         if (devnull >= 0) {
             ::dup2(devnull, STDIN_FILENO);
@@ -1028,7 +1033,7 @@ WinResult spawnXdgOpen(const std::filesystem::path& target)
             if (devnull > STDERR_FILENO)
                 ::close(devnull);
         }
-        ::execvp("xdg-open", argv);
+        ::execvp(opener, argv);
         ::_exit(127);
     }
     return { true, 0, {} };
@@ -1234,8 +1239,14 @@ ReparseResult hasReparsePoint(const std::filesystem::path& path)
                 return { { true, 0, {} }, false };
             return { errnoResult(error.value()), false };
         }
-        if (std::filesystem::is_symlink(st))
+        if (std::filesystem::is_symlink(st)) {
+#ifdef __APPLE__
+            // /var, /tmp, and /etc are system symlinks to /private/* on macOS.
+            if (prefix == "/var" || prefix == "/tmp" || prefix == "/etc")
+                continue;
+#endif
             return { { true, 0, {} }, true };
+        }
     }
     return { { true, 0, {} }, false };
 }

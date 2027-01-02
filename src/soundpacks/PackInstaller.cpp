@@ -546,7 +546,11 @@ WinResult moveDirectory(const path& source, const path& destination)
     return winFailure(GetLastError());
 #else
         return winFailure(static_cast<DWORD>(errno));
+#ifdef __APPLE__
+    if (::renamex_np(source.c_str(), destination.c_str(), RENAME_EXCL) == 0) {
+#else
     if (::renameat2(AT_FDCWD, source.c_str(), AT_FDCWD, destination.c_str(), RENAME_NOREPLACE) == 0) {
+#endif
         flushDirectory(source.parent_path());
         flushDirectory(destination.parent_path());
         return { true, 0, {} };

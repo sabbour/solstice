@@ -12,14 +12,35 @@ function(solstice_stage_onnxruntime target)
             COMMAND ${CMAKE_COMMAND} -E copy_if_different
                 $<TARGET_FILE:solstice_onnxruntime>
                 $<TARGET_FILE_DIR:${target}>/onnxruntime.dll)
+    elseif (APPLE)
+        set_target_properties(${target} PROPERTIES
+            BUILD_RPATH "@executable_path"
+            INSTALL_RPATH "@executable_path"
+            BUILD_WITH_INSTALL_RPATH ON)
+        add_custom_command(TARGET ${target} POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "${SOLSTICE_ONNXRUNTIME_DIR}/lib/libonnxruntime.1.32.0.dylib"
+                $<TARGET_FILE_DIR:${target}>/libonnxruntime.1.32.0.dylib
+            COMMAND ${CMAKE_COMMAND} -E create_symlink
+                libonnxruntime.1.32.0.dylib
+                $<TARGET_FILE_DIR:${target}>/libonnxruntime.1.dylib
+            COMMAND ${CMAKE_COMMAND} -E create_symlink
+                libonnxruntime.1.dylib
+                $<TARGET_FILE_DIR:${target}>/libonnxruntime.dylib)
     else()
-        set_target_properties(${target} PROPERTIES BUILD_RPATH "$ORIGIN")
+        set_target_properties(${target} PROPERTIES
+            BUILD_RPATH "$ORIGIN"
+            INSTALL_RPATH "$ORIGIN"
+            BUILD_WITH_INSTALL_RPATH ON)
         add_custom_command(TARGET ${target} POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E copy_if_different
                 "${SOLSTICE_ONNXRUNTIME_DIR}/lib/libonnxruntime.so.1.32.0"
                 $<TARGET_FILE_DIR:${target}>/libonnxruntime.so.1.32.0
             COMMAND ${CMAKE_COMMAND} -E create_symlink
                 libonnxruntime.so.1.32.0
+                $<TARGET_FILE_DIR:${target}>/libonnxruntime.so.1
+            COMMAND ${CMAKE_COMMAND} -E create_symlink
+                libonnxruntime.so.1
                 $<TARGET_FILE_DIR:${target}>/libonnxruntime.so)
     endif()
 endfunction()

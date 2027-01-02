@@ -91,12 +91,19 @@ std::unique_ptr<juce::AudioPluginInstance> loadSolstice (
     juce::VST3PluginFormat& format, const int blockSize)
 {
     juce::File pluginFile { juce::String (solsticeVst3Path) };
-    // On Linux, TARGET_FILE points to Contents/<arch>/Solstice.so; JUCE expects the .vst3 bundle directory.
-    if (pluginFile.hasFileExtension (".so"))
+    // On Linux and macOS, TARGET_FILE points inside Contents/...; JUCE expects the .vst3 bundle directory.
+    if (! pluginFile.hasFileExtension (".vst3"))
     {
-        const auto bundle = pluginFile.getParentDirectory().getParentDirectory().getParentDirectory();
-        if (bundle.hasFileExtension (".vst3"))
-            pluginFile = bundle;
+        auto candidate = pluginFile;
+        while (candidate != candidate.getParentDirectory())
+        {
+            candidate = candidate.getParentDirectory();
+            if (candidate.hasFileExtension (".vst3"))
+            {
+                pluginFile = candidate;
+                break;
+            }
+        }
     }
     juce::OwnedArray<juce::PluginDescription> descriptions;
     format.findAllTypesForFile (descriptions, pluginFile.getFullPathName());

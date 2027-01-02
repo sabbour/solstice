@@ -21,6 +21,8 @@
 #define NOGDI
 #endif
 #include <windows.h>
+#elif defined(__APPLE__)
+#include <CoreFoundation/CoreFoundation.h>
 #else
 namespace juce::detail
 {
@@ -46,6 +48,9 @@ void dispatchPostedMessages()
         TranslateMessage(&message);
         DispatchMessageW(&message);
     }
+#elif defined(__APPLE__)
+    while (CFRunLoopRunInMode (kCFRunLoopDefaultMode, 0.0, true) == kCFRunLoopRunHandledSource) {}
+    CFRunLoopRunInMode (kCFRunLoopDefaultMode, 0.001, false);
 #else
     while (juce::detail::dispatchNextMessageOnSystemQueue(true)) {}
 #endif

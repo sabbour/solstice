@@ -25,6 +25,8 @@
 #include <juce_events/juce_events.h>
 #ifdef _WIN32
 #include <Windows.h>
+#elif defined(__APPLE__)
+#include <CoreFoundation/CoreFoundation.h>
 #else
 namespace juce::detail
 {
@@ -39,7 +41,9 @@ bool dispatchNextMessageOnSystemQueue (bool returnIfNoPendingMessages);
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#ifdef _WIN32
 #include <malloc.h>
+#endif
 #include <memory>
 #include <new>
 #include <string>
@@ -90,6 +94,9 @@ void pumpMessages()
             TranslateMessage (&message);
             DispatchMessageW (&message);
         }
+#elif defined(__APPLE__)
+        while (CFRunLoopRunInMode (kCFRunLoopDefaultMode, 0.0, true) == kCFRunLoopRunHandledSource) {}
+        CFRunLoopRunInMode (kCFRunLoopDefaultMode, 0.001, false);
 #else
         while (juce::detail::dispatchNextMessageOnSystemQueue (true)) {}
 #endif

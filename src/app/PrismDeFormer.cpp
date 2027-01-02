@@ -24,6 +24,10 @@
 #include <cstdlib>
 #include <sys/stat.h>
 #include <unistd.h>
+#ifdef __APPLE__
+#include <mach/mach.h>
+#include <sys/sysctl.h>
+#endif
 #endif
 
 namespace solstice::app {
@@ -310,6 +314,24 @@ std::string shellQuote(const std::string& text)
 
 std::uint64_t linuxAvailableMemoryBytes()
 {
+#ifdef __APPLE__
+    mach_port_t host = mach_host_self();
+    vm_size_t pageSize = 0;
+    if (host_page_size(host, &pageSize) == KERN_SUCCESS && pageSize > 0) {
+        vm_statistics64_data_t vmStats {};
+        mach_msg_type_number_t count = HOST_VM_INFO64_COUNT;
+        if (host_statistics64(host, HOST_VM_INFO64, reinterpret_cast<host_info64_t>(&vmStats), &count) == KERN_SUCCESS) {
+            const std::uint64_t availablePages = static_cast<std::uint64_t>(vmStats.free_count)
+                + static_cast<std::uint64_t>(vmStats.inactive_count);
+            return availablePages * static_cast<std::uint64_t>(pageSize);
+        }
+    }
+    std::uint64_t memSize = 0;
+    std::size_t size = sizeof(memSize);
+    if (::sysctlbyname("hw.memsize", &memSize, &size, nullptr, 0) == 0)
+        return memSize;
+    return 0;
+#else
     std::ifstream meminfo("/proc/meminfo");
     std::string key;
     std::uint64_t value = 0;
@@ -319,6 +341,7 @@ std::uint64_t linuxAvailableMemoryBytes()
             return value * 1024ULL;
     }
     return 0;
+#endif
 }
 #endif
 

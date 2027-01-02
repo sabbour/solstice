@@ -101,7 +101,8 @@ std::string displayDate(const std::filesystem::file_time_type& fileTime)
     using namespace std::chrono;
     const auto converted = system_clock::now()
         - (std::filesystem::file_time_type::clock::now() - fileTime);
-    const auto systemTime = system_clock::to_time_t(converted);
+    const auto systemTime = system_clock::to_time_t(
+        time_point_cast<system_clock::duration>(converted));
     std::tm local {};
 #ifdef _WIN32
     if (localtime_s(&local, &systemTime) != 0)

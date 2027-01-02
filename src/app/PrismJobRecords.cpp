@@ -21,6 +21,10 @@
 #include <cerrno>
 #include <fstream>
 #include <unistd.h>
+#ifdef __APPLE__
+#include <libproc.h>
+#include <sys/proc.h>
+#endif
 #endif
 
 namespace solstice::app {
@@ -300,6 +304,16 @@ PrismJobOwnerState prismJobOwnerState(const PrismJobOwner& owner)
 namespace {
 bool readProcStat(std::uint32_t pid, char& stateOut, std::uint64_t& startTicksOut)
 {
+#ifdef __APPLE__
+    const pid_t targetPid = pid == 0 ? ::getpid() : static_cast<pid_t>(pid);
+    proc_bsdinfo info {};
+    if (::proc_pidinfo(targetPid, PROC_PIDTBSDINFO, 0, &info, sizeof(info)) != static_cast<int>(sizeof(info)))
+        return false;
+    stateOut = info.pbi_status == SZOMB ? 'Z' : 'R';
+    startTicksOut = static_cast<std::uint64_t>(info.pbi_start_tvsec) * 1000000ULL
+        + static_cast<std::uint64_t>(info.pbi_start_tvusec);
+    return true;
+#else
     const std::string statPath = pid == 0 ? "/proc/self/stat" : ("/proc/" + std::to_string(pid) + "/stat");
     std::ifstream stream(statPath);
     if (!stream)
@@ -327,6 +341,7 @@ bool readProcStat(std::uint32_t pid, char& stateOut, std::uint64_t& startTicksOu
         }
     }
     return true;
+#endif
 }
 } // namespace
 

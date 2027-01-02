@@ -10,7 +10,9 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#ifdef _WIN32
 #include <malloc.h>
+#endif
 #include <memory>
 #include <new>
 #include <string>

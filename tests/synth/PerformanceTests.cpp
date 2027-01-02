@@ -11,7 +11,9 @@
 #include <cstdlib>
 #include <cstring>
 #include <limits>
+#ifdef _WIN32
 #include <malloc.h>
+#endif
 #include <memory>
 #include <new>
 #include <string>

@@ -121,6 +121,11 @@ if (WIN32)
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
             $<TARGET_FILE:solstice-crash-helper>
             $<TARGET_FILE_DIR:Solstice>/solstice-crash-helper.exe)
+elseif (APPLE)
+    set_target_properties(Solstice PROPERTIES
+        BUILD_RPATH "@executable_path"
+        INSTALL_RPATH "@executable_path"
+        BUILD_WITH_INSTALL_RPATH ON)
 else()
     set_target_properties(Solstice PROPERTIES
         BUILD_RPATH "$ORIGIN"
@@ -165,6 +170,17 @@ if (WIN32)
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
             ${SOLSTICE_VC_RUNTIME_FILES}
             $<TARGET_FILE_DIR:Solstice>)
+elseif (APPLE)
+    add_custom_command(TARGET Solstice POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${SOLSTICE_ONNXRUNTIME_DIR}/lib/libonnxruntime.1.32.0.dylib"
+            $<TARGET_FILE_DIR:Solstice>/libonnxruntime.1.32.0.dylib
+        COMMAND ${CMAKE_COMMAND} -E create_symlink
+            libonnxruntime.1.32.0.dylib
+            $<TARGET_FILE_DIR:Solstice>/libonnxruntime.1.dylib
+        COMMAND ${CMAKE_COMMAND} -E create_symlink
+            libonnxruntime.1.dylib
+            $<TARGET_FILE_DIR:Solstice>/libonnxruntime.dylib)
 else()
     add_custom_command(TARGET Solstice POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different

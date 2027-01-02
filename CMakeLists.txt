@@ -94,6 +94,9 @@ if (WIN32 AND POLICY CMP0141)
 endif()
 
 project(Solstice VERSION "${SOLSTICE_NUMERIC_VERSION}" LANGUAGES C CXX)
+if (APPLE)
+    enable_language(OBJC OBJCXX)
+endif()
 
 if (WIN32)
     # A build directory from before CMP0141 keeps /Zi in its cached flags.
@@ -135,8 +138,8 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-if (NOT WIN32 AND NOT (UNIX AND NOT APPLE))
-    message(FATAL_ERROR "Solstice supports Windows and Linux.")
+if (NOT WIN32 AND NOT UNIX)
+    message(FATAL_ERROR "Solstice supports Windows, Linux, and macOS.")
 endif()
 
 if (NOT WIN32)
@@ -251,6 +254,32 @@ if (WIN32)
                 "ONNX Runtime requires the Visual C++ redistributable: ${runtime_file}")
         endif()
     endforeach()
+elseif (APPLE)
+    if (NOT SOLSTICE_ARCH STREQUAL "arm64")
+        message(FATAL_ERROR "Solstice macOS builds support arm64 only.")
+    endif()
+    set(SOLSTICE_NATIVE_ARCH arm64)
+    set(SOLSTICE_ONNX_ARCH arm64)
+    set(SOLSTICE_ONNX_HASH 8ddca23f532b9d4fbb279ba9b08dab6c0ac94fdc9aec2eb44a1db7049216c043)
+    FetchContent_Declare(
+        onnxruntime
+        URL https://github.com/microsoft/onnxruntime/releases/download/v1.32.0/onnxruntime-osx-${SOLSTICE_ONNX_ARCH}-1.32.0.tgz
+        URL_HASH SHA256=${SOLSTICE_ONNX_HASH}
+        DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+    )
+    FetchContent_GetProperties(onnxruntime)
+    if (NOT onnxruntime_POPULATED)
+        FetchContent_Populate(onnxruntime)
+    endif()
+
+    set(SOLSTICE_ONNXRUNTIME_DIR "${onnxruntime_SOURCE_DIR}")
+    set(SOLSTICE_ONNXRUNTIME_DYLIB "${SOLSTICE_ONNXRUNTIME_DIR}/lib/libonnxruntime.1.32.0.dylib")
+    add_library(solstice_onnxruntime SHARED IMPORTED GLOBAL)
+    set_target_properties(solstice_onnxruntime PROPERTIES
+        IMPORTED_LOCATION "${SOLSTICE_ONNXRUNTIME_DYLIB}"
+        INTERFACE_INCLUDE_DIRECTORIES "${SOLSTICE_ONNXRUNTIME_DIR}/include")
+
+    find_package(Threads REQUIRED)
 else()
     if (SOLSTICE_ARCH STREQUAL "arm64")
         set(SOLSTICE_NATIVE_ARCH arm64)
@@ -338,6 +367,27 @@ if (WIN32)
     target_link_libraries(solstice_juce_headers
         INTERFACE
             kernel32 user32 gdi32 winspool shell32 ole32 oleaut32 uuid comdlg32 advapi32
+    )
+elseif (APPLE)
+    target_link_libraries(solstice_juce_headers
+        INTERFACE
+            "-framework Accelerate"
+            "-framework AudioToolbox"
+            "-framework Carbon"
+            "-framework Cocoa"
+            "-framework CoreAudio"
+            "-framework CoreFoundation"
+            "-framework CoreGraphics"
+            "-framework CoreMIDI"
+            "-framework CoreServices"
+            "-framework Foundation"
+            "-framework IOKit"
+            "-framework Metal"
+            "-framework MetalKit"
+            "-framework QuartzCore"
+            "-framework Security"
+            "-framework UniformTypeIdentifiers"
+            Threads::Threads
     )
 else()
     target_compile_definitions(solstice_juce_headers

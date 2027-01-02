@@ -21,7 +21,9 @@
 #include <initializer_list>
 #include <iterator>
 #include <limits>
+#ifdef _WIN32
 #include <malloc.h>
+#endif
 #include <new>
 #include <string_view>
 #include <tuple>

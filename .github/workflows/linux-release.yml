@@ -21,6 +21,11 @@ on:
         required: false
         default: true
         type: boolean
+      include_macos:
+        description: Build and attach macOS arm64 artifacts
+        required: false
+        default: true
+        type: boolean
 
 permissions:
   contents: read
@@ -38,6 +43,7 @@ jobs:
       prerelease: ${{ steps.meta.outputs.prerelease }}
       channel: ${{ steps.meta.outputs.channel }}
       run_windows: ${{ steps.meta.outputs.run_windows }}
+      run_macos: ${{ steps.meta.outputs.run_macos }}
     steps:
       - name: Check out release tag
         if: github.event_name == 'release'
@@ -58,6 +64,7 @@ jobs:
           INPUT_TAG: ${{ inputs.release_tag }}
           INPUT_PRERELEASE: ${{ inputs.prerelease }}
           INPUT_INCLUDE_WINDOWS: ${{ inputs.include_windows }}
+          INPUT_INCLUDE_MACOS: ${{ inputs.include_macos }}
         run: |
           version="$(python3 -c 'import json; print(json.load(open("package.json"))["version"])')"
           if [[ "${EVENT_NAME}" == "release" ]]; then
@@ -68,6 +75,7 @@ jobs:
             else
               run_windows="false"
             fi
+            run_macos="true"
           else
             if [[ -n "${INPUT_TAG}" ]]; then
               tag="${INPUT_TAG}"
@@ -76,6 +84,7 @@ jobs:
             fi
             prerelease="${INPUT_PRERELEASE}"
             run_windows="${INPUT_INCLUDE_WINDOWS}"
+            run_macos="${INPUT_INCLUDE_MACOS}"
           fi
           label="${tag#v}"
           if [[ "${tag}" == "v${version}" && "${prerelease}" != "true" ]]; then
@@ -89,6 +98,7 @@ jobs:
             echo "prerelease=${prerelease}"
             echo "channel=${channel}"
             echo "run_windows=${run_windows}"
+            echo "run_macos=${run_macos}"
           } >> "${GITHUB_OUTPUT}"
 
   build-linux:
@@ -292,16 +302,98 @@ jobs:
           path: release
           if-no-files-found: error
 
+  build-macos:
+    needs: resolve-meta
+    if: needs.resolve-meta.outputs.run_macos == 'true'
+    runs-on: macos-15
+    steps:
+      - name: Check out release tag
+        if: github.event_name == 'release'
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.release.tag_name }}
+
+      - name: Check out source
+        if: github.event_name != 'release'
+        uses: actions/checkout@v5
+
+      - name: Install macOS build dependencies
+        run: brew install ninja libpng jpeg-turbo
+
+      - name: Restore dependency sources
+        id: dependency-cache
+        uses: actions/cache@v5
+        with:
+          path: |
+            build/macos-arm64-release/_deps/juce-src
+            build/macos-arm64-release/_deps/doctest-src
+          key: macos-15-arm64-${{ hashFiles('CMakeLists.txt') }}
+
+      - name: Configure with cached dependency sources
+        if: steps.dependency-cache.outputs.cache-hit == 'true'
+        env:
+          SOLSTICE_BUILD_CHANNEL: ${{ needs.resolve-meta.outputs.channel }}
+        run: |
+          cmake --preset macos-arm64-release \
+            -DFETCHCONTENT_SOURCE_DIR_JUCE="${{ github.workspace }}/build/macos-arm64-release/_deps/juce-src" \
+            -DFETCHCONTENT_SOURCE_DIR_DOCTEST="${{ github.workspace }}/build/macos-arm64-release/_deps/doctest-src"
+
+      - name: Configure and fetch dependency sources
+        if: steps.dependency-cache.outputs.cache-hit != 'true'
+        env:
+          SOLSTICE_BUILD_CHANNEL: ${{ needs.resolve-meta.outputs.channel }}
+        run: cmake --preset macos-arm64-release
+
+      - name: Build verified macOS targets
+        env:
+          SOLSTICE_BUILD_CHANNEL: ${{ needs.resolve-meta.outputs.channel }}
+        run: |
+          cmake --build --preset macos-arm64-release \
+            --target \
+              Solstice \
+              SolsticeVST3_VST3 \
+              solstice-component-gallery \
+              solstice_tests_preset \
+              solstice_tests_prism \
+              solstice_tests_synth \
+              solstice_tests_plugin \
+              solstice_tests_plugin_host \
+              solstice_tests_host \
+              solstice_tests_ui \
+            -- -j "$(sysctl -n hw.ncpu)"
+
+      - name: Run macOS tests
+        run: |
+          ctest --preset macos-arm64-release \
+            -R "solstice_tests_(preset|prism|synth|plugin|plugin_host|host|ui)$" \
+            --output-on-failure
+
+      - name: Package macOS arm64 release artifacts
+        run: |
+          ./tools/release/package-macos.sh \
+            --build-dir build/macos-arm64-release \
+            --output-dir release \
+            --label "${{ needs.resolve-meta.outputs.label }}"
+
+      - name: Upload macOS arm64 release artifacts
+        uses: actions/upload-artifact@v5
+        with:
+          name: solstice-${{ needs.resolve-meta.outputs.label }}-macos-arm64
+          path: release
+          if-no-files-found: error
+
   append-release:
     needs:
       - resolve-meta
       - build-linux
       - build-windows
+      - build-macos
     if: >-
       always()
       && needs.resolve-meta.result == 'success'
       && needs.build-linux.result == 'success'
       && (needs.build-windows.result == 'success' || needs.build-windows.result == 'skipped')
+      && (needs.build-macos.result == 'success' || needs.build-macos.result == 'skipped')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -309,7 +401,7 @@ jobs:
       - name: Download release artifacts
         uses: actions/download-artifact@v5
         with:
-          pattern: solstice-${{ needs.resolve-meta.outputs.label }}-*-x64
+          pattern: solstice-${{ needs.resolve-meta.outputs.label }}-*
           path: release
           merge-multiple: true
 
@@ -320,6 +412,7 @@ jobs:
           RELEASE_LABEL: ${{ needs.resolve-meta.outputs.label }}
           PRERELEASE: ${{ needs.resolve-meta.outputs.prerelease }}
           RUN_WINDOWS: ${{ needs.resolve-meta.outputs.run_windows }}
+          RUN_MACOS: ${{ needs.resolve-meta.outputs.run_macos }}
         run: |
           archive="release/Solstice-${RELEASE_LABEL}-linux-x64.tar.gz"
           checksum="${archive}.sha256"
@@ -328,6 +421,12 @@ jobs:
           if [[ "${RUN_WINDOWS}" == "true" ]]; then
             compgen -G "release/Solstice-*-windows-x64.zip" >/dev/null || { echo "Missing Windows zip archive" >&2; exit 1; }
             compgen -G "release/Solstice-*-windows-x64-setup.exe" >/dev/null || { echo "Missing Windows setup installer" >&2; exit 1; }
+          fi
+          if [[ "${RUN_MACOS}" == "true" ]]; then
+            mac_archive="release/Solstice-${RELEASE_LABEL}-macos-arm64.tar.gz"
+            mac_checksum="${mac_archive}.sha256"
+            [[ -f "${mac_archive}" ]] || { echo "Missing archive: ${mac_archive}" >&2; exit 1; }
+            [[ -f "${mac_checksum}" ]] || { echo "Missing checksum: ${mac_checksum}" >&2; exit 1; }
           fi
           if gh release view "${RELEASE_TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
             gh release upload "${RELEASE_TAG}" release/* --repo "${GITHUB_REPOSITORY}" --clobber
