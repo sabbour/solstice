@@ -3,6 +3,7 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -505,7 +506,11 @@ TEST_CASE("an idle sample preview reads the selected region and forgets a remove
 TEST_CASE("a space at the end of an instrument folder is part of the sample path")
 {
     TempRoot root;
+#ifdef _WIN32
     const auto folder = std::filesystem::path(LR"(\\?\)" + root.path().wstring()) / "Voice ";
+#else
+    const auto folder = root.path() / "Voice ";
+#endif
     writeInstrument(folder / "Voice.roliinstrument", instrumentHeaderId, "voice.roliaudio");
     writeAudio(folder / "voice.roliaudio");
     synth::LocalAssetResolver resolver({}, {root.path()});

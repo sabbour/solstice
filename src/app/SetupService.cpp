@@ -1,8 +1,10 @@
 #include "SetupService.h"
 
+#ifdef _WIN32
 #include <Windows.h>
 #include <Shellapi.h>
 #include <objbase.h>
+#endif
 
 #include "Win.h"
 
@@ -19,6 +21,7 @@ HelperRunResult failed(setup::SetupError error, std::string message,
     return { false, false, launchError, error, std::move(message) };
 }
 
+#ifdef _WIN32
 class ComScope
 {
 public:
@@ -37,6 +40,7 @@ public:
 private:
     HRESULT result_;
 };
+#endif
 
 // Exit codes cross the process boundary. Unknown protocol values become the app's I/O error.
 setup::SetupError setupError(setup::HelperExitCode code)
@@ -139,6 +143,11 @@ setup::SetupReport SetupService::ensureFolders(const setup::SetupPaths& paths) c
 
 HelperRunResult SetupService::runHelper(setup::HelperOperation operation, const setup::SetupPaths& paths) const
 {
+#ifndef _WIN32
+    (void) operation;
+    (void) paths;
+    return failed(setup::SetupError::Io, "ROLI Studio Player patching is supported on Windows only.");
+#else
     // ShellExecuteExW must use one COM apartment because it starts the elevated helper.
     ComScope com;
     if (!com.ok())
@@ -189,6 +198,7 @@ HelperRunResult SetupService::runHelper(setup::HelperOperation operation, const 
     if (error == setup::SetupError::Busy)
         return failed(error, busyMessage(win::processesUsing({ paths.targets[0], paths.targets[1] })));
     return failed(error, errorText(error));
+#endif
 }
 
 std::string busyMessage(const std::vector<std::string>& processNames)

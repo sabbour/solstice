@@ -2,6 +2,8 @@
 
 #include "RuntimeLog.h"
 
+#ifdef _WIN32
+
 #include <Windows.h>
 
 #include <array>
@@ -331,3 +333,49 @@ void clearHostCrashContext()
 }
 
 } // namespace solstice::win
+
+#else // !_WIN32
+
+#include <atomic>
+
+namespace solstice::win
+{
+namespace
+{
+std::atomic<std::uint64_t> activeHostContext {0};
+} // namespace
+
+class CrashMonitor::Impl
+{
+public:
+    void stop() noexcept {}
+};
+
+CrashMonitor::CrashMonitor(
+    const std::filesystem::path&,
+    const std::filesystem::path&,
+    const RuntimeLog&)
+    : impl_(std::make_unique<Impl>())
+{
+}
+
+CrashMonitor::~CrashMonitor() = default;
+
+void CrashMonitor::stop()
+{
+    impl_->stop();
+}
+
+void setHostCrashContext(const std::uint64_t operationId, const std::string_view)
+{
+    activeHostContext.store(operationId, std::memory_order_release);
+}
+
+void clearHostCrashContext()
+{
+    activeHostContext.store(0, std::memory_order_release);
+}
+
+} // namespace solstice::win
+
+#endif // _WIN32

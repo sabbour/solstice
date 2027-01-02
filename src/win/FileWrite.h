@@ -1,5 +1,7 @@
 #pragma once
 
+#ifdef _WIN32
+
 #include <cstddef>
 #include <limits>
 
@@ -33,3 +35,5 @@ DWORD writeFileChunks(std::size_t size, Writer writer)
 }
 
 } // namespace solstice::win::detail
+
+#endif // _WIN32

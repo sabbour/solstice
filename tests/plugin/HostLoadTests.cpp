@@ -90,8 +90,16 @@ std::vector<std::uint8_t> hostComponentFixture (
 std::unique_ptr<juce::AudioPluginInstance> loadSolstice (
     juce::VST3PluginFormat& format, const int blockSize)
 {
+    juce::File pluginFile { juce::String (solsticeVst3Path) };
+    // On Linux, TARGET_FILE points to Contents/<arch>/Solstice.so; JUCE expects the .vst3 bundle directory.
+    if (pluginFile.hasFileExtension (".so"))
+    {
+        const auto bundle = pluginFile.getParentDirectory().getParentDirectory().getParentDirectory();
+        if (bundle.hasFileExtension (".vst3"))
+            pluginFile = bundle;
+    }
     juce::OwnedArray<juce::PluginDescription> descriptions;
-    format.findAllTypesForFile (descriptions, juce::String (solsticeVst3Path));
+    format.findAllTypesForFile (descriptions, pluginFile.getFullPathName());
     REQUIRE(descriptions.size() == 1);
     CHECK(descriptions[0]->name == "Solstice");
     CHECK(descriptions[0]->isInstrument);
@@ -158,8 +166,10 @@ std::vector<float> hostGridRender (
     HostGridPlayHead playHead;
     instance->setPlayHead (&playHead);
     // The VST3 wrapper drops MIDI in the first block after a state restore. Let the worker adopt the preset first.
-    for (int block = 0; block < 8; ++block)
+    for (int block = 0; block < 16; ++block)
     {
+        if (block < 8)
+            juce::Thread::sleep (5);
         juce::AudioBuffer<float> audio (2, blockSize);
         juce::MidiBuffer midi;
         instance->processBlock (audio, midi);

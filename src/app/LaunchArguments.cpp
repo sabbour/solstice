@@ -5,7 +5,9 @@
 #include <string_view>
 #include <system_error>
 
+#ifdef _WIN32
 #include <windows.h>
+#endif
 
 namespace solstice::app
 {
@@ -157,7 +159,9 @@ void parsePrism(const juce::StringArray& arguments, int index, PrismLaunchArgume
 
 void allowForegroundHandoff() noexcept
 {
+#ifdef _WIN32
     AllowSetForegroundWindow(ASFW_ANY);
+#endif
 }
 
 juce::StringArray launchTokens(const juce::String& commandLine)

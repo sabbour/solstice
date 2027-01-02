@@ -1,8 +1,11 @@
 #include "WindowsNames.h"
 
+#ifdef _WIN32
 #include <Windows.h>
+#endif
 
 #include <algorithm>
+#include <cwctype>
 #include <utility>
 
 namespace solstice::win {
@@ -43,6 +46,7 @@ bool safeWindowsFileNameComponent(std::wstring_view value)
 
 std::optional<std::wstring> foldWindowsText(std::wstring_view value)
 {
+#ifdef _WIN32
     const int length = LCMapStringEx(LOCALE_NAME_INVARIANT, LCMAP_UPPERCASE,
                                      value.data(), static_cast<int>(value.size()),
                                      nullptr, 0, nullptr, nullptr, 0);
@@ -55,6 +59,17 @@ std::optional<std::wstring> foldWindowsText(std::wstring_view value)
                       nullptr, nullptr, 0) == 0)
         return std::nullopt;
     return output;
+#else
+    std::wstring output;
+    output.reserve(value.size());
+    for (const wchar_t ch : value) {
+        if (ch >= L'a' && ch <= L'z')
+            output.push_back(static_cast<wchar_t>(ch - L'a' + L'A'));
+        else
+            output.push_back(static_cast<wchar_t>(std::towupper(ch)));
+    }
+    return output;
+#endif
 }
 
 std::wstring windowsPathKey(const std::filesystem::path& value)

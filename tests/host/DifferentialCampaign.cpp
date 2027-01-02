@@ -1750,7 +1750,7 @@ juce::var caseJudgementInput (
 {
     auto input = std::make_unique<juce::DynamicObject>();
     input->setProperty ("kind", "case");
-    input->setProperty ("position", static_cast<std::int64_t> (position));
+    input->setProperty ("position", static_cast<juce::int64> (position));
     input->setProperty ("caseId", juce::String (completed.definition.id));
     input->setProperty (
         "definitionFingerprint", juce::String (inputFingerprint (
@@ -1765,8 +1765,8 @@ juce::var anchorJudgementInput (
 {
     auto input = std::make_unique<juce::DynamicObject>();
     input->setProperty ("kind", "anchor");
-    input->setProperty ("number", static_cast<std::int64_t> (number));
-    input->setProperty ("position", static_cast<std::int64_t> (anchor.position));
+    input->setProperty ("number", static_cast<juce::int64> (number));
+    input->setProperty ("position", static_cast<juce::int64> (anchor.position));
     input->setProperty (
         "definitionFingerprint", juce::String (inputFingerprint (
             definitionText (anchorCase()))));
@@ -1785,7 +1785,7 @@ bool loadJudgementInput (
     const auto* object = payload.getDynamicObject();
     if (object == nullptr || object->getProperty ("kind").toString() != "case"
         || ! integerNumber (object->getProperty ("position"))
-        || static_cast<std::int64_t> (object->getProperty ("position"))
+        || static_cast<std::int64_t> (static_cast<juce::int64> (object->getProperty ("position")))
             != static_cast<std::int64_t> (expectedPosition)
         || object->getProperty ("caseId").toString().toStdString() != expected.id)
     {
@@ -1821,9 +1821,9 @@ bool loadAnchorJudgementInput (
     if (object == nullptr || object->getProperty ("kind").toString() != "anchor"
         || ! integerNumber (object->getProperty ("number"))
         || ! integerNumber (object->getProperty ("position"))
-        || static_cast<std::int64_t> (object->getProperty ("number"))
+        || static_cast<std::int64_t> (static_cast<juce::int64> (object->getProperty ("number")))
             != static_cast<std::int64_t> (expectedNumber)
-        || static_cast<std::int64_t> (object->getProperty ("position"))
+        || static_cast<std::int64_t> (static_cast<juce::int64> (object->getProperty ("position")))
             != static_cast<std::int64_t> (expectedPosition))
     {
         error = "The judgement anchor is missing or from the wrong position.";

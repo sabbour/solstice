@@ -6,8 +6,13 @@
 
 #include <juce_events/juce_events.h>
 
+#ifdef _WIN32
 #include <windows.h>
 #include <psapi.h>
+#else
+#include <fstream>
+#include <unistd.h>
+#endif
 
 #include <algorithm>
 #include <charconv>
@@ -442,11 +447,22 @@ struct Memory
 
 Memory processMemory()
 {
+#ifdef _WIN32
     PROCESS_MEMORY_COUNTERS counters {};
     counters.cb = sizeof (counters);
     if (GetProcessMemoryInfo (GetCurrentProcess(), &counters, sizeof (counters)) == 0)
         return {};
     return {counters.WorkingSetSize, counters.PeakWorkingSetSize};
+#else
+    std::ifstream statm ("/proc/self/statm");
+    std::size_t sizePages = 0;
+    std::size_t rssPages = 0;
+    if (! (statm >> sizePages >> rssPages))
+        return {};
+    const auto pageSize = static_cast<std::size_t> (::sysconf (_SC_PAGESIZE));
+    const auto rss = rssPages * pageSize;
+    return {rss, rss};
+#endif
 }
 
 juce::var stringArray (const std::vector<std::string>& values)

@@ -17,8 +17,17 @@
 #include <type_traits>
 #include <vector>
 
+#ifdef _WIN32
 #include <windows.h>
 #include <winhttp.h>
+#else
+#include <cerrno>
+#include <fcntl.h>
+#include <poll.h>
+#include <signal.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
 
 namespace solstice::app {
 namespace {
@@ -113,6 +122,7 @@ PrismModelInstallResult failure(
     return { status, std::move(error), {} };
 }
 
+#ifdef _WIN32
 std::string requestError(const std::string& host, DWORD code)
 {
     switch (code) {
@@ -173,6 +183,25 @@ std::string requestHost(
 {
     return hostNameFromUrl(requestUrl(request, fallback, test), fallback);
 }
+#else
+std::string hostNameFromUrl(
+    std::string_view url, std::string_view fallback)
+{
+    const auto schemeEnd = url.find("://");
+    if (schemeEnd == std::string_view::npos)
+        return std::string(fallback);
+    const auto start = schemeEnd + 3;
+    const auto end = url.find_first_of("/?#", start);
+    auto authority = url.substr(start, end == std::string_view::npos ? std::string_view::npos : end - start);
+    const auto at = authority.rfind('@');
+    if (at != std::string_view::npos)
+        authority.remove_prefix(at + 1);
+    const auto colon = authority.rfind(':');
+    if (colon != std::string_view::npos && authority.find(']') == std::string_view::npos)
+        authority = authority.substr(0, colon);
+    return authority.empty() ? std::string(fallback) : std::string(authority);
+}
+#endif
 
 bool transfer(
     const std::string& url,
@@ -253,6 +282,7 @@ bool transfer(
         return false;
     if (test.transfer)
         return test.transfer(withoutFragment(url), sink, errorText);
+#ifdef _WIN32
     URL_COMPONENTS parts {};
     parts.dwStructSize = sizeof(parts);
     std::array<wchar_t, 256> host {};
@@ -365,6 +395,99 @@ bool transfer(
             return false;
     }
     return true;
+#else
+    const auto cleanUrl = withoutFragment(url);
+    if (cleanUrl.rfind("https://", 0) != 0) {
+        errorText = "The PRISM model URL is invalid.";
+        return false;
+    }
+    int pipefd[2] { -1, -1 };
+    if (::pipe(pipefd) != 0) {
+        errorText = "The PRISM model download pipe cannot start.";
+        return false;
+    }
+    ::fcntl(pipefd[0], F_SETFD, FD_CLOEXEC);
+    const pid_t pid = ::fork();
+    if (pid < 0) {
+        ::close(pipefd[0]);
+        ::close(pipefd[1]);
+        errorText = "The PRISM model download process cannot start.";
+        return false;
+    }
+    if (pid == 0) {
+        ::setpgid(0, 0);
+        const int devnull = ::open("/dev/null", O_RDWR);
+        if (devnull >= 0) {
+            ::dup2(devnull, STDIN_FILENO);
+            ::dup2(devnull, STDERR_FILENO);
+            if (devnull > STDERR_FILENO)
+                ::close(devnull);
+        }
+        ::dup2(pipefd[1], STDOUT_FILENO);
+        ::close(pipefd[0]);
+        ::close(pipefd[1]);
+        char* const argv[] = {
+            const_cast<char*>("curl"),
+            const_cast<char*>("-fsSL"),
+            const_cast<char*>("--proto"), const_cast<char*>("=https"),
+            const_cast<char*>("--proto-redir"), const_cast<char*>("=https"),
+            const_cast<char*>("--connect-timeout"), const_cast<char*>("30"),
+            const_cast<char*>("--user-agent"), const_cast<char*>("Solstice PRISM"),
+            const_cast<char*>("--"),
+            const_cast<char*>(cleanUrl.c_str()),
+            nullptr
+        };
+        ::execv("/usr/bin/curl", argv);
+        ::_exit(127);
+    }
+    ::close(pipefd[1]);
+    ::fcntl(pipefd[0], F_SETFL, O_NONBLOCK);
+    std::array<char, 256 * 1024> buffer {};
+    bool sinkFailed = false;
+    bool eof = false;
+    while (!eof) {
+        if (cancelled(cancellation)) {
+            ::kill(-pid, SIGKILL);
+            ::waitpid(pid, nullptr, 0);
+            ::close(pipefd[0]);
+            return false;
+        }
+        struct pollfd pfd { pipefd[0], POLLIN, 0 };
+        const int ready = ::poll(&pfd, 1, 50);
+        if (ready < 0) {
+            if (errno == EINTR)
+                continue;
+            break;
+        }
+        if (ready == 0)
+            continue;
+        const ssize_t n = ::read(pipefd[0], buffer.data(), buffer.size());
+        if (n > 0) {
+            if (!sink(std::string_view(buffer.data(), static_cast<std::size_t>(n)))) {
+                sinkFailed = true;
+                break;
+            }
+        } else if (n == 0) {
+            eof = true;
+        } else if (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR) {
+            break;
+        }
+    }
+    ::close(pipefd[0]);
+    int wstatus = 0;
+    if (sinkFailed) {
+        ::kill(-pid, SIGKILL);
+        ::waitpid(pid, &wstatus, 0);
+        return false;
+    }
+    ::waitpid(pid, &wstatus, 0);
+    if (!WIFEXITED(wstatus) || WEXITSTATUS(wstatus) != 0) {
+        if (errorText.empty())
+            errorText = "The request to " + responseHost + " failed.";
+        return false;
+    }
+    return true;
+#endif
 }
 
 std::string trim(std::string value)
@@ -418,6 +541,7 @@ std::string packageIndex()
 {
     if (const auto* value = std::getenv("PIP_INDEX_URL"); value && *value)
         return value;
+#ifdef _WIN32
     if (const auto* value = _wgetenv(L"PIP_CONFIG_FILE"); value && *value)
         return configuredIndex(value);
     if (const auto* value = _wgetenv(L"APPDATA"); value && *value) {
@@ -425,6 +549,10 @@ std::string packageIndex()
         if (! index.empty())
             return index;
     }
+#else
+    if (const auto* value = std::getenv("PIP_CONFIG_FILE"); value && *value)
+        return configuredIndex(value);
+#endif
     const auto program = win::knownFolder(win::KnownFolder::ProgramData);
     if (program.status.ok)
         return configuredIndex(program.path / "pip" / "pip.ini");

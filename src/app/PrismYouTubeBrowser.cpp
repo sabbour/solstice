@@ -37,10 +37,12 @@ public:
             });
             return;
         }
+#ifdef _WIN32
         if (mode_ == PrismBrowserMode::SignIn) {
             host_ = std::make_unique<juce::HWNDComponent>();
             host_->setHWND(browser_->window());
         }
+#endif
     }
 
     ~WebView2Session() override
@@ -49,13 +51,19 @@ public:
         stopTimer();
         // The browser closes its view first. Then the host releases the container window.
         browser_.reset();
+#ifdef _WIN32
         if (host_ != nullptr)
             host_->setHWND(nullptr);
+#endif
     }
 
     juce::Component* view() noexcept override
     {
+#ifdef _WIN32
         return host_.get();
+#else
+        return nullptr;
+#endif
     }
 
 private:
@@ -137,7 +145,9 @@ private:
     PrismBrowserMode mode_;
     PrismBrowserCallbacks callbacks_;
     std::shared_ptr<bool> alive_ { std::make_shared<bool>(true) };
+#ifdef _WIN32
     std::unique_ptr<juce::HWNDComponent> host_;
+#endif
     std::unique_ptr<win::WebView2Browser> browser_;
     bool reading_ { false };
     bool done_ { false };

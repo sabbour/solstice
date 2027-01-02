@@ -2,8 +2,18 @@
 
 #include <juce_core/juce_core.h>
 
+#ifdef _WIN32
 #include <Windows.h>
 #include <winhttp.h>
+#else
+#include <cctype>
+#include <cerrno>
+#include <fcntl.h>
+#include <poll.h>
+#include <signal.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
 
 #include <algorithm>
 #include <array>
@@ -139,7 +149,7 @@ std::optional<std::int64_t> integer(const juce::var& value)
 {
     if (!value.isInt() && !value.isInt64())
         return std::nullopt;
-    return static_cast<std::int64_t>(value);
+    return static_cast<std::int64_t>(static_cast<juce::int64>(value));
 }
 
 std::optional<bool> flag(const juce::var& value)
@@ -364,6 +374,7 @@ UpdateResult checkDev(const InstalledBuild& installed, UpdateApi& api)
     return { UpdateStatus::Available, offer, {} };
 }
 
+#ifdef _WIN32
 std::wstring wide(const std::string& value)
 {
     return juce::String::fromUTF8(value.c_str()).toWideCharPointer();
@@ -610,6 +621,178 @@ private:
     bool cancelled_ { false };
     std::shared_ptr<AsyncRequest> current_;
 };
+#else
+const std::string connectError { "Solstice could not connect to GitHub." };
+const std::string timeoutError { "The update check took too long." };
+const std::string stoppedError { "The update check stopped." };
+
+class GitHubApi final : public UpdateApi
+{
+public:
+    GitHubApi(std::string userAgent, std::string host, int port, std::chrono::milliseconds deadline)
+        : userAgent_(std::move(userAgent)),
+          host_(std::move(host)),
+          port_(port),
+          deadline_(std::chrono::steady_clock::now() + deadline)
+    {
+    }
+
+    ~GitHubApi() override
+    {
+        cancel();
+    }
+
+    UpdateApiResponse get(const std::string& path) override
+    {
+        {
+            const std::lock_guard lock(mutex_);
+            if (cancelled_)
+                return { 0, {}, stoppedError };
+            if (std::chrono::steady_clock::now() >= deadline_)
+                return { 0, {}, timeoutError };
+        }
+        const std::string url = "https://" + host_ + (port_ == 443 ? "" : ":" + std::to_string(port_)) + path;
+        int pipefd[2] { -1, -1 };
+        if (::pipe(pipefd) != 0)
+            return { 0, {}, connectError };
+        ::fcntl(pipefd[0], F_SETFD, FD_CLOEXEC);
+        const pid_t pid = ::fork();
+        if (pid < 0) {
+            ::close(pipefd[0]);
+            ::close(pipefd[1]);
+            return { 0, {}, connectError };
+        }
+        if (pid == 0) {
+            ::setpgid(0, 0);
+            const int devnull = ::open("/dev/null", O_RDWR);
+            if (devnull >= 0) {
+                ::dup2(devnull, STDIN_FILENO);
+                ::dup2(devnull, STDERR_FILENO);
+                if (devnull > STDERR_FILENO)
+                    ::close(devnull);
+            }
+            ::dup2(pipefd[1], STDOUT_FILENO);
+            ::close(pipefd[0]);
+            ::close(pipefd[1]);
+            char* const argv[] = {
+                const_cast<char*>("curl"),
+                const_cast<char*>("-sS"),
+                const_cast<char*>("-i"),
+                const_cast<char*>("--http1.1"),
+                const_cast<char*>("--max-redirs"), const_cast<char*>("0"),
+                const_cast<char*>("--proto"), const_cast<char*>("=https"),
+                const_cast<char*>("-H"), const_cast<char*>("Accept: application/vnd.github+json"),
+                const_cast<char*>("-H"), const_cast<char*>("X-GitHub-Api-Version: 2022-11-28"),
+                const_cast<char*>("--user-agent"), const_cast<char*>(userAgent_.c_str()),
+                const_cast<char*>("--"),
+                const_cast<char*>(url.c_str()),
+                nullptr
+            };
+            ::execv("/usr/bin/curl", argv);
+            ::_exit(127);
+        }
+        ::close(pipefd[1]);
+        ::fcntl(pipefd[0], F_SETFL, O_NONBLOCK);
+        {
+            const std::lock_guard lock(mutex_);
+            if (cancelled_) {
+                ::kill(-pid, SIGKILL);
+                ::waitpid(pid, nullptr, 0);
+                ::close(pipefd[0]);
+                return { 0, {}, stoppedError };
+            }
+            activePid_ = pid;
+        }
+        std::string raw;
+        std::array<char, 65536> buf {};
+        std::string error;
+        for (;;) {
+            {
+                const std::lock_guard lock(mutex_);
+                if (cancelled_) {
+                    error = stoppedError;
+                    break;
+                }
+            }
+            if (std::chrono::steady_clock::now() >= deadline_) {
+                error = timeoutError;
+                break;
+            }
+            struct pollfd pfd { pipefd[0], POLLIN, 0 };
+            const int ready = ::poll(&pfd, 1, 50);
+            if (ready < 0) {
+                if (errno == EINTR)
+                    continue;
+                error = connectError;
+                break;
+            }
+            if (ready == 0)
+                continue;
+            const ssize_t n = ::read(pipefd[0], buf.data(), buf.size());
+            if (n > 0) {
+                if (raw.size() + static_cast<std::size_t>(n) > maximumBody + 65536) {
+                    error = "The GitHub response is too large.";
+                    break;
+                }
+                raw.append(buf.data(), static_cast<std::size_t>(n));
+            } else if (n == 0) {
+                break;
+            } else if (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR) {
+                error = connectError;
+                break;
+            }
+        }
+        ::close(pipefd[0]);
+        {
+            const std::lock_guard lock(mutex_);
+            if (!error.empty())
+                ::kill(-pid, SIGKILL);
+            ::waitpid(pid, nullptr, 0);
+            activePid_ = -1;
+        }
+        if (!error.empty())
+            return { 0, {}, std::move(error) };
+        const auto sep = raw.find("\r\n\r\n");
+        if (sep == std::string::npos)
+            return { 0, {}, connectError };
+        const auto headerBlock = raw.substr(0, sep);
+        const auto firstEnd = headerBlock.find("\r\n");
+        const auto statusLine = headerBlock.substr(0, firstEnd);
+        int code = 0;
+        const auto sp = statusLine.find(' ');
+        if (sp != std::string::npos) {
+            try {
+                code = std::stoi(statusLine.substr(sp + 1));
+            } catch (...) {
+                code = 0;
+            }
+        }
+        if (code == 0)
+            return { 0, {}, "GitHub sent no status." };
+        auto body = raw.substr(sep + 4);
+        if (body.size() > maximumBody)
+            return { 0, {}, "The GitHub response is too large." };
+        return { code, std::move(body), {} };
+    }
+
+    void cancel() noexcept override
+    {
+        const std::lock_guard lock(mutex_);
+        cancelled_ = true;
+        if (activePid_ > 0)
+            ::kill(-activePid_, SIGKILL);
+    }
+
+private:
+    std::string userAgent_;
+    std::string host_;
+    int port_;
+    std::chrono::steady_clock::time_point deadline_;
+    std::mutex mutex_;
+    bool cancelled_ { false };
+    pid_t activePid_ { -1 };
+};
+#endif
 
 std::string offerLabel(const UpdateOffer& offer)
 {
@@ -653,13 +836,22 @@ bool UpdateOffer::operator==(const UpdateOffer& other) const noexcept
 
 std::unique_ptr<UpdateApi> makeGitHubApi(const std::string& userAgent)
 {
+#ifdef _WIN32
     return std::make_unique<GitHubApi>(userAgent, L"api.github.com", static_cast<INTERNET_PORT>(INTERNET_DEFAULT_HTTPS_PORT),
                                        std::chrono::duration_cast<std::chrono::milliseconds>(checkDeadline));
+#else
+    return std::make_unique<GitHubApi>(userAgent, "api.github.com", 443,
+                                       std::chrono::duration_cast<std::chrono::milliseconds>(checkDeadline));
+#endif
 }
 
 std::unique_ptr<UpdateApi> makeHttpsApiForTest(const std::string& host, int port, std::chrono::milliseconds deadline)
 {
+#ifdef _WIN32
     return std::make_unique<GitHubApi>("Solstice-test", wide(host), static_cast<INTERNET_PORT>(port), deadline);
+#else
+    return std::make_unique<GitHubApi>("Solstice-test", host, port, deadline);
+#endif
 }
 
 UpdateResult checkForUpdate(const InstalledBuild& installed, UpdateApi& api)

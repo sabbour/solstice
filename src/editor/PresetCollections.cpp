@@ -6,8 +6,10 @@
 
 #include <juce_core/juce_core.h>
 
+#ifdef _WIN32
 #include <Windows.h>
 #include <Shellapi.h>
+#endif
 
 #include <algorithm>
 #include <cwctype>
@@ -129,6 +131,7 @@ bool writablePlaylistPath(
 
 bool shellMoveToRecycleBin(const std::filesystem::path& path)
 {
+#ifdef _WIN32
     std::wstring source = path.wstring();
     source.push_back(L'\0');
     SHFILEOPSTRUCTW operation {};
@@ -136,6 +139,9 @@ bool shellMoveToRecycleBin(const std::filesystem::path& path)
     operation.pFrom = source.c_str();
     operation.fFlags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT;
     return SHFileOperationW(&operation) == 0 && !operation.fAnyOperationsAborted;
+#else
+    return juce::File(juce::String::fromUTF8(path.u8string().c_str())).moveToTrash();
+#endif
 }
 
 PresetPlaylistWriteResult failure(

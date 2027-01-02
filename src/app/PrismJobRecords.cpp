@@ -15,7 +15,13 @@
 #include <utility>
 #include <vector>
 
+#ifdef _WIN32
 #include <windows.h>
+#else
+#include <cerrno>
+#include <fstream>
+#include <unistd.h>
+#endif
 
 namespace solstice::app {
 namespace {
@@ -28,10 +34,12 @@ constexpr std::string_view kExtension { ".job" };
 // Two controllers in one process share the owner identity, so the number is process-wide.
 std::atomic<std::uint64_t> nextRecord { 0 };
 
+#ifdef _WIN32
 std::uint64_t fileTimeValue(const FILETIME& time)
 {
     return (static_cast<std::uint64_t>(time.dwHighDateTime) << 32) | time.dwLowDateTime;
 }
+#endif
 
 // A record file name is "separation-<digits>-<digits>-<digits>.job" in ASCII. The check reads the native name and
 // converts nothing, so a name that the code page cannot show never reaches a conversion that can throw.
@@ -225,8 +233,11 @@ void forEachExitedRecord(const std::filesystem::path& folder, Visit visit)
          !error && entry != end; entry.increment(error)) {
         const auto& path = entry->path();
         const auto& native = path.native();
-        const auto separator = native.find_last_of(L"\\/");
-        const auto name = std::wstring_view(native).substr(separator == std::wstring::npos ? 0 : separator + 1);
+        using NativeChar = std::filesystem::path::value_type;
+        const auto separator = native.find_last_of(
+            std::filesystem::path("/").native() + std::filesystem::path("\\").native());
+        const auto name = std::basic_string_view<NativeChar>(native).substr(
+            separator == std::filesystem::path::string_type::npos ? 0 : separator + 1);
         std::error_code fileError;
         if (!recordName(name) || !entry->is_regular_file(fileError) || fileError)
             continue;
@@ -249,6 +260,7 @@ bool PrismSeparationRetry::valid() const
 }
 
 
+#ifdef _WIN32
 PrismJobOwner currentPrismJobOwner()
 {
     FILETIME created {};
@@ -284,6 +296,62 @@ PrismJobOwnerState prismJobOwnerState(const PrismJobOwner& owner)
     CloseHandle(process);
     return state;
 }
+#else
+namespace {
+bool readProcStat(std::uint32_t pid, char& stateOut, std::uint64_t& startTicksOut)
+{
+    const std::string statPath = pid == 0 ? "/proc/self/stat" : ("/proc/" + std::to_string(pid) + "/stat");
+    std::ifstream stream(statPath);
+    if (!stream)
+        return false;
+    std::string line;
+    if (!std::getline(stream, line))
+        return false;
+    const auto closeParen = line.rfind(')');
+    if (closeParen == std::string::npos || closeParen + 2 >= line.size())
+        return false;
+    std::istringstream fields(line.substr(closeParen + 2));
+    std::string token;
+    // Field 3 is state, field 22 is starttime (20 tokens after closeParen: index 0 is state, index 19 is starttime).
+    for (int i = 0; i <= 19; ++i) {
+        if (!(fields >> token))
+            return false;
+        if (i == 0)
+            stateOut = token.empty() ? '?' : token[0];
+        else if (i == 19) {
+            try {
+                startTicksOut = std::stoull(token);
+            } catch (...) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+} // namespace
+
+PrismJobOwner currentPrismJobOwner()
+{
+    char state = '?';
+    std::uint64_t started = 0;
+    if (!readProcStat(0, state, started))
+        return {};
+    return { static_cast<std::uint32_t>(::getpid()), started };
+}
+
+PrismJobOwnerState prismJobOwnerState(const PrismJobOwner& owner)
+{
+    if (!owner.known())
+        return PrismJobOwnerState::Unknown;
+    char state = '?';
+    std::uint64_t started = 0;
+    if (!readProcStat(owner.processId, state, started))
+        return PrismJobOwnerState::Exited;
+    if (started != owner.started || state == 'Z')
+        return PrismJobOwnerState::Exited;
+    return PrismJobOwnerState::Running;
+}
+#endif
 
 PrismJobRecords::PrismJobRecords(std::filesystem::path root, PrismJobOwner owner)
     : cache_(std::move(root)), owner_(owner)
@@ -323,6 +391,7 @@ bool PrismJobRecords::claim(const std::string& from, const std::string& to) cons
 {
     if (cache_.root().empty() || !nameOwner(from) || !nameOwner(to) || from == to)
         return false;
+#ifdef _WIN32
     // Two MoveFileExW calls on one name can both succeed, because each opens the file before the other renames it.
     // A handle without sharing stops that: a second claim cannot open the file while the first holds it, and it
     // finds no file after the rename. A rename in one folder is atomic, so a crash leaves the record under one name.
@@ -342,6 +411,14 @@ bool PrismJobRecords::claim(const std::string& from, const std::string& to) cons
     const auto renamed = SetFileInformationByHandle(file, FileRenameInfo, info, static_cast<DWORD>(buffer.size()));
     CloseHandle(file);
     return renamed != FALSE;
+#else
+    const auto src = cache_.path(std::filesystem::path("jobs") / from);
+    const auto dst = cache_.path(std::filesystem::path("jobs") / to);
+    if (::link(src.c_str(), dst.c_str()) != 0)
+        return false;
+    ::unlink(src.c_str());
+    return true;
+#endif
 }
 
 void PrismJobRecords::clear(std::string name)

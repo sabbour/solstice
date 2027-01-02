@@ -3,9 +3,18 @@
 
 #include "Win.h"
 
+#ifdef _WIN32
 #include <Windows.h>
 #include <bcrypt.h>
 #include <Objbase.h>
+#else
+#include <cerrno>
+#include <fcntl.h>
+#include <stdio.h>
+#include <sys/file.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 
 #include <algorithm>
 #include <array>
@@ -32,6 +41,7 @@ using solstice::win::WinResult;
 constexpr int journalVersion = 1;
 constexpr std::wstring_view journalExtension = L".journal";
 
+#ifdef _WIN32
 struct FileHandle {
     HANDLE value = INVALID_HANDLE_VALUE;
     ~FileHandle()
@@ -39,7 +49,25 @@ struct FileHandle {
         if (value != INVALID_HANDLE_VALUE)
             CloseHandle(value);
     }
+    [[nodiscard]] bool valid() const noexcept { return value != INVALID_HANDLE_VALUE; }
 };
+#else
+struct FileHandle {
+    int value = -1;
+    ~FileHandle()
+    {
+        if (value >= 0)
+            ::close(value);
+    }
+    [[nodiscard]] bool valid() const noexcept { return value >= 0; }
+};
+
+using DWORD = unsigned long;
+constexpr DWORD ERROR_INVALID_NAME = EINVAL;
+constexpr DWORD ERROR_REPARSE_POINT_ENCOUNTERED = ELOOP;
+constexpr DWORD ERROR_NOT_SUPPORTED = ENOTSUP;
+constexpr DWORD ERROR_FUNCTION_FAILED = EIO;
+#endif
 
 struct Journal {
     WorkspaceId workspaceId;
@@ -65,7 +93,11 @@ WinResult winFailure(DWORD error, std::string message = {})
     return {
         false,
         error,
+#ifdef _WIN32
         std::system_category().message(static_cast<int>(error))
+#else
+        std::generic_category().message(static_cast<int>(error))
+#endif
     };
 }
 
@@ -160,6 +192,7 @@ bool equalDigest(std::string left, std::string right)
 
 std::string newUuid()
 {
+#ifdef _WIN32
     GUID guid {};
     const HRESULT hr = CoCreateGuid(&guid);
     if (FAILED(hr))
@@ -172,6 +205,38 @@ std::string newUuid()
             output.push_back(static_cast<char>(buffer[static_cast<std::size_t>(index)]));
     }
     return output;
+#else
+    std::array<unsigned char, 16> bytes {};
+    const int fd = ::open("/dev/urandom", O_RDONLY | O_CLOEXEC);
+    if (fd < 0)
+        return {};
+    std::size_t got = 0;
+    while (got < bytes.size()) {
+        const ssize_t n = ::read(fd, bytes.data() + got, bytes.size() - got);
+        if (n < 0) {
+            if (errno == EINTR)
+                continue;
+            ::close(fd);
+            return {};
+        }
+        if (n == 0) {
+            ::close(fd);
+            return {};
+        }
+        got += static_cast<std::size_t>(n);
+    }
+    ::close(fd);
+    bytes[6] = static_cast<unsigned char>((bytes[6] & 0x0fu) | 0x40u);
+    bytes[8] = static_cast<unsigned char>((bytes[8] & 0x3fu) | 0x80u);
+    std::ostringstream out;
+    out << std::uppercase << std::hex << std::setfill('0');
+    for (std::size_t i = 0; i < bytes.size(); ++i) {
+        if (i == 4 || i == 6 || i == 8 || i == 10)
+            out << '-';
+        out << std::setw(2) << static_cast<unsigned>(bytes[i]);
+    }
+    return out.str();
+#endif
 }
 
 std::optional<std::uint64_t> parseUnsigned(std::string_view text)
@@ -216,13 +281,21 @@ bool identityMatches(const path& directory, const std::string& expected)
 
 bool identityErrorIsBusy(const TreeIdentityResult& identity)
 {
+#ifdef _WIN32
     return identity.error == ERROR_SHARING_VIOLATION ||
            identity.error == ERROR_LOCK_VIOLATION ||
            identity.error == ERROR_ACCESS_DENIED;
+#else
+    return identity.error == EAGAIN ||
+           identity.error == EWOULDBLOCK ||
+           identity.error == EBUSY ||
+           identity.error == EACCES;
+#endif
 }
 
 std::optional<std::string> directoryFileId(const path& directory)
 {
+#ifdef _WIN32
     const HANDLE handle = CreateFileW(directory.c_str(), FILE_READ_ATTRIBUTES,
         FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
         FILE_FLAG_BACKUP_SEMANTICS, nullptr);
@@ -241,8 +314,19 @@ std::optional<std::string> directoryFileId(const path& directory)
     for (const BYTE byte : fileId.FileId.Identifier)
         text << std::setw(2) << static_cast<unsigned>(byte);
     return text.str();
+#else
+    struct stat st {};
+    if (::stat(directory.c_str(), &st) != 0)
+        return std::nullopt;
+    std::ostringstream text;
+    text << std::hex << std::uppercase << std::setw(16) << std::setfill('0')
+         << static_cast<unsigned long long>(st.st_dev) << ':'
+         << std::setw(16) << static_cast<unsigned long long>(st.st_ino);
+    return text.str();
+#endif
 }
 
+#ifdef _WIN32
 struct Sha256 {
     BCRYPT_ALG_HANDLE algorithm = nullptr;
     BCRYPT_HASH_HANDLE hash = nullptr;
@@ -288,12 +372,35 @@ struct Sha256 {
         return value;
     }
 };
+#else
+struct Sha256 {
+    std::string buffer;
+
+    void add(const void* data, std::size_t size)
+    {
+        if (size > 0)
+            buffer.append(static_cast<const char*>(data), size);
+    }
+
+    std::optional<std::string> finish()
+    {
+        const auto result = solstice::win::sha256Bytes(buffer);
+        if (!result.status.ok)
+            return std::nullopt;
+        return result.sha256;
+    }
+};
+#endif
 
 TreeIdentityResult treeIdentity(const path& directory)
 {
     const auto id = directoryFileId(directory);
     if (!id)
+#ifdef _WIN32
         return { false, GetLastError(), "Solstice did not identify the pack directory.", std::nullopt };
+#else
+        return { false, static_cast<unsigned long>(errno), "Solstice did not identify the pack directory.", std::nullopt };
+#endif
 
     const auto reparse = solstice::win::hasReparsePoint(directory);
     if (!reparse.status.ok)
@@ -393,6 +500,7 @@ WinResult createDirectories(const path& directory)
 
 WinResult flushDirectory(const path& directory)
 {
+#ifdef _WIN32
     FileHandle handle;
     handle.value = CreateFileW(directory.c_str(), GENERIC_READ | GENERIC_WRITE,
         FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
@@ -402,14 +510,27 @@ WinResult flushDirectory(const path& directory)
     if (!FlushFileBuffers(handle.value))
         return winFailure(GetLastError());
     return { true, 0, {} };
+#else
+    FileHandle handle;
+    handle.value = ::open(directory.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (!handle.valid())
+        return winFailure(static_cast<DWORD>(errno));
+    if (::fsync(handle.value) != 0)
+        return winFailure(static_cast<DWORD>(errno));
+    return { true, 0, {} };
+#endif
 }
 
 FileHandle openDirectory(const path& directory)
 {
     FileHandle handle;
+#ifdef _WIN32
     handle.value = CreateFileW(directory.c_str(), FILE_READ_ATTRIBUTES,
         FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
         FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+#else
+    handle.value = ::open(directory.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+#endif
     return handle;
 }
 
@@ -417,22 +538,39 @@ WinResult moveDirectory(const path& source, const path& destination)
 {
     auto sourceParent = openDirectory(source.parent_path());
     auto destinationParent = openDirectory(destination.parent_path());
-    if (sourceParent.value == INVALID_HANDLE_VALUE ||
-        destinationParent.value == INVALID_HANDLE_VALUE)
+    if (!sourceParent.valid() || !destinationParent.valid())
+#ifdef _WIN32
         return winFailure(GetLastError());
     if (MoveFileExW(source.c_str(), destination.c_str(), MOVEFILE_WRITE_THROUGH))
         return { true, 0, {} };
     return winFailure(GetLastError());
+#else
+        return winFailure(static_cast<DWORD>(errno));
+    if (::renameat2(AT_FDCWD, source.c_str(), AT_FDCWD, destination.c_str(), RENAME_NOREPLACE) == 0) {
+        flushDirectory(source.parent_path());
+        flushDirectory(destination.parent_path());
+        return { true, 0, {} };
+    }
+    return winFailure(static_cast<DWORD>(errno));
+#endif
 }
 
 WinResult removeJournal(const Journal& journal)
 {
+#ifdef _WIN32
     if (DeleteFileW(journal.journalPath.c_str()))
         return flushDirectory(journal.journalPath.parent_path());
     const DWORD error = GetLastError();
     if (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND)
         return { true, 0, {} };
     return winFailure(error);
+#else
+    if (::unlink(journal.journalPath.c_str()) == 0)
+        return flushDirectory(journal.journalPath.parent_path());
+    if (errno == ENOENT || errno == ENOTDIR)
+        return { true, 0, {} };
+    return winFailure(static_cast<DWORD>(errno));
+#endif
 }
 
 std::string journalText(const Journal& journal)
@@ -472,6 +610,7 @@ WinResult writeJournal(Journal& journal)
 
 bool readAll(const path& file, std::string& text)
 {
+#ifdef _WIN32
     const HANDLE input = CreateFileW(file.c_str(), GENERIC_READ,
         FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
         FILE_ATTRIBUTE_NORMAL, nullptr);
@@ -497,6 +636,35 @@ bool readAll(const path& file, std::string& text)
     }
     CloseHandle(input);
     return true;
+#else
+    const int fd = ::open(file.c_str(), O_RDONLY | O_CLOEXEC);
+    if (fd < 0)
+        return false;
+    struct stat st {};
+    if (::fstat(fd, &st) != 0 || st.st_size < 0
+        || static_cast<unsigned long long>(st.st_size) > std::numeric_limits<std::uint32_t>::max()) {
+        ::close(fd);
+        return false;
+    }
+    text.resize(static_cast<std::size_t>(st.st_size));
+    std::size_t offset = 0;
+    while (offset < text.size()) {
+        const ssize_t n = ::read(fd, text.data() + offset, text.size() - offset);
+        if (n < 0) {
+            if (errno == EINTR)
+                continue;
+            ::close(fd);
+            return false;
+        }
+        if (n == 0) {
+            ::close(fd);
+            return false;
+        }
+        offset += static_cast<std::size_t>(n);
+    }
+    ::close(fd);
+    return true;
+#endif
 }
 
 bool parseJournal(const path& file, Journal& journal)
@@ -592,8 +760,19 @@ bool validRootPaths(const SoundpackInstallPaths& paths)
 FileHandle acquireLock(const SoundpackInstallPaths& paths)
 {
     FileHandle lock;
+#ifdef _WIN32
     lock.value = CreateFileW((paths.holdingRoot / "install.lock").c_str(),
         GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+#else
+    const int fd = ::open((paths.holdingRoot / "install.lock").c_str(),
+                          O_RDWR | O_CREAT | O_CLOEXEC, 0644);
+    if (fd >= 0) {
+        if (::flock(fd, LOCK_EX | LOCK_NB) == 0)
+            lock.value = fd;
+        else
+            ::close(fd);
+    }
+#endif
     return lock;
 }
 
@@ -1289,7 +1468,7 @@ std::vector<PackResult> installSoundpacks(const SoundpackInstallPaths& paths,
         return results;
     }
     auto lock = acquireLock(paths);
-    if (lock.value == INVALID_HANDLE_VALUE) {
+    if (!lock.valid()) {
         for (const auto& plan : snapshot.plans)
             results.push_back(makeResult(plan, PackStatus::RecoveryRequired, {
                 errorDetail("locked", "Another Soundpack operation holds the install lock.",
@@ -1359,7 +1538,7 @@ std::vector<PackResult> recoverSoundpacks(const SoundpackInstallPaths& paths,
             errorDetail("roots", roots.message, paths.holdingRoot)
         } } };
     auto lock = acquireLock(paths);
-    if (lock.value == INVALID_HANDLE_VALUE)
+    if (!lock.valid())
         return { { {}, 0, PackStatus::RecoveryRequired, {
             errorDetail("locked", "Another Soundpack operation holds the install lock.",
                    paths.holdingRoot / "install.lock")
